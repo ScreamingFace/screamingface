@@ -89,6 +89,7 @@ def notebooks() -> dict[str, NotebookNode]:
         "21_runs.ipynb": _runs(),
         "22_futurex_past.ipynb": _futurex_past_e2e(),
         "23_btf3.ipynb": _btf3_e2e(),
+        "24_bright_rerank.ipynb": _bright_rerank_e2e(),
     }
 
 
@@ -2189,6 +2190,110 @@ tokens, which on these puzzles usually dominate. There is no spend cap in this s
 
 The public set has been on GitHub since March 2025 and may be in a model's training data; a
 high score says the model solves these puzzles, not that it would solve new ones."""),
+    )
+
+
+def _bright_rerank_e2e() -> NotebookNode:
+    return _notebook(
+        nbformat.v4.new_markdown_cell("""\
+# BRIGHT reranking — reorder BM25's candidates, scored by nDCG@10
+
+[BRIGHT](https://arxiv.org/abs/2407.12883) is a retrieval benchmark whose questions need
+reasoning to match to their documents: 1,384 questions over 12 subjects. The Engine runs no
+retriever, so this board runs BRIGHT's **reranking** experiment. The paper's BM25 picked each
+question's documents once, offline; the Candidate sees the question and the first 30 of them,
+numbered, and returns the ten most relevant numbers, best first.
+
+Grading is deterministic: each Case scores nDCG@10 against the question's gold documents, and
+the headline is the mean of the 12 subject means, as in the paper. Scores are in [0, 1]; the
+paper prints them x100.
+
+**Three things to know before reading a score.**
+
+- **Scores are low by construction.** For 716 of the 1,384 questions BM25 put no gold document
+  in the first 30, so every reranker scores 0 on them. BM25's own order scores 0.146.
+- **It is not on the paper's scale.** The paper reranks BM25's top 10 or top 100; this board
+  shows the top 30.
+- **A reply with no readable list scores 0.** The reply must end with the numbers as a JSON
+  list in a fenced `json` block. The paper's script keeps BM25's order instead."""),
+        nbformat.v4.new_markdown_cell(
+            _before_running(
+                "## 0. Before running",
+                """\
+screamingface prepare bright_rerank  # first run only: download the pinned candidates (246 MB)
+screamingface up                     # start Gateway :9105, Scoreboard :9106, and Engine :9108
+screamingface status""",
+            )
+        ),
+        nbformat.v4.new_code_cell(f"{_TARGET_SETUP}\n\nsf.connect()"),
+        nbformat.v4.new_markdown_cell("""\
+## 1. Read the board's card
+
+`bright_rerank` is a Benchmark we author ourselves (origin `screamingface`). The card carries
+the data pin and the ways it differs from the paper."""),
+        nbformat.v4.new_code_cell("""\
+sf.benchmarks.get("bright_rerank")"""),
+        nbformat.v4.new_markdown_cell("""\
+## 2. Run a few questions with one model
+
+A prompt holds 30 whole documents: about 44,000 characters at the median and 376,000 at the
+largest, so use a model with a large context window. The prompt asks for step-by-step
+reasoning before the list, so leave room in `max_tokens`."""),
+        nbformat.v4.new_code_cell("""\
+PARAMS = {"max_tokens": 8192}
+
+solo = sf.Model(model="openrouter/openai/gpt-5.5", params=PARAMS)
+solo"""),
+        nbformat.v4.new_markdown_cell("""\
+⚠️ Running the below code will cost money 💵"""),
+        nbformat.v4.new_code_cell("""\
+report = sf.evaluate(solo, benchmark="bright_rerank", limit=5)
+report"""),
+        nbformat.v4.new_markdown_cell("""\
+## 3. Read each question's score
+
+A Case scoring 0 is either a poor order or a question with no gold document among the 30
+shown; the score alone does not say which."""),
+        nbformat.v4.new_code_cell("""\
+for case in report.candidates.only.cases:
+    print(case.case_id, case.status, None if case.grade is None else case.grade.score)"""),
+        nbformat.v4.new_markdown_cell("""\
+## 4. Compare a Fusion against the same model
+
+A synthesiser can weigh the members' rankings against the passages. It must end its reply with
+the list in a fenced `json` block, or the reader finds no ranking and the Case scores 0."""),
+        nbformat.v4.new_code_cell("""\
+SYNTHESIS_PROMPT = (
+    "You are given several assistants' rankings of numbered passages for a query. Weigh their "
+    "reasoning against the passages, then give one final ranking of the 10 most relevant "
+    "passages, most relevant first. End your reply with that ranking alone, as a JSON list of "
+    "passage numbers inside a fenced json block."
+)
+
+member1 = sf.Model(model="openrouter/openai/gpt-5.5", params=PARAMS)
+member2 = sf.Model(model="openrouter/google/gemini-3.1-pro-preview", params=PARAMS)
+synth = sf.Model(
+    model="openrouter/anthropic/claude-opus-4.8", params=PARAMS, prompt=SYNTHESIS_PROMPT
+)
+panel = sf.Fanout([member1, member2], name="bright_panel") >> sf.Synthesize(synth)
+panel"""),
+        nbformat.v4.new_markdown_cell("""\
+⚠️ Running the below code will cost money 💵"""),
+        nbformat.v4.new_code_cell("""\
+fusion_report = sf.evaluate(panel, benchmark="bright_rerank", limit=2)
+fusion_report"""),
+        nbformat.v4.new_markdown_cell("""\
+## 5. Before you scale up
+
+A `limit=N` run is a smoke test, not a ranking: the first questions all come from one subject
+(biology), and the headline averages 12.
+
+**Know what the full set costs before you start it.** One pass is 1,384 Candidate Invocations
+per Candidate and about 73M characters of prompt, before any reasoning. There is no spend cap
+in this stack, so `limit` is the only brake. Raise it in steps and read the cost in
+`report.usage` as you go.
+
+BRIGHT's questions and documents are public and may be in a model's training data."""),
     )
 
 

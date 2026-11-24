@@ -2433,6 +2433,22 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
         #  decision on OME-1938 (2026-11-17), as for worldsense (2026-10-01).
         license="cc-by-nc-4.0",
     ),
+    # bright_rerank — imported by Task replay on 2026-11-24 from
+    #   screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_rerank.
+    # Case Sources, as recorded at import (review them; the Case Digest pins them):
+    #   hugging-face shubham3121/bright-bm25-top100/candidates.jsonl
+    #     pin revision 9c43d743859d706f448e87fed9ca6550eeb86da7
+    "bright_rerank": TaskReplayCasesSpec(
+        task="screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_rerank",
+        case_count=1384,
+        case_digest="0afb5ddc06b959a78bd62cef8ef1ea5e9e9aa231dedbdf800722314adb184367",
+        case_set_digest="21f3ec624d882781020615394c515a77b0011909cc2b4ba4e02de8953623f868",
+        keep_sample_metadata=True,
+        source_pins={
+            "shubham3121/bright-bm25-top100": "9c43d743859d706f448e87fed9ca6550eeb86da7",
+        },
+        license="cc-by-4.0",
+    ),
     # --- importer: generated TaskReplayCasesSpec rows land above this line ---
 }
 
