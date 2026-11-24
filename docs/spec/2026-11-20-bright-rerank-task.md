@@ -3,7 +3,7 @@
 - Status: proposal approved by the requester in session, 2026-11-20. Decisions D1–D8 below;
   D4 was set by the requester on 2026-11-20 (start at 30). D5 and the dataset's publisher are still open.
 - Component: `apps/screamingface-engine` (`screamingface_engine_inspect`).
-- Ticket: unfiled (filed at PR-open). Ledger: `docs/work/2026-11-20-bright-rerank-task.md`.
+- Ticket: OME-2012. Ledger: `docs/work/2026-11-20-bright-rerank-task.md`.
 - Background: the feasibility report (Claude doc, linked from the ledger).
 
 ## TLDR

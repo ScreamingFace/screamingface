@@ -1,5 +1,5 @@
 ---
-ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2012   # slug-named ledger; set to OME-N when the issue is filed at PR-open
 stack: screamingface-engine
 status: in_progress
 started: 2026-11-20
@@ -79,7 +79,7 @@ Feasibility report: https://claude.ai/artifact/YSu8KdhALZuEsHjsFJUjFB.
 - Gates: `run_gates.py screamingface-engine --skip-append-only` all green (10,391 passed).
   With the inspect extra, `tests/unit/inspect`: 3,864 passed, 2 failed, both naming
   `enigmaeval` only (no answer format on main; not this unit).
-- OPEN: the append-only check rejects the seven prior test files that gained a row. It needs
+- RESOLVED 2026-11-24 (approval file `.claude/test-change-approvals/OME-2012.json`, approver: the requester): the append-only check rejected the seven prior test files that gained a row. It needs
   an approval manifest (`.claude/test-change-approvals/OME-N.json`), which needs the issue
   number and a named approver, so it waits for PR-open.
 - OPEN: Fidelity Record; one small paid run.
