@@ -153,6 +153,7 @@ _COVERAGE_DECLARE: frozenset[str] = frozenset(
         "gdp-pdf",
         # OME-2123: ZebraLogic, the authors' summary row with cell accuracy pooled over cells.
         "zebralogic",
+        "bright_rerank",
         # G: open (negative grades).
         "healthbench-worst30",
     }
@@ -387,4 +388,5 @@ def test_only_healthbench_professional_scores_a_whole_run_metric_under_withhold(
         "futurex_past_study": "coverage_declare",
         "btf3": "coverage_declare",
         "zebralogic": "coverage_declare",
+        "bright_rerank": "coverage_declare",
     }

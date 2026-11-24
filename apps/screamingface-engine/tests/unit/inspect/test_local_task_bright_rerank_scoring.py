@@ -1,0 +1,109 @@
+"""BRIGHT reranking's two pure steps: read a ranking out of a reply, score it by nDCG@10.
+
+FEATURE: BRIGHT reranking Benchmark (`docs/spec/2026-11-20-bright-rerank-task.md`).
+STORY: as a researcher comparing rerankers, I get the number the paper's scorer would give for
+the same order, and a reply that ranked nothing is never credited with the retriever's order.
+
+INVARIANT under test: `ndcg_at_10` equals `pytrec_eval`'s `ndcg_cut_10` (the function BRIGHT's
+`calculate_retrieval_metrics` calls). Every expected value below is a `pytrec_eval` 0.5 output
+for that ranking, computed on 2026-11-20, not a hand sum; `pytrec_eval` is a C extension and is
+deliberately not an Engine dependency.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from screamingface_engine_inspect.local_tasks.bright_rerank.scoring import (
+    ndcg_at_10,
+    parse_ranking,
+)
+
+
+def _fenced(body: str) -> str:
+    return f"```json\n{body}\n```"
+
+
+# ── ndcg_at_10 ──────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize(
+    ("ranked", "gold", "expected"),
+    [
+        pytest.param(["a", "b", "c"], ["a", "b", "c"], 1.0, id="perfect"),
+        pytest.param(["x", "y", "a"], ["a"], 0.5, id="gold-at-rank-3"),
+        pytest.param(["a", "x", "b", "y"], ["a", "b", "c"], 0.7039180890341347, id="partial"),
+        # WHY this case: "z" is gold but BM25 never retrieved it. It still counts in the ideal
+        # DCG, so the best possible order of these candidates scores below 1.0.
+        pytest.param(["x", "a"], ["a", "z"], 0.38685280723454163, id="gold-outside-candidates"),
+        pytest.param(["x", "y"], ["a"], 0.0, id="none-found"),
+        pytest.param([], ["a"], 0.0, id="empty-ranking"),
+        pytest.param([f"x{i}" for i in range(10)] + ["a"], ["a"], 0.0, id="gold-at-rank-11"),
+        pytest.param(
+            [f"x{i}" for i in range(9)] + ["a"], ["a"], 0.2890648263178879, id="gold-at-rank-10"
+        ),
+        # Twelve gold ids: the ideal DCG is cut at ten too, so ten hits is a perfect score.
+        pytest.param(
+            [f"g{i}" for i in range(12)], [f"g{i}" for i in range(12)], 1.0, id="twelve-gold"
+        ),
+    ],
+)
+def test_ndcg_at_10_matches_pytrec_eval(ranked: list[str], gold: list[str], expected: float):
+    assert ndcg_at_10(ranked, gold) == pytest.approx(expected, abs=1e-12)
+
+
+def test_ndcg_at_10_refuses_a_question_with_no_gold_documents():
+    # INVARIANT: every BRIGHT question has at least one gold id; none means a broken Case, and
+    # a default here would be a score nobody earned.
+    with pytest.raises(ValueError, match="no gold"):
+        ndcg_at_10(["a"], [])
+
+
+# ── parse_ranking ───────────────────────────────────────────────────────────────────────────
+def test_reads_a_fenced_json_list():
+    assert parse_ranking(_fenced("[3, 1, 2]"), candidates=3) == [3, 1, 2]
+
+
+def test_reads_the_list_after_step_by_step_reasoning():
+    reply = "The essential problem is X.\n[2] is relevant because...\n\n" + _fenced("[2, 1]")
+    assert parse_ranking(reply, candidates=3) == [2, 1]
+
+
+def test_takes_the_last_fenced_list_when_the_reply_has_two():
+    reply = _fenced("[1, 2]") + "\nOn reflection:\n" + _fenced("[2, 1]")
+    assert parse_ranking(reply, candidates=2) == [2, 1]
+
+
+def test_skips_a_later_fence_that_is_not_a_list():
+    reply = _fenced("[2, 1]") + "\n" + _fenced('{"note": "done"}')
+    assert parse_ranking(reply, candidates=2) == [2, 1]
+
+
+def test_drops_numbers_outside_the_candidates_and_repeats():
+    # 0 and 4 name no passage; the second 2 is a repeat and the first position stands.
+    assert parse_ranking(_fenced("[2, 0, 4, 2, 1]"), candidates=3) == [2, 1]
+
+
+def test_drops_entries_that_are_not_whole_numbers():
+    # WHY booleans are named: `True == 1` in Python, so an unguarded check reads `true` as
+    # passage 1. `rerank.py` keeps only keys of its integer map; "2" and 2.0 are not among them.
+    assert parse_ranking(_fenced('[true, "2", 2.0, null, [1], 3]'), candidates=3) == [3]
+
+
+def test_an_empty_list_is_a_ranking_of_nothing():
+    assert parse_ranking(_fenced("[]"), candidates=3) == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("The ranking is 3, 1, 2.", id="prose"),
+        pytest.param("[3, 1, 2]", id="bare-list"),
+        pytest.param("```\n[3, 1, 2]\n```", id="fence-without-json"),
+        pytest.param(_fenced("[3, 1,"), id="broken-json"),
+        pytest.param(_fenced('{"ranking": [3, 1, 2]}'), id="object"),
+        pytest.param("```json\n[3, 1, 2]", id="unclosed-fence"),
+    ],
+)
+def test_no_readable_list_is_no_ranking(reply: str):
+    # INVARIANT: `None`, never a default order. The scorer turns it into a 0 that says why.
+    assert parse_ranking(reply, candidates=3) is None

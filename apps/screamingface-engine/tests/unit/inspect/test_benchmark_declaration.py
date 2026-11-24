@@ -342,6 +342,7 @@ def test_every_builtin_benchmark_declares_its_actual_policy() -> None:
         # failed Case leaves the score — coverage_declare. The best published model is at 0.926
         # but 0.765 on the largest grids: headroom, not hard.
         "zebralogic": ("coverage_declare", "single_shot", "medium"),
+        "bright_rerank": ("coverage_declare", "single_shot", "hard"),
         "inspect-math": ("withhold", "single_shot", "medium"),
     }
     actual = {
