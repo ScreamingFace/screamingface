@@ -1,0 +1,14 @@
+{
+  "issue": "OME-2056",
+  "branch": "OME-2056-router-result-readers",
+  "approver": "Dmitry Stebukov (owner)",
+  "date": "2026-11-28",
+  "scope": "C15-R1 shared operation-binding fixture only: add the canonical one-based ASCII Router JOIN alternative, accept router_7 and router_10, and reject Router helper, zero, leading-zero, plus, whitespace, and Unicode-digit forms. Every legacy pattern alternative and accept/reject entry remains unchanged; no other prior test or fixture changes.",
+  "reason": "Approved for the reader-first Engine and Client stored-result compatibility change under OME-1306. The shared fixture keeps both operation readers on the same canonical Router binding while preserving all legacy operation names.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/data/combine_contract/binding_names.json": {
+      "base_blob": "226c5a61e17332f57a6c38fc182864e04e499fbd",
+      "approved_blob": "f7b5ea961eebdeaea5dd63bcd0dcd234baa769bf"
+    }
+  }
+}
