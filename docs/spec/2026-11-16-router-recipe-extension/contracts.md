@@ -161,6 +161,15 @@ Synthesizer    = {"kind": "model", "model": Model}
   `model_N`, and the synthesizer's `synthesis_N` (`null` without one). `router` and `Calls` are not
   in `D`, so they do not change the revision; compile, rebuild and both input carriers keep them
   (`engine/router-execution.md:385`).
+- **Definition-static syntax (C9).** The C4 compiler writes each Router ADMIT call at a literal route
+  with literal `binding=router_N` and a static intent. The no-raw-`$` rule applies only to that
+  `router-spec.v1` intent, including one inside a nested carrier; a literal dollar inside `D` is JSON
+  `\u0024`. Unrelated Router-free text and runtime non-Router values keep existing substitution
+  behavior. Route, binding, carrier, Calls and `D` do not depend on fetched values, collection rows,
+  provider output or runtime interpolation. Nested Router blocks passed through Candidate Invocation,
+  corrective member/role, chat or C13 are static text or statically resolvable aliases. The question
+  and ordinary operation inputs remain runtime values. This declaration rule does not replace C2's
+  one per-occurrence validator at ADMIT.
 - Engine ADMIT checks, before any I/O of the occurrence: schema, the variant of every record, C16
   bounds, unique labels, the policy variant and its compatibility with the source, the
   select/default/synthesizer/quorum shape, unique `Calls` bindings, and that `revision` recomputes
@@ -343,6 +352,12 @@ Step contracts:
   an LLMClassifier's existing chat call and every selected branch await the same shared result. A
   failed shared check is a run refusal, not a Router outcome: ADMIT re-raises it unchanged and
   publishes no C5 record.
+- The C9 declaration scan neither replaces nor extends run-file admission's timing or authority. For
+  inline `D` it performs no metadata, Connection, credential, classifier or model I/O; C14 later adds
+  only the approved prepared-definition read. A scan failure is terminal before Router execution and
+  publishes no C5 record. While a run lease is active, C9 membership is checked before the C4
+  input-failure branch, C2/C3, the shared run-file check and the occurrence-model file-admission
+  port. A non-member therefore performs neither admission read and publishes no input-failure record.
 - **CLASSIFY.** A scoring source calls the Engine classification port (C8) once with `Q`. An
   LLMClassifier call is the E4c selector call (`_evaluation/candidate.py:363-381`) with three
   changes: it reads `Q` instead of the fixed `$input`, it sits behind `router_N_open_s` instead of
@@ -558,7 +573,9 @@ C18 wires each of these positions.
   `classify-frozen-copy-v1` covers C9, its run manifest included; `router-input-ref-v1` covers C14;
   `router-placement-v1` covers C18 and the url4 reader of C19. A Recipe with a Router anywhere but
   its root needs `router-placement-v1`. Unit 7 adds it; until then the SDK refuses such a Recipe
-  before submission.
+  before submission. For C9, `router-v1` covers the definition-static declaration scan and ADMIT
+  membership guard. It does not authorize a runtime-produced Router definition or weaken the
+  dynamic-carrier limit.
 - Compute required IDs for the whole plan and mode: base Router, classify replay/capture when
   requested for a Router run, prepared input when used, and placement in Unit 7. Fetch once
   per capability-requiring submission, fresh, before mint, `POST /runs` and root `GET /?q=`.
@@ -596,13 +613,16 @@ can each be prepared; the input adapter resolves a question into C4's strict suc
 so the same normalized definition and exact successful `Q` reach the classifier either way, while a
 domain read failure reaches JOIN as phase `input` with no provider call; the
 source digest, the definition revision and the run identity stay distinct; stored results read back
-after the source expires without the source, a frozen copy or a rerun (C15). A prepared definition
-keeps `router`, `revision` and `Calls` inline beside its reference. The executor reads every
-prepared definition once, before `url4_run`, into the run definition set (C9); only `D` moves to
-that set, while the Router block and all of its literal model calls remain url4. The manifest uses the
-revision recomputed from the decoded `D`, and ADMIT validates the frozen `D` from that set, never
-the source, and refuses a declared `revision` that does not recompute with
-`router_definition_invalid`. A prepared-definition read failure fails the run before `url4_run`; a
+after the source expires without the source, a frozen copy or a rerun (C15). A prepared definition is
+definition-static: `router`, declared revision, Calls and the typed reference remain inline; only `D`
+is read through the approved C14 authority. Duplicate and 256-site checks run first, so
+duplicate/site-257 refusal performs no prepared-source read. The executor then reads, verifies and
+decodes each unique authorized reference once before copy or URL4/chat evaluation and freezes
+canonical raw `D` bytes in the same declaration set as inline definitions. Its manifest revision is
+recomputed from those bytes. ADMIT reconstructs the ordinary C2 envelope from the frozen set,
+validates it through the one C2/C3 codec, never rereads the source, and refuses a declared revision
+that does not recompute with `router_definition_invalid`. A reference determined by runtime URL4 data
+is not definition-static. A prepared-definition read failure fails the run before `url4_run`; a
 prepared-question read failure is phase `input` of its occurrence (C11).
 
 ### Prepared-input boundary and candidate wire
@@ -858,7 +878,7 @@ The design requires validated bounds and rules out unbounded "configurable" valu
 | Dynamic named-profile normalized `D` | 64 KiB of canonical C3 JSON | Checked at world validation; separate from the `router-spec.v1` envelope bound |
 | Engine classifier catalog upstream response | 1,000,000 identity-encoded bytes inclusive | Bounded during read before JSON (C17), independent of catalog membership and C7 target limits |
 | Router members in one Fusion | 1 and 3 qualified | Design; more needs its own limit and test |
-| Routers in one run | At most 256, each `router` binding once | The seal provenance bound (C9); the SDK refuses before submission, the run definition set before `url4_run` (`router_definition_invalid`) |
+| Definition-static Router declarations in one run | At most 256 literal sites; each occurrence binding once across the complete static carrier closure | Each site counts once by its carrier-text position, regardless of alias reference count, reachability or iteration row count. SDK refuses 257 before submission; Engine refuses duplicate/site 257 before prepared-source, copy/provenance, URL4/chat or Gateway I/O with `router_definition_invalid` (C9) |
 | Router nesting | Candidates are Models only | Design |
 | Inline question | Remaining encoded target budget for the actual compiled plan, subject to applicable input limits; larger needs an explicit C14 carrier | Root target limit is held below |
 | Engine root request target | Unit 6 chooses an application limit below the smallest qualified server/parser envelope; SDK refuses before mint, Engine after auth with 414 only inside that envelope. At or above an outer parser ceiling, 400 may occur before the App/auth and is not an Engine 414 | `_require_q` (`rest/routes.py:246-254`) has no bound today; qualify Uvicorn protocol/parser choices with one-write and fragmented delivery plus the largest real Authorization/identity/trace headers. h11 bounds the whole incomplete request head, not the target alone; httptools differs. The mount's 8 KiB is not this contract |
