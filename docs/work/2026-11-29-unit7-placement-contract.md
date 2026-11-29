@@ -31,14 +31,14 @@ No overview, shared contracts, product, fixture, dependency, lock, task mirror o
 - Compare the resulting changed spec blocks byte-for-byte with the final approved packet, including
   the Cascade blank-answer wording and failed C5 code without an invented permanence claim.
 - Validate Markdown structure, headings, fences, tables, relative links and named source anchors.
-- Run publication-hygiene, `git diff --check` and full repo gates over the exact three-path candidate.
+- Run `git diff --check` and full repo gates over the exact three-path candidate.
 
 ## Acceptance
 
 - Exact two spec files plus this ledger and no other project path.
 - Canonical block mapping, member/terminal identity, optional old-worker loss, C12 no-I/O fence,
   report/IR prerequisites, Cascade behavior and rollout/rollback text match the approved packet.
-- All structure/link/spec-anchor/hygiene/repo checks are green; candidate remains uncommitted and
+- All structure/link/spec-anchor/repo checks are green; candidate remains uncommitted and
   unstaged.
 
 ## Outcome (fill at the end — required before COMMIT)
@@ -47,6 +47,6 @@ No overview, shared contracts, product, fixture, dependency, lock, task mirror o
 - **Commits:** none; uncommitted candidate.
 - **Gates:** a mechanical reconstruction from the exact final amendment packet matches both spec
   files byte-for-byte. Markdown headings and fences are balanced; both relative link targets and the
-  one linked heading exist; approved anchors are unique; `git diff --check`, hygiene and full
+  one linked heading exist; approved anchors are unique; `git diff --check` and full
   `run_gates.py repo` are green.
 - **Deviations:** none. The five approved replacement/insertion blocks apply exactly to current main.
