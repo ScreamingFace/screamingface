@@ -15,13 +15,14 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Literal
 
 Mode = Literal["capture", "replay"]
-Lane = Literal["chat", "tool"]
+Lane = Literal["chat", "tool", "classify"]
 Status = Literal["stored", "failed", "refused", "missing", "error", "ambiguous"]
 
 _REASONS = ("failed", "refused", "missing", "open", "seal", "error", "ambiguous", "local")
@@ -62,7 +63,10 @@ CASE_KEY_HEADER = "X-AIGW-Case-Key"
 """The call's case key (design §5.4). Sent only when it is not empty: absent means ``""``."""
 CALL_OCCURRENCE_HEADER = "X-AIGW-Call-Occurrence"
 """The call's occurrence, in decimal. Always sent (design §5.4)."""
+CLASSIFY_BINDING_HEADER = "X-AIGW-Call-Binding"
+CLASSIFY_ATTEMPT_HEADER = "X-AIGW-Call-Attempt"
 FROZEN_COPIES_PATH = "/v1/frozen-copies"
+_ROUTER_BINDING = re.compile(r"router_[1-9][0-9]*")
 
 
 def seal_path(copy_id: str) -> str:
@@ -71,6 +75,10 @@ def seal_path(copy_id: str) -> str:
 
 def replay_chat_path(copy_id: str) -> str:
     return f"{FROZEN_COPIES_PATH}/{copy_id}/chat/completions"
+
+
+def replay_classification_path(copy_id: str) -> str:
+    return f"{FROZEN_COPIES_PATH}/{copy_id}/classifications"
 
 
 def tool_results_path(copy_id: str) -> str:
@@ -129,6 +137,42 @@ def call_key_headers(case_key: str, occurrence: int) -> dict[str, str]:
     headers = {CALL_OCCURRENCE_HEADER: str(occurrence)}
     if case_key:
         headers[CASE_KEY_HEADER] = case_key
+    return headers
+
+
+def _classification_key(binding: str, attempt: int | None) -> dict[str, object]:
+    if _ROUTER_BINDING.fullmatch(binding) is None:
+        raise ValueError("a classification call requires a canonical Router binding")
+    if attempt is not None and (
+        isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 2
+    ):
+        raise ValueError("classification Attempt 1 is represented by no attempt")
+    key: dict[str, object] = {"binding": binding}
+    if attempt is not None:
+        key["attempt"] = attempt
+    return key
+
+
+def classification_request_digest(
+    request: Mapping[str, object], binding: str, attempt: int | None
+) -> str:
+    """The exact C9 classify digest shared with the Gateway."""
+    return request_digest(
+        {"kind": "classify", "request": dict(request), **_classification_key(binding, attempt)}
+    )
+
+
+def call_key_for_classification(
+    case_key: str, occurrence: int, binding: str, attempt: int | None
+) -> dict[str, str]:
+    """The complete C9 classify call key; Attempt 1 adds no header."""
+    identity = _classification_key(binding, attempt)
+    headers = {
+        **call_key_headers(case_key, occurrence),
+        CLASSIFY_BINDING_HEADER: binding,
+    }
+    if attempt is not None:
+        headers[CLASSIFY_ATTEMPT_HEADER] = str(identity["attempt"])
     return headers
 
 
@@ -327,6 +371,8 @@ __all__ = [
     "CALL_OCCURRENCE_HEADER",
     "CAPTURE_FIELD",
     "CASE_KEY_HEADER",
+    "CLASSIFY_ATTEMPT_HEADER",
+    "CLASSIFY_BINDING_HEADER",
     "FROZEN_COPIES_PATH",
     "FROZEN_COPY_HEADER",
     "REPLAY_EXPIRED",
@@ -337,12 +383,15 @@ __all__ = [
     "CaptureOutcome",
     "CaptureTally",
     "call_key_headers",
+    "call_key_for_classification",
     "capture_outcomes",
     "case_key_for",
+    "classification_request_digest",
     "current_capture_tally",
     "record_capture_outcome",
     "record_case_results",
     "replay_chat_path",
+    "replay_classification_path",
     "replay_refusal_code",
     "request_digest",
     "seal_path",

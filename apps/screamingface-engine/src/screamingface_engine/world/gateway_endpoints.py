@@ -25,7 +25,12 @@ from screamingface_engine.world.config import WorldConfigError, routes_for
 from screamingface_engine.world.connector import AigatewayConfig, AigatewayWorld, admit_run_files
 from screamingface_engine.world.errors import RunnerRequestError
 from screamingface_engine.world.gateway_transport import _GatewayRefusal
-from screamingface_engine.world.router_admit import ClassifyFailure, RouterPorts, canonical_models
+from screamingface_engine.world.router_admit import (
+    Classified,
+    ClassifyFailure,
+    RouterPorts,
+    canonical_models,
+)
 from screamingface_engine.world.router_steps import (
     ROUTER_ADMIT_ROUTE,
     ROUTER_CLASSIFY_ROUTE,
@@ -178,9 +183,12 @@ def _classification_port(world: AigatewayWorld, cfg: AigatewayConfig) -> router_
     """The C8 classification port over `/classify`'s endpoint, failing as `ClassifyFailure`."""
     endpoint = ClassificationEndpoint(world._client, cfg)
 
-    async def classify(model: str, value: str | Mapping[str, object], binding: str) -> str:
+    async def classify(
+        model: str, value: str | Mapping[str, object], binding: str
+    ) -> str | Classified:
         try:
-            return await endpoint.classify(model, value, binding=binding)
+            result, accounting = await endpoint.router_classify(model, value, binding)
+            return Classified(result, accounting)
         except RunnerRequestError as exc:
             raise ClassifyFailure(exc.code, permanent=exc.permanent) from None
         except ResolutionError as exc:
