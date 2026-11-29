@@ -8,7 +8,7 @@ import logging
 import operator
 import os
 import sqlite3
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
@@ -19,7 +19,13 @@ import ijson
 from ijson.common import ObjectBuilder
 
 from screamingface._report_primitives import CaseId
-from screamingface._results.index_integrity import digest, matches, publish, reusable
+from screamingface._results.index_integrity import (
+    digest,
+    matches,
+    publish,
+    reusable_contract,
+)
+from screamingface._results.result_contract import V1, V2, ResultContract, profile_stream
 from screamingface._results.store import sync_directory
 from screamingface._results.unicode_validation import validate_unicode
 from screamingface.case_result import CaseResult, _bind_operation_graph
@@ -32,10 +38,17 @@ if TYPE_CHECKING:
 class DiskCases(Sequence[CaseResult]):
     """An index holds only paths and counts; no case is cached in memory."""
 
-    def __init__(self, path: Path, count: int, gradeable: int | None = None) -> None:
+    def __init__(
+        self,
+        path: Path,
+        count: int,
+        gradeable: int | None = None,
+        contract: ResultContract = V1,
+    ) -> None:
         self.path = path.resolve()
         self._count = count
         self.gradeable = gradeable
+        self.contract = contract
         self._operations: tuple[OperationInfo, ...] | None = None
 
     def bind_operations(self, operations: Sequence[OperationInfo]) -> None:
@@ -111,6 +124,17 @@ class DiskCases(Sequence[CaseResult]):
             for row in db.execute("SELECT id FROM cases ORDER BY position"):
                 yield json.loads(row[0])
 
+    def router_records(self) -> tuple[dict[str, object], ...]:
+        if self.contract != V2:
+            return ()
+        with closing(self._connect()) as db:
+            return tuple(
+                {"router": binding, "revision": revision}
+                for binding, revision in db.execute(
+                    "SELECT binding,revision FROM router_records ORDER BY position"
+                )
+            )
+
     def __repr__(self) -> str:
         return f"DiskCases(count={self._count}, path={str(self.path)!r})"
 
@@ -181,7 +205,15 @@ def _insert_cases(events: Iterator[Any], db: sqlite3.Connection) -> int:
         if first[0] == "end_array":
             break
         body = _json(_value(events, first))
-        case = _case_result(json.loads(body))
+        raw = json.loads(body)
+        case = _case_result(raw)
+        if _written_router_key(raw):
+            _create_router_table(db)
+            for record in _case_router_records(case):
+                db.execute(
+                    "INSERT INTO router_records (binding,revision) VALUES (?,?)",
+                    (record["router"], record["revision"]),
+                )
         gradeable += int(case.grade is not None and case.grade.score is not None)
         db.execute("INSERT INTO cases VALUES (?,?,?)", (position, json.dumps(case.case_id), body))
         if case.failures:
@@ -192,38 +224,132 @@ def _insert_cases(events: Iterator[Any], db: sqlite3.Connection) -> int:
     return gradeable
 
 
+def _written_router_key(value: object) -> bool:
+    if not isinstance(value, Mapping):
+        return False
+    groups = [value.get("operations")]
+    attempts = value.get("attempts")
+    if isinstance(attempts, list):
+        groups.extend(
+            attempt.get("operations") for attempt in attempts if isinstance(attempt, Mapping)
+        )
+    return any(
+        isinstance(group, list)
+        and any(isinstance(operation, Mapping) and "router" in operation for operation in group)
+        for group in groups
+    )
+
+
+def _case_router_records(case: CaseResult) -> Iterator[Mapping[str, object]]:
+    groups = [case.operations, *(attempt.operations for attempt in case.attempts or ())]
+    for operations in groups:
+        yield from (
+            operation.router for operation in operations or () if operation.router is not None
+        )
+
+
+def _validate_router_metadata(
+    metadata: Mapping[str, object], db: sqlite3.Connection, contract: ResultContract
+) -> None:
+    if contract != V2:
+        return
+    from screamingface._evaluation.router_definitions import (
+        check_record_revisions,
+        check_router_definitions,
+    )
+
+    rows = (
+        check_router_definitions(metadata["router_definitions"], "router_definitions")
+        if "router_definitions" in metadata
+        else []
+    )
+    records = tuple(
+        {"router": binding, "revision": revision}
+        for binding, revision in db.execute(
+            "SELECT binding,revision FROM router_records ORDER BY position"
+        )
+    )
+    check_record_revisions(rows, records, "router_definitions")
+    if not rows and not records:
+        raise ExecutionError("Candidate result v2 must contain Router data")
+
+
 def index_result(source: Path) -> tuple[dict[str, object], DiskCases]:
     """Publish an index only after the entire JSON has parsed and validated."""
-    # INVARIANT: validate raw escapes even when reusing a pre-fix index.
-    validate_unicode(source)
     target = source.with_suffix(".sqlite3")
     source_digest = digest(source)
     # INVARIANT: raw results are authoritative; even readable altered indices are rebuilt.
     cached = _cached_index(target, source_digest)
     if cached is not None:
+        # WHY: legacy receipts predate the surrogate check, so v1 preserves its existing
+        # validation. An exact v2 receipt proves all raw rules already ran (F10).
+        if cached[1].contract == V1:
+            validate_unicode(source)
         return cached
+    validate_unicode(source)
     try:
         with NamedTemporaryFile(dir=source.parent, prefix=".index-", delete=False) as handle:
             temporary = Path(handle.name)
     except OSError as exc:
         if exc.errno not in {errno.EACCES, errno.EPERM, errno.EROFS}:
             raise
+        if _body_contract(source) == V2:
+            raise
         verified = _readonly_index(source, target, source_digest)
         if verified is None:
             raise
         return verified
     try:
-        _build_index(source, temporary)
-        _publish_index(source, temporary, target, source_digest)
+        contract = _build_index(source, temporary)
+        _publish_index(source, temporary, target, source_digest, contract)
     finally:
         temporary.unlink(missing_ok=True)
-    return _open_index(target)
+    return _open_index(target, contract)
+
+
+def _body_contract(source: Path) -> ResultContract:
+    schema: object = V1
+    try:
+        with source.open("rb") as stream:
+            events = iter(ijson.basic_parse(stream))
+            if next(events)[0] != "start_map":
+                raise ValueError("result must be an object")
+            depth = 1
+            root_key: object = None
+            for event, value in events:
+                if depth == 1 and event == "map_key":
+                    root_key = value
+                    continue
+                if depth == 1 and root_key == "schema":
+                    schema = value if event not in {"start_map", "start_array"} else None
+                if depth == 1:
+                    root_key = None
+                depth += int(event in {"start_map", "start_array"})
+                depth -= int(event in {"end_map", "end_array"})
+    except (ijson.JSONError, StopIteration, ValueError) as exc:
+        raise ExecutionError(f"Invalid result JSON: {exc}") from exc
+    return _select_contract(schema)
+
+
+def _select_contract(schema: object) -> ResultContract:
+    if schema == V1:
+        return V1
+    if schema == V2:
+        return V2
+    raise ExecutionError("SF Engine Candidate result schema is unsupported")
+
+
+def _table_exists(db: sqlite3.Connection, table: str) -> bool:
+    return (
+        db.execute("SELECT name FROM sqlite_master WHERE name=?", (table,)).fetchone() is not None
+    )
 
 
 def _cached_index(target: Path, source_digest: str):
-    if reusable(target, source_digest):
+    contract = reusable_contract(target, source_digest)
+    if contract is not None:
         try:
-            return _open_index(target)
+            return _open_index(target, contract)
         except (sqlite3.Error, ValueError, TypeError, IndexError):
             pass
     return None
@@ -242,7 +368,7 @@ def _readonly_index(source: Path, target: Path, source_digest: str):
         temporary.unlink(missing_ok=True)
 
 
-def _build_index(source: Path, temporary: Path) -> None:
+def _build_index(source: Path, temporary: Path) -> ResultContract:
     try:
         with closing(sqlite3.connect(temporary)) as db:
             db.execute("PRAGMA cache_size=-2048")
@@ -251,8 +377,20 @@ def _build_index(source: Path, temporary: Path) -> None:
             )
             _create_metadata_tables(db)
             metadata = _populate(source, db)
+            contract = _select_contract(metadata.get("schema", V1))
+            has_router = _table_exists(db, "router_records") or "router_definitions" in metadata
+            if contract == V1 and has_router:
+                raise ExecutionError("Candidate result v1 must not contain Router fields")
+            if contract == V2:
+                _create_router_table(db)
+                with source.open("rb") as stream:
+                    profile = profile_stream(stream)
+                if profile.contract != V2:
+                    raise ExecutionError("Candidate result contract changed while indexing")
+            _validate_router_metadata(metadata, db, contract)
             db.execute("INSERT INTO metadata VALUES (?)", (_json(metadata),))
             db.commit()
+            return contract
 
     except sqlite3.IntegrityError as exc:
         raise ExecutionError("duplicate Candidate Case Result id") from exc
@@ -260,7 +398,13 @@ def _build_index(source: Path, temporary: Path) -> None:
         raise ExecutionError(f"Invalid result JSON: {exc}") from exc
 
 
-def _publish_index(source: Path, temporary: Path, target: Path, source_digest: str) -> None:
+def _publish_index(
+    source: Path,
+    temporary: Path,
+    target: Path,
+    source_digest: str,
+    contract: ResultContract = V1,
+) -> None:
     with temporary.open("rb") as handle:
         os.fsync(handle.fileno())
     if digest(source) != source_digest:
@@ -268,15 +412,20 @@ def _publish_index(source: Path, temporary: Path, target: Path, source_digest: s
     index_digest = digest(temporary)
     temporary.replace(target)
     sync_directory(target.parent)
-    publish(target, source_digest, index_digest)
+    publish(target, source_digest, index_digest, contract)
 
 
-def _open_index(path: Path) -> tuple[dict[str, object], DiskCases]:
+def _open_index(path: Path, contract: ResultContract = V1) -> tuple[dict[str, object], DiskCases]:
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         metadata = json.loads(db.execute("SELECT body FROM metadata").fetchone()[0])
         count = db.execute("SELECT count(*) FROM cases").fetchone()[0]
         stats = db.execute("SELECT name FROM sqlite_master WHERE name='case_stats'").fetchone()
         compact = db.execute("SELECT name FROM sqlite_master WHERE name='case_failures'").fetchone()
+        router_records = db.execute(
+            "SELECT name FROM sqlite_master WHERE name='router_records'"
+        ).fetchone()
+        if contract == V2 and (not stats or not compact or not router_records):
+            raise ValueError("Saved v2 result index is incomplete")
         if stats:
             gradeable = db.execute("SELECT gradeable FROM case_stats").fetchone()[0]
         else:
@@ -285,9 +434,9 @@ def _open_index(path: Path) -> tuple[dict[str, object], DiskCases]:
                 "SELECT count(*) FROM cases WHERE json_type(body, '$.grade.score') "
                 "IN ('integer', 'real')"
             ).fetchone()[0]
-    if not stats or not compact:
+    if contract == V1 and (not stats or not compact):
         _save_stats(path, gradeable)
-    return metadata, DiskCases(path, count, gradeable)
+    return metadata, DiskCases(path, count, gradeable, contract)
 
 
 def _save_stats(path: Path, gradeable: int) -> None:
@@ -312,3 +461,10 @@ def _create_metadata_tables(db: sqlite3.Connection) -> None:
     db.execute("CREATE TABLE metadata (body TEXT)")
     db.execute("CREATE TABLE case_stats (gradeable INTEGER NOT NULL)")
     db.execute("CREATE TABLE case_failures (position INTEGER PRIMARY KEY, body TEXT)")
+
+
+def _create_router_table(db: sqlite3.Connection) -> None:
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS router_records "
+        "(position INTEGER PRIMARY KEY, binding TEXT, revision TEXT)"
+    )
