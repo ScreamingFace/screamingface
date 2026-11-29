@@ -1,0 +1,14 @@
+{
+  "issue": "OME-2059",
+  "branch": "OME-2059-c9-engine-replay-reader",
+  "approver": "Dmitry Stebukov (owner)",
+  "date": "2026-11-29",
+  "scope": "C9 Engine replay reader test transition only: split the old scoring Router frozen-copy placeholder so capture remains refused while replay reaches the separately tested dormant reader path. Existing capture assertions and every other prior test remain unchanged.",
+  "reason": "Approved for the reader-first Engine side of Router classification replay under OME-1306. The Gateway reader is already deployed; this transition enables only the dormant Engine reader and does not authorize capture or capability activation.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_router_admit.py": {
+      "base_blob": "c9a2f7e9737f1994d7606b67c2064a6ce7b874ac",
+      "approved_blob": "4a56de52d109b2d33e8a255fbc18468a95b9ee34"
+    }
+  }
+}

@@ -26,6 +26,7 @@ from dataclasses import dataclass, replace
 import httpx
 
 from screamingface_engine.benchmarks.failure_classes import benchmark_contract_error
+from screamingface_engine.operation_accounting import SignalAccounting
 from screamingface_engine.operation_calls import (
     current_operation_calls,
     operation_call_identity,
@@ -81,7 +82,14 @@ from screamingface_engine.world.routing_core import (
     preflight,
 )
 
-Classify = Callable[[str, str | Mapping[str, object], str], Awaitable[str]]
+
+@dataclass(frozen=True, slots=True)
+class Classified:
+    document: str
+    signal_accounting: SignalAccounting | None = None
+
+
+Classify = Callable[[str, str | Mapping[str, object], str], Awaitable[str | Classified]]
 """The classification port: (classifier ID, scalar or C7 choice input, binding) to its JSON."""
 
 _PREFLIGHT_CODES: Mapping[Refusal, str] = {
@@ -186,9 +194,8 @@ async def _checked(ports: RouterPorts, admitted: RouterSpec, question: str) -> N
     definition = admitted.definition
     scope = current_scope()
     scoring = isinstance(definition.classifier, FixedScoring | ChoiceScoring)
-    if scoring and (scope.capture or scope.replay_frozen_copy is not None):
-        # WHY: storing and replaying a Router's classification is C9 (Unit 6); a classification
-        # neither stored nor replayed would be a paid call outside the frozen copy.
+    if scoring and scope.capture:
+        # WHY replay has a reader; capture stays refused until its separately reviewed writer.
         raise _Refused(ROUTER_UNSUPPORTED)
     models = _models(definition)
     if any(ref.model not in ports.models for ref in models):
@@ -265,30 +272,42 @@ async def classify(ports: RouterPorts, call: StepCall) -> str:
     else:
         raise benchmark_contract_error("router classify reads a scoring classifier")
     with operation_call_identity(ROUTER_CLASSIFY_ROUTE, {"binding": router}):
-        result = await _classified(ports, classifier.model, value, router)
-        record_operation_call(result, None)
-    return result
+        reply = await _classified(ports, classifier.model, value, router)
+        record_operation_call(reply.document, None, signal_accounting=reply.signal_accounting)
+    return reply.document
 
 
 async def _classified(
     ports: RouterPorts, model: str, value: str | Mapping[str, object], router: str
-) -> str:
+) -> Classified:
     """The port's classification, or its failure document, recorded as the call's outcome (C8)."""
     try:
-        result = await ports.classify(model, value, router)
+        reply = await ports.classify(model, value, router)
     except ClassifyFailure as failure:
         # INVARIANT (C11): a Router code never comes from a classifier.
         code = bounded_code(failure.code)
         result = failed_document(code, failure.permanent)
         outcome = CallOutcome(router, ROUTER_CLASSIFY_ROUTE, "failed", result, code)
         record_call_outcome(replace(outcome, permanent=failure.permanent))
-        return result
+        return Classified(result)
     except (Exception, asyncio.CancelledError) as ending:
         # WHY: a control-plane ending propagates unchanged; its outcome says how it ended.
         record_call_outcome(ended(router, ROUTER_CLASSIFY_ROUTE, ending))
         raise
+    if isinstance(reply, Classified):
+        result, signal_accounting = reply.document, reply.signal_accounting
+    else:
+        result, signal_accounting = reply, None
     record_call_outcome(CallOutcome(router, ROUTER_CLASSIFY_ROUTE, "answered", result))
-    return result
+    return Classified(result, signal_accounting)
 
 
-__all__ = ["Classify", "ClassifyFailure", "RouterPorts", "admit", "canonical_models", "classify"]
+__all__ = [
+    "Classified",
+    "Classify",
+    "ClassifyFailure",
+    "RouterPorts",
+    "admit",
+    "canonical_models",
+    "classify",
+]

@@ -29,9 +29,19 @@ from urllib.parse import unquote_to_bytes
 
 import httpx
 
+from screamingface_engine.benchmarks.case_context import current_case_attempt, current_case_key
+from screamingface_engine.capture_outcomes import (
+    REPLAY_FIELD,
+    call_key_for_classification,
+    classification_request_digest,
+    current_capture_tally,
+    replay_classification_path,
+)
+from screamingface_engine.error_text import CONTROL_PLANE_TERMINAL_CODES
+from screamingface_engine.operation_accounting import SignalAccounting
 from screamingface_engine.request_scope import RequestScope, current_scope
 from screamingface_engine.world import gateway_transport
-from screamingface_engine.world.attempt_facts import observed_call
+from screamingface_engine.world.attempt_facts import AttemptObserver, observed_call
 from screamingface_engine.world.connector import AigatewayConfig
 from screamingface_engine.world.errors import RunnerRequestError
 
@@ -149,6 +159,70 @@ class ClassificationEndpoint:
             # have run and billed, whatever came back, so exactly one unknown-cost record is
             # reported and the run total cannot claim a price. Every refusal above stays silent.
             gateway_transport._report_unpriced_call(provider, model)
+
+    async def router_classify(
+        self, model: str, value: str | Mapping[str, object], binding: str
+    ) -> tuple[str, SignalAccounting | None]:
+        """Classify a Router call live, or read its retained C9 answer during replay."""
+        scope = current_scope()
+        if scope.capture:
+            raise _unsupported("a Router classification cannot capture before its writer exists")
+        if scope.replay_frozen_copy is None:
+            return await self.classify(model, value, binding=binding), None
+        with observed_call(binding) as observer:
+            return await self._replay(model, value, binding, scope, observer)
+
+    async def _replay(
+        self,
+        model: str,
+        value: str | Mapping[str, object],
+        binding: str,
+        scope: RequestScope,
+        observer: AttemptObserver | None,
+    ) -> tuple[str, SignalAccounting]:
+        copy_id = scope.replay_frozen_copy
+        tally = current_capture_tally()
+        if (
+            copy_id is None
+            or tally is None
+            or tally.mode != "replay"
+            or tally.frozen_copy_id != copy_id
+        ):
+            raise RuntimeError("classification replay needs the run's matching capture tally")
+        body: dict[str, object] = {"model": model, "input": value}
+        attempt = current_case_attempt()
+        digest = classification_request_digest(body, binding, attempt)
+        case_key = current_case_key()
+        occurrence = tally.next_occurrence(case_key, "classify", digest)
+        headers = {
+            **gateway_transport._headers(scope),
+            **gateway_transport.timeout_headers(self._cfg.timeout_s, self._cfg.admission_timeout_s),
+            **call_key_for_classification(case_key, occurrence, binding, attempt),
+        }
+        try:
+            response, _ = await gateway_transport._post_completion(
+                self._http_client,
+                headers=headers,
+                body=body,
+                path=replay_classification_path(copy_id),
+                observer=observer,
+            )
+        except gateway_transport.ResolutionError as exc:
+            if exc.code in CONTROL_PLANE_TERMINAL_CODES:
+                raise
+            raise gateway_transport._replay_unavailable() from exc
+        refusal = gateway_transport._replay_refusal(response)
+        if refusal is not None:
+            raise refusal
+        if not response.is_success and REPLAY_FIELD not in response.headers:
+            raise gateway_transport._replay_unavailable()
+        gateway_transport._raise_for_status(response)
+        document = gateway_transport._json_or_raise(response)
+        result = _result(document, model)
+        accounting = gateway_transport._signal_accounting(
+            document.get("_aigw"), gateway_transport._REPLAYED
+        )
+        return result, accounting
 
 
 def _refuse_mode(scope: RequestScope) -> None:
