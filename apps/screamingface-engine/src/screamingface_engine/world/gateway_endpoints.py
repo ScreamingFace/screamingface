@@ -157,7 +157,10 @@ def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
         async def files() -> None:
             await admit_run_files(world._client, cfg, routes, request.attachments)
 
-        return await router_admit.admit(ports, _step(request), files)
+        async def model_files(models: frozenset[str]) -> None:
+            await admit_run_files(world._client, cfg, routes, request.attachments, models)
+
+        return await router_admit.admit(ports, _step(request), files, model_files)
 
     async def scores(request: Request) -> str:
         return await router_admit.classify(ports, _step(request))
