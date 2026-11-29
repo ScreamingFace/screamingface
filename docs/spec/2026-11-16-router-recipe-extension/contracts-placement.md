@@ -96,13 +96,97 @@ This is the current synthesizer projection, with no new rule. The enclosing cons
 JOIN: a root Fusion through `final_operation_abstained` (C15), a Gate branch through `_call_result`,
 a Pipeline through the gate above, an outer Fusion through the member slot.
 
-### Left to Unit 7, pinned here before code
+### Placement wire and decision identity
 
-The exact url4 text of the member read, its route and the marked member slot, and of the Pipeline
-gate; how the IR lets a panel Gate name a Router as its decision call (a panel is a Fusion today,
-`_surface/lowering.py:280-311`); and how the report shows that Gate. Each form is pinned with byte
-tests of both panels. A form that cannot meet a rule above stops Unit 7, and the question goes to PR
-#35 (overview §7).
+C4 renders one named `router_N_block` source for the occurrence. Its internal JOIN is `router_N`.
+Use `$router_N_block` for text, context and every dependency outside that block. Never reference the
+inner `$router_N` there: a missing binding can be passed as literal text without a dependency edge.
+For recording and Gate spec fields only, map the canonical source name `router_N_block` to
+`router_N` (the one-based ASCII grammar `router_[1-9][0-9]*`). `panel.binding` and `terminal` use the
+JOIN binding; report links use `op_router_N`. Neither the block nor its member read is an operation.
+
+For a Router binding, the reader must find the completed C5 call in the same live Case/Attempt
+capture. The current recorded call for that binding must have path `/ensemble/router/v1/join`,
+exactly the parameter `binding=router_N`, a completed C5 `router` record with that same binding and
+no provider accounting. An absent, ambiguous, out-of-scope or different record is a
+`benchmark_contract_error`; do not fall back to an older call, infer status from text, or treat it as
+answered. C4 already allows JOIN to publish only once per occurrence and scope. Non-Router bindings
+keep the existing E4c rules.
+
+**Member slot.** Register `/ensemble/router/v1/member` with the existing Router runtime and its
+declared-route collision check. The route takes exactly `binding=router_N`, context from the lexical
+reference to `$router_N_block`, and empty intent. After validating the completed JOIN, require the
+resolved context to equal the recorded output; this check is not a substitute for the binding or the
+dependency edge. An answered record yields compact JSON `[answer]` with the exact recorded answer,
+including `[""]`; an abstention yields `[]`. A failed JOIN propagates its original failure before the
+dependent read; if a failed completed C5 record reaches the read, re-raise its recorded failure
+code. Invalid invocation, identity, or context is
+`benchmark_contract_error`, never a successful empty array. The reader makes no provider call and
+writes no operation, provenance, usage or accounting record.
+
+Use the following parametric rendered form. `<C4 block source>` is the actual Unit 6 named
+`router_N_block` declaration, including its body and intent. `<guard>` is exactly `required` or
+`optional`, as selected by the existing enclosing policy. `<quorum>` is the enclosing panel's count.
+The text and broadcast forms retain the respective existing panel intents.
+
+```text
+panel_P:0.0:(*member_i:1.0:(<C4 block source>, router_N_member:0.0:/ensemble/router/v1/member?binding=router_N&q=($router_N_block)!'')!'$router_N_member';<guard>;expand.at_most_one=true, <other slots>)!'';quorum=<quorum>
+panel_P:0.0:(*member_i:1.0:(<C4 block source>, router_N_member:0.0:/ensemble/router/v1/member?binding=router_N&q=($router_N_block)!'')!'$router_N_member';<guard>;expand.at_most_one=true, <other slots>)!*'';quorum=<quorum>
+```
+
+The guard wraps the entire Router block and member read; it is not a guard on extraction alone.
+The `1.0` is the ordinary member weight in these forms; any applicable enclosing declared weight
+is preserved, not divided by the expansion. No compiled consumer reads a marked `$member_i`
+directly: an absent slot has no binding. Synthesis consumes the existing answered panel. The
+compiled code-binding path uses the same marked slot and keeps its name and declared weight.
+
+Member refusal follows the existing guard semantics. Required propagates the failure. Optional
+collects a failed source and may omit it from the panel without a visible error there; this is not a
+successful `[]` and is not an abstained C5 record. Quorum and failure keep their existing meaning.
+
+**Pipeline.** The Router block stays in the enclosing lexical scope. The generated Gate is an E4c
+panel Gate with `when={"cmp":"eq","observe":"answered","value":true}`, `then="recipe"`,
+`otherwise="abstain"`, `terminal.otherwise=null`, and zero declared otherwise calls. The closed
+panel shape is `{"binding":"router_N"}`; there is no `panel.kind` or new Gate schema key. Decide
+the Router case using that binding grammar and the verified completed JOIN above. A Router panel
+with any other comparison or branch shape is invalid. Ordinary panels keep the existing schema
+and behavior. `<gate spec>` below is the same canonical Gate intent on DECIDE and JOIN.
+
+```text
+gate_G_after:0.0:/ensemble/branch/v1/after(r1:0.0:$router_N_block)!'after'
+gate_G_decide:0.0:/ensemble/branch/v1/decide?gate=gate_G&q=({after: '$gate_G_after'})!'<gate spec>'
+gate_G_open_then:0.0:/ensemble/branch/v1/open($gate_G_decide)!'then'
+gate_G_then:0.0:$gate_G_open_then*(<then recipe using $router_N_block>)!'<then result reference>';iteration.on_error=fail
+gate_G:0.0:/ensemble/branch/v1/join?binding=gate_G&q=({decision: '$gate_G_decide', then: '$gate_G_then'})!'<gate spec>'
+```
+
+Use the ordinary `gate_G_block` wrapper ending in `!'$gate_G'`. `r1` is the Router edge; retain
+other required E4c AFTER edges if present. Answered opens `then` once and passes the exact Router
+answer, including empty text. An abstention sets `observed=false`, `passed=false`, `wanted=null`
+and `branch=null`: no downstream stage opens, and Gate JOIN copies the Router's reason `R` rather
+than the word branch's `gate_not_met`. A failed Router fails the block dependency before the Gate
+or later stages run. For a Router terminal in an already-taken Gate branch, use the same verified
+C5 lookup for the spec's terminal binding and copy its outcome and reason. A missing Router terminal
+record is a contract error, never the ordinary Model answered fallback. The opposite branch does
+not open. Existing combine-in-Pipeline behavior is unchanged.
+
+**Result and ownership.** Keep `screamingface.gate-decision.v1` and the existing PanelLink. Link the
+Router panel as `{"operation_id":"op_router_N","branch":null}`; the one linked Router operation
+retains its C5. No new evidence copy or report field. The SDK report-reader/view leaf, before
+placement writer release, owns rendering `decided by · router · <label>` for a verified linked
+Router operation, with the same escaped operation label and a missing-evidence indication when the
+link cannot be resolved. The current view assumes combine and shows `combine · ... · no evidence`;
+that is not the accepted Router presentation. This requires retained C15 Router operation/read-back
+support. The later SDK compiler/rebuild leaf owns extending the current Fusion-based panel IR
+(`BranchNode` / `_sf_recipe`) to express an explicit Router decision call; pin its closed form and
+decode/rebuild fixtures before writer code. Do not turn the Router into a combine or a fabricated
+Fusion in that IR. Neither UI code nor a new SDK topology encoding is part of this amendment.
+
+These are parametric placement forms, not the full C4 output. E7, after the approved and landed
+Unit 6 C4 block and positive/failing rendered fixtures, pins fully composed byte goldens and the
+shared fixture as part of its first consumer. Verify the exact C19 runtime/consumer artifacts and
+the applicable Unit 6 C5/C10/C12/C15 prerequisites before claiming E7 or enabling placement. A form
+that cannot meet a C18 rule stops Unit 7; resolve it through overview §7.
 
 ## C19 — url4 at-most-one source (url4 leaf, before Unit 7)
 
@@ -299,8 +383,17 @@ reader loses the label and the bound, never the absence:
 
 A mark without `;expand` would give that reader one source holding `[]`, packed as `name: []` and
 counted by `quorum`: an abstention read as an answer. That is why the mark requires `;expand`. The
-exact label and the bound hold only on the new reader, and an older worker also lacks the C18 member
-read, so Router work still depends on C12: the SDK writes the mark only after `router-placement-v1`.
+exact label and the bound hold only on the new reader.
+
+A pre-D7 worker lacks the member route, even if it has the C19 reader. In the local named-block
+control with an answered Router and a ready ordinary sibling, `;required` ended in
+`endpoint_not_found` only after Router and sibling effects; `;optional` returned the sibling alone,
+silently dropping the Router's answer. Both the current C19 reader without the member route and
+the archived pre-C19 reader showed this. In the optional Cascade tier form, the absence can make
+an answered tier look unanswered and open the next tier. A later member/decision refusal and the
+C19 mark provide no pre-I/O fence. A C12 admission/fleet fence is required for activation; the SDK
+writes the mark only after the `router-placement-v1` check. Withdrawing the capability, fencing
+raw/racing admissions, and draining accepted work under compatible readers are C12/Unit 9 duties.
 
 Readers first:
 
