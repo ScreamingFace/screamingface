@@ -531,25 +531,95 @@ cannot share an occurrence stream when their classifier bodies are equal.
 "Replay validates the Router definition revision once at the run boundary"
 (`engine/router-execution.md:383`).
 
-- **Run definition set.** Before `url4_run`, in every run, the executor resolves each
-  `router-spec.v1` intent of the run's url4 expression into its definition `D`: an inline `D` from
-  the intent, a prepared `D` through the Router-input reader (C14), which reads, verifies and decodes
-  the source once. It recomputes each revision from that `D` (C3) and binds the frozen set
-  `{router_N: (revision, D)}` for the run, as `run_expression_scope` binds the run's own expression
-  (`benchmarks/picture_admission.py:158`, entered at `runner/executor.py:1281`). This is the "read,
-  verify and freeze" step of `engine/routing-inputs.md:35`, done once per run: ADMIT takes a prepared
-  `D` from the set and never reads the source, so a source changed after the run starts cannot reach
-  it. The step refuses the run before `url4_run`, with no Router record, when a prepared source cannot
-  be read, verified or decoded (the reader's C14 code), when one `router` binding occurs twice, or
-  when more than 256 Routers occur (C16); the last two are `router_definition_invalid`. It makes no
-  other check: C2 validation and the metadata preflight stay per occurrence at ADMIT (C4), and a live
-  run still claims no whole-plan sibling-spend guarantee (`engine/router-execution.md:167-170`).
-- **Manifest.** The sorted projection `[{"binding": "router_N", "revision": "sha256:<64 hex>"}]` of
-  the run definition set. Each revision is recomputed from the `D` the run will use, never copied
-  from the declared `revision`, so a prepared source that changed since capture gives a different
-  manifest even when the expression still declares the captured revision. The same function runs at
-  capture and at replay.
-- **Capture.** `seal_frozen_copy` (`world/connector.py:477-500`) sends
+- **Definition-static occurrence.** A supported Router occurrence is statically declared by the
+  submitted run expression. Before frozen-copy open/provenance access and before any URL4 or chat
+  evaluation, without executing URL4 or reading any source other than an approved C14
+  prepared-definition reference, the Engine can determine the literal Router ADMIT route, literal
+  `binding=router_N`, definition carrier, Calls shell, revision scheme, and either the inline
+  definition `D` or its prepared-definition reference. Runtime values may determine the
+  question/context, reachability, selected branch and ordinary operation results. They do not
+  determine the Router binding, definition carrier, `D`, revision scheme or Calls declaration. The C4
+  compiled form conforms; no public SDK-authored Router exists yet.
+
+  A definition-static `router-spec.v1` intent, including that intent inside a nested carrier, contains
+  no raw `$` byte. A literal dollar inside `D` is written as the JSON escape `\u0024`, so URL4
+  performs no interpolation at any carrier level and strict JSON still decodes the intended `$`
+  value. This rule does not apply to unrelated Router-free text or runtime non-Router values, whose
+  existing URL4 substitution behavior is unchanged.
+- **Run declaration set.** The executor inspects the complete static execution closure before copy or
+  execution I/O and resolves each definition-static Router site. The closure includes the root,
+  iteration body/intent/reducer, executable local call contexts and deferred groups, linked Candidate,
+  corrective member/role, chat recipe and C13 answer intent. It follows only text that the named
+  Engine endpoint executes as URL4; inert/prose text is not a carrier. Remote-node expressions are
+  another node's authority and this Engine refuses them independently. Direct runs hold a mount
+  target, not URL4, and have an empty set.
+
+  A site's identity is its position in the static carrier text, not the number of aliases or
+  evaluator calls that reference that carrier. A linked Candidate used by several Candidate calls is
+  scanned once and contributes each declared Router site once. Every site counts whether reachable or
+  not: an empty iteration, unopened gate and mutually exclusive branch do not remove a declaration;
+  iteration rows do not multiply it. A duplicate literal occurrence binding or site 257 fails the run
+  permanent `router_definition_invalid` before any C14 definition read, frozen-copy open/provenance,
+  URL4/chat evaluation, Gateway I/O or Router record publication. The identity is the occurrence
+  binding, not a digest or eventual execution count.
+
+  For an inline site, the set keeps the exact final intent bytes, canonical bytes of the original
+  strict-decoded raw `D`, and the revision recomputed from that raw `D`; it never uses the declared
+  revision or a typed-model re-dump as authority. Candidate/list order remains identity; object-key
+  order does not. A statically declared site whose full C2 envelope is invalid still counts and keeps
+  its exact intent so ADMIT remains the C2 authority if that site is reached. A literal ADMIT site
+  whose binding or intent is runtime-derived is not definition-static and fails
+  `router_definition_invalid` at the run boundary rather than being executed to discover it. A static
+  Router site whose Router intent contains raw `$` therefore fails at that boundary; Router-free text
+  and runtime non-Router values remain unchanged.
+
+  A malformed root yields no declaration sites and follows today's lifecycle, including capture
+  open/seal and the final permanent `malformed_source`; the declaration scan introduces no replacement
+  code or pre-open refusal. A static nested carrier text that does not parse has no executable Router
+  site and retains its existing error if runtime reaches it. It is not silently treated as a
+  declaration and cannot execute a Router.
+
+  The immutable declaration set is bound in one revocable run lease before copy/provenance I/O. It
+  stays active through replay comparison, capture open, expression/chat evaluation and capture seal.
+  Nested `node.evaluate` calls inherit the same lease. `_drive` is the only binder; binding while a
+  live lease is already present in the current context is an internal error. On success, failure or
+  cancellation `_drive` revokes the shared lease before resetting its ContextVar, so a late child
+  cannot use it. Child-local rebinding is not an allowed operation: copied children retain the same
+  shared lease and can only observe its revocation; they cannot replace it or alter seal output.
+- **Membership.** While a run lease is active, ADMIT first requires the occurrence binding and exact
+  final inline intent (or future prepared reconstruction) to match one frozen declaration. This check
+  occurs before `first_run`, the C4 input-failure branch, C2/C3 parsing, metadata preflight,
+  `files()`, the occurrence-model file-admission port, classification/model I/O and C5 publication.
+  A missing, changed or revoked member is a terminal permanent `router_definition_invalid`, not an
+  ADMIT refusal record. An exact member continues through the existing C2/C3 codec; full C2
+  validation remains per occurrence at ADMIT. Outside an executor run lease, component-level readers
+  and tests retain current behavior.
+- **Dynamic carrier limit.** URL4 paths and `binding=` values are grammar-static; runtime data reaches
+  Router only through an ADMIT intent/context or through an Engine evaluator executing runtime-produced
+  text. Router-free work in those carriers runs as today, including MedXpertQA's runtime-produced
+  commit recipe. If runtime execution reaches a Router, its binding and exact final intent must match
+  a frozen static declaration or membership terminates it `router_definition_invalid` before Router
+  metadata, Connection/credential, classifier or model I/O, both file-admission ports and C5
+  publication. The Router block's input/context expressions and unrelated siblings may already have
+  run. Pre-I/O duplicate/count/manifest guarantees cover the static closure; a dynamic carrier cannot
+  add a manifest member.
+
+  C14 extends this same set with prepared `D`. Its authorized reader reads, verifies and decodes the
+  source once before URL4/chat evaluation; a failure refuses before copy open with the reader's C14
+  code and publishes no Router record. The first C9 implementation supports inline `D` only and
+  introduces no prepared reader, storage authority or reference carrier.
+- **Manifest.** The binding-sorted projection
+  `[{"binding": "router_N", "revision": "sha256:<64 hex>"}]` of each declaration with a decodable raw
+  `D`; `router_10` sorts before `router_2`. Each revision is recomputed from the exact raw `D` bytes
+  the run lease gives ADMIT, never copied from the declared revision. A static site without a
+  decodable `D` has no manifest row and can only reach ADMIT's existing C2 refusal. Capture seal and
+  replay comparison use the same immutable manifest object; execution never appends a member.
+- **Capture.** Declaration-set resolution and lease binding happen before `open_frozen_copy`.
+  Duplicate, overflow, non-static literal-site and C14 definition-read failures therefore open no
+  copy. Capture sealing runs while the lease is active and sends its exact manifest. A non-empty
+  decodable Router declaration set is never sealed without that manifest; a seal failure keeps the
+  copy unavailable under the existing capture contract. `seal_frozen_copy`
+  (`world/connector.py:477-500`) sends
   `{"provenance": {"engine_version": v, "routers": <manifest>}}`; `routers` only when the manifest is
   non-empty.
 - **Gateway reader, deployed first.** `Provenance` (`routes/frozen_copies.py:79-91`, `extra="forbid"`)
@@ -566,17 +636,18 @@ cannot share an occurrence stream when their classifier bodies are equal.
   500 and never the stored JSON itself. An invalid stored manifest therefore reads as a copy sealed
   without `routers`, which the Check below refuses. An old Gateway rejects a seal with `routers`, so
   the writer waits for the reader (C12).
-- **Check.** In a replay run with a non-empty manifest, the executor reads that provenance after
-  resolving the run definition set and before `url4_run`, beside the capture branch of
-  `_evaluate_in_copy` (`runner/executor.py:1241-1264`), and compares the lists exactly. Unequal
+- **Check.** In a replay run, the executor resolves and binds the static declaration set before
+  provenance or replay/live operations. With a non-empty manifest it reads sealed provenance and
+  compares the lists exactly while the same lease remains active through evaluation. With an empty
+  manifest it sends no provenance request, as today. Unequal
   lists, or a copy sealed without `routers`, fail the run `frozen_copy_miss` before any replayed or
   live operation; an unknown or open copy fails `frozen_copy_unavailable`. Both are
   existing Engine codes (`error_text.py:64`). A replay run with an empty manifest sends no extra
   request and behaves as today.
 
-Because the manifest covers every Router in the expression and is computed from the definitions the
-run will use, changing any Router's definition, inline or prepared, for every source, policy,
-default and quorum, is refused once at the boundary, and no call needs a revision field. Replay is
-an execution, so a prepared source must still be readable then; an expired one fails the replay
-before `url4_run` (`engine/routing-inputs.md:79`). Gateway and Engine readers deploy before any
-writer; chat and tool copies keep their behavior.
+The manifest covers every decodable definition in the static declaration set. ADMIT membership
+prevents runtime-produced evaluator text from adding or changing a Router occurrence: an exact frozen
+member may run, while any other Router terminates before Router metadata/provider I/O and C5
+publication under the disclosed sibling/input-context limit. Reachability does not change the set.
+Replay still requires an authorized prepared source when C14 is used. Gateway and Engine readers
+deploy before writers; chat and tool copies keep their existing behavior.
