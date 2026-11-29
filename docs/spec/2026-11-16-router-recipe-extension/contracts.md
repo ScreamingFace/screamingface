@@ -707,30 +707,128 @@ a framework-free port; only `runs/` may import the database stack or own new mig
   unselected candidate, gated and never called, becomes none.
 - The used definition snapshot stays with the result (`engine/routing-inputs.md:113-117`). An inline
   Router's `D` is the `router-spec.v1` intent inside the stored candidate `url4` (`report.py:328`,
-  `:484`). A prepared Router's `D` is not in that `url4`, so the Engine `candidate-result.v1`
-  (`benchmarks/contract.py:582`) gains `router_definitions`: the prepared part of the run definition
-  set (C9) as `[{"binding", "revision", "definition": D}]` sorted by binding, attached once per result
-  outside the Benchmark aggregates and excluded when the run has no prepared Router, so every other
-  result stays byte-identical. The SDK `CandidateResult` (`report.py:314`) keeps it beside `url4`.
+  `:484`). A prepared Router's `D` is not in that `url4`, so a Router-bearing result, which is
+  `screamingface.candidate-result.v2` (stored-result contract below), carries `router_definitions`:
+  the prepared part of the run definition set (C9) as `[{"binding", "revision", "definition": D}]`
+  sorted by binding, attached once per result outside the Benchmark aggregates and excluded when the
+  run has no prepared Router. Every Router-free result stays a byte-identical
+  `screamingface.candidate-result.v1`. The SDK `CandidateResult` (`report.py:314`) keeps
+  `router_definitions` beside `url4`.
   The saved-run rebuild and the Recipe rebuild take each Router's `D` from its inline intent or from
   `router_definitions` by binding, and refuse a `D` whose recomputed revision differs from the stored
   one or from its C5 records. Reading a stored result never fetches an input source, reads a frozen
   copy or reruns classification. Rebuilding from a bare `url4` with no stored result needs the
   prepared source, as any execution does.
-- Persistence. Every path that keeps a result keeps `router` and `router_definitions`. Engine and
-  SDK lockstep readers, including saved-run consumers, ship before any writer. C13 decoders and
-  applicable strict external result readers must accept the new form before exposed writers.
+- Stored-result contract. The result body's top-level `schema` is the only authority for its
+  contract version: it alone selects v1 or v2. The `screamingface.saved-run.v1` manifest,
+  `run.json`, HTTP headers, copy, download and report storage carry no contract version and do not
+  change. The index and its receipt are derived from the body and are never an authority: the
+  index stores the body's `schema` as read, and the version 2 receipt (Index receipt) names its
+  contract only so that reuse needs an exact match with the body. Neither selects a contract for
+  a body, and any disagreement means the index is not reused. A v1 body keeps today's index and
+  receipt bytes. File:line citations in this bullet are at `27b8d9b42`, where the stored Router
+  record readers exist.
+  - Partition. `screamingface.candidate-result.v1` is every Router-free result, byte for byte as
+    today, and never carries a Router key: a top-level `router_definitions`, or a `router` key on
+    any Case Operation of the Case or of any Attempt, `null` included, is refused on every lane.
+    Legacy v1 parsing is otherwise not tightened; a repeated top-level `schema` in a v1 inline body
+    is not newly refused, which is separate legacy hardening. `screamingface.candidate-result.v2`
+    has the v1 keys, an optional `router_definitions` and an optional `router` on any Case
+    Operation, and carries at least one Router key: a non-empty `router_definitions` or at least
+    one operation `router`. A v2 body with neither is refused. A reader decides the contract only
+    after it has read the whole body, so the order of top-level keys never changes a verdict.
+  - Raw rules, v2 only, on the exact bytes before any value is trusted. P1: strict UTF-8 with no
+    byte order mark. P2: one JSON object, followed only by whitespace. P3: no repeated member name
+    in any object at any depth, compared after escape decoding, a repeated top-level `schema`
+    included. P4: no unpaired surrogate escape (`validate_unicode`,
+    `_results/unicode_validation.py:13`). P5: no `NaN`, `Infinity` or `-Infinity` token, and every
+    number with a fraction or an exponent converts to a finite binary64; integers keep Python
+    integer semantics. A v1 body is not held to P1-P5.
+  - Value rules, v2 only, after P1-P5. S1: each operation `router` passes `check_router_operation`
+    and `check_router_decision` (`_evaluation/router_records.py:418-446`). S2: `router_definitions`
+    passes `check_router_definitions` (`_evaluation/router_definitions.py:259`). S3: each record
+    names its binding's row revision (`check_record_revisions`, `:272`). S4: the partition above.
+    The Engine `CandidateResult` (`benchmarks/contract.py:624`, validator `:701-722`) enforces the
+    same partition and value rules for both contracts.
+  - Index receipt. For a v1 body the receipt beside `result.sqlite3`
+    (`_results/index_integrity.py:18-41`) stays `{"version": 1, "source_sha256", "index_sha256"}`,
+    byte for byte. A v2 body that passed P1-P5 and S1-S4 publishes `{"version": 2, "contract":
+    "screamingface.candidate-result.v2", "source_sha256", "index_sha256"}`. An index is reused only
+    when its receipt matches exactly and the `schema` stored in the index equals the receipt's
+    contract, so a version 1 receipt is never trusted for an index of a v2 body. Anything else is a
+    cold rebuild that publishes the receipt of the body's own contract. A v2 index is never changed
+    in place: it is published with every table, and a missing table means a rebuild, never the
+    legacy table upgrade in `_open_index` and `_save_stats` (`_results/cases.py:274-308`), which
+    stays for v1 indexes only.
+  - Old SDK. An SDK without the v2 reader fails closed on a v2 body on every lane with its existing
+    unsupported-schema or unsupported-field error. Before failing it can leave a version 1 receipt
+    over the index of a v2 body in a writable directory. The next read by a v2 reader rebuilds that
+    index once, strictly, and restores the version 2 receipt.
+  - Lanes. Inline, a live or replayed body in memory (`_evaluation/results.py:68-132`): a v2 body
+    passes P1-P5 on its bytes, then S1-S4, once per decode. Disk, cold
+    (`_results/cases.py:195-220`): the existing ticket check (`_engine/result_download.py:239-251`)
+    and `validate_unicode` run first; the index build decodes each Case
+    (`_insert_cases`, `:176-192`), applying S1, and records whether Router content is
+    present and its `(binding, revision)` pairs. After the whole body is consumed, a v1 body with
+    Router content is refused and nothing is published; a v2 body passes P1-P5 over the raw file
+    in one streaming pass with bounded memory, then S2-S4, before its index and receipt are
+    published. Disk, warm: an exact receipt reuses the index with no raw pass. Read-only: a
+    directory without a usable index keeps today's fail-closed storage error for either contract;
+    an indexed v2 result is read only through an exact version 2 receipt and is otherwise refused
+    with nothing written and no temporary index; v1 keeps today's verification (`_readonly_index`,
+    `:232-242`). Copy (`ResultStore.copy_run`, `_results/store.py:113`) and download keep the body's
+    bytes, so the contract travels with them and a copied or downloaded v2 body is read strictly
+    where it lands. One Evaluation may mix v1 and v2 Candidates; each body is read by its own
+    contract.
+  - Trust boundary. A ticketed result keeps the Engine digest as its authority
+    (`reports.py:219-231`). A local inline saved run has no digest: nothing protects it from a local
+    actor who can rewrite every unsigned file, and the contract version adds no such protection.
+  - Engine writer. A separate v2 constant joins `CANDIDATE_RESULT_SCHEMA`
+    (`benchmarks/contract.py:43`), which keeps its value because Benchmark revisions and imported
+    fingerprints hash it (`benchmarks/medxpert/definition.py:119`,
+    `apps/screamingface-engine/src/screamingface_engine_inspect/single_shot.py:627`). The held
+    (`finish_result`) and parked (`finish_body`) builders (`benchmarks/result_builder.py:205-255`)
+    derive the contract from content the same way: `_mark` keeps each Case's Router
+    `(binding, revision)` pairs, and whether the Case holds a non-finite number, before
+    `scoring_projection` drops them, so both builders run `check_record_revisions` on the same
+    pairs and choose the same contract. A v2 body is encoded as strict UTF-8 with
+    `allow_nan=False`, and a Router-bearing result with a non-finite value is refused with a named
+    error. A v1 body keeps the bytes of `compact_json` (`benchmarks/result_body.py:22-25`), `NaN`
+    included.
+  - External readers. Studio stays v1-only and fails closed on v2: `checkCandidateResult`
+    (`apps/screamingface-studio/frontend/src/lib/engine/run-result.ts:9`, `:473-481`) refuses any
+    other `schema`, and Studio neither authors nor opens foreign Router runs. If that boundary
+    changes, a strict Studio v2 reader lands before Studio can open a Router run.
+    `screamingface.report.v1` stays additive (below), with no report version bump.
+  - Rollout. First, the SDK reader: v2 on both lanes, the v1 Router-key refusal, the value rules,
+    the version 2 receipt and the old-SDK repair, with nothing writing v2. Second, after the exact
+    SDK reader candidate is approved, the dormant Engine writer above, advertising nothing (C12).
+    Third, before activation, audit retained environments for v1 results that carry a Router key;
+    any cohort found needs an explicit disposition and is never migrated silently. Confirm that raw
+    URL4 Router execution cannot store an unreadable v1 Router body: once the Engine writer lands,
+    every Router-bearing path, raw URL4 included, writes v2 whether or not `router-v1` is
+    advertised. Fourth, `router-v1` is advertised only after the SDK and Engine readers and the
+    decided fleet are qualified (C12). Landing a reader activates no writer and no capability.
+    Rollback withdraws the capability, and readers stay deployed through any Engine rollback, so
+    retained v2 results stay readable. An older SDK fails closed on them. The
+    [test plan](test-plan.md#c15-stored-result-falsifiers) assigns falsifiers F1-F18 to the reader,
+    writer and activation steps.
+- Persistence. Every path that keeps a Router-bearing result keeps `router` and `router_definitions`
+  in its v2 body. Engine and SDK lockstep readers, including saved-run consumers, ship before any
+  writer (rollout above). C13 decoders and applicable strict external result readers must accept
+  the new form, or refuse it by explicit scope as Studio does, before exposed writers.
   Keep readers through rollback. Neither stored reports nor legacy results are migrated.
   - Saved run: `sf.reports` keeps the Engine result body as `result.json` beside the
     `screamingface.saved-run.v1` manifest (`ResultStore.record`, `_results/store.py:98-105`, and
     `ResultStore._decode_manifest`, `:209-215`) and rebuilds the
     `CandidateResult` from it (`reports.py:302-315`), so the snapshot needs no manifest field. The
     strict `_candidate_payload` (`_evaluation/results.py:254-292`) admits `router_definitions` as an
-    optional key, as it admits `scores`, and `_candidate_result` (`:157-225`) passes it on. A result
-    body without it decodes as before.
+    optional key of a v2 body only, as it admits `scores`, and `_candidate_result` (`:157-225`)
+    passes it on. A v1 result body decodes as before.
   - Case operations: `router` follows E4c's `decision`. It is an optional key of the wire Case
-    Operation (`_evaluation/results.py:501-511`), a field of `CaseOperation`
-    (`case_result.py:335-336`) and exported only when set (`:377-380`). No record version changes.
+    Operation (`_evaluation/results.py:501-511`) in a v2 body only, a field of `CaseOperation`
+    (`case_result.py:335-336`) and exported only when set (`:377-380`). The C5 record and the Case
+    Operation keep their versions; only the result body's contract changes.
   - `screamingface.report.v1`: `CandidateResult._export_fields` (`report.py:577-635`) writes
     `router_definitions` exactly when it is not empty. Every report without a prepared Router stays
     byte-identical, the pinned exports included
@@ -738,7 +836,8 @@ a framework-free port; only `runs/` may import the database stack or own new mig
     `packages/screamingface/tests/test_e4c_report.py:225`, `:333`,
     `packages/screamingface/tests/test_report_v1_vote_identity.py:77`). The format stays
     `screamingface.report.v1`, additive as for `scores`
-    (`docs/spec/2026-10-05-OME-1268-multi-score-benchmarks.md:194-199`). Unlike the candidate keys
+    (`docs/spec/2026-10-05-OME-1268-multi-score-benchmarks.md:194-199`); a v2 result exports into
+    the same `report.v1`, and the stored contract version is not exported. Unlike the candidate keys
     emitted always (`report.py:599-600`), absence has one meaning here: no prepared Router. The SDK
     has no `report.v1` decoder (`report.py` only writes it; `_inspect_log/payload.py:106-111` is a
     one-way export), so its readers are the saved-run path above and external consumers, for whom an
