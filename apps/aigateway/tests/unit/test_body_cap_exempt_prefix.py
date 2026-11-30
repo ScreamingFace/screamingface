@@ -7,9 +7,13 @@ INVARIANT: only a whole-segment prefix is exempt, and every other path keeps the
 
 from __future__ import annotations
 
+import asyncio
+from typing import Any
+
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
+from starlette.types import Message
 
 from aigateway.middleware import BodyCapMiddleware
 
@@ -70,3 +74,84 @@ def test_a_prefix_that_is_not_a_whole_segment_is_refused() -> None:
 
     with pytest.raises(ValueError, match="end with"):
         BodyCapMiddleware(app, max_bytes=100, exempt_prefixes=("/v1/blobs",))
+
+
+# --- refusals on the exempt path close the connection (review of #2067) -------------------------
+
+
+def _refusing_app() -> FastAPI:
+    app = FastAPI()
+
+    @app.put("/v1/blobs/sha256/{digest}")
+    async def refuse(digest: str) -> dict[str, int]:
+        # Refuses before reading the body, as the upload route's early checks do.
+        raise HTTPException(status_code=415, detail={"code": "blob_unsupported_media_type"})
+
+    @app.put("/v1/chat/refuse")
+    async def other(request: Request) -> dict[str, int]:
+        raise HTTPException(status_code=400, detail={"code": "bad_request"})
+
+    app.add_middleware(BodyCapMiddleware, max_bytes=100, exempt_prefixes=("/v1/blobs/",))
+    return app
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [
+        # the route's own early refusal
+        ("PUT", "/v1/blobs/sha256/" + "0" * 64, 415),
+        # a path under the prefix no route serves, and a method the route does not take
+        ("POST", "/v1/blobs/x", 404),
+        ("POST", "/v1/blobs/sha256/" + "0" * 64, 405),
+    ],
+)
+def test_every_refusal_under_an_exempt_prefix_closes_the_connection(
+    method: str, path: str, status: int
+) -> None:
+    # WHY: an exempt path has no body cap in front of it, so a refusal sent before the body
+    # ends would otherwise leave uvicorn reading the caller's remainder on a kept-alive socket.
+    resp = TestClient(_refusing_app()).request(method, path, content=b"x" * 50)
+
+    assert resp.status_code == status, resp.text
+    assert resp.headers["connection"] == "close"
+
+
+def test_a_success_under_an_exempt_prefix_keeps_the_connection() -> None:
+    resp = TestClient(_app()).put("/v1/blobs/sha256/" + "0" * 64, content=b"x" * 50)
+
+    assert resp.status_code == 200
+    assert "connection" not in resp.headers
+
+
+def test_a_refusal_outside_the_exempt_prefix_is_left_as_the_app_sent_it() -> None:
+    resp = TestClient(_refusing_app()).put("/v1/chat/refuse", content=b"x" * 50)
+
+    assert resp.status_code == 400
+    assert "connection" not in resp.headers
+
+
+def test_a_refusal_that_already_closes_carries_one_connection_header() -> None:
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [(b"Connection", b"close"), (b"content-length", b"0")],
+            }
+        )
+        await send({"type": "http.response.body", "body": b""})
+
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope: dict[str, Any] = {"type": "http", "method": "PUT", "path": "/v1/blobs/x", "headers": []}
+    capped = BodyCapMiddleware(app, max_bytes=10, exempt_prefixes=("/v1/blobs/",))
+    asyncio.run(capped(scope, receive, send))
+
+    headers = sent[0]["headers"]
+    assert [value for name, value in headers if name.lower() == b"connection"] == [b"close"]

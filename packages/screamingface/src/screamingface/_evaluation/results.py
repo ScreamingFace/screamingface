@@ -6,7 +6,7 @@ import json
 import sqlite3
 import warnings
 from collections.abc import Mapping, Sequence
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from screamingface._catalogue_vocabulary import INVERTED_GRADE_KEY, SCORES_KEY
 from screamingface._core.ports import _RunOutcome
@@ -15,8 +15,14 @@ from screamingface._evaluation.combine_evidence import decode_combine_evidence
 from screamingface._evaluation.gate_decision import decode_gate_decision
 from screamingface._evaluation.model import Candidate, _compiled_evaluation, _Evaluation
 from screamingface._evaluation.operation_accounting import decode_operation_accounting
+from screamingface._evaluation.router_definitions import (
+    check_record_revisions,
+    check_router_definitions,
+)
+from screamingface._evaluation.router_records import check_router_operation
 from screamingface._report_primitives import CaseId
 from screamingface._report_primitives import _case_id as _validate_case_id
+from screamingface._results.result_contract import V1, V2, decode_inline
 from screamingface.accounting import member_usage
 from screamingface.budget import CallCharge
 from screamingface.case_result import (
@@ -90,7 +96,7 @@ def _decoded_result_body(outcome: _RunOutcome) -> object:
             "SF Engine Candidate result artifact was not materialized by the transport"
         )
     try:
-        return json.loads(body)
+        return decode_inline(body)
     except json.JSONDecodeError as exc:
         if body.endswith(_LEGACY_TRUNCATION_MARKER):
             # WHY "ends with the marker" phrasing: a body could conceivably end with
@@ -128,7 +134,7 @@ def report_from_url4_outcome(candidate: Candidate, outcome: _RunOutcome) -> Repo
 
     payload = _decoded_result_body(outcome)
     value = _mapping(payload, "Candidate result")
-    if value.get("schema") != "screamingface.candidate-result.v1":
+    if value.get("schema") not in {V1, V2}:
         raise ExecutionError("SF Engine Candidate result schema is unsupported")
     benchmark_id = _text(value.get("benchmark_id"), "Candidate benchmark_id")
     benchmark_revision = _text(
@@ -166,6 +172,11 @@ def _candidate_result(
             evaluation,
             candidate,
         )
+        definitions = _router_definitions(value)
+        router_records = _router_records(cases)
+        check_record_revisions(definitions, router_records, "router_definitions")
+        if value.get("schema") == V2 and not definitions and not router_records:
+            raise ExecutionError("Candidate result v2 must contain Router data")
         return CandidateResult(
             benchmark=evaluation.benchmark,
             attempt_id=outcome.run_id,
@@ -207,6 +218,7 @@ def _candidate_result(
                 for member in candidate.members
             ),
             failures=failures,
+            router_definitions=definitions,
             usage=outcome.root_usage or Usage(),
             run_cost_status=_run_cost_status(outcome),
             # OME-1326: the REPORTED sum only, the same one the status above reads. Never the
@@ -257,6 +269,10 @@ def _candidate_payload(
 ) -> Mapping[str, object]:
     payload = _decoded_result_body(outcome)
     value = _mapping(payload, "Candidate result")
+    contract = value.get("schema")
+    optional = {INVERTED_GRADE_KEY, SCORES_KEY}
+    if contract == V2:
+        optional.add("router_definitions")
     _keys(
         value,
         required={
@@ -273,9 +289,9 @@ def _candidate_payload(
         label="Candidate result",
         # WHY optional: the Engine omits both unless set, so every Engine before the
         # mark (OME-1400) or the Named Scores (OME-1268) decodes exactly as before.
-        optional={INVERTED_GRADE_KEY, SCORES_KEY},
+        optional=optional,
     )
-    if value.get("schema") != "screamingface.candidate-result.v1":
+    if contract not in {V1, V2}:
         raise ExecutionError("SF Engine Candidate result schema is unsupported")
     if value.get("benchmark_id") != evaluation.benchmark.id:
         raise ExecutionError("SF Engine Candidate result has the wrong Benchmark id")
@@ -299,6 +315,27 @@ def _inverted_grade(value: Mapping[str, object]) -> bool:
     if not isinstance(marked, bool):
         raise ExecutionError("Candidate inverted_grade must be a boolean")
     return marked
+
+
+def _router_definitions(value: Mapping[str, object]) -> list[Mapping[str, Any]]:
+    if "router_definitions" not in value:
+        return []
+    return check_router_definitions(value["router_definitions"], "router_definitions")
+
+
+def _router_records(cases: Sequence[CaseResult]) -> Sequence[Mapping[str, object]]:
+    from screamingface._results.cases import DiskCases
+
+    if isinstance(cases, DiskCases):
+        return cases.router_records()
+    records: list[Mapping[str, object]] = []
+    for case in cases:
+        groups = [case.operations, *(attempt.operations for attempt in case.attempts or ())]
+        for operations in groups:
+            records.extend(
+                operation.router for operation in operations or () if operation.router is not None
+            )
+    return records
 
 
 def _candidate_components(
@@ -503,9 +540,10 @@ def _case_operation(value: object) -> CaseOperation:
     _keys(
         raw,
         required={"operation_id", "output", "finish_reason", "accounting"},
-        optional={"combine", "decision", "charges"},
+        optional={"combine", "decision", "charges", "router"},
         label="Case Operation",
     )
+    check_router_operation(raw, "Case Operation")
     finish_reason_value = raw.get("finish_reason")
     combine = decode_combine_evidence(raw.get("combine"), "Case Operation combine")
     decision = decode_gate_decision(raw.get("decision"), "Case Operation decision")
@@ -523,6 +561,7 @@ def _case_operation(value: object) -> CaseOperation:
             ),
             combine=combine,
             decision=decision,
+            router=cast(Mapping[str, object] | None, raw.get("router")),
             charges=_call_charges(raw.get("charges")),
         )
     except (TypeError, ValueError) as exc:

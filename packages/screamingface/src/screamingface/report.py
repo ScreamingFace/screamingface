@@ -21,7 +21,7 @@ from screamingface._case_views import case_trace
 from screamingface._client_provenance import client_version as _client_version
 from screamingface._evaluation.case_selection import selection_fingerprint, selection_of
 from screamingface._evaluation.model import _canonical_url4
-from screamingface._immutable_json import freeze_mapping, thaw_mapping
+from screamingface._immutable_json import freeze_json, freeze_mapping, thaw_mapping
 from screamingface._named_values import _NamedValues
 from screamingface._operation_projection import _operation_dict, _require_operation_references
 from screamingface._report_primitives import (
@@ -310,6 +310,22 @@ def _attempt_id(attempt_id: str | None, run_id: str | None) -> str:
     return _nonblank(attempt_id, "Candidate attempt_id")
 
 
+def _router_definition_values(
+    values: Sequence[Mapping[str, object]],
+) -> tuple[Mapping[str, object], ...]:
+    if not values:
+        return ()
+    from screamingface._evaluation.router_definitions import check_router_definitions
+
+    checked = check_router_definitions(
+        [thaw_mapping(row) for row in values], "Candidate router_definitions"
+    )
+    return tuple(
+        cast(Mapping[str, object], freeze_json(row, "Candidate router_definitions"))
+        for row in checked
+    )
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class CandidateResult:
     """One independently executed Candidate outcome; a higher score is always better."""
@@ -333,6 +349,7 @@ class CandidateResult:
     cases: _CaseResults
     members: tuple[MemberResult, ...]
     failures: tuple[Failure, ...]
+    router_definitions: tuple[Mapping[str, object], ...]
     usage: Usage
     # INVARIANT: a fact ABOUT `usage.cost_usd`, not a second opinion on it. `complete` asserts
     # the amount is exact; the other two assert it is absent. The Scoreboard refuses the
@@ -394,6 +411,7 @@ class CandidateResult:
         members: Sequence[MemberResult],
         failures: Sequence[Failure],
         usage: Usage,
+        router_definitions: Sequence[Mapping[str, object]] = (),
         run_cost_status: RunCostStatus | None = None,
         cache_saved_cost_usd: Decimal | str | None = None,
         trace_id: str | None = None,
@@ -489,6 +507,7 @@ class CandidateResult:
             "cases": selected_cases,
             "members": selected_members,
             "failures": selected_failures,
+            "router_definitions": _router_definition_values(router_definitions),
             "usage": _usage(usage, "Candidate"),
             "run_cost_status": selected_status,
             "cache_saved_cost_usd": selected_saving,
@@ -575,7 +594,7 @@ class CandidateResult:
             yield selected
 
     def _export_fields(self, *, cases: object) -> dict[str, object]:
-        return {
+        value: dict[str, object] = {
             # INVARIANT: the two case_count values in a serialized Report mean different
             # things, and both are load-bearing. This candidate block carries the COMPLETE
             # Benchmark size; the Report root (see Report.to_dict) carries the SELECTED
@@ -633,6 +652,9 @@ class CandidateResult:
             "capture_status": self.capture_status,
             "capture_partial_reasons": list(self.capture_partial_reasons),
         }
+        if self.router_definitions:
+            value["router_definitions"] = [thaw_mapping(row) for row in self.router_definitions]
+        return value
 
 
 class _CandidateResults(_NamedValues[CandidateResult]):

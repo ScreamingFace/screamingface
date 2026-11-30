@@ -1,0 +1,18 @@
+{
+  "body": "{\"model\":\"anthropic/claude-haiku-4-5\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"What is the height of the tallest bar?\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgphIGJhciBjaGFydCwgdGFsbGVzdCBiYXIgNDI=\"}}]}]}",
+  "context": "{\"schema\":\"screamingface.candidate-input.v2\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"What is the height of the tallest bar?\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgphIGJhciBjaGFydCwgdGFsbGVzdCBiYXIgNDI=\"}}]}]}",
+  "headers": {
+    "accept": "*/*",
+    "accept-encoding": "gzip, deflate",
+    "connection": "keep-alive",
+    "content-length": "257",
+    "content-type": "application/json",
+    "host": "aigateway.test",
+    "user-agent": "python-httpx/0.28.1",
+    "x-aigw-execution-timeout-s": "60.0",
+    "x-aigw-queue-timeout-s": "60.0"
+  },
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "source": "upstream/main at c1bc9e3afa5319430cfdb5f658c4e44b40538811, recorded by running that commit's connector"
+}

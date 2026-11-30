@@ -169,13 +169,13 @@ async def test_forget_drops_only_the_upload_the_call_relied_on() -> None:
     run = RunCaseFiles()
     uploader = _OneUpload()
     stale: dict[str, asyncio.Future[str | None]] = {}
-    await run.stored_type(PNG_SHA256, PNG_BYTES, uploader, stale)
+    await run.stored_type(PNG_SHA256, lambda: PNG_BYTES, uploader, stale)
     run.forget(stale)
     fresh: dict[str, asyncio.Future[str | None]] = {}
-    await run.stored_type(PNG_SHA256, PNG_BYTES, uploader, fresh)
+    await run.stored_type(PNG_SHA256, lambda: PNG_BYTES, uploader, fresh)
     # A sibling that relied on the stale upload forgets late: the fresh one stays.
     run.forget(stale)
-    await run.stored_type(PNG_SHA256, PNG_BYTES, uploader)
+    await run.stored_type(PNG_SHA256, lambda: PNG_BYTES, uploader)
 
     assert uploader.count == 2
     assert fresh[PNG_SHA256] is not stale[PNG_SHA256]

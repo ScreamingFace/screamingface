@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import copy
 import hashlib
 import re
+import tracemalloc
 from typing import Any
 
 import pytest
 
 from screamingface_engine.world.case_file_refs import (
+    NOT_STORED,
     current_run_files,
     reference_parts,
     run_case_files,
@@ -225,3 +228,152 @@ async def test_two_runs_get_different_tokens_and_no_repr_shows_one() -> None:
     # The gateway admits 32 to 256 URL-safe characters (routes/blobs.py `_RUN_TOKEN`).
     assert re.fullmatch(r"[A-Za-z0-9_-]{32,256}", first.token)
     assert first.token not in repr(first)
+
+
+class _StalledUploader:
+    """An upload that never finishes on its own; notes whether it was cancelled."""
+
+    def __init__(self) -> None:
+        self.started: asyncio.Event = asyncio.Event()
+        self.cancelled: bool = False
+
+    async def upload(self, digest: str, data: bytes) -> str | None:
+        """Start, then wait until cancelled (a gateway that stalls mid-upload)."""
+        self.started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        return "image/png"
+
+
+async def test_ending_the_run_cancels_an_upload_still_in_flight() -> None:
+    # INVARIANT: an upload is shielded from one cancelled caller, so its siblings still get it;
+    # but once the run itself ends (here: its only call cancelled, then the holder exits), no
+    # upload of that run keeps running and holding the file's bytes.
+    uploader = _StalledUploader()
+    with run_case_files() as run:
+        call: asyncio.Task[list[dict[str, Any]]] = asyncio.create_task(
+            reference_parts(_picture_messages(), uploader, run)
+        )
+        await uploader.started.wait()
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        # The shield kept the upload alive past its caller's cancellation.
+        assert uploader.cancelled is False
+    await asyncio.sleep(0)
+
+    assert uploader.cancelled is True
+
+
+async def test_a_file_the_gateway_stores_as_no_type_stays_inline_and_uploads_once() -> None:
+    # WHY (F4's rule, for a 415): bytes the gateway reads as none of its types cannot travel by
+    # reference, but they can still ride inline as today; the answer is remembered for the run,
+    # so the file is not sent up again on every call.
+    uploader = _StandInUploader(NOT_STORED)
+    with run_case_files() as run:
+        first: list[dict[str, Any]] = await reference_parts(_picture_messages(), uploader, run)
+        second: list[dict[str, Any]] = await reference_parts(_picture_messages(), uploader, run)
+
+    assert first == _picture_messages()
+    assert second == _picture_messages()
+    assert len(uploader.uploads) == 1
+    assert run.inline is False
+
+
+class _HeldUploader:
+    """An upload that waits ``delay_s`` before answering, so every concurrent caller is waiting."""
+
+    def __init__(self, delay_s: float) -> None:
+        self.delay_s: float = delay_s
+        self.sizes: list[int] = []
+
+    async def upload(self, digest: str, data: bytes) -> str | None:
+        """Note the upload's size, hold it open a moment, then answer as the gateway would."""
+        self.sizes.append(len(data))
+        await asyncio.sleep(self.delay_s)
+        return "image/png"
+
+
+async def test_calls_waiting_on_an_upload_hold_no_decoded_copy_of_the_file() -> None:
+    # STORY: as the on-call engineer of a Fusion on a 13.76 MB PDF, I need the Engine's memory
+    # not to grow by a decoded copy per member: 8 members awaiting member 1's upload each held
+    # their own 3 MB copy (24 MB here) though only the upload needs the bytes.
+    file_bytes: bytes = b"\x89PNG\r\n\x1a\n" + bytes(3_000_000)
+    uri: str = "data:image/png;base64," + base64.b64encode(file_bytes).decode("ascii")
+    calls: list[list[dict[str, Any]]] = [
+        [{"role": "user", "content": [_QUESTION, {"type": "image_url", "image_url": {"url": uri}}]}]
+        for _ in range(8)
+    ]
+    uploader = _HeldUploader(delay_s=0.2)
+    with run_case_files() as run:
+        tracemalloc.start()
+        try:
+            sent: list[list[dict[str, Any]]] = await asyncio.gather(
+                *(reference_parts(messages, uploader, run) for messages in calls)
+            )
+            peak: int = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    assert uploader.sizes == [len(file_bytes)]
+    assert {call[0]["content"][1]["x_size"] for call in sent} == {len(file_bytes)}
+    # The one upload holds the base64 slice and the bytes it decodes (2.33 copies of the file);
+    # 8 waiting copies would be 8 more. The bound sits between, with room for chunk buffers.
+    assert peak < 4 * len(file_bytes)
+
+
+async def test_padding_before_the_end_is_refused_as_one_whole_decode_refuses_it() -> None:
+    # INVARIANT: hashing a chunk at a time must not admit base64 that one whole decode refuses;
+    # `=` that ends the first 64 Ki characters would otherwise decode as two files glued.
+    head: str = base64.b64encode(bytes(49_150)).decode("ascii")  # 65,536 characters, ends "=="
+    assert len(head) == 65_536 and head.endswith("==")
+    uri: str = "data:image/png;base64," + head + base64.b64encode(_PNG_BYTES).decode("ascii")
+    messages: list[dict[str, Any]] = [
+        {"role": "user", "content": [{"type": "image_url", "image_url": {"url": uri}}]}
+    ]
+    uploader = _StandInUploader()
+    with run_case_files() as run, pytest.raises(binascii.Error):
+        await reference_parts(messages, uploader, run)
+
+    with pytest.raises(binascii.Error):
+        base64.b64decode(uri.split(",", 1)[1], validate=True)
+    assert uploader.uploads == []
+
+
+async def test_mid_padding_is_refused_even_when_its_digest_is_already_uploaded() -> None:
+    # INVARIANT: a part one whole decode refuses never travels by reference. Here the run has
+    # already uploaded the very bytes the glued halves decode to (from a well-formed part), so
+    # without the chunk check the malformed part would be swapped for that file and reach the
+    # provider changed.
+    head: str = base64.b64encode(bytes(49_150)).decode("ascii")  # 65,536 characters, ends "=="
+    glued: bytes = bytes(49_150) + _PNG_BYTES
+    well_formed: str = "data:image/png;base64," + base64.b64encode(glued).decode("ascii")
+    malformed: str = "data:image/png;base64," + head + base64.b64encode(_PNG_BYTES).decode()
+    uploader = _StandInUploader()
+    with run_case_files() as run:
+        await reference_parts(
+            [
+                {
+                    "role": "user",
+                    "content": [{"type": "image_url", "image_url": {"url": well_formed}}],
+                }
+            ],
+            uploader,
+            run,
+        )
+        with pytest.raises(binascii.Error):
+            await reference_parts(
+                [
+                    {
+                        "role": "user",
+                        "content": [{"type": "image_url", "image_url": {"url": malformed}}],
+                    }
+                ],
+                uploader,
+                run,
+            )
+
+    assert uploader.uploads == [(hashlib.sha256(glued).hexdigest(), glued)]

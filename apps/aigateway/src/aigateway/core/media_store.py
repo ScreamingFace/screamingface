@@ -26,6 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
+from .blob_limits import ENTRY_OVERHEAD_BYTES, SCOPE_OVERHEAD_BYTES
 from .errors import AigwError
 
 
@@ -52,7 +53,9 @@ class BlobScope:
         return cls(caller=str(caller), token_hash=token_hash)
 
     def __repr__(self) -> str:
-        return f"BlobScope(caller={self.caller}, token_hash={self.token_hash[:8]}…)"
+        # INVARIANT: no part of the token's hash; a scope reaches log lines and tracebacks as its
+        # repr, and the route promises no log line carries the hash (review of #2067).
+        return f"BlobScope(caller={self.caller}, token_hash=<hidden>)"
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,18 +85,6 @@ class MediaLookup(Protocol):
         ...
 
 
-#: The bytes charged for each stored file on top of its base64 text: its entry, its 64-character
-#: digest, its key and its place in the least-recently-used order. WHY: a review of #2067
-#: (27 Nov 2026) measured about 417 bytes of Python objects per stored file (tracemalloc,
-#: 200,000 seven-byte files); charging only the base64 let 4-byte uploads hold about 35 times
-#: the budget in real memory. 1024 leaves room over that measurement.
-ENTRY_OVERHEAD_BYTES: int = 1024
-#: The bytes charged for each live scope (one run's record: its key, its expiry and its set of
-#: digests), released when the scope's last file goes. WHY: a caller can send a fresh token on
-#: every upload, so an uncharged scope record is memory the budget never sees.
-SCOPE_OVERHEAD_BYTES: int = 1024
-
-
 def entry_cost(media: StoredMedia) -> int:
     """The bytes one stored file is charged: its base64 text plus its bookkeeping."""
     return len(media.base64_text) + ENTRY_OVERHEAD_BYTES
@@ -106,7 +97,8 @@ class MediaStore:
     charged bytes never pass the budget.
 
     What a byte of budget pays for: each file is charged its base64 length plus
-    ``ENTRY_OVERHEAD_BYTES``, and each live scope ``SCOPE_OVERHEAD_BYTES``. INVARIANT: the
+    ``ENTRY_OVERHEAD_BYTES``, and each live scope ``SCOPE_OVERHEAD_BYTES`` (both in
+    `core/blob_limits.py`, with the measurement behind them). INVARIANT: the
     charge covers every object the store keeps, so a flood of tiny files or fresh tokens fills
     the budget and drops older files instead of growing memory past it.
 
@@ -273,8 +265,6 @@ class MediaStore:
 
 
 __all__ = [
-    "ENTRY_OVERHEAD_BYTES",
-    "SCOPE_OVERHEAD_BYTES",
     "BlobScope",
     "MediaLookup",
     "MediaOverBudget",
