@@ -39,6 +39,7 @@ from typing import Any
 import httpx
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 
+from ..response_release import release_request_body
 from ..upstream_attempts import attempt_event_hooks, record_send
 from .signals import AccountingSignalTarget, active_collector
 
@@ -383,6 +384,18 @@ class AccountingAsyncHTTPHandler(AsyncHTTPHandler):
             ssl_verify=self._pinned_ssl_verify if ssl_verify is None else ssl_verify,
             shared_session=shared_session,
         )
+
+    async def post(self, *args: Any, **kwargs: Any) -> httpx.Response:
+        """LiteLLM's own send, then free the call's request body once its response is closed.
+
+        # WHY (OME-2004): this app-lifetime handler carries every LiteLLM model call, and each
+        # call's httpx response loop would otherwise keep its whole encoded request body alive
+        # until a full cyclic GC. A ``stream=True`` response is still open here, so it is left
+        # alone; its reader owns it (see ``core.response_release``).
+        """
+        response: httpx.Response = await super().post(*args, **kwargs)
+        release_request_body(response)
+        return response
 
 
 def build_accounting_handler() -> AccountingAsyncHTTPHandler:

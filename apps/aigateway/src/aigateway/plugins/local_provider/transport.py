@@ -7,6 +7,7 @@ import httpx
 from fastapi import HTTPException
 
 from aigateway.core.json_bounds import assert_bounded_json
+from aigateway.core.response_release import release_request_body
 from aigateway.core.upstream_attempts import observe
 
 _MAX_RESPONSE_BYTES = 1_000_000
@@ -144,12 +145,18 @@ async def post_chat_completion(
         )
         async with client:
             async with client.stream("POST", "/chat/completions", json=payload) as response:
-                if response.status_code < 200 or response.status_code >= 300:
-                    raise _upstream_error(response)
-                content_type = response.headers.get("content-type", "")
-                if content_type.split(";", 1)[0].strip().lower() != "application/json":
-                    raise _error("provider_error", "The local model response is invalid.")
-                return _decode_completion(await _read_bounded(response))
+                try:
+                    if response.status_code < 200 or response.status_code >= 300:
+                        raise _upstream_error(response)
+                    content_type = response.headers.get("content-type", "")
+                    if content_type.split(";", 1)[0].strip().lower() != "application/json":
+                        raise _error("provider_error", "The local model response is invalid.")
+                    return _decode_completion(await _read_bounded(response))
+                finally:
+                    # WHY (OME-2004): close first, then free the request body on every path; a
+                    # refused 45 MB request holds as much memory as an answered one.
+                    await response.aclose()
+                    release_request_body(response)
     except HTTPException:
         raise
     except (TimeoutError, httpx.HTTPError):
