@@ -1457,3 +1457,23 @@ def test_no_cancel_is_offered_while_the_login_blocks() -> None:
     # Only the Authorize link is offered while the wait is in progress.
     assert during == [[]]
     root.close()
+
+
+def test_panel_names_the_https_address_when_a_plain_http_engine_redirects() -> None:
+    # STORY: as a user who typed http:// for a hosted SF Engine, the panel tells me which
+    # address to set instead of only "failed with HTTP 301" (OME-2090).
+    def redirect(request: httpx.Request) -> httpx.Response:
+        location = f"https://127.0.0.1:9108{request.url.path}"
+        return httpx.Response(301, headers={"location": location})
+
+    client = _client(redirect)
+    panel = client.connect()
+    root = panel.widget()
+
+    assert panel.connections == ()
+    text = _text(root)
+    assert "SF Engine provider connection failed with HTTP 301" in text
+    assert "The SF Engine redirected to https://127.0.0.1:9108." in text
+    assert "Set `engine_url` to that address." in text
+    root.close()
+    client.close()
