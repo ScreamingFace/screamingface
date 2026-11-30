@@ -194,3 +194,66 @@ def test_prior_unknown_key_shape_rules_are_unchanged() -> None:
 
     (body,) = seen
     assert body["authors_metadata"] == authors
+
+
+# WHY exactly 2048 (@HupBaHa, PR #2073 review): `_REFUSED_WEBSITES` already pins the
+# over-length ValueError; this pins the boundary itself succeeds, not just "too long fails".
+def test_submit_sends_a_website_at_exactly_the_length_cap() -> None:
+    seen: list[dict[str, Any]] = []
+    website = "https://x.example/" + "a" * (2048 - len("https://x.example/"))
+    assert len(website) == 2048
+    authors = {"ana@uni.edu": {"website": website}}
+
+    with _sync_client(_recording(seen)) as client:
+        client.leaderboards.submit(_candidate_result(), authors_metadata=authors)
+
+    (body,) = seen
+    assert body["authors_metadata"] == authors
+
+
+def test_submit_rejects_a_website_one_over_the_length_cap() -> None:
+    client = _sync_client(lambda _: pytest.fail("a bad website reached the Scoreboard"))
+    website = "https://x.example/" + "a" * (2049 - len("https://x.example/"))
+    assert len(website) == 2049
+
+    with client, pytest.raises(ValueError, match="website"):
+        client.leaderboards.submit(
+            _candidate_result(), authors_metadata={"ana@uni.edu": {"website": website}}
+        )
+
+
+# WHY a bare `@` specifically (@HupBaHa, PR #2073 review): `urlsplit` reports `username == ""`
+# (not None) for an empty userinfo before the `@`, so this exercises the `is not None` check in
+# `validate_http_url` on a value distinct from the already-covered `user@host` and `user:pw@host`
+# cases in `_REFUSED_WEBSITES`.
+def test_submit_rejects_a_bare_at_sign_with_no_userinfo() -> None:
+    client = _sync_client(lambda _: pytest.fail("a bad website reached the Scoreboard"))
+
+    with client, pytest.raises(ValueError, match="website"):
+        client.leaderboards.submit(
+            _candidate_result(),
+            authors_metadata={"ana@uni.edu": {"website": "https://@ana.example/"}},
+        )
+
+
+def test_submit_rejects_a_non_string_display_name_before_http() -> None:
+    """@HupBaHa, PR #2073 review: a non-string `display_name` must fail naming the field the
+    caller actually used, not `full_name` (the renamed field `_scalar()` would have reported)."""
+    client = _sync_client(lambda _: pytest.fail("a bad display_name reached the Scoreboard"))
+
+    with client, pytest.raises(TypeError, match="display_name"):
+        client.leaderboards.submit(
+            _candidate_result(), authors_metadata={"ana@uni.edu": {"display_name": 42}}
+        )
+
+
+def test_validate_http_url_is_parameterized_by_label_and_max_length() -> None:
+    """Direct test of the shared helper (@HupBaHa, PR #2073 review): a custom label and a cap
+    far below the website default prove it is not hardcoded to the website case."""
+    from screamingface._scoreboard.credit_metadata import validate_http_url
+
+    assert validate_http_url("https://ana.example", "paper_url", max_length=20) == (
+        "https://ana.example"
+    )
+    with pytest.raises(ValueError, match="paper_url"):
+        validate_http_url("https://ana.example/long/path", "paper_url", max_length=20)

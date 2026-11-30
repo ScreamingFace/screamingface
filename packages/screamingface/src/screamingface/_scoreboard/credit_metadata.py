@@ -50,21 +50,18 @@ def _flat(value: object, label: str) -> dict[str, object]:
     return selected
 
 
-def validate_author_website(value: object, label: str = "website") -> str:
-    """An author's personal site as the board's own `paper_url`-shaped rules would accept it.
+def validate_http_url(value: object, label: str, *, max_length: int) -> str:
+    """One http(s) link field, checked the way the board checks a link field.
 
-    FEATURE: OME-2041 — `submit(authors_metadata=...)` accepts a first-class, validated
-    `website` per author rather than an arbitrary, unvalidated dict key.
-    WHY these exact rules (http/https only, a host, no user info, no control characters or
-    whitespace, length capped): mirrors `_paper_url` in `_scoreboard/leaderboards.py`, the SDK's
-    standing model for what "validated" means for one http(s) link field, which itself mirrors
-    the Scoreboard's `validate_paper_url` (`apps/scoreboard/.../scores/credit_metadata.py`). The
-    link is returned UNCHANGED — never lower-cased, trimmed or reformatted.
+    Shared by `validate_author_website` (OME-2041) and `leaderboards._paper_url` (OME-1307):
+    same board-mirrored rules, parameterized only by the field's label and length cap. Extracted
+    (@HupBaHa, PR #2073 review) from two byte-for-byte identical validators that differed only in
+    those two things.
     """
     if not isinstance(value, str):
         raise TypeError(f"{label} must be a string")
-    if not 1 <= len(value) <= _MAX_WEBSITE_LENGTH:
-        raise ValueError(f"{label} must be 1 to {_MAX_WEBSITE_LENGTH} characters")
+    if not 1 <= len(value) <= max_length:
+        raise ValueError(f"{label} must be 1 to {max_length} characters")
     if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
         raise ValueError(f"{label} must not contain control characters")
     if any(char.isspace() for char in value):
@@ -78,6 +75,20 @@ def validate_author_website(value: object, label: str = "website") -> str:
     if parts.username is not None or parts.password is not None:
         raise ValueError(f"{label} must not contain user info")
     return value
+
+
+def validate_author_website(value: object, label: str = "website") -> str:
+    """An author's personal site as the board's own `paper_url`-shaped rules would accept it.
+
+    FEATURE: OME-2041 — `submit(authors_metadata=...)` accepts a first-class, validated
+    `website` per author rather than an arbitrary, unvalidated dict key.
+    WHY these exact rules (http/https only, a host, no user info, no control characters or
+    whitespace, length capped): mirrors `_paper_url` in `_scoreboard/leaderboards.py`, the SDK's
+    standing model for what "validated" means for one http(s) link field, which itself mirrors
+    the Scoreboard's `validate_paper_url` (`apps/scoreboard/.../scores/credit_metadata.py`). The
+    link is returned UNCHANGED — never lower-cased, trimmed or reformatted.
+    """
+    return validate_http_url(value, label, max_length=_MAX_WEBSITE_LENGTH)
 
 
 def _author_profile(value: object, label: str) -> dict[str, object]:
@@ -95,6 +106,11 @@ def _author_profile(value: object, label: str) -> dict[str, object]:
     for key, item in value.items():
         if not isinstance(key, str):
             raise TypeError(f"{label} keys must be strings")
+        # WHY check `display_name` by its own name (@HupBaHa, PR #2073 review): a non-string
+        # value would otherwise reach `_scalar()` under its renamed `full_name` key and fail
+        # naming the wrong field — confusing for a caller who typed `display_name`.
+        if key == _DISPLAY_NAME_KEY and not isinstance(item, str):
+            raise TypeError(f"{label}[{key!r}] must be a string")
         target_key = _FULL_NAME_KEY if key == _DISPLAY_NAME_KEY else key
         if target_key == _WEBSITE_KEY:
             selected[target_key] = validate_author_website(item, f"{label}[{key!r}]")
@@ -127,4 +143,9 @@ def authors_metadata_value(value: object) -> dict[str, dict[str, object]]:
     return selected
 
 
-__all__ = ["authors_metadata_value", "paper_metadata_value", "validate_author_website"]
+__all__ = [
+    "authors_metadata_value",
+    "paper_metadata_value",
+    "validate_author_website",
+    "validate_http_url",
+]
