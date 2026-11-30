@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 # WHY the leaf and not `core.blob_upload` / `core.media_store`: core modules import this one, so
 # settings read the shared upload numbers from a module that imports nothing from the app.
 from .core.blob_limits import (
+    DEFAULT_RESOLVED_REQUEST_MAX_BYTES,
     ENTRY_OVERHEAD_BYTES,
     MAX_BLOB_UPLOAD_BYTES,
     SCOPE_OVERHEAD_BYTES,
@@ -242,6 +243,18 @@ class Settings(BaseSettings):
     blob_upload_inflight_max_bytes: int = Field(
         default=60_000_000, gt=0, validation_alias="AIGW_BLOB_UPLOAD_INFLIGHT_MAX_BYTES"
     )
+    # FEATURE (OME-1970, PR 5): the most a chat or frozen-copy replay request with Case files by
+    # reference may weigh once each reference becomes its `data:` URI; over it, 413
+    # `request_too_large` before any cache key or digest. WHY its own setting and 30,000,000:
+    # the cap follows the path (owner, 2026-11-11), and the largest request any OpenRouter host
+    # answers (`core/blob_limits.py::DEFAULT_RESOLVED_REQUEST_MAX_BYTES`).
+    # INVARIANT: at least `max_request_bytes` (refused below otherwise), so a reference request
+    # can always carry what its inline twin can.
+    blob_resolved_request_max_bytes: int = Field(
+        default=DEFAULT_RESOLVED_REQUEST_MAX_BYTES,
+        gt=0,
+        validation_alias="AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES",
+    )
 
     # FEATURE: OME-1307 — one frozen-copy entry (request plus response JSON) is at most this many
     # bytes. A larger one is not stored; the capture is reported as `failed` (design F3).
@@ -458,6 +471,17 @@ class Settings(BaseSettings):
                 f"below {smallest}, the memory one upload of the largest file "
                 f"({MAX_BLOB_UPLOAD_BYTES} bytes) reserves while it is read; such an upload could "
                 "never be admitted"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_resolved_request_cap_fits_an_inline_body(self) -> Settings:
+        """Refuse a reference request cap below the inline body cap."""
+        if self.blob_resolved_request_max_bytes < self.max_request_bytes:
+            raise ValueError(
+                f"AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES ({self.blob_resolved_request_max_bytes}) "
+                f"is below AIGW_MAX_REQUEST_BYTES ({self.max_request_bytes}); a request with its "
+                "Case files by reference must be able to carry at least what an inline one can"
             )
         return self
 
