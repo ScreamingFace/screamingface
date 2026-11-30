@@ -8,6 +8,9 @@ FEATURE (Unit 5.2, C4): `factory` installs the Router steps `/ensemble/router/v1
 decide,open,join}` after the direct-mount snapshot, beside the branch and combine runtimes, so none
 is a direct mount and every Gateway world serves them, with or without Benchmarks.
 
+FEATURE (Unit 6, C13): the inline entry `/ensemble/router/v1/answer` registers with them; its
+evaluate port is the one url4 part of `router_answer`.
+
 WHY its own module (OME-1822 review, C3): registering an endpoint speaks url4, the node, its
 request and its error type, which `classification.py` and `routing.py` may not import
 (`tests/unit/test_url4_executor.py` pins the importers); and `factory.py` builds the world
@@ -16,10 +19,11 @@ rather than describing each Engine endpoint on it.
 
 from __future__ import annotations
 
+import weakref
 from collections.abc import Awaitable, Callable, Mapping
 
 from screamingface_engine.error_text import CONTROL_PLANE_TERMINAL_CODES
-from screamingface_engine.world import router_admit, router_decide, router_join
+from screamingface_engine.world import router_admit, router_answer, router_decide, router_join
 from screamingface_engine.world.classification import CLASSIFY_ROUTE, ClassificationEndpoint
 from screamingface_engine.world.config import WorldConfigError, routes_for
 from screamingface_engine.world.connector import AigatewayConfig, AigatewayWorld, admit_run_files
@@ -33,6 +37,7 @@ from screamingface_engine.world.router_admit import (
 )
 from screamingface_engine.world.router_steps import (
     ROUTER_ADMIT_ROUTE,
+    ROUTER_ANSWER_ROUTE,
     ROUTER_CLASSIFY_ROUTE,
     ROUTER_DECIDE_ROUTE,
     ROUTER_JOIN_ROUTE,
@@ -47,6 +52,13 @@ from url4.wire.subrequest import encode_subrequest
 
 ROUTED_CALL_FAILED_MESSAGE = "the routed answer failed after its classifier or branch call was sent"
 """The one message of a relayed classifier or branch failure (spec 3.5)."""
+
+_RAISED_AT: weakref.WeakKeyDictionary[ResolutionError, str] = weakref.WeakKeyDictionary()
+"""The Router step route whose `_converted` handler raised each live error, by identity.
+
+WHY identity and not a subclass: the error keeps its exact type and wire form, and a weak key
+lets each entry end with its error.
+"""
 
 
 def install_gateway_endpoints(
@@ -141,7 +153,7 @@ def _relayed(exc: ResolutionError) -> ResolutionError:
 
 
 def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
-    """Register the five Router steps on the world node (C4); a taken route fails composition.
+    """Register the five Router steps and the inline entry (C4, C13); a taken route fails.
 
     INVARIANT (C8): the classification port is the one `/classify` uses, over the world's own
     Gateway client; ADMIT's preflight reads that client too, so every Router read and call carries
@@ -165,6 +177,11 @@ def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
     async def scores(request: Request) -> str:
         return await router_admit.classify(ports, _step(request))
 
+    evaluate = _evaluate_port(world.node)
+
+    async def answer(request: Request) -> str:
+        return await router_answer.answer(_step(request), evaluate)
+
     taken = frozenset(world.node.processor_routes())
     steps: tuple[tuple[str, Callable[[Request], Awaitable[str]]], ...] = (
         (ROUTER_ADMIT_ROUTE, admit),
@@ -172,6 +189,7 @@ def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
         (ROUTER_DECIDE_ROUTE, _pure(router_decide.decide)),
         (ROUTER_OPEN_ROUTE, _pure(router_decide.open_branch)),
         (ROUTER_JOIN_ROUTE, _pure(router_join.join)),
+        (ROUTER_ANSWER_ROUTE, answer),
     )
     for route, handler in steps:
         if route in taken:
@@ -179,7 +197,32 @@ def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
                 f"the declared model {route[1:]!r} takes the route {route}, which "
                 "the Engine reserves for Router steps"
             )
-        world.node.endpoint(route)(_converted(handler))
+        world.node.endpoint(route)(_converted(route, handler))
+
+
+def _evaluate_port(node: Url4Node) -> router_answer.Evaluate:
+    """C13's evaluate port: the block in the same world, a Router failure as data.
+
+    INVARIANT (C4, C13): a control-plane ending and every other error propagate unchanged; only
+    the non-control-plane `ResolutionError` the block's JOIN raised becomes `Failed`, which keeps
+    the error itself.
+
+    WHY by identity (`_RAISED_AT`), never by code: once an `;optional` JOIN has failed, a later
+    endpoint can end the block with the same code, and that ending is not the Router's failure.
+    """
+
+    async def evaluate(
+        expression: str, env: Mapping[str, str]
+    ) -> router_answer.Evaluated | router_answer.Failed:
+        try:
+            result = await node.evaluate(expression, env=env)
+        except ResolutionError as exc:
+            if exc.code in CONTROL_PLANE_TERMINAL_CODES or _RAISED_AT.get(exc) != ROUTER_JOIN_ROUTE:
+                raise
+            return router_answer.Failed(str(exc.code), exc)
+        return router_answer.Evaluated(result.text)
+
+    return evaluate
 
 
 def _classification_port(world: AigatewayWorld, cfg: AigatewayConfig) -> router_admit.Classify:
@@ -224,14 +267,22 @@ def _pure(step: Callable[[StepCall], str]) -> Callable[[Request], Awaitable[str]
     return handle
 
 
-def _converted(handler: Callable[[Request], Awaitable[str]]) -> Callable[[Request], Awaitable[str]]:
-    """``handler`` with its `RunnerRequestError` as url4's, as `_register` converts it."""
+def _converted(
+    route: str, handler: Callable[[Request], Awaitable[str]]
+) -> Callable[[Request], Awaitable[str]]:
+    """``handler`` with its `RunnerRequestError` as url4's, as `_register` converts it.
+
+    INVARIANT (C13): each converted error is recorded in `_RAISED_AT` under ``route``, the one
+    proof `_evaluate_port` accepts that JOIN raised it.
+    """
 
     async def handle(request: Request) -> str:
         try:
             return await handler(request)
         except RunnerRequestError as exc:
-            raise ResolutionError(str(exc), code=exc.code, permanent=exc.permanent) from None
+            error = ResolutionError(str(exc), code=exc.code, permanent=exc.permanent)
+            _RAISED_AT[error] = route
+            raise error from None
 
     return handle
 
