@@ -54,6 +54,7 @@ set the `https://` address. Spec: `docs/spec/2026-11-30-connect-http-redirect-hi
 - **Commits:** one focused commit on the branch `OME-2090-connect-http-redirect-hint`
   (renamed from `connect-http-redirect-hint` at PR-open):
   `fix(screamingface): name the HTTPS address when the SF Engine redirects plain HTTP`.
+  Merged to `main` as the squash commit `c041914c9` (#2168) on 2026-11-30.
 - **Gates:** RED first: 13 new cases failed because `hint` was `None` (the panel test
   included). GREEN: the two test files pass (106 cases). `run_gates.py screamingface`: ALL
   GATES GREEN on the second attempt. The first attempt was red on ruff (4 return statements
