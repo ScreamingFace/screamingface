@@ -47,6 +47,7 @@ from ..core.blob_refs import (
     checked_run_files,
     key_form,
     logged_blob_unknown,
+    refuse_over_dispatch_budget,
 )
 from ..core.content_parts import check_input_modalities, provider_media_refusal
 from ..core.credential_blob import DispatchObservation
@@ -187,7 +188,8 @@ async def _dispatch_and_finalize_accounting(
     """Dispatch once through the provider and finalize any observed accounting evidence.
 
     ``files`` (OME-1970): the request's Case files by blob reference; each is swapped for its
-    stored file inside the upstream slot.
+    stored file inside the upstream slot, and the call holds its resolved size in the byte budget
+    from before that slot until the dispatch ends (PR 6).
     """
     dispatch_body = dispatch_body_with_accounting(body, accounting, accounting_handler(request))
     # FEATURE (contract C7): an unaccounted LiteLLM dispatch gets the attempt handler, so every
@@ -199,7 +201,9 @@ async def _dispatch_and_finalize_accounting(
     )
     on_dispatch = accounting.note_dispatch if accounting is not None else None
     # WHY only when there are references: an inline call's dispatch is called exactly as before.
-    swap: dict[str, Any] = {} if files is None else {"in_slot": files.inline}
+    swap: dict[str, Any] = (
+        {} if files is None else {"in_slot": files.inline, "hold_bytes": files.resolved_bytes}
+    )
     try:
         with bound_dispatch(accounting):
             provider_response = await _dispatch_with_backpressure(
@@ -544,7 +548,8 @@ def _admit_media(
     here, before the frozen-copy check and the cache lookup, so a call whose files are not this
     run's (another run's token, none, never uploaded) is `blob_unknown` even when a cached answer
     for the same bytes exists. ``None`` for a request with no reference part. ``request_bytes``
-    (the body as it arrived) and the inline body cap bound its resolved size (review of #2069).
+    (the body as it arrived) and the inline body cap bound its resolved size (review of #2069),
+    and so does the whole byte budget (PR 6): a call that could never fit it is refused here.
     """
     try:
         refuse_remote_media(
@@ -577,6 +582,8 @@ def _admit_media(
             max_bytes=request.app.state.settings.blob_resolved_request_max_bytes,
             stage="admit",
         )
+        if files is not None:
+            refuse_over_dispatch_budget(files, request.app.state.blob_dispatch_budget)
     except HTTPException:
         if not streaming:
             begin_accounting(request, plugin=plugin, provider=provider, model=body.get("model", ""))

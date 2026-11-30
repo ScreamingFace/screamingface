@@ -284,6 +284,7 @@ async def _dispatch_with_backpressure(
     *,
     on_dispatch: Callable[[], None] | None = None,
     in_slot: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    hold_bytes: int = 0,
 ) -> Any:
     """Run ``plugin.chat_completion`` under the gateway's backpressure stack:
     a per-provider concurrency slot wrapping the overload-retry loop.
@@ -303,6 +304,11 @@ async def _dispatch_with_backpressure(
     taken and before the first attempt: the chat route passes the blob-reference swap
     (`RunFiles.inline`), so a request waiting for its slot holds only its small JSON, and a file
     the store dropped meanwhile is refused before any upstream spend. Retries reuse the result.
+
+    ``hold_bytes`` (OME-1970, PR 6): that request's resolved size, held in the gateway-wide byte
+    budget BEFORE the slot is taken and across every retry (`core.admission._admitted`), so the
+    swapped-in files of all calls in flight stay within the budget. ``0`` (every inline or
+    text-only call) leaves the budget untouched.
     """
     settings = request.app.state.settings
 
@@ -332,7 +338,7 @@ async def _dispatch_with_backpressure(
     # is the cheaper of the two costs.
     with provider_span(provider):
         try:
-            return await dispatch_with_budgets(request, provider, _in_slot)
+            return await dispatch_with_budgets(request, provider, _in_slot, hold_bytes=hold_bytes)
         except asyncio.CancelledError:
             if not getattr(request.state, "provider_disconnect_cancelled", False):
                 raise

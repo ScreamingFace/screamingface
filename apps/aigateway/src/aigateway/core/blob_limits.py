@@ -71,6 +71,20 @@ UPLOAD_TOTAL_TIMEOUT_SECONDS: float = 60.0
 #: budget's (OME-1970 PR 6); the Engine's ``blob_refs`` flag stays off until then.
 DEFAULT_RESOLVED_REQUEST_MAX_BYTES: int = 30_000_000
 
+#: FEATURE (OME-1970, PR 6): the default size of the dispatch byte budget
+#: (`core/dispatch_budget.py`, setting ``AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES``), the most resolved
+#: bytes every reference call in flight holds at once.
+#: WHY 30,000,000, and PROVISIONAL (owner decision pending): the floor, one call at the resolved
+#: size cap at a time. Measured 30 Nov 2026 on the full gateway server (arm64 Docker, Mac, 1 CPU,
+#: OpenRouter's LiteLLM path against a stub, not prod): idle after warm-up 246 MiB; a resolved call
+#: holds about 3.0-3.2 bytes of memory per resolved byte while in flight. But with glibc's default
+#: (dynamic) mmap threshold the freed bodies stay in the heap (a full GC finds 0 objects;
+#: malloc_trim gives back 88 MiB), so even this budget, one 18,346,668-byte call at a time, was
+#: OOM-killed at 512 MiB after 24 calls. With MALLOC_MMAP_THRESHOLD_=1048576 memory returns after
+#: each wave; 60,000,000 then held three such calls at a cgroup peak of 501 MiB, but not two
+#: 29,333,782-byte calls (OOM). See docs/work/2026-11-30-gateway-byte-budget.md.
+DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES: int = 30_000_000
+
 
 def base64_length(size_bytes: int) -> int:
     """How many base64 characters a file of ``size_bytes`` encodes to (4 per started 3 bytes)."""
@@ -87,6 +101,7 @@ def upload_reservation_bytes(size_bytes: int) -> int:
 
 
 __all__ = [
+    "DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES",
     "DEFAULT_RESOLVED_REQUEST_MAX_BYTES",
     "ENTRY_OVERHEAD_BYTES",
     "MAX_BLOB_UPLOAD_BYTES",

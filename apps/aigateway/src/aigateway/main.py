@@ -30,6 +30,7 @@ from .core.blob_limits import UPLOAD_GATE_WAIT_SECONDS
 from .core.credential_blob.store import ORMStore
 from .core.credits.service import CreditService
 from .core.discovery_runtime import DiscoveryRuntime
+from .core.dispatch_budget import DispatchByteBudget
 from .core.frozen_copy.sweep_trigger import build_sweep_trigger
 from .core.loader import load_plugins
 from .core.media_store import MediaStore
@@ -496,6 +497,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.blob_upload_gate = UploadByteGate(
         max_bytes=settings.blob_upload_inflight_max_bytes,
         wait_seconds=UPLOAD_GATE_WAIT_SECONDS,
+    )
+    # FEATURE (OME-1970, PR 6): the byte budget every chat call with Case files by reference holds
+    # its resolved size in, from before its upstream slot to the end of its dispatch.
+    app.state.blob_dispatch_budget = DispatchByteBudget(
+        max_bytes=settings.blob_dispatch_inflight_max_bytes
     )
     # OME-1044: the Tavily retrieval lane takes no availability gate — it is unconditional
     # (owner decision), so unlike the response cache above there is nothing to configure.

@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 # WHY the leaf and not `core.blob_upload` / `core.media_store`: core modules import this one, so
 # settings read the shared upload numbers from a module that imports nothing from the app.
 from .core.blob_limits import (
+    DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES,
     DEFAULT_RESOLVED_REQUEST_MAX_BYTES,
     ENTRY_OVERHEAD_BYTES,
     MAX_BLOB_UPLOAD_BYTES,
@@ -255,6 +256,18 @@ class Settings(BaseSettings):
         gt=0,
         validation_alias="AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES",
     )
+    # FEATURE (OME-1970, PR 6): the dispatch byte budget (`core/dispatch_budget.py`), the most
+    # resolved bytes every chat call with Case files by reference may hold at once, from before its
+    # upstream slot to the end of its dispatch; a call that does not fit waits its turn. Named as
+    # the upload twin above (`blob_upload_inflight_max_bytes`): both bound blob bytes in flight.
+    # WHY the default: measured, see `core/blob_limits.py::DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES`.
+    # INVARIANT: at least `blob_resolved_request_max_bytes` (refused below otherwise), or a
+    # request the route accepts could never be admitted and would only time out.
+    blob_dispatch_inflight_max_bytes: int = Field(
+        default=DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES,
+        gt=0,
+        validation_alias="AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES",
+    )
 
     # FEATURE: OME-1307 — one frozen-copy entry (request plus response JSON) is at most this many
     # bytes. A larger one is not stored; the capture is reported as `failed` (design F3).
@@ -482,6 +495,18 @@ class Settings(BaseSettings):
                 f"AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES ({self.blob_resolved_request_max_bytes}) "
                 f"is below AIGW_MAX_REQUEST_BYTES ({self.max_request_bytes}); a request with its "
                 "Case files by reference must be able to carry at least what an inline one can"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_dispatch_budget_fits_one_resolved_request(self) -> Settings:
+        """Refuse a dispatch byte budget too small for one request at the resolved-size cap."""
+        if self.blob_dispatch_inflight_max_bytes < self.blob_resolved_request_max_bytes:
+            raise ValueError(
+                f"AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES ({self.blob_dispatch_inflight_max_bytes}) "
+                f"is below AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES "
+                f"({self.blob_resolved_request_max_bytes}); a request the chat route accepts with "
+                "its Case files by reference could never be admitted to dispatch"
             )
         return self
 

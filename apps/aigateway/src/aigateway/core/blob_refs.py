@@ -38,6 +38,7 @@ from .content_parts import (
     parse_blob_reference,
     reference_digest_of,
 )
+from .dispatch_budget import DispatchByteBudget
 from .media_store import BlobScope, MediaLookup, StoredMedia
 from .request_cache.reference_digest import BlobReference, ReferencedFile
 
@@ -52,6 +53,7 @@ __all__ = [
     "key_form",
     "logged_blob_unknown",
     "references_in",
+    "refuse_over_dispatch_budget",
 ]
 
 logger = logging.getLogger(__name__)
@@ -237,6 +239,9 @@ class RunFiles:
         self._stage: BlobUnknownStage = stage
         # The files `inline` put into the provider request, by digest (see `lookup`).
         self._sent: dict[str, ReferencedFile] = {}
+        #: The request's resolved size, set by `checked_run_files` once the scope check passed:
+        #: what the call holds in the dispatch byte budget (OME-1970, PR 6).
+        self.resolved_bytes: int = 0
 
     def _stored(self, digest: str) -> StoredMedia | None:
         """The file under this scope and digest, as the store holds it now."""
@@ -389,4 +394,21 @@ def checked_run_files(
     resolved: int = request_bytes + files.require(references, provider=provider)
     if resolved > max_bytes:
         raise ResolvedRequestTooLarge(limit=max_bytes, resolved=resolved)
+    files.resolved_bytes = resolved
     return files
+
+
+def refuse_over_dispatch_budget(files: RunFiles, budget: DispatchByteBudget) -> None:
+    """Refuse, 413 ``request_too_large``, a reference call too large for the whole byte budget.
+
+    FEATURE (OME-1970, PR 6): such a call could never be granted its bytes, so it would only wait
+    out its queue budget (1800 s in prod) and then fail. Settings keep the budget at or above
+    ``AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES``, so a call that passed `checked_run_files` fits; this
+    is the backstop for a budget built smaller, with the resolved-size cap's own permanent answer,
+    before any cache key, capture or upstream call.
+
+    Example: budget 2,670,000 and a call resolving to 2,671,064 bytes → 413 naming
+    ``limit_bytes=2670000``, ``resolved_bytes=2671064``.
+    """
+    if files.resolved_bytes > budget.max_bytes:
+        raise ResolvedRequestTooLarge(limit=budget.max_bytes, resolved=files.resolved_bytes)
