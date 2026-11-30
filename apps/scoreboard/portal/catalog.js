@@ -103,7 +103,7 @@
       // `fusion_leads` (older fixtures, or the signal genuinely absent) sorts as "not
       // leading" rather than crashing.
       catalog = data.benchmarks.slice().sort(function (a, b) {
-        var leadRank = (a.fusion_leads ? 0 : 1) - (b.fusion_leads ? 0 : 1);
+        var leadRank = (a.fusion_leads === true ? 0 : 1) - (b.fusion_leads === true ? 0 : 1);
         return leadRank || alphaCompare(a, b);
       });
       nodes.controls.hidden = false;

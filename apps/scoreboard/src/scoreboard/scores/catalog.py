@@ -196,9 +196,12 @@ async def list_benchmark_summaries(*, include_imported: bool = False) -> list[Be
         kind = _row_candidate_kind(row)
         if kind == "unknown":
             continue
+        score = _candidate_score(row)
+        if score is None:
+            continue
         per_board = best_by_kind.setdefault(board_id, {})
-        if kind not in per_board or row["score"] > per_board[kind]:
-            per_board[kind] = row["score"]
+        if kind not in per_board or score > per_board[kind]:
+            per_board[kind] = score
     # WHY opt-in: page indexing counts every displayed result; the homepage API's existing
     # community-score contract stays unchanged. The bulk join avoids a read per board.
     imported = await BaselineStore().best_ranked_scores(board_order) if include_imported else {}

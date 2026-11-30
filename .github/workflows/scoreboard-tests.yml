@@ -193,6 +193,7 @@ jobs:
             tests/unit/scores/test_store.py::test_postgres_concurrent_idempotency_submissions_share_winner \
             tests/unit/scores/test_store.py::test_postgres_concurrent_identical_recipe_submissions_share_winner \
             tests/unit/test_catalog_summary.py \
+            tests/unit/test_catalog_fusion_leads.py \
             tests/unit/scores/test_idempotency_postgres.py \
             tests/unit/scores/test_idempotency_postgres_safety.py \
             tests/unit/test_submission_metadata_review.py \

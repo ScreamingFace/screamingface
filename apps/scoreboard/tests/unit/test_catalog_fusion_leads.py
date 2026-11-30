@@ -143,3 +143,64 @@ def test_fusion_leads_only_compares_the_best_run_per_spec(catalog_client: TestCl
     assert response.status_code == 200
     row = next(b for b in response.json()["benchmarks"] if b["id"] == "reruns")
     assert row["fusion_leads"] is True
+
+
+def test_fusion_leads_ignores_a_candidate_whose_score_is_unreadable_even_at_the_top(
+    catalog_client: TestClient,
+) -> None:
+    """A row with the single highest raw score, but corrupted `ran_with_providers`,
+    must not decide `fusion_leads`: `_candidate_score` (not the raw `row["score"]`) is
+    what every comparison must use, same as `_best_score` just below it already does.
+    If the raw score were trusted, this corrupted 0.99 fusion row would outrank the
+    model group's genuine 0.65 and wrongly report a fusion win.
+    """
+    assert catalog_client.portal is not None
+
+    async def seed() -> None:
+        await Benchmark.create(
+            id="corrupt-top", display_name="Corrupt top", revision="r1", case_count=10
+        )
+        conn = Tortoise.get_connection("default")
+        dialect = conn.capabilities.dialect
+        corrupted = await Score.create(
+            benchmark_id="corrupt-top",
+            spec_id="f-corrupt",
+            benchmark_revision="r1",
+            score=0.99,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+        await conn.execute_query(
+            "UPDATE scores SET ran_with_providers = ? WHERE id = ?"
+            if dialect == "sqlite"
+            else "UPDATE scores SET ran_with_providers = $1 WHERE id = $2",
+            ["broken-json" if dialect == "sqlite" else '"broken-json"', str(corrupted.id)],
+        )
+        await Score.create(
+            benchmark_id="corrupt-top",
+            spec_id="f-clean",
+            benchmark_revision="r1",
+            score=0.6,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+        await Score.create(
+            benchmark_id="corrupt-top",
+            spec_id="m-clean",
+            benchmark_revision="r1",
+            score=0.65,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "model"},
+        )
+
+    catalog_client.portal.call(seed)
+    response = catalog_client.get("/v1/benchmarks/summary")
+    assert response.status_code == 200
+    row = next(b for b in response.json()["benchmarks"] if b["id"] == "corrupt-top")
+    assert row["fusion_leads"] is False
