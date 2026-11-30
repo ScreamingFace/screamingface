@@ -1,0 +1,53 @@
+---
+ticket: OME-1741
+stack: screamingface-engine
+status: done
+started: 2026-11-30
+finished: 2026-11-30
+---
+
+# OME-1741-nested-fusion-engine — the engine reads nested Fusion contexts down to the Case
+
+## Intent
+
+A Fusion used as another Fusion's synthesizer gives its last synthesizer the picture as base64
+text (OME-1741, found on #1552). The SDK will compile that input as JSON text (PR 2, owner
+decision "Yes, all nested Fusions"); this unit is PR 1: the engine's Fusion reader
+(OME-1679) unwraps one Fusion layer at a time, at most 8, down to the Case, so every synthesizer
+gets the pictures as image parts. Today's shapes keep today's behaviour, so it deploys first.
+Spec: `docs/spec/2026-11-30-OME-1741-nested-fusion-pictures.md`.
+
+## Planned changes
+
+- `apps/screamingface-engine/src/screamingface_engine/world/fusion_context.py`
+- `apps/screamingface-engine/tests/unit/test_nested_fusion_context.py` (new)
+- `docs/spec/…`, `docs/plan/…`, `docs/tasks/2026-11-30-OME-1741-nested-fusion-pictures.md`
+
+## Test plan
+
+- Depth 2 and 3 picture Case → image part first, placeholder in the deepest `input`, no base64.
+- End to end through url4 in the new wire shape → `a`, `b`, `s` all get the picture.
+- Single-level picture + text-only → exact bodies pinned.
+- Today's quoted-url4 nested shape → sent as written.
+- Text-only nested at depth 2/3 → sent as written.
+- 8 layers read; 9 refused by name.
+- Malformed inner JSON / object `input` / non-Fusion inner JSON → sent as written; broken inner
+  envelope → refused by name.
+- Grading call with a nested picture context → refused.
+
+## Acceptance
+
+- Every synthesizer in a nested Fusion (new shape) gets the Case's pictures as image parts.
+- No byte change for any single-level or text-only context, nor for today's nested shape.
+- Engine + repo gates green.
+
+## Outcome (fill at the end — required before COMMIT)
+
+- **Actual files:** as planned — `world/fusion_context.py` (`_fusion_layers`, `_rebuilt`,
+  `MAX_FUSION_LAYERS = 8`), `tests/unit/test_nested_fusion_context.py` (20 cases), spec, plan,
+  mirror. No prior test edited.
+- **Commits:** `feat(engine): OME-1741 read nested Fusion contexts down to the Case's pictures`
+- **Gates:** `run_gates.py screamingface-engine` ALL GATES GREEN (13733 passed, 577 skipped);
+  `run_gates.py repo` ALL GATES GREEN.
+- **Deviations:** none. Noted cost: a single-level picture Fusion now parses the Case envelope
+  once more (the layer test on the deepest `input`), a few ms on a multi-MB Case.
