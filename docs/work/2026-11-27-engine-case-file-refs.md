@@ -84,3 +84,52 @@ gateway's 12 MiB body cap before any spend (decision 8).
     any spend) is the backstop there.
   - A part whose declared type differs from what the gateway reads, or whose `data:` URI has
     parameters, stays inline so the swapped-back request equals today's bytes.
+
+## Review fixes (2026-11-30)
+
+From the owner-approved review of head `4026bb035`. Red runs: every new test errors on PR 5's
+head `cd7458d33` (no `case_file_refs` module); the behaviour fixes also fail on `4026bb035`.
+
+- **1. The request digest hashes the inline form.** New capture-run test
+  (`test_a_capture_run_records_the_digest_of_the_inline_request_it_did_not_send`): the recorded
+  `CaptureOutcome` digest equals `request_digest` of the inline twin while the posted body carries
+  `blob:sha256/…`. Green on `4026bb035`; red under the reviewer's mutation (the swap moved to the
+  top of `_recorded_completion`).
+- **2. Merged the reviewed gateway PRs.** `upstream/OME-1970-pr5-gateway-reference-parts` at
+  `cd7458d33` (contains PR 4 at `219fae491`); one conflict in `world/connector.py`, kept both the
+  `sent_by_reference` wrap and PR 5's `observer=`. `upstream/main` has moved past PR 5's last
+  merge of it; not merged here (stacked base). `.claude/test-change-approvals/OME-1970.json` kept
+  all three entries, blobs re-checked with `git hash-object`, and now names this branch;
+  the append-only check passes for the Engine and aigateway stacks.
+- **3. The upload states its Content-Length.** httpx already sets it for a `bytes` body, so no
+  code change; `test_the_upload_states_its_size_in_content_length` pins it (red under a streamed
+  body). `world/gateway_codes.py` has `blob_upload_busy` and `blob_upload_timeout` after the merge;
+  the parity test passes.
+- **4. A run's uploads end with it.** `run_case_files` cancels uploads still in flight as the run
+  leaves it (`RunCaseFiles.cancel_uploads`).
+  `test_ending_the_run_cancels_an_upload_still_in_flight` fails on `4026bb035`.
+- **5. A 415 file rides inline.** `_GatewayUploader.upload` maps 415 to `case_file_refs.NOT_STORED`
+  (an empty type, never equal to a part's), so that part stays inline as in F4 and the answer is
+  kept for the run. No prior test pinned the 415 failure. Connector test fails on `4026bb035`.
+- **6. Flag-off baseline from main.** `tests/unit/fixtures/case_file_refs/flag_off_request_from_main.json`
+  was recorded by running `upstream/main`'s connector (`c1bc9e3afa`) in a throwaway worktree;
+  `test_flag_off_sends_the_request_upstream_main_sends` compares body, path and headers (less
+  `user-agent`, which names the httpx version).
+- **7. Raised gateway cap.** No code change; a Known limitations bullet in the PR body names PR 9.
+- **8. Memory.** (a) `_measured` hashes the base64 64 KiB at a time and the upload alone decodes
+  the whole file (`_decoded_upload`), so calls awaiting it hold no decoded copy; size comes from
+  the chunks. `test_calls_waiting_on_an_upload_hold_no_decoded_copy_of_the_file` (tracemalloc)
+  fails on `4026bb035`. (b) tracemalloc, fake gateway, $0, 5-member Fusion + synthesizer on one
+  13.76 MB PDF: members' peak 202.0 MB flag off, 183.6 MB flag on before (a), 128.9 MB after;
+  synthesizer 165.2 / 87.3 / 87.3 MB.
+- **9. Mutants.** 46 hand mutants of the PR's production changes (applied and restored in place,
+  never stashed), run against the PR's tests plus 14 neighbours. First pass: 10 survived; 4 were
+  killed with new tests (mid-padding on an uploaded digest, a streaming body, an upload answer
+  naming no type, an id-list selection). 6 survive: the inline-run shortcut in `reference_run`
+  (same output, cached answer), both worker-thread offloads (no observable output), the text-only
+  shortcut (same output), the upload transport error's `permanent=False` (PR 8 owns upload
+  retries), and `AIGATEWAY_BLOB_REFS` in `job_env.DEPLOY_TIME`.
+- **Tests:** `test_case_file_refs.py` 14, `test_connector_case_file_refs.py` 10,
+  `test_connector_case_file_refs_review.py` 7, `test_gateway_codes_parity.py` 2; 372 passed with
+  the 14 transport / frozen-copy / capture / job_env neighbours. ruff check + format and pyright
+  (no extras) clean on the touched files.

@@ -341,3 +341,39 @@ async def test_padding_before_the_end_is_refused_as_one_whole_decode_refuses_it(
     with pytest.raises(binascii.Error):
         base64.b64decode(uri.split(",", 1)[1], validate=True)
     assert uploader.uploads == []
+
+
+async def test_mid_padding_is_refused_even_when_its_digest_is_already_uploaded() -> None:
+    # INVARIANT: a part one whole decode refuses never travels by reference. Here the run has
+    # already uploaded the very bytes the glued halves decode to (from a well-formed part), so
+    # without the chunk check the malformed part would be swapped for that file and reach the
+    # provider changed.
+    head: str = base64.b64encode(bytes(49_150)).decode("ascii")  # 65,536 characters, ends "=="
+    glued: bytes = bytes(49_150) + _PNG_BYTES
+    well_formed: str = "data:image/png;base64," + base64.b64encode(glued).decode("ascii")
+    malformed: str = "data:image/png;base64," + head + base64.b64encode(_PNG_BYTES).decode()
+    uploader = _StandInUploader()
+    with run_case_files() as run:
+        await reference_parts(
+            [
+                {
+                    "role": "user",
+                    "content": [{"type": "image_url", "image_url": {"url": well_formed}}],
+                }
+            ],
+            uploader,
+            run,
+        )
+        with pytest.raises(binascii.Error):
+            await reference_parts(
+                [
+                    {
+                        "role": "user",
+                        "content": [{"type": "image_url", "image_url": {"url": malformed}}],
+                    }
+                ],
+                uploader,
+                run,
+            )
+
+    assert uploader.uploads == [(hashlib.sha256(glued).hexdigest(), glued)]

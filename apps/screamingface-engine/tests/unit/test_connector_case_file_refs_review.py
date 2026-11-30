@@ -10,6 +10,7 @@ A separate module (append-only gate); the first tests live in ``test_connector_c
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import copy
 import hashlib
@@ -21,15 +22,23 @@ import httpx
 import pytest
 from frozen_copy_support import COPY
 
+from screamingface_engine.benchmarks import picture_admission
+from screamingface_engine.benchmarks.case_selection import cases_handler
 from screamingface_engine.benchmarks.contract import CANDIDATE_INPUT_V2_SCHEMA
 from screamingface_engine.capture_outcomes import (
     CaptureOutcome,
     capture_outcomes,
     request_digest,
 )
-from screamingface_engine.world.case_file_refs import run_case_files
+from screamingface_engine.world import gateway_transport
+from screamingface_engine.world.case_file_refs import run_case_files, sent_by_reference
 from screamingface_engine.world.config import ModelSpec, routes_for
-from screamingface_engine.world.connector import AigatewayConfig, _ModelEndpoint
+from screamingface_engine.world.connector import (
+    AigatewayConfig,
+    _ModelEndpoint,
+    build_aigateway_world,
+)
+from url4.core.errors import ResolutionError
 from url4.peer.server import Request
 
 pytestmark = pytest.mark.asyncio
@@ -65,13 +74,21 @@ def _picture_case() -> str:
 class _FakeGateway:
     """aigateway's upload and chat routes, recording every request.
 
-    ``upload_status``: 201 stores the file and names ``media_type``, as the real route does; any
-    other status answers with that status and ``upload_code``.
+    ``upload_status``: 201 stores the file and names ``media_type`` (``stored_as``; ``None``
+    leaves it out), as the real route does; any other status answers with that status and
+    ``upload_code``.
     """
 
-    def __init__(self, *, upload_status: int = 201, upload_code: str = "") -> None:
+    def __init__(
+        self,
+        *,
+        upload_status: int = 201,
+        upload_code: str = "",
+        stored_as: str | None = "image/png",
+    ) -> None:
         self.upload_status: int = upload_status
         self.upload_code: str = upload_code
+        self.stored_as: str | None = stored_as
         self.uploads: list[httpx.Request] = []
         self.calls: list[httpx.Request] = []
 
@@ -84,9 +101,10 @@ class _FakeGateway:
                     self.upload_status,
                     json={"detail": {"code": self.upload_code, "message": "refused"}},
                 )
-            return httpx.Response(
-                201, json={"media_type": "image/png", "size_bytes": len(request.content)}
-            )
+            stored: dict[str, Any] = {"size_bytes": len(request.content)}
+            if self.stored_as is not None:
+                stored["media_type"] = self.stored_as
+            return httpx.Response(201, json=stored)
         assert request.url.path == "/v1/chat/completions"
         self.calls.append(request)
         return httpx.Response(
@@ -206,3 +224,68 @@ async def test_flag_off_sends_the_request_upstream_main_sends() -> None:
     expected: dict[str, str] = {k: v for k, v in recorded["headers"].items() if k != "user-agent"}
     assert headers == expected
     assert _TOKEN_HEADER not in call.headers
+
+
+async def test_an_upload_answer_naming_no_type_fails_the_call_before_any_chat_call() -> None:
+    # WHY permanent: a gateway that stores a file but names no type for it answered outside its
+    # contract; guessing a type could send the provider a file labelled wrong.
+    gateway = _FakeGateway(stored_as=None)
+    async with gateway.client() as client:
+        with run_case_files(), pytest.raises(ResolutionError) as refused:
+            await _call(_endpoint(client, blob_refs=True), _picture_case())
+
+    assert refused.value.code == "aigateway_bad_response"
+    assert refused.value.permanent is True
+    assert gateway.calls == []
+
+
+async def test_a_streaming_body_is_sent_inline_with_no_upload() -> None:
+    # WHY: the gateway answers a streaming call that carries a reference with a 422
+    # (`blob_reference_streaming`), so a streaming body keeps its files inline.
+    gateway = _FakeGateway()
+    headers: dict[str, str] = {"x-aigw-execution-timeout-s": "60.0"}
+    body: dict[str, Any] = json.loads(_picture_case())
+    body = {"model": _MODEL, "messages": body["messages"], "stream": True}
+    async with gateway.client() as client:
+        with run_case_files(), sent_by_reference(True):
+            sent: tuple[
+                dict[str, str], dict[str, Any]
+            ] = await gateway_transport._case_files_by_reference(client, headers, body)
+
+    assert sent == (headers, body)
+    assert gateway.uploads == []
+
+
+def _rows(*sizes: int) -> str:
+    """Case rows whose inputs are ``sizes`` bytes long (plain prompts, ids from 1)."""
+    return json.dumps([{"id": n, "input": "x" * size} for n, size in enumerate(sizes, start=1)])
+
+
+async def _serve(rows: str, intent: str) -> str:
+    """Serve the Cases route of a flag-off world, as a run's Cases step does."""
+    gateway = _FakeGateway()
+    async with gateway.client() as client:
+        world = await build_aigateway_world(
+            AigatewayConfig(models=(ModelSpec(id=_MODEL, web_search=False),), default_model=_MODEL),
+            client=client,
+        )
+        served: object = cases_handler(lambda: rows, node=world.node)(
+            Request(path="/benchmarks/demo/cases", context="", intent=intent, params={})
+        )
+        assert asyncio.iscoroutine(served)
+        return await served
+
+
+async def test_the_inline_cap_reads_only_the_cases_an_id_list_selects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # STORY (decision 8): as an operator who picks Cases 1 and 3 by id, an oversize Case 2 I did
+    # not pick cannot refuse my run; picking it does.
+    monkeypatch.setattr(picture_admission, "INLINE_CASE_LIMIT_BYTES", 100)
+    rows: str = _rows(10, 101, 10)
+
+    # An id list serves only the picked rows (unlike a count, which url4 cuts).
+    served: list[dict[str, Any]] = json.loads(await _serve(rows, "[1,3]"))
+    assert [row["id"] for row in served] == [1, 3]
+    with pytest.raises(ResolutionError, match="Case 2 is 101 bytes"):
+        await _serve(rows, "[2,3]")
