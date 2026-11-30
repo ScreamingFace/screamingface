@@ -1,9 +1,9 @@
 ---
 ticket: OME-1521
 stack: screamingface-engine
-status: in_progress
+status: done
 started: 2026-11-29
-finished:
+finished: 2026-11-30
 ---
 
 # ome-1521-stays-hand-built — record "multi-turn stays hand-built" in the docs and the capture refusal
@@ -29,6 +29,6 @@ Owner decision on OME-1521: MedXpertQA stays hand-built for now. Acceptance item
 ## Outcome (fill at the end — required before COMMIT)
 
 - **Actual files:** as planned, plus this ledger, the docs/tasks mirror and the approval manifest.
-- **Commits:** see PR.
+- **Commits:** [PR #2117](https://github.com/ScreamingFace/screamingface/pull/2117), squash-merged on 2026-11-30 as `33937bf1c`; every CI check on head `9fa58e307` passed or was skipped.
 - **Gates:** see PR.
 - **Deviations:** the refusal keeps its "case N:" prefix.
