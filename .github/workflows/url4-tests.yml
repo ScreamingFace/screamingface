@@ -2,6 +2,7 @@ name: url4 Tests
 
 on:
   push:
+    branches: [main]
     paths:
       - "packages/url4/**"
       - ".github/workflows/url4-tests.yml"
@@ -15,6 +16,12 @@ permissions:
   contents: read
   checks: write
   pull-requests: write
+
+# A newer head of one pull request cancels that pull request's older run; every other run
+# (main push, dispatch, schedule) gets a group of its own and is never cancelled or queued.
+concurrency:
+  group: url4-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   # Base install — no optional extras. Proves the library works, and that the
