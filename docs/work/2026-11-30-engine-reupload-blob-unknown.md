@@ -76,8 +76,9 @@ the Candidate waits (`candidate_call_retry`). 411, 413 and 422 stay permanent.
 - **Gates:** 1,216 passed, 1 skipped in the 62 relevant Engine test files; 56 passed in the 7 SDK
   files (with `notebook`); ruff, ruff format, pyright clean on the touched files; the append-only
   check passes for the Engine, aigateway and SDK stacks. New tests: every one red on PR 7's head
-  (`4026bb035`) except 4 guards on the new retry that pass there by construction (the three
-  refused uploads 411/413/422 and the 415 that stays inline). 10 hand mutations, each red.
+  (`4026bb035`) except 3 guards on the new retry that pass there by construction (the refused
+  uploads 411/413/422), plus a guard that a 415 stays inline, which pins PR 7's later behaviour
+  (`f9ac0e1f9`) and was not run on `4026bb035`. 10 hand mutations, each red.
 - **Deviations:** two pre-existing tests that pin the declared vocabulary exactly gain
   `x.blob_unknown` (`test_failure_classes.py`, and `test_e4b_catalog_pins.py` 69 → 70), approved by
   the owner on 2026-11-30 and pinned in `.claude/test-change-approvals/OME-1970.json`, which now
