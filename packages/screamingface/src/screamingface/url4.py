@@ -36,6 +36,7 @@ from screamingface._evaluation.combine_spec import (
     decode_combine_spec,
     spec_operator_pairs,
 )
+from screamingface._evaluation.fusion_layers import context_references
 from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.policy import DEFAULT_ANSWER_PROMPT, DEFAULT_SYNTHESIS_PROMPT
 from screamingface._evaluation.reducer_signals import _ProjectionReducer
@@ -80,13 +81,15 @@ if TYPE_CHECKING:
     from screamingface.recipe import Recipe
 
 _BINDING = OPERATION_BINDING
-# A quorum panel (OME-1557) gathers member results; it is a reference, never an operation.
+# A quorum panel (OME-1557) gathers member results; it is a reference, never an operation. So is
+# a nested Fusion's bound context (OME-1741, `context_N`), expanded by `context_references`.
 # INVARIANT (C15): url4's scanner reads `$$` as one literal dollar, left to right, before any
 # reference, so the escape comes first here too and `$$router_7` names nothing. It reads a name
 # as an ASCII identifier, so the scan is ASCII (`\d` is 0-9) while `_BINDING` keeps its grammar.
 _REFERENCE = re.compile(
     r"\$\$|"
-    rf"\$({OPERATION_BINDING.pattern.strip('^$')}|panel_\d+|{GATE_BLOCK_NAME}){REFERENCE_END}",
+    rf"\$({OPERATION_BINDING.pattern.strip('^$')}|panel_\d+|context_\d+|{GATE_BLOCK_NAME})"
+    rf"{REFERENCE_END}",
     re.ASCII,
 )
 _BENCHMARK_ROUTE = re.compile(
@@ -203,6 +206,8 @@ def _candidate_expression(root: Node) -> tuple[Expression, bool]:
 def _calls(candidate: Expression) -> dict[str, _Call]:
     calls: dict[str, _Call] = {}
     panels = _panel_dependencies(candidate)
+    # OME-1741: a nested Fusion reads the outer context by reference (`$context_N`).
+    contexts = context_references(_executable_nodes(candidate), _references)
     for node in _executable_nodes(candidate):
         if (
             not isinstance(node, Source)
@@ -217,7 +222,8 @@ def _calls(candidate: Expression) -> dict[str, _Call]:
             dict.fromkeys(
                 dependency
                 for reference in _references(context)
-                for dependency in panels.get(reference, (gate_join(reference),))
+                for name in contexts.get(reference, (reference,))
+                for dependency in panels.get(name, (gate_join(name),))
             )
         )
         calls[node.name] = _Call(
