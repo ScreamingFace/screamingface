@@ -40,6 +40,16 @@ ENV AIGW_HOST=0.0.0.0 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
+# OME-2004 (PR 2): give freed request bodies back to the OS. glibc's malloc hands every block over
+# this size straight to the kernel (mmap) and returns it on free; smaller blocks live in its heap,
+# which it rarely shrinks. Left unset, glibc RAISES the threshold after the first big free (up to
+# 32 MiB), so later 10-40 MB request bodies land in the heap and stay there after the call ends.
+# Setting it pins it at 1 MiB. Measured 30 Nov 2026 (full gateway, arm64 Docker, stub provider):
+# 4 calls of an 18.35 MB PDF per wave, retained memory 474 -> 509 MiB after waves unset, back to
+# 282 MiB after every wave set; a full gc.collect() found 0 objects, so it was the allocator.
+# Only this image gets it: a local `uv run` keeps glibc's default.
+ENV MALLOC_MMAP_THRESHOLD_=1048576
+
 WORKDIR /app
 
 RUN useradd --system --uid 1000 --create-home app
