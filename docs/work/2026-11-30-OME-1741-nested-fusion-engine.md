@@ -30,10 +30,11 @@ Spec: `docs/spec/2026-11-30-OME-1741-nested-fusion-pictures.md`.
 - Single-level picture + text-only → exact bodies pinned.
 - Today's quoted-url4 nested shape → sent as written.
 - Text-only nested at depth 2/3 → sent as written.
-- 8 layers read; 9 refused by name.
+- 8 layers read; past 8, the whole text sent as written, byte-identical to main (owner
+  decision 2026-11-30), on a model, Fusion and grading call; a picture there stays text.
 - Malformed inner JSON / object `input` / non-Fusion inner JSON → sent as written; broken inner
   envelope → refused by name.
-- Grading call with a nested picture context → refused.
+- Grading call with a nested picture context → refused (within the bound).
 
 ## Acceptance
 
@@ -49,5 +50,15 @@ Spec: `docs/spec/2026-11-30-OME-1741-nested-fusion-pictures.md`.
 - **Commits:** `feat(engine): OME-1741 read nested Fusion contexts down to the Case's pictures`
 - **Gates:** `run_gates.py screamingface-engine` ALL GATES GREEN (13733 passed, 577 skipped);
   `run_gates.py repo` ALL GATES GREEN.
+- **Follow-up (owner decision 2026-11-30, "Send text as written"):** past the bound the
+  reader no longer refuses; it returns `None`, so the text goes out as on main. The refusal
+  test (added by this PR) is replaced by fall-through tests: 9 deep as a context, as a plain
+  Case, inside a single-level Fusion, on a grading call, and a picture kept as text; depth 8
+  now pins the exact rebuilt text. Request bodies checked byte-identical against origin/main
+  code for 12 past-bound scenarios. Commit:
+  `fix(engine): OME-1741 send a Fusion context nested past the bound as written`.
+  Gates: `run_gates.py screamingface-engine --base origin/main` and `run_gates.py repo
+  --base origin/main` ALL GATES GREEN (append-only vs `HEAD` flags only the replaced refusal
+  test, which this PR added; vs `origin/main` it is green).
 - **Deviations:** none. Noted cost: a single-level picture Fusion now parses the Case envelope
   once more (the layer test on the deepest `input`), a few ms on a multi-MB Case.

@@ -46,7 +46,8 @@ from screamingface_engine.combine.spec import _CONTEXT_KEYS  # pyright: ignore[r
 _INPUT_KEY = "input"
 # WHY a bound: each layer is one more full JSON parse of a string that can hold megabytes, and a
 # context nests only as deep as a recipe nests Fusions. Eight is far past any recipe written so
-# far; the SDK refuses deeper at compile time (OME-1741 PR 2), so this refusal is the backstop.
+# far; the SDK refuses deeper at compile time (OME-1741 PR 2). Past it the context is sent as
+# written, as before OME-1741 (owner decision 2026-11-30): no Case is refused by the bound.
 MAX_FUSION_LAYERS = 8
 
 
@@ -57,7 +58,7 @@ def fusion_picture_messages(context: str | None) -> list[CandidateMessage] | Non
         one of ``outputs`` and ``panel``, and no key the combine parser does not know. Anything
         else is ``None``, so its bytes are sent as written. While ``input`` is itself such an
         object (a Fusion used as a synthesizer, OME-1741), the reader steps into it, at most
-        ``MAX_FUSION_LAYERS`` layers; the deepest ``input`` is the Case.
+        ``MAX_FUSION_LAYERS`` layers; the deepest ``input`` is the Case. Deeper is ``None``.
     Stage 2 — is that input a picture Case? It is read by the members' rules: a broken envelope is
         refused, and a plain prompt or a Case without pictures is ``None``, so a text-only Fusion
         keeps its exact bytes and every golden replays.
@@ -72,8 +73,7 @@ def fusion_picture_messages(context: str | None) -> list[CandidateMessage] | Non
 
     Raises:
         CandidateInputError: the Case under ``input`` breaks the envelope rules, or a picture's
-            base64 does not decode; the text names the message and part. Or the context nests
-            more than ``MAX_FUSION_LAYERS`` Fusions.
+            base64 does not decode; the text names the message and part.
     """
 
     # Stage 1 — a Fusion context? Unwrapped layer by layer down to the Case (OME-1741).
@@ -133,14 +133,11 @@ def _rebuilt(layers: list[dict[str, Any]], shown: list[dict[str, Any]]) -> str:
 
 def _fusion_layers(context: str | None) -> list[dict[str, Any]] | None:
     """The context's Fusion layers, outermost first, the last one holding the Case; ``None`` if
-    the context is not a Fusion context.
+    the context is not a Fusion context, or nests more than ``MAX_FUSION_LAYERS`` of them.
 
     e.g. ``{"input": "{\"input\": \"<Case>\", \"outputs\": …}", "outputs": …}`` → two layers.
     An ``input`` that is not itself a Fusion layer (a Case, a prompt, url4 text, broken JSON)
     ends the unwrap there.
-
-    Raises:
-        CandidateInputError: layer ``MAX_FUSION_LAYERS`` still holds a Fusion layer.
     """
 
     outermost: dict[str, Any] | None = _fusion_object(context)
@@ -148,13 +145,11 @@ def _fusion_layers(context: str | None) -> list[dict[str, Any]] | None:
         return None
     layers: list[dict[str, Any]] = [outermost]
     while (inner := _fusion_object(layers[-1][_INPUT_KEY])) is not None:
-        # INVARIANT (spec step 3): refused whatever the Case holds. Past the bound the reader
-        # cannot know whether a picture lies below, and base64 sent as text is what OME-1741
-        # forbids.
+        # INVARIANT (spec step 3, owner decision 2026-11-30): past the bound the whole context is
+        # sent as written, byte for byte as before OME-1741, whatever the Case holds; a picture
+        # down there stays base64 text. Only a recipe the SDK refuses to compile builds one.
         if len(layers) == MAX_FUSION_LAYERS:
-            raise CandidateInputError(
-                f"a Fusion context nests more than {MAX_FUSION_LAYERS} Fusions"
-            )
+            return None
         layers.append(inner)
     return layers
 

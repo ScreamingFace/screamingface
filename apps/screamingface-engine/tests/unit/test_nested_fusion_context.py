@@ -10,6 +10,7 @@ pin that reader, and that every shape today's SDK sends keeps today's bytes.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -19,6 +20,7 @@ from test_fusion_context import (
     _OUTPUTS,
     _envelope,
     _fusion_context,
+    _fusion_recipe,
     _picture_case,
     _sent_messages,
     _shown_case,
@@ -33,6 +35,7 @@ from screamingface_engine.world.connector import (
     build_aigateway_world,
 )
 from screamingface_engine.world.fusion_context import MAX_FUSION_LAYERS
+from url4 import RelExpr, render, text
 from url4.core.errors import ResolutionError
 
 pytestmark = pytest.mark.asyncio
@@ -67,21 +70,81 @@ async def test_every_nested_synthesizer_gets_the_picture(layers: int) -> None:
 async def test_the_reader_unwraps_up_to_its_bound() -> None:
     messages = await _sent_messages(_nested(_picture_case(), MAX_FUSION_LAYERS))
 
-    assert messages[1]["content"][0] == _IMAGE
+    assert messages[1]["content"] == [
+        _IMAGE,
+        {"type": "text", "text": _nested(_shown_case(), MAX_FUSION_LAYERS)},
+    ]
     assert "base64," not in messages[1]["content"][1]["text"]
 
 
 @pytest.mark.parametrize("case_input", ["What is 6 times 7?", _picture_case()])
-def test_a_fusion_nested_past_the_bound_is_refused_by_name(case_input: str) -> None:
-    # INVARIANT (spec step 3): past the bound the reader cannot know whether a picture lies
-    # below, and sending base64 as text is what OME-1741 forbids, so it refuses by name.
+async def test_a_fusion_nested_past_the_bound_is_sent_as_written(case_input: str) -> None:
+    # INVARIANT (owner decision 2026-11-30, spec step 3): past the bound the reader stops
+    # unwrapping and the whole text is sent as written, exactly as main sends it. No Case is
+    # refused by this change; the SDK refuses recipes nested deeper at compile time.
     context = _nested(case_input, MAX_FUSION_LAYERS + 1)
 
-    with pytest.raises(ResolutionError) as caught:
-        _messages(context, None)
+    assert await _sent_messages(context) == [
+        {"role": "system", "content": "Synthesize."},
+        {"role": "user", "content": context},
+    ]
 
-    assert caught.value.code == "invalid_candidate_input"
-    assert f"nests more than {MAX_FUSION_LAYERS} Fusions" in str(caught.value)
+
+async def test_a_picture_nested_past_the_bound_stays_text_as_accepted() -> None:
+    # ACCEPTED (owner decision 2026-11-30): past the bound the picture is not lifted out; it
+    # reaches the model as base64 inside the text, as on main. Only a recipe the SDK refuses to
+    # compile can build such a context.
+    context = _nested(_picture_case(), MAX_FUSION_LAYERS + 1)
+
+    messages = await _sent_messages(context)
+
+    assert messages[1] == {"role": "user", "content": context}
+    assert "base64," in messages[1]["content"]
+
+
+def test_a_grading_call_past_the_bound_is_sent_as_written() -> None:
+    # INVARIANT (owner decision 2026-11-30): a grading call past the bound keeps main's path too,
+    # the picture as text included, so no grading call is refused by this change.
+    context = _nested(_picture_case(), MAX_FUSION_LAYERS + 1)
+
+    with grading_call_scope("case-1"):
+        assert _messages(context, None) == [{"role": "user", "content": context}]
+
+
+def _plain_recipe() -> str:
+    """One model answering the Case, as the SDK compiles ``sf.Model``."""
+
+    return render(RelExpr(path=f"/{_MODEL}", context="$input", intent=text("Answer.")))
+
+
+@pytest.mark.parametrize("recipe", [_plain_recipe, _fusion_recipe], ids=["plain", "fusion"])
+async def test_a_case_whose_text_nests_past_the_bound_is_sent_as_written(
+    recipe: Callable[[], str],
+) -> None:
+    # INVARIANT (owner decision 2026-11-30): a Case whose own text is Fusion-shaped JSON nested
+    # past the bound is sent as written to every model, members and synthesizer alike: the
+    # bodies main sends.
+    case = _nested("What is 6 times 7?", MAX_FUSION_LAYERS + 1)
+    gw = _MockAigateway((_MODEL,), responses={_MODEL: "42"}, web_search=False)
+    cfg = AigatewayConfig(models=gw.models, default_model=_MODEL)
+    async with gw.client() as client:
+        world = await build_aigateway_world(cfg, client=client)
+        try:
+            await evaluate_candidate_recipe(world.node, recipe(), case)
+        finally:
+            await world.aclose()
+
+    sent: list[Any] = [json.loads(post.content)["messages"][-1] for post in gw.posts_to(_MODEL)]
+    assert sent[0] == {"role": "user", "content": case}
+    if recipe is _fusion_recipe:
+        assert sent[1:] == [
+            {
+                "role": "user",
+                "content": json.dumps({"input": case, "outputs": {"member_1": "42"}}),
+            }
+        ]
+    else:
+        assert len(sent) == 1
 
 
 async def test_a_single_level_fusion_request_body_is_unchanged() -> None:

@@ -36,6 +36,10 @@ s: one string                base64 in text: YES
 input as JSON text for every nested Fusion, text-only ones included; existing nested recipes get
 a new expression hash. Single-level Fusions and every non-nested recipe keep their bytes.
 
+"What should happen past the bound?" — **Send text as written.** Past 8 layers the Engine stops
+unwrapping and sends the text unchanged, as before this change. No Case is refused by it; the
+SDK still refuses to compile recipes nested deeper than 8.
+
 ## The wire shape (what the SDK must emit, PR 2)
 
 Each nested layer's `input` is the layer below rendered as **JSON text in a JSON string**, never
@@ -81,9 +85,10 @@ Extends OME-1679's `world/fusion_context.py`; no second mechanism.
    layer, step into it. The last layer's `input` is the Case, read by the members' rules
    (`parse_candidate_input`) exactly as today.
 3. **Depth bound.** At most `MAX_FUSION_LAYERS = 8` layers are read. If layer 8's `input` is
-   still a Fusion layer, the call is **refused by name**: `invalid_candidate_input`,
-   "a Fusion context nests more than 8 Fusions". The refusal does not depend on pictures: past
-   the bound the reader cannot know, and sending base64 silently is what this ticket forbids.
+   still a Fusion layer, nothing is unwrapped at any layer: the whole text is **sent as
+   written**, byte for byte as before this change, on a model call and a grading call alike. A
+   picture down there stays base64 in the text; that is accepted, since only a recipe the SDK
+   refuses to compile builds such a context.
 4. **Picture Case.** The Case's picture/file parts go first (Case order, numbered from 1, as
    OME-1679), then one text part: every layer rebuilt with `json.dumps` defaults, the deepest
    `input` replaced by the shown Case (placeholders, no digest). Member outputs are untouched.
@@ -93,7 +98,8 @@ Extends OME-1679's `world/fusion_context.py`; no second mechanism.
      today's quoted-url4 nested text and malformed inner JSON;
    - a broken envelope at the bottom is refused by name, as at depth 1.
 6. **Grading.** A nested context holding a picture Case reaches the existing D6 refusal
-   ("judges read text only"), as a single-level one does.
+   ("judges read text only"), as a single-level one does. Past the bound it is sent as written
+   (step 3).
 
 ## What stays byte-identical
 
@@ -101,6 +107,7 @@ Extends OME-1679's `world/fusion_context.py`; no second mechanism.
 - Every non-Fusion text, and every nested context whose Case has no pictures.
 - Today's quoted-url4 nested shape: still sent as written (no crash), so an engine with PR 1
   serves an SDK without PR 2 exactly as today.
+- Every context nesting more than 8 Fusion layers, picture or not, model or grading call.
 
 ## Delivery order
 
@@ -109,4 +116,9 @@ Extends OME-1679's `world/fusion_context.py`; no second mechanism.
 2. **PR 2 — SDK only.** Emits the shape above for every nested Fusion. Merged only after PR 1 is
    deployed; otherwise a deployed engine would send the new nested text as written (base64 in
    `s`'s text, as today — no crash, no regression). PR 2 should also refuse at compile time a
-   recipe nesting more than 8 Fusions, so the engine refusal is never the first signal.
+   recipe nesting more than 8 Fusions, so a context past the engine's bound is never built.
+
+## Limitations
+
+- A Case or stage text that is itself Fusion-shaped JSON, within the bound, is read as Fusion
+  layers: its pictures are lifted out and its deepest `input` shown with placeholders.
