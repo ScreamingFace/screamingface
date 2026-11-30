@@ -5,7 +5,10 @@
 > `src/screamingface_engine_inspect/local_tasks/<name>/`, fed to the same importer that
 > imports inspect_evals — **unless a later Candidate call's prompt depends on an earlier reply**
 > (medxpert's reason-then-commit exchange). Only that case is a hand-built
-> folder, and only that case is what this guide is for. Everything else, whether or not it
+> folder, and only that case is what this guide is for. The lane stays closed to a multi-turn
+> Benchmark because a later prompt contains an earlier reply, which cannot be frozen at build time,
+> and medxpert's commit turn also strips the reply and routes to a Fusion's synthesizer
+> (OME-1521). Everything else, whether or not it
 > exists in inspect_evals, goes through
 > [`adding-an-imported-benchmark.md`](adding-an-imported-benchmark.md) ("Importing a local
 > Task"). MuSiQue-Ans (`local_tasks/musique/`) is the worked example: 180 lines, three Named

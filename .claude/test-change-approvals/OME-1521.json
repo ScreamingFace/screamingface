@@ -1,0 +1,11 @@
+{
+  "issue": "OME-1521",
+  "branch": "OME-1521-stays-hand-built",
+  "reason": "Owner approved renaming the capture refusal text to point at OME-1521; the one existing assertion's match string is updated to the new text, nothing else in prior tests changes. A new test is added.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/inspect/test_capture.py": {
+      "base_blob": "6b3afbd400fe4e301baf9b213e1ab0126a6088d9",
+      "approved_blob": "b059896ef964c5712ab6219b577ae9ecc0d7c3a5"
+    }
+  }
+}
