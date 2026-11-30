@@ -11,6 +11,8 @@ module turns such a request into what the rest of the gateway already handles:
 - the **key form** (`key_form`): the inline request with a `BlobReference` where each ``data:``
   URI would be, which PR 3's key builders hash as the stored file, so the key is today's inline
   key (decision 2);
+- the **resolved-size bound** (`checked_run_files`), with the scope check: the request's own bytes
+  plus what each reference adds once swapped stay within the inline body cap (review of #2069);
 - the **swap** (`RunFiles.inline`), inside the upstream slot: the inline request itself, built
   from the store just before the provider call, so a waiting request holds only its small JSON.
 
@@ -23,8 +25,9 @@ hash or the file's bytes.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any, Final, cast
+from typing import Any, Final, Literal, cast
 
 from fastapi import HTTPException
 
@@ -41,11 +44,21 @@ __all__ = [
     "BLOB_UNKNOWN_CODE",
     "BLOB_UNKNOWN_STATUS",
     "BlobUnknown",
+    "BlobUnknownStage",
+    "ResolvedRequestTooLarge",
     "RunFiles",
     "checked_run_files",
     "key_form",
+    "logged_blob_unknown",
     "references_in",
 ]
+
+logger = logging.getLogger(__name__)
+
+#: Where a request was found to name a file its run does not hold: the scope check on the chat
+#: route (``admit``), the cache key (``cache``), the swap inside the upstream slot (``in_slot``),
+#: or the frozen-copy replay route (``replay``, its scope check or its digest).
+BlobUnknownStage = Literal["admit", "cache", "in_slot", "replay"]
 
 BLOB_UNKNOWN_CODE: Final = "blob_unknown"
 # WHY 503: "not permanent". The Engine treats a 429 or 5xx as retryable and anything else as
@@ -55,6 +68,9 @@ BLOB_UNKNOWN_STATUS: Final = 503
 _DIGEST_PREFIX: Final = 12
 # The inner key holding the file, per part type (the reference sits exactly there).
 _VALUE_KEY: Final[Mapping[str, str]] = {"image_url": "url", "file": "file_data"}
+# The length of one reference value, ``blob:sha256/`` and 64 hex digits.
+_REFERENCE_LENGTH: Final = len("blob:sha256/") + 64
+_MIB: Final = 1024 * 1024
 
 
 class BlobUnknown(HTTPException):
@@ -67,6 +83,7 @@ class BlobUnknown(HTTPException):
 
     def __init__(self, sha256: str) -> None:
         """Name the file by a digest prefix only."""
+        self.sha256: str = sha256
         super().__init__(
             status_code=BLOB_UNKNOWN_STATUS,
             detail={
@@ -74,6 +91,57 @@ class BlobUnknown(HTTPException):
                 "message": (
                     f"The gateway holds no file sha256/{sha256[:_DIGEST_PREFIX]}… for this run; "
                     "upload it again and repeat the call."
+                ),
+            },
+        )
+
+
+def logged_blob_unknown(sha256: str, *, stage: BlobUnknownStage, provider: str) -> BlobUnknown:
+    """The ``blob_unknown`` refusal for ``sha256``, with its ONE warning line written.
+
+    FEATURE (review of #2069): under eviction pressure every repeated call re-uploads, and without
+    a line per refusal on-call cannot see that happening, nor where (``stage``).
+    INVARIANT: the line carries the 12-character digest prefix only, never the run token, its
+    hash or the file. Each refusal is built by this function once, at the place it is raised.
+    """
+    prefix: str = sha256[:_DIGEST_PREFIX]
+    logger.warning(
+        "blob unknown stage=%s provider=%s status=%d classification=%s digest=%s…",
+        stage,
+        provider,
+        BLOB_UNKNOWN_STATUS,
+        BLOB_UNKNOWN_CODE,
+        prefix,
+        extra={
+            "stage": stage,
+            "provider": provider,
+            "status": BLOB_UNKNOWN_STATUS,
+            "classification": BLOB_UNKNOWN_CODE,
+            "digest_prefix": prefix,
+        },
+    )
+    return BlobUnknown(sha256)
+
+
+class ResolvedRequestTooLarge(HTTPException):
+    """The request with its files resolved is over the inline body cap: the body cap's 413.
+
+    WHY the body cap's own code and limit (``request_too_large``, ``AIGW_MAX_REQUEST_BYTES``): a
+    reference request must be refused exactly where its inline twin is, and raising that one
+    setting raises both bounds together.
+    """
+
+    def __init__(self, *, limit: int, resolved: int) -> None:
+        """Name the limit and the resolved size; never a file."""
+        super().__init__(
+            status_code=413,
+            detail={
+                "code": "request_too_large",
+                "limit_bytes": limit,
+                "resolved_bytes": resolved,
+                "message": (
+                    f"Request body with its Case files resolved is {resolved} bytes, over the "
+                    f"gateway limit of {limit} bytes ({limit / _MIB:g} MiB)."
                 ),
             },
         )
@@ -144,16 +212,27 @@ class RunFiles:
         store: the gateway's `MediaStore` (its read side).
         scope: this caller's run (`BlobScope.of(caller, X-AIGW-Run-Token)`); ``None`` when the
             request carried no token, which finds nothing.
+        provider: the request's provider, for the ``blob_unknown`` warning line.
+        stage: the stage the scope check's refusal is logged under (``admit``, or ``replay``).
 
     Thread safety (PR 3's open question c): `lookup` also runs in a worker thread, inside the
     key builders. `MediaStore.get` takes the store's lock; ``_sent`` is written only on the
     event loop, by `inline`, before any later digest thread is started, and only read there.
     """
 
-    def __init__(self, store: MediaLookup, scope: BlobScope | None) -> None:
+    def __init__(
+        self,
+        store: MediaLookup,
+        scope: BlobScope | None,
+        *,
+        provider: str = "unresolved",
+        stage: BlobUnknownStage = "admit",
+    ) -> None:
         """Bind the store to this request's scope."""
         self._store: MediaLookup = store
         self._scope: BlobScope | None = scope
+        self._provider: str = provider
+        self._stage: BlobUnknownStage = stage
         # The files `inline` put into the provider request, by digest (see `lookup`).
         self._sent: dict[str, ReferencedFile] = {}
 
@@ -161,7 +240,7 @@ class RunFiles:
         """The file under this scope and digest, as the store holds it now."""
         return self._store.get(self._scope, digest)
 
-    def require(self, references: Iterable[BlobRefPart], *, provider: str) -> None:
+    def require(self, references: Iterable[BlobRefPart], *, provider: str) -> int:
         """The scope check: every referenced file is this run's, and is what the part says.
 
         Runs before the cache lookup (decision 3), because the key is computed from the files
@@ -178,15 +257,23 @@ class RunFiles:
            key and the provider request use the stored type, so the call would be keyed and
            sent as something it did not say.
 
+        3. Add what this occurrence grows the request by once swapped: its ``data:`` URI's
+           length less the reference's own, from the stored text's length (nothing is built).
+
+        Returns the total growth, over EVERY occurrence: 40 references to one file grow the
+        request 40 times, because the provider receives 40 copies.
+
         Example: run 1 uploaded a 4,104-byte PNG ``ab…``. Run 1's call naming ``ab…`` as
-        ``image/png``, 4,104 bytes passes; run 2's call naming it gets ``blob_unknown``; run 1's
-        call naming it ``image/jpeg`` gets the 422.
+        ``image/png``, 4,104 bytes passes and grows the request by 22 + 5,472 - 76 = 5,418
+        bytes; run 2's call naming it gets ``blob_unknown``; run 1's call naming it
+        ``image/jpeg`` gets the 422.
         """
+        growth: int = 0
         for reference in references:
             # Stage 1 — this run's file, or nothing.
             media: StoredMedia | None = self._stored(reference.sha256)
             if media is None:
-                raise BlobUnknown(reference.sha256)
+                raise logged_blob_unknown(reference.sha256, stage=self._stage, provider=provider)
             # Stage 2 — the part says what the file is.
             if media.media_type != reference.mime or media.size_bytes != reference.size_bytes:
                 raise UnsupportedContentPart(
@@ -194,6 +281,10 @@ class RunFiles:
                     part_type="image_url" if reference.kind == "image" else "file",
                     reason="blob_reference_mismatch",
                 )
+            # Stage 3 — what the swap will add for this occurrence.
+            data_prefix: int = len(f"data:{media.media_type};base64,")
+            growth += data_prefix + len(media.base64_text) - _REFERENCE_LENGTH
+        return growth
 
     def lookup(self, digest: str) -> ReferencedFile | None:
         """PR 3's file lookup: the stored file now, else the one this call already sent.
@@ -223,6 +314,9 @@ class RunFiles:
            with ``data:<stored type>;base64,<stored base64>`` where the reference stood.
         3. Remember the file in ``_sent`` for the frozen-copy capture after the call (`lookup`).
 
+        A file named several times is read and built ONCE per call: every occurrence shares the
+        one ``data:`` string (review of #2069; the string is immutable, so sharing is safe).
+
         Example: ``{"type": "image_url", "image_url": {"url": "blob:sha256/ab…", "detail":
         "high"}, "x_media_type": "image/png", "x_size": 4104}`` →
         ``{"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0K…",
@@ -232,15 +326,20 @@ class RunFiles:
             BlobUnknown: a referenced file is no longer held for this run.
         """
 
+        built: dict[str, str] = {}
+
         def data_uri(digest: str) -> str:
             """Stages 1 and 3 for one file; stage 2 is `_rewritten`'s."""
+            if digest in built:
+                return built[digest]
             # Stage 1 — read the file now.
             media: StoredMedia | None = self._stored(digest)
             if media is None:
-                raise BlobUnknown(digest)
+                raise logged_blob_unknown(digest, stage="in_slot", provider=self._provider)
             # Stage 3 — remember what was sent.
             self._sent[digest] = ReferencedFile(media.media_type, media.base64_text)
-            return f"data:{media.media_type};base64,{media.base64_text}"
+            built[digest] = f"data:{media.media_type};base64,{media.base64_text}"
+            return built[digest]
 
         # Stage 2 — the inline shape around each file.
         return _rewritten(body, data_uri)
@@ -254,12 +353,24 @@ def checked_run_files(
     token: str | None,
     provider: str,
     streaming: bool,
+    request_bytes: int,
+    max_bytes: int,
+    stage: BlobUnknownStage,
 ) -> RunFiles | None:
     """The route's reference stage: ``None`` for an inline request, else this run's checked files.
 
     A request with no reference part is untouched (``None``). One with references is refused on a
     stream with the typed 422 (``blob_reference_streaming``: a stream commits its 200 before
-    dispatch, and has no key or capture to share), else scope-checked (`RunFiles.require`).
+    dispatch, and has no key or capture to share), else scope-checked (`RunFiles.require`), else
+    bounded by its **resolved size**: ``request_bytes`` (the body as it arrived) plus what every
+    reference occurrence adds once swapped, against ``max_bytes``, the inline body cap. Over it
+    is `ResolvedRequestTooLarge` (413), before any cache key, capture or frozen-copy digest.
+
+    Example (review of #2069): a 7,035-byte request naming one 1,000,008-byte PNG 40 times
+    resolves to 7,035 + 40 x (22 + 1,333,344 - 76) = 53,338,635 bytes, over 12,582,912: 413, as
+    its inline twin is. WHY counting the ``x_`` keys too: the total is then never below the
+    inline twin's size (about 50 bytes over per reference), so the bound never lets through a
+    request the inline cap refuses.
     """
     references: list[BlobRefPart] = references_in(messages, provider=provider)
     if not references:
@@ -270,6 +381,8 @@ def checked_run_files(
             part_type="image_url" if references[0].kind == "image" else "file",
             reason="blob_reference_streaming",
         )
-    files = RunFiles(store, BlobScope.of(caller, token))
-    files.require(references, provider=provider)
+    files = RunFiles(store, BlobScope.of(caller, token), provider=provider, stage=stage)
+    resolved: int = request_bytes + files.require(references, provider=provider)
+    if resolved > max_bytes:
+        raise ResolvedRequestTooLarge(limit=max_bytes, resolved=resolved)
     return files

@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from ..call_context import current_call_id, current_trace_id
 from ..core.auth.copy_claim import require_copy_claimer
 from ..core.auth.middleware import CurrentAccount
-from ..core.blob_refs import BlobUnknown, RunFiles, checked_run_files, key_form
+from ..core.blob_refs import RunFiles, checked_run_files, key_form, logged_blob_unknown
 from ..core.frozen_copy.headers import (
     STORED_HEADERS_FIELD,
     MalformedCallKey,
@@ -235,6 +235,7 @@ async def replay_chat_completions(
         kind, binding, attempt = "chat", None, None
     copy = await _sealed_copy(request, copy_id)
     files: RunFiles | None = None
+    provider: str = "unresolved"
     if is_classification:
         # WHY reuse pre-credential normalization: both paths digest one contract without live work.
         model, value = await _model_and_input(request)
@@ -249,16 +250,18 @@ async def replay_chat_completions(
             raise HTTPException(status_code=400, detail=shape_error)
         body, controls = prepare_ingress_body(body)
         attempt = controls.attempt
-        # FEATURE (OME-1970): a request carrying Case files by blob reference digests as the inline
-        # request (decision 2), so the replaying run must hold each file, as on the live route.
-        chat_model: str = str(body.get("model", ""))
+        # FEATURE (OME-1970): a reference request digests as the inline one (decision 2), so the
+        # replaying run must hold each file, with the live route's size bound and stream refusal.
         files = checked_run_files(
             body["messages"],
             store=request.app.state.media_store,
             caller=current.id,
             token=request.headers.get(RUN_TOKEN_HEADER),
-            provider=chat_model.split("/", 1)[0] or "unresolved",
-            streaming=False,
+            provider=(provider := str(body.get("model", "")).split("/", 1)[0] or provider),
+            streaming=body.get("stream") is True,
+            request_bytes=len(await request.body()),
+            max_bytes=request.app.state.settings.max_request_bytes,
+            stage="replay",
         )
     try:
         entry = await frozen_copy_store_for(request.app).find(
@@ -272,7 +275,7 @@ async def replay_chat_completions(
             binding=binding,
         )
     except UnknownBlobReference as unknown:
-        raise BlobUnknown(unknown.sha256) from None
+        raise logged_blob_unknown(unknown.sha256, stage="replay", provider=provider) from None
     except (CanonicalizationError, UnicodeError):
         # A request that cannot be digested was never captured (the capture would have failed).
         entry = None

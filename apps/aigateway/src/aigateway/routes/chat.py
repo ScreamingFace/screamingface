@@ -41,7 +41,13 @@ from litellm.exceptions import (
 
 from ..core.auth.middleware import CurrentAccount
 from ..core.auth_types import AuthMode
-from ..core.blob_refs import BlobUnknown, RunFiles, checked_run_files, key_form
+from ..core.blob_refs import (
+    BlobUnknown,
+    RunFiles,
+    checked_run_files,
+    key_form,
+    logged_blob_unknown,
+)
 from ..core.content_parts import check_input_modalities, provider_media_refusal
 from ..core.credential_blob import DispatchObservation
 from ..core.endpoint_access import EndpointOperation, permits
@@ -202,6 +208,7 @@ async def _dispatch_and_finalize_accounting(
     except BlobUnknown:
         # WHY not the dispatch-failure funnel below: nothing reached the provider, so there is
         # no provider failure to classify, and no credential may be marked for a missing file.
+        # Its warning line was written where it was raised (`RunFiles.inline`).
         finalize_provider_evidence(
             accounting, plugin=plugin, request_body=body, final_response=None
         )
@@ -413,7 +420,13 @@ class _Capture:
         The exception is never changed except for the header: an ``HTTPException`` carries it,
         and any other exception is rendered by an app-level handler that reads what is published
         on ``request.state``.
+
+        INVARIANT (OME-1970, review of #2069): `blob_unknown` is neither captured nor stamped.
+        It says the gateway lacked a file, not what the model answered, and the Engine repeats
+        that very call; a ``failed`` header would read as a capture-store outage.
         """
+        if isinstance(exc, BlobUnknown):
+            return
         status_code, detail = _error_view(exc)
         stored: dict[str, Any] = {"detail": detail}
         # WHY: a replayed 429 or 503 tells the client when to retry, as the live answer did. The
@@ -426,9 +439,8 @@ class _Capture:
         if retry_after is not None:
             stored[STORED_HEADERS_FIELD] = {RETRY_AFTER_HEADER: retry_after}
         # WHY: no client received a 499, so it is never an answer a replay may serve; the outcome
-        # stays `failed` (nothing stored). Nor is `blob_unknown` (OME-1970): it says the gateway
-        # lacked a file, not what the model answered, and the Engine repeats that very call.
-        if status_code != CLIENT_DISCONNECTED_STATUS and not isinstance(exc, BlobUnknown):
+        # stays `failed` (nothing stored).
+        if status_code != CLIENT_DISCONNECTED_STATUS:
             await self.record(stored, status_code)
         if not self.headers:
             return
@@ -499,6 +511,7 @@ async def _look_up_cache(
     plugin: ProviderPluginBase[Any],
     controls: GlobalCacheControls,
     files: RunFiles | None,
+    provider: str,
 ) -> GlobalCacheOutcome:
     """The global cache stage; a reference request is keyed as its inline twin (OME-1970).
 
@@ -512,7 +525,7 @@ async def _look_up_cache(
             request, body=key_form(body), plugin=plugin, controls=controls, files=files.lookup
         )
     except UnknownBlobReference as unknown:
-        raise BlobUnknown(unknown.sha256) from None
+        raise logged_blob_unknown(unknown.sha256, stage="cache", provider=provider) from None
 
 
 def _admit_media(
@@ -523,13 +536,15 @@ def _admit_media(
     provider: str,
     streaming: bool,
     caller: object,
+    request_bytes: int,
 ) -> tuple[dict[str, Any], RunFiles | None]:
     """The data:-only media guard, accounted like the other ingress refusals (OME-1542).
 
     FEATURE (OME-1970): then the reference stage. INVARIANT (decision 3): its scope check runs
     here, before the frozen-copy check and the cache lookup, so a call whose files are not this
     run's (another run's token, none, never uploaded) is `blob_unknown` even when a cached answer
-    for the same bytes exists. ``None`` for a request with no reference part.
+    for the same bytes exists. ``None`` for a request with no reference part. ``request_bytes``
+    (the body as it arrived) and the inline body cap bound its resolved size (review of #2069).
     """
     try:
         refuse_remote_media(
@@ -558,6 +573,9 @@ def _admit_media(
             token=request.headers.get(RUN_TOKEN_HEADER),
             provider=provider,
             streaming=streaming,
+            request_bytes=request_bytes,
+            max_bytes=request.app.state.settings.max_request_bytes,
+            stage="admit",
         )
     except HTTPException:
         if not streaming:
@@ -651,6 +669,7 @@ async def chat_completions(request: Request, response: Response, current: Curren
         provider=provider,
         streaming=streaming,
         caller=current.id,
+        request_bytes=len(await request.body()),
     )
 
     # OME-303: non-streaming accounting is gateway-owned and default-on. Streaming
@@ -696,7 +715,12 @@ async def chat_completions(request: Request, response: Response, current: Curren
         # cache SELECT or hit-metadata UPDATE aborts the outer transaction even though
         # this stage converts the failure to a bypass, poisoning later route statements.
         cache_outcome = await _look_up_cache(
-            request, body=body, plugin=plugin, controls=cache_controls, files=files
+            request,
+            body=body,
+            plugin=plugin,
+            controls=cache_controls,
+            files=files,
+            provider=provider,
         )
         if accounting is not None:
             accounting.cache_status = cache_outcome.status
