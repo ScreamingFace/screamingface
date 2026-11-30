@@ -42,6 +42,8 @@ ROUTER_CLASSIFY_ROUTE = f"{ROUTER_PREFIX}/classify"
 ROUTER_DECIDE_ROUTE = f"{ROUTER_PREFIX}/decide"
 ROUTER_OPEN_ROUTE = f"{ROUTER_PREFIX}/open"
 ROUTER_JOIN_ROUTE = f"{ROUTER_PREFIX}/join"
+ROUTER_ANSWER_ROUTE = f"{ROUTER_PREFIX}/answer"
+"""C13: the inline entry, which evaluates one compiled block (`router_answer`)."""
 MAX_ROUTER_CONTEXT_BYTES = 1024 * 1024
 """Every step context's bound, as an E4c branch step's (`branch.MAX_BRANCH_CONTEXT_BYTES`)."""
 
@@ -230,6 +232,7 @@ __all__ = [
     "MAX_ROUTER_CONTEXT_BYTES",
     "NOT_RUN",
     "ROUTER_ADMIT_ROUTE",
+    "ROUTER_ANSWER_ROUTE",
     "ROUTER_CLASSIFY_ROUTE",
     "ROUTER_DECIDE_ROUTE",
     "ROUTER_JOIN_ROUTE",
