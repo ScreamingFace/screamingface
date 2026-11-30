@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from litellm.types.utils import ModelResponse
 
 from aigateway.core.parameter_discovery import RawResponse
@@ -282,10 +283,14 @@ async def test_a_local_provider_call_frees_its_request_body(
     body: dict[str, Any] = plugin.prepare_chat_body(
         {"model": "local/fixture:model", "messages": _picture_messages()}
     )
-    try:
+    if status == 200:
         await plugin.chat_completion(body)
-    except Exception:  # noqa: BLE001 — the 500 case raises; only the memory is under test
-        assert status == 500
+    else:
+        with pytest.raises(HTTPException) as refused:
+            await plugin.chat_completion(body)
+        # WHY: the caught exception's traceback holds the call's frames; drop it, as the
+        # gateway's error handler does once it has answered.
+        del refused
     del body
     await _event_loop_settled()
 
@@ -301,7 +306,9 @@ async def test_a_remote_endpoint_call_frees_its_request_body(
     # INVARIANT: the endpoint client is shared and outlives the call, as in production.
     sent = SentRequests(lambda _request: _json_answer(status, OPENAI_COMPLETION))
     async with httpx.AsyncClient(transport=httpx.MockTransport(sent)) as client:
-        try:
+
+        async def send() -> None:
+            """One chat post through the shared endpoint client."""
             await post_json(
                 "https://endpoint.example/v1/chat/completions",
                 {"model": "m", "messages": _picture_messages()},
@@ -309,8 +316,15 @@ async def test_a_remote_endpoint_call_frees_its_request_body(
                 client=client,
                 decode=lambda _content_type, raw: raw,
             )
-        except Exception:  # noqa: BLE001 — the 500 case raises; only the memory is under test
-            assert status == 500
+
+        if status == 200:
+            await send()
+        else:
+            with pytest.raises(HTTPException) as refused:
+                await send()
+            # WHY: the caught exception's traceback holds the call's frames; drop it, as the
+            # gateway's error handler does once it has answered.
+            del refused
         await _event_loop_settled()
 
         assert len(sent.refs) == 1
@@ -488,5 +502,57 @@ async def test_two_concurrent_calls_each_get_their_own_answer_and_free_their_own
         assert answers == ["A", "B"]
         assert len(sent.refs) == 2
         assert sent.alive() == 0, "a request body outlived its call (httpx response loop)"
+    finally:
+        await handler.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "OME-2004 known limitation: LiteLLM raises a refused call's error before the handler's "
+        "post can release the response, and the error chain keeps the response loop alive; the "
+        "follow-up that breaks httpx's response/stream loop at its source flips this to a pass"
+    ),
+)
+@pytest.mark.parametrize(
+    "factory", [build_accounting_handler, build_attempt_handler], ids=["accounting", "attempt"]
+)
+@pytest.mark.parametrize("provider", _LITELLM_PROVIDERS)
+@pytest.mark.parametrize("status", [400, 413, 429, 500])
+async def test_a_refused_litellm_call_frees_its_request_body(
+    cyclic_gc_off: None, monkeypatch: pytest.MonkeyPatch, provider: str, factory: Any, status: int
+) -> None:
+    # STORY: a 45 MB picture request the provider refuses (400/413/429/5xx) should leave memory
+    # too; refusals come in bursts, and each Engine retry is a fresh body.
+    # AIDEV-NOTE: strict xfail on purpose. When this starts passing, pytest fails the run, so
+    # whoever fixes the refused path must drop the marker and the Known limitations bullet.
+    plugin_cls, model, _payload = _LITELLM_PROVIDERS[provider]
+    fake = install_fake_transport(monkeypatch)
+    quiet_litellm(monkeypatch)
+    sent = SentRequests(
+        lambda _request: _json_answer(status, {"error": {"message": "refused", "type": "x"}})
+    )
+    fake.respond = sent
+    handler = factory()
+    plugin = plugin_cls()
+    body: dict[str, Any] = plugin.prepare_chat_body(
+        {"model": model, "messages": _picture_messages(), "max_tokens": 1}
+    )
+    body.setdefault("api_base", "https://provider.example/v1")
+    collector = RequestAccountingCollector(
+        provider=provider, requested_model=model, transport=TRANSPORT_LITELLM_ASYNC_HTTP
+    )
+    try:
+        with bound_collector(collector), pytest.raises(Exception) as refused:  # noqa: PT011
+            await plugin.chat_completion({**body, "api_key": "test-key", "client": handler})
+        # WHY: the caught error's traceback holds the call's frames; drop it, as the gateway's
+        # error handler does once it has answered.
+        del refused, collector, body
+        fake.sent.clear()  # the fake's own strong list; production keeps none
+        await _event_loop_settled()
+
+        assert sent.refs, "the provider was never called"
+        assert sent.alive() == 0, "a refused call's request body outlived its call"
     finally:
         await handler.close()

@@ -70,6 +70,15 @@ body is freed as the call returns, at every gateway send site that carries a mod
   a stub that answers each by what its request says ("call A" → "A"), each caller gets its own
   answer and both bodies are freed. With the release skipped in the handler's `post`, the answers
   still match and the freed-body assert fails. File now 15 passed.
+- **Review of `b3206476f` (2026-11-30):** a LiteLLM call the provider refuses (400/413/429/5xx)
+  still keeps its body until a full GC: LiteLLM raises before the handler's `post` returns, and
+  catching `httpx.HTTPStatusError` there was not enough (the error chain keeps the loop). Declared
+  as a Known limitation, the PR's rule narrowed to answered calls, and pinned by
+  `test_a_refused_litellm_call_frees_its_request_body` as a strict xfail (16 cases, each failing on
+  the freed-body assert under `--runxfail`). The fix is the follow-up that breaks httpx's
+  response/stream loop at its source. The local and remote refused-call tests now use
+  `pytest.raises(HTTPException)`, so they fail if the 500 stops raising. File: 15 passed,
+  16 xfailed.
 - **Measured ($0, stub upstream, gateway image built from each tree, arm64, `--cpus 1`, the kit's
   `litellm_waves.py`, 2 × 45.7 MB calls per wave, retained RSS 5 s after each wave):**
   OpenRouter path main 217.4 → 304.7 → 392.0 → 479.2 → 566.5 → 652.5 → 739.8 MiB (one full GC →
@@ -86,3 +95,5 @@ body is freed as the call returns, at every gateway send site that carries a mod
   send's request until the gateway request ends) before asserting.
 - **Owner verify:** after deploy, the prod pod's memory between requests should stay near its
   idle level instead of climbing after picture runs; watch the restart count on the `sf-aigw` pod.
+  Keep OME-2004 open in Linear until that restart count drops: the PR calls the leak a likely
+  cause of the OOM kills, not a proven one.
