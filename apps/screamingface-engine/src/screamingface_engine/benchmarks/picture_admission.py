@@ -130,6 +130,8 @@ class _RunAdmission:
     """The run's one admission of its files: the in-flight or finished check, shared."""
 
     check: asyncio.Future[None] | None = None
+    checked: frozenset[str] = frozenset()
+    listing: asyncio.Future[Mapping[str, Sequence[str]]] | None = None
 
 
 _RUN_ADMISSION: ContextVar[_RunAdmission | None] = ContextVar(
@@ -355,8 +357,12 @@ async def admit_run_attachments(
     *,
     default_route: str | None,
     private_routes: frozenset[str] = frozenset(),
+    models: frozenset[str] = frozenset(),
 ) -> None:
     """Refuse a url4 run whose files reach a model that cannot take them, before any call.
+
+    ``models`` are gateway ids a caller will reach although the run's url4 may not name them (a
+    Router's ADMIT names its occurrence's Models); any the run check did not cover is checked too.
 
     FEATURE (OME-1809, spec 2026-11-09 §3): the Cases desk above, for a url4 run's OWN files.
     Every model call of the run awaits one shared check, so the first call admits the run and
@@ -385,28 +391,33 @@ async def admit_run_attachments(
     if holder.check is None:
         # INVARIANT: created before this coroutine's first await, so a sibling call scheduled
         # in the same run finds it and never starts a second read of the model list.
+        holder.checked = run_model_routes(
+            url4, frozenset(reader.model_routes()), default_route=default_route
+        )
         holder.check = asyncio.ensure_future(
-            _check_run(
-                reader, url4, needs, default_route=default_route, private_routes=private_routes
-            )
+            _check_routes(reader, holder, holder.checked, needs, private_routes)
         )
     # WHY shield: one cancelled member must not cancel the check its siblings await.
     await asyncio.shield(holder.check)
+    named = frozenset(route for route, model in reader.model_routes().items() if model in models)
+    if unchecked := named - holder.checked:
+        await _check_routes(reader, holder, unchecked, needs, private_routes)
 
 
-async def _check_run(
+async def _check_routes(
     reader: ModelSightReader,
-    url4: str,
+    holder: _RunAdmission,
+    routes: frozenset[str],
     needs: frozenset[str],
-    *,
-    default_route: str | None,
     private_routes: frozenset[str],
 ) -> None:
-    model_ids: Mapping[str, str] = reader.model_routes()
-    routes = run_model_routes(url4, frozenset(model_ids), default_route=default_route)
     if not routes:
         return
-    listed: Mapping[str, Sequence[str]] = await reader.input_modalities()
+    model_ids: Mapping[str, str] = reader.model_routes()
+    if holder.listing is None:
+        # INVARIANT: one model-list read per run, shared by the run check and every Router.
+        holder.listing = asyncio.ensure_future(reader.input_modalities())
+    listed: Mapping[str, Sequence[str]] = await asyncio.shield(holder.listing)
     # INVARIANT (OME-1770): a non-public route the caller's list does not carry is one the
     # caller may not know exists. Naming it would confirm it; it is left to its own call, which
     # answers url4's undeclared-route error (`world/connector.py` `_undeclared_route`).

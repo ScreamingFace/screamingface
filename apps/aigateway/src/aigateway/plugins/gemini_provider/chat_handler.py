@@ -14,6 +14,7 @@ from litellm.types.utils import ModelResponse
 
 from aigateway.core.google_code_assist import parse_google_retry_after
 from aigateway.core.provider_error_text import error_message_from_body
+from aigateway.core.response_release import release_request_body
 from aigateway.core.upstream_attempts import observe
 
 from .auth import CLIENT_AUTH_HEADER_NAMES, GEMINI_PROFILE_HEADER, GEMINI_USER_AGENT
@@ -266,6 +267,8 @@ class GeminiCustomLLM(CustomLLM):
                     headers=request_headers,
                     timeout=timeout,
                 )
+                # WHY (OME-2004): the answer is read; free the request body with the response.
+                release_request_body(response)
         except httpx.RequestError as exc:
             raise CustomLLMError(
                 status_code=502,
@@ -298,6 +301,8 @@ class GeminiCustomLLM(CustomLLM):
         try:
             async with observe(self._http_client_factory()) as http_client:
                 response = await http_client.post(url, json=body, headers=headers, timeout=timeout)
+                # WHY (OME-2004): the answer is read; free the request body with the response.
+                release_request_body(response)
         except httpx.RequestError as exc:
             raise CustomLLMError(
                 status_code=502,

@@ -1,6 +1,7 @@
 name: aigateway-ui Tests
 on:
   push:
+    branches: [main]
     paths:
       - "apps/aigateway-ui/**"
       - ".github/workflows/aigateway-ui-tests.yml"

@@ -498,6 +498,7 @@ def _server(app: Any, port: int, name: str) -> Server:
         app,
         host="127.0.0.1",
         port=port,
+        http="httptools",
         log_level="info",
         lifespan="on",
         access_log=False,

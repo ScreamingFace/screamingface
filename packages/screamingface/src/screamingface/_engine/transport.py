@@ -427,8 +427,12 @@ def _problem_parts(response: httpx.Response) -> tuple[str, str | None, object]:
     if isinstance(problem, dict):
         if isinstance(problem.get("detail"), str):
             detail = problem["detail"]
-        if isinstance(problem.get("type"), str):
-            code = problem["type"]
+        problem_code = problem.get("code")
+        problem_type = problem.get("type")
+        if isinstance(problem_code, str):
+            code = problem_code
+        elif isinstance(problem_type, str) and problem_type != "about:blank":
+            code = problem_type
     return detail, code, problem
 
 
