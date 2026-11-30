@@ -1171,14 +1171,14 @@ async def _case_files_by_reference(
     http_client: httpx.AsyncClient,
     headers: dict[str, str],
     body: dict,
-    used: case_file_refs.UploadsUsed,
+    used: case_file_refs.UploadsUsed | None = None,
 ) -> tuple[dict[str, str], dict]:
     """``headers`` and ``body`` as sent: Case files by reference plus the run token, or unchanged.
 
     Unchanged unless the world sends by reference and a run is bound (`reference_run`), and never
     for a streaming body (the gateway answers a stream carrying a reference with a 422). A run
     the first upload turned inline comes back unchanged too, so the flag-off bytes hold.
-    ``used`` learns the upload each file relied on, for `_post_answered`'s upload anew.
+    ``used``, when given, learns the upload each file relied on, for `_post_answered`'s upload anew.
     """
     run: case_file_refs.RunCaseFiles | None = case_file_refs.reference_run()
     messages: object = body.get("messages")

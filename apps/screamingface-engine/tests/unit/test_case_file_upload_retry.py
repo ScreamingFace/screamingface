@@ -120,3 +120,16 @@ async def test_a_refused_upload_is_never_asked_again(status: int, code: str) -> 
     assert refused.value.permanent is True
     assert len(gateway.uploads) == 1
     assert gateway.calls == []
+
+
+async def test_an_unsupported_file_type_is_never_asked_again_and_stays_inline() -> None:
+    # AIDEV-NOTE: a guard on the new retry, green on PR 7 by construction: a 415 is "not stored"
+    # (PR 7), so the part rides inline and the call is answered after one upload try.
+    gateway = LosingGateway(upload_steps=[gateway_error(415, "blob_unsupported_media_type")])
+    async with gateway.client() as client:
+        with run_case_files(), candidate_invocation_scope():
+            assert await call(endpoint(client)) == "42"
+
+    assert len(gateway.uploads) == 1
+    (sent,) = gateway.calls
+    assert b"data:image/png;base64," in sent.content

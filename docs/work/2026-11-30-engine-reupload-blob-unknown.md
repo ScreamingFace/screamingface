@@ -1,9 +1,9 @@
 ---
 ticket: OME-1970
 stack: screamingface-engine
-status: blocked
+status: done
 started: 2026-11-30
-finished:
+finished: 2026-11-30
 ---
 
 # engine-reupload-blob-unknown — the Engine uploads a Case file again when the gateway no longer holds it (OME-1970 PR 8 of 9)
@@ -70,12 +70,16 @@ the Candidate waits (`candidate_call_retry`). 411, 413 and 422 stay permanent.
   retry (stage 1b), per post; only a call that sent references takes it. Worst case per file per
   post: 2 uploads (the shared one, then one anew) × 6 PUTs each (3 Candidate tries × 2 quick
   sends) = 12 PUTs; a judge's post: 2 × 2 = 4.
-- **Commits:** (local, not pushed yet)
-- **Gates:** 1,109 passed, 2 failed, 1 skipped in the 58 relevant Engine test files; 56 passed in
-  the 8 SDK files; ruff, ruff format, pyright clean on the touched files. New tests: 10 of 13 red
-  on PR 7's head (`4026bb035`) plus the two code tests (import error / assertion); 3 guard
-  tests (refused uploads not retried) green there by construction. 10 hand mutations, each red.
-- **Deviations:** BLOCKED on two pre-existing tests that pin the declared vocabulary exactly and
-  must gain `x.blob_unknown` (`test_failure_classes.py::test_the_declared_vocabulary_is_exactly_the_agreed_set`
-  and `test_e4b_catalog_pins.py::test_declared_failure_codes_gain_only_logprobs_unsupported_in_e4b`,
-  69 → 70). Editing an existing test needs the owner's go-ahead, so nothing is pushed yet.
+- **Commits:** `ca02e4a1c` feat (the change); `7fe444e68` merge of PR 7 at `f9ac0e1f9` (its 415 →
+  not stored branch and `stored_type`'s decode callable kept; a 415 is never asked again); the
+  approved pin edits, the approval manifest and a 415 guard test in the commit after.
+- **Gates:** 1,216 passed, 1 skipped in the 62 relevant Engine test files; 56 passed in the 7 SDK
+  files (with `notebook`); ruff, ruff format, pyright clean on the touched files; the append-only
+  check passes for the Engine, aigateway and SDK stacks. New tests: every one red on PR 7's head
+  (`4026bb035`) except 4 guards on the new retry that pass there by construction (the three
+  refused uploads 411/413/422 and the 415 that stays inline). 10 hand mutations, each red.
+- **Deviations:** two pre-existing tests that pin the declared vocabulary exactly gain
+  `x.blob_unknown` (`test_failure_classes.py`, and `test_e4b_catalog_pins.py` 69 → 70), approved by
+  the owner on 2026-11-30 and pinned in `.claude/test-change-approvals/OME-1970.json`, which now
+  names this branch. `_case_files_by_reference` keeps `used` optional so PR 7's streaming test
+  calls it unchanged. Owner-verify: no run has used the flag against a real gateway yet.

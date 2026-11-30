@@ -1,10 +1,10 @@
 {
   "issue": "OME-1970",
-  "branch": "OME-1970-pr7-engine-case-file-refs",
-  "approver": "Khoa Nguyen (owner): PR 1's Engine edits, to confirm on the PR; PR 4's and PR 5's codes.json additions (OME-1970 Plan, PR 4, PR 5 and decision 5: the gateway declares the new upload refusal codes and blob_unknown; directed 'implement all' 2026-11-26)",
+  "branch": "OME-1970-pr8-engine-reupload-blob-unknown",
+  "approver": "Khoa Nguyen (owner): PR 1's Engine edits, to confirm on the PR; PR 4's and PR 5's codes.json additions (OME-1970 Plan, PR 4, PR 5 and decision 5: the gateway declares the new upload refusal codes and blob_unknown; directed 'implement all' 2026-11-26); PR 8's two vocabulary pins (owner approved 2026-11-30: add x.blob_unknown, following the signal_missing precedent)",
   "date": "2026-11-26",
-  "scope": "PR 1 (merged to main): test_benchmark_fingerprints.py: the hle and hle_diamond literals move to the fingerprints their reshrunk Cases compute (published ids unchanged, pending the owner's hold-vs-move decision). replayed_cases_helpers.py: replay_in_process_over_rows gains a keyword-only shrink_named_pictures flag, off by default, so the existing hle and hle_diamond stand-in replays (whose rows are not the Hub's) run as before; test_shrunk_pictures.py turns it on. No assertion is weakened. PR 4 and PR 5: codes.json: six new gateway codes appended (PR 4: blob_too_large, blob_unsupported_media_type, blob_digest_mismatch, and from the review of #2067 blob_upload_busy and blob_upload_timeout; PR 5: blob_unknown); no code removed or renamed. PR 7 is stacked on PR 5, which is stacked on PR 4, and is the latest PR of the same ticket, so this manifest names PR 7's branch and keeps PR 1's, PR 4's and PR 5's entries (PR 7 changes no prior test), as OME-1477 did for its two PRs; PR 1's files now equal main, so only the codes.json entry is checked on this branch. Re-pinned 2026-11-30 after merging main and the reviewed PR 4. Re-pinned 2026-11-30 on PR 7's branch after merging the reviewed PR 5.",
-  "reason": "OME-1970 PR 1 of 9: hle Case 250 / hle_diamond Case 35's 14950x2780 px picture is shrunk to 8000x1488 at Case Preparation, a Named Deviation (shrunk_picture_sample_ids), so every Claude and GPT-pro Candidate can read it; the Case Digests and fingerprints move. OME-1970 PR 4 of 9: the upload route refuses oversize, unsupported and mismatched files, a full in-flight budget (503) and a stalled body (408) with typed codes. OME-1970 PR 5 of 9: the chat route answers a file outside the caller's run with blob_unknown. The gateway's code-declaration contract and the Engine parity test read these codes from this fixture.",
+  "scope": "PR 1 (merged to main): test_benchmark_fingerprints.py: the hle and hle_diamond literals move to the fingerprints their reshrunk Cases compute (published ids unchanged, pending the owner's hold-vs-move decision). replayed_cases_helpers.py: replay_in_process_over_rows gains a keyword-only shrink_named_pictures flag, off by default, so the existing hle and hle_diamond stand-in replays (whose rows are not the Hub's) run as before; test_shrunk_pictures.py turns it on. No assertion is weakened. PR 4 and PR 5: codes.json: six new gateway codes appended (PR 4: blob_too_large, blob_unsupported_media_type, blob_digest_mismatch, and from the review of #2067 blob_upload_busy and blob_upload_timeout; PR 5: blob_unknown); no code removed or renamed. PR 7 is stacked on PR 5, which is stacked on PR 4, and is the latest PR of the same ticket, so this manifest names PR 7's branch and keeps PR 1's, PR 4's and PR 5's entries (PR 7 changes no prior test), as OME-1477 did for its two PRs; PR 1's files now equal main, so only the codes.json entry is checked on this branch. Re-pinned 2026-11-30 after merging main and the reviewed PR 4. Re-pinned 2026-11-30 on PR 7's branch after merging the reviewed PR 5. PR 8 (stacked on PR 7, so this manifest now names PR 8's branch and keeps every earlier entry): test_failure_classes.py gains \"x.blob_unknown\" in the exact declared set, and test_e4b_catalog_pins.py's count moves 69 -> 70 with its comment line; no assertion is weakened, both pins grow by the one declared code.",
+  "reason": "OME-1970 PR 1 of 9: hle Case 250 / hle_diamond Case 35's 14950x2780 px picture is shrunk to 8000x1488 at Case Preparation, a Named Deviation (shrunk_picture_sample_ids), so every Claude and GPT-pro Candidate can read it; the Case Digests and fingerprints move. OME-1970 PR 4 of 9: the upload route refuses oversize, unsupported and mismatched files, a full in-flight budget (503) and a stalled body (408) with typed codes. OME-1970 PR 5 of 9: the chat route answers a file outside the caller's run with blob_unknown. The gateway's code-declaration contract and the Engine parity test read these codes from this fixture. OME-1970 PR 8 of 9: decision 5 declares one new Engine failure code, x.blob_unknown (a call the gateway still lacks a Case file for after the Engine uploaded it again), in the Engine and SDK vocabularies; the two tests that pin the exact set and its size must name it.",
   "files": {
     "apps/screamingface-engine/tests/unit/inspect/replayed_cases_helpers.py": {
       "base_blob": "19e1d50e256e872ed15345aa0e6b2eb1ce985cf2",
@@ -17,6 +17,14 @@
     "apps/aigateway/tests/fixtures/gateway_error_codes/codes.json": {
       "base_blob": "2255d4e858619dcae0f8234b819a36b4e79d30d4",
       "approved_blob": "b56ee6c53d0c8a01f20713ce33718a1296a27fd0"
+    },
+    "apps/screamingface-engine/tests/unit/test_failure_classes.py": {
+      "base_blob": "22966814bdf715bf720707c28bfaa3ca5fa0c6a4",
+      "approved_blob": "b55b41b17b6884d7aafb0ea59396dd36f2301b32"
+    },
+    "apps/screamingface-engine/tests/unit/test_e4b_catalog_pins.py": {
+      "base_blob": "f166d90ad585f961160aa8861d4b6a8e30dc916f",
+      "approved_blob": "3939b4c41993c176aba430f6db1f5015fd25ffb2"
     }
   }
 }
