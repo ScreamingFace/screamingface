@@ -68,12 +68,20 @@ _PLAIN_DATA_URI = re.compile(r"data:(?P<mime>[\w.+-]+/[\w.+-]+);base64,", re.ASC
 # URL-safe characters (`routes/blobs.py` `_RUN_TOKEN`).
 _TOKEN_BYTES = 32
 
+NOT_STORED = ""
+"""What an upload answers when the gateway reads the bytes as none of its file types (its 415).
+
+WHY an empty type and not an error: it never equals a part's declared type, so that part stays
+inline exactly as a part the gateway reads as another type does (F4), and the run goes on."""
+
 
 class CaseFileUploader(Protocol):
     """What can put one file on the gateway for this run (the transport implements it)."""
 
     async def upload(self, digest: str, data: bytes) -> str | None:
         """Upload ``data`` under ``digest``; the type the gateway read, or ``None`` with no route.
+
+        `NOT_STORED` when the gateway reads the bytes as none of its file types.
 
         Raises:
             ResolutionError: the gateway refused the file or could not be reached.
@@ -120,6 +128,13 @@ class RunCaseFiles:
         if done.cancelled() or done.exception() is not None:
             self._uploads.pop(digest, None)
 
+    def cancel_uploads(self) -> None:
+        """Cancel every upload still in flight, so none outlives the run that started it."""
+        # WHY: `stored_type` shields each upload from one cancelled caller; the run ending is
+        # the one moment no caller is left to await it.
+        for upload in list(self._uploads.values()):
+            upload.cancel()
+
 
 _RUN_FILES: ContextVar[RunCaseFiles | None] = ContextVar("case_file_refs_run", default=None)
 
@@ -133,6 +148,8 @@ def run_case_files() -> Iterator[RunCaseFiles]:
         yield holder
     finally:
         _RUN_FILES.reset(token)
+        # INVARIANT: a run that ends, cancelled or not, leaves no upload of its own running.
+        holder.cancel_uploads()
 
 
 def current_run_files() -> RunCaseFiles | None:
@@ -222,7 +239,8 @@ async def reference_parts(
 
     Stages 1-4 of the module docstring. A message with no file part is passed on as it is. If an
     upload finds no route, ``scope`` turns inline for the rest of the run and ``messages`` come
-    back unchanged. A part whose file the gateway read as another type stays inline.
+    back unchanged. A part whose file the gateway read as another type, or as none of its types
+    (`NOT_STORED`), stays inline.
 
     Args:
         messages: the chat messages of one call, inline form; never modified.
@@ -260,6 +278,7 @@ async def reference_parts(
 
 __all__ = [
     "BLOB_UPLOAD_PATH",
+    "NOT_STORED",
     "RUN_TOKEN_HEADER",
     "CaseFileUploader",
     "RunCaseFiles",

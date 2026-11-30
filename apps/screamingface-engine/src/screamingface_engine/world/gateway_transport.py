@@ -943,6 +943,9 @@ async def _post_answered(
 
 # A gateway that answers the upload path like this was built before the route (OME-1970 PR 4).
 _NO_UPLOAD_ROUTE = frozenset({404, 405})
+# The upload route's answer to bytes it reads as none of its file types
+# (`blob_unsupported_media_type`).
+_UNSUPPORTED_FILE_TYPE = 415
 
 
 class _GatewayUploader:
@@ -980,6 +983,10 @@ class _GatewayUploader:
                 "case file upload route absent status=%s; run sends inline", resp.status_code
             )
             return None
+        if resp.status_code == _UNSUPPORTED_FILE_TYPE:
+            # WHY not a failure: the file can still ride inline, as one read as another type does.
+            logger.info("case file type not stored sha256=%s…; part sends inline", digest[:12])
+            return case_file_refs.NOT_STORED
         _raise_for_status(resp)
         stored: object = _json_or_raise(resp).get("media_type")
         if not isinstance(stored, str):

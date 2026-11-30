@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from screamingface_engine.world.case_file_refs import (
+    NOT_STORED,
     current_run_files,
     reference_parts,
     run_case_files,
@@ -225,3 +226,56 @@ async def test_two_runs_get_different_tokens_and_no_repr_shows_one() -> None:
     # The gateway admits 32 to 256 URL-safe characters (routes/blobs.py `_RUN_TOKEN`).
     assert re.fullmatch(r"[A-Za-z0-9_-]{32,256}", first.token)
     assert first.token not in repr(first)
+
+
+class _StalledUploader:
+    """An upload that never finishes on its own; notes whether it was cancelled."""
+
+    def __init__(self) -> None:
+        self.started: asyncio.Event = asyncio.Event()
+        self.cancelled: bool = False
+
+    async def upload(self, digest: str, data: bytes) -> str | None:
+        """Start, then wait until cancelled (a gateway that stalls mid-upload)."""
+        self.started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        return "image/png"
+
+
+async def test_ending_the_run_cancels_an_upload_still_in_flight() -> None:
+    # INVARIANT: an upload is shielded from one cancelled caller, so its siblings still get it;
+    # but once the run itself ends (here: its only call cancelled, then the holder exits), no
+    # upload of that run keeps running and holding the file's bytes.
+    uploader = _StalledUploader()
+    with run_case_files() as run:
+        call: asyncio.Task[list[dict[str, Any]]] = asyncio.create_task(
+            reference_parts(_picture_messages(), uploader, run)
+        )
+        await uploader.started.wait()
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        # The shield kept the upload alive past its caller's cancellation.
+        assert uploader.cancelled is False
+    await asyncio.sleep(0)
+
+    assert uploader.cancelled is True
+
+
+async def test_a_file_the_gateway_stores_as_no_type_stays_inline_and_uploads_once() -> None:
+    # WHY (F4's rule, for a 415): bytes the gateway reads as none of its types cannot travel by
+    # reference, but they can still ride inline as today; the answer is remembered for the run,
+    # so the file is not sent up again on every call.
+    uploader = _StandInUploader(NOT_STORED)
+    with run_case_files() as run:
+        first: list[dict[str, Any]] = await reference_parts(_picture_messages(), uploader, run)
+        second: list[dict[str, Any]] = await reference_parts(_picture_messages(), uploader, run)
+
+    assert first == _picture_messages()
+    assert second == _picture_messages()
+    assert len(uploader.uploads) == 1
+    assert run.inline is False
