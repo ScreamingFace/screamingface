@@ -133,3 +133,12 @@ head `cd7458d33` (no `case_file_refs` module); the behaviour fixes also fail on 
   `test_connector_case_file_refs_review.py` 7, `test_gateway_codes_parity.py` 2; 372 passed with
   the 14 transport / frozen-copy / capture / job_env neighbours. ruff check + format and pyright
   (no extras) clean on the touched files.
+- **One fake gateway (owner-approved 2026-11-30).** The two Case-file connector test files each
+  had their own copy of the fake gateway, and the review file's copy had dropped the SHA-256
+  check and the 404 branch. Both now use `FakeGateway` in `tests/unit/case_file_gateway_support.py`
+  (both copies' abilities; a mislabelled upload is answered 422 `blob_digest_mismatch` like the
+  real route), with the constants and helpers once. No assertion changed and no test failed
+  against the stricter fake. Removing the fake's SHA-256 check killed no test, so
+  `test_an_upload_whose_bytes_do_not_hash_to_its_digest_is_refused_for_good` pins it. With a
+  production mutant that uploads one byte short, 8 tests go red with the check and 6 without.
+  34 passed in the 3 Case-file files plus `test_gateway_codes_parity.py`; ruff and pyright clean.
