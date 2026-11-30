@@ -212,8 +212,15 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
   process baseline. The builder either raises the gateway's memory limit or sets the budget below
   that worst case, and records the numbers.
 - `AIGW_MAX_REQUEST_BYTES` (12 MiB) applies to the body the caller sends. A reference request is a
-  few KB, so it passes. The upstream body is bounded by the resolved-size check against the run
-  cap instead.
+  few KB, so it passes the body cap. (Amended 2026-11-30, review of #2069.) The same setting also
+  bounds its **resolved size**, the body's own bytes plus, for every reference occurrence, its
+  `data:` URI's length less the reference's own: 40 references to one 1,000,008-byte PNG in a
+  7,035-byte request resolve to 53,338,635 bytes, so the gateway answers the body cap's own 413
+  `request_too_large`, as it does the inline twin. The chat route and the frozen-copy replay route
+  both check it with the scope check, before any cache key, capture or frozen-copy digest, from
+  the stored text's length (no `data:` URI is built). Counting the `x_` keys too keeps the total
+  at or above the inline twin's size (about 50 bytes over per reference). The gateway-wide
+  dispatch budget above (OME-1970 PR 6) bounds concurrent calls; this check bounds one call.
 
 ### 5.6 Engine side
 
