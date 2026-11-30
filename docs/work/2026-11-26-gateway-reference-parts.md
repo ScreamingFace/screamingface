@@ -138,6 +138,11 @@ seen failing under its mutation (edited by hand, run, restored) and passing afte
   `test_chat_blob_ref_bounds.py`: an 18.35 MB PDF by reference → 200; the cap is inclusive and
   read from the env (exact → 200, one byte under → 413); default, below-body-cap and
   equal-to-body-cap settings. All 7 failed at `cd7458d33` and pass now.
+- **A PDF reaches the provider exactly as inline (owner, 2026-11-30).** The identical-request
+  test covered only an `image_url` PNG; `test_the_provider_receives_exactly_the_inline_request_for_a_pdf_file_part`
+  sends a `file` part (`file_data` plus `filename`) inline and by reference and asserts the
+  provider got equal bodies. Mutation: a swap that drops the `file` part's other keys fails it
+  while the PNG test stays green.
 - **Kept:** a reference part with `cache_control` stays the 422 `blob_reference_unexpected_field`
   (the spec's closed shape).
 - **Known limitation, not fixed:** on a cache hit no swap runs, so a file dropped between the
