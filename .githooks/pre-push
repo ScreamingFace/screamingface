@@ -47,5 +47,6 @@ run_stack apps/aigateway aigateway
 run_stack apps/aigateway-ui aigateway-ui
 run_stack apps/scoreboard scoreboard
 run_stack packages/url4 url4
+run_stack packages/screamingface screamingface
 run_stack apps/screamingface-engine screamingface-engine
 exit $fail

@@ -89,7 +89,7 @@ stacks:
     gates:
       - uv run ruff check
       - uv run ruff format --check
-      - uv run pyright
+      - uv run --extra notebook pyright
       # `-n auto` (pytest-xdist): one worker per core, so the step takes about as long as the
       # slowest test instead of the whole suite end to end. `--dist worksteal`, not the default
       # `load`: `load` hands each worker a run of neighbouring tests up front, so this suite's
