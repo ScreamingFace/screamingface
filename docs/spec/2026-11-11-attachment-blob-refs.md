@@ -212,15 +212,22 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
   process baseline. The builder either raises the gateway's memory limit or sets the budget below
   that worst case, and records the numbers.
 - `AIGW_MAX_REQUEST_BYTES` (12 MiB) applies to the body the caller sends. A reference request is a
-  few KB, so it passes the body cap. (Amended 2026-11-30, review of #2069.) The same setting also
-  bounds its **resolved size**, the body's own bytes plus, for every reference occurrence, its
-  `data:` URI's length less the reference's own: 40 references to one 1,000,008-byte PNG in a
-  7,035-byte request resolve to 53,338,635 bytes, so the gateway answers the body cap's own 413
-  `request_too_large`, as it does the inline twin. The chat route and the frozen-copy replay route
-  both check it with the scope check, before any cache key, capture or frozen-copy digest, from
-  the stored text's length (no `data:` URI is built). Counting the `x_` keys too keeps the total
-  at or above the inline twin's size (about 50 bytes over per reference). The gateway-wide
-  dispatch budget above (OME-1970 PR 6) bounds concurrent calls; this check bounds one call.
+  few KB, so it passes the body cap. (Amended 2026-11-30, review of #2069; owner, 2026-11-30.)
+  Its **resolved size**, the body's own bytes plus, for every reference occurrence, its `data:`
+  URI's length less the reference's own, is bounded by its own setting,
+  `AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES`, 30,000,000 by default, because the cap follows the path
+  (5.6): the reference path exists to carry Cases over the inline cap. 30,000,000 is Vertex's
+  request limit (measured 27 Nov 2026 through OpenRouter: 29,998,330 bytes passed, 30,040,330
+  refused), the smallest of any host OpenRouter can pick, so nothing bigger could be answered.
+  So GDP.pdf (18,346,668 bytes of base64, ~18.35 MB resolved) is answered by reference, while 40
+  references to one 1,000,008-byte PNG in a 7,035-byte request resolve to 53,338,635 bytes and
+  get 413 `request_too_large`. The setting is refused below `AIGW_MAX_REQUEST_BYTES`, so a
+  reference request carries at least what an inline one can. The chat route and the frozen-copy
+  replay route both check it with the scope check, before any cache key, capture or frozen-copy
+  digest, from the stored text's length (no `data:` URI is built). Counting the `x_` keys too
+  keeps the total at or above the inline twin's size (about 50 bytes over per reference). This
+  check bounds one call; memory across concurrent resolved calls is the gateway-wide dispatch
+  budget above (OME-1970 PR 6), and the Engine's `blob_refs` flag stays off until it lands.
 
 ### 5.6 Engine side
 
@@ -284,7 +291,7 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
 | `client_disconnected` (existing, 499) | gateway upload | no | the engine went away mid-upload; one INFO line, nothing stored (amended 2026-11-30) |
 | `blob_unknown` (new, 503) | gateway chat and frozen-copy replay | no | the gateway does not hold the file for this run's scope (another run's token, no token, never uploaded, dropped, a restart); answered before the cache lookup, or inside the upstream slot, never after upstream spend; never captured into a frozen copy |
 | `x.blob_unknown` (new, engine) | engine, from the gateway's `blob_unknown` | no | the engine uploads again and repeats the call once (OME-1970 PR 8) |
-| `request_too_large` (existing, 413) | gateway | yes | resolved attachments larger than the whole byte budget |
+| `request_too_large` (existing, 413) | gateway chat and frozen-copy replay | yes | a reference request's resolved size is over `AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES` (30,000,000), before any cache key or digest (amended 2026-11-30); resolved attachments larger than the whole byte budget (PR 6) |
 
 (Amended 2026-11-26.) The grant codes are gone with the grant. The gateway spells its codes as
 plain identifiers, `blob_digest_mismatch` rather than url4's `x.blob_digest_mismatch`, because

@@ -5,24 +5,31 @@ in about 170 bytes, so one upload plus a 7 KB request with 40 references became 
 request, while the same request sent inline was refused 413 by the body cap.
 
 INVARIANT under test: both routes refuse a request whose **resolved size** (its own bytes plus
-each reference's data URI) is over the inline body cap, with the body cap's own 413
-``request_too_large``, before any provider call, cache key or frozen-copy digest is computed; and
-a streaming replay with a reference is the same 422 as a streaming chat call, before the store is
-read or anything is hashed.
+each reference's data URI) is over the reference path's own cap,
+``AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES`` (30,000,000 by default, never below the inline body
+cap), with the 413 ``request_too_large``, before any provider call, cache key or frozen-copy
+digest is computed; a Case over the inline body cap but under that cap (an 18.35 MB PDF) still
+reaches the provider; and a streaming replay with a reference is the same 422 as a streaming chat
+call, before the store is read or anything is hashed.
 """
 
 from __future__ import annotations
 
 import base64
 import hashlib
+import json
 from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
+from aigateway.config import Settings
+from aigateway.core.blob_limits import DEFAULT_RESOLVED_REQUEST_MAX_BYTES
 from aigateway.core.frozen_copy import store as frozen_copy_store
 from aigateway.core.media_store import BlobScope, MediaStore, StoredMedia
 from tests.unit.test_chat_blob_ref_route import (
+    CHAT_PATH,
     PNG_SHA,
     RUN_1,
     _chat,
@@ -44,9 +51,15 @@ from tests.unit.test_frozen_copy_support import (
 # The review's file: a PNG signature and a million zero bytes, 1,000,008 bytes, 1,333,344 base64.
 BIG_PNG = b"\x89PNG\r\n\x1a\n" + bytes(1_000_000)
 BIG_SHA = hashlib.sha256(BIG_PNG).hexdigest()
+BIG_DATA_URI = "data:image/png;base64," + base64.b64encode(BIG_PNG).decode("ascii")
 # The chat route's inline body cap (`AIGW_MAX_REQUEST_BYTES`, default 12 MiB).
 BODY_CAP = 12 * 1024 * 1024
+# The reference path's cap (`AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES`): Vertex's request limit.
+RESOLVED_CAP = 30_000_000
 RUN_TOKEN_HEADER = "X-AIGW-Run-Token"
+# A stand-in for GDP.pdf: a PDF signature padded to 13,760,000 bytes, 18,346,668 in base64.
+GDP_PDF = b"%PDF-1.7\n" + bytes(13_760_000 - 9)
+GDP_SHA = hashlib.sha256(GDP_PDF).hexdigest()
 
 
 def _big_ref() -> dict[str, Any]:
@@ -121,7 +134,7 @@ def digests(monkeypatch: pytest.MonkeyPatch) -> DigestSpy:
 # --- chat --------------------------------------------------------------------------------------
 
 
-def test_forty_references_to_one_megabyte_file_get_the_inline_twins_413(
+def test_forty_references_to_one_megabyte_file_are_refused_413_before_any_provider_call(
     ref_client: TestClient, counter: DispatchCounter
 ) -> None:
     # The review's repro: a ~7 KB request that resolved to 53,336,662 bytes upstream, with 200.
@@ -131,11 +144,12 @@ def test_forty_references_to_one_megabyte_file_get_the_inline_twins_413(
     by_reference = _chat(ref_client, body)
 
     detail = _too_large(by_reference)
-    assert detail["limit_bytes"] == BODY_CAP, "the same configured cap as an inline body"
+    assert detail["limit_bytes"] == RESOLVED_CAP, "the reference path's own cap"
+    assert detail["resolved_bytes"] > RESOLVED_CAP
     assert counter.calls == [], "nothing was sent upstream"
-    # The inline twin of the same request is refused by the body cap itself, same code and limit.
+    # The inline twin is refused too, by the inline body cap, with the same code.
     twin_detail = _too_large(_chat(ref_client, _inline_twin(40), token=None))
-    assert twin_detail["limit_bytes"] == detail["limit_bytes"]
+    assert twin_detail["limit_bytes"] == BODY_CAP
 
 
 def _inline_twin(count: int) -> dict[str, Any]:
@@ -148,16 +162,119 @@ def _inline_twin(count: int) -> dict[str, Any]:
     return body
 
 
-def test_a_reference_request_just_under_the_cap_still_reaches_the_provider(
+def test_a_pdf_over_the_inline_body_cap_reaches_the_provider_by_reference(
     ref_client: TestClient, counter: DispatchCounter
 ) -> None:
-    # 9 references resolve to about 12.0 MB, under the 12,582,912-byte cap.
-    _upload_big(ref_client)
+    # WHY: the reference path exists to carry Cases the inline one cannot (the cap follows the
+    # path, owner 2026-11-11). GDP.pdf's 18,346,668 bytes of base64 are over the 12,582,912-byte
+    # body cap inline, but under the reference path's 30,000,000.
+    uploaded = ref_client.put(
+        f"/v1/blobs/sha256/{GDP_SHA}", content=GDP_PDF, headers={RUN_TOKEN_HEADER: RUN_1}
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    pdf_ref: dict[str, Any] = {
+        "type": "file",
+        "file": {"file_data": f"blob:sha256/{GDP_SHA}", "filename": "GDP.pdf"},
+        "x_media_type": "application/pdf",
+        "x_size": len(GDP_PDF),
+    }
+    body: dict[str, Any] = {
+        "model": "anthropic/claude-haiku-4-5",
+        "messages": [
+            {"role": "user", "content": [{"type": "text", "text": "Summarise."}, pdf_ref]}
+        ],
+    }
 
-    response = _chat(ref_client, _many_refs_body(9))
+    response = _chat(ref_client, body)
 
     assert response.status_code == 200, response.text[:500]
-    assert len(counter.calls) == 1
+    (sent,) = counter.calls
+    file_data: str = sent["messages"][0]["content"][1]["file"]["file_data"]
+    assert file_data == "data:application/pdf;base64," + base64.b64encode(GDP_PDF).decode()
+    assert len(file_data) > BODY_CAP, "the provider got more than an inline body may carry"
+
+
+# --- the cap is its own setting, read from config ------------------------------------------------
+
+# Ten references to the big PNG, sent as these exact bytes: about 13,335,000 bytes once
+# resolved, over the inline body cap and under the default reference cap.
+TEN_REFS: bytes = json.dumps(_many_refs_body(10)).encode("utf-8")
+TEN_REFS_RESOLVED: int = len(TEN_REFS) + 10 * (len(BIG_DATA_URI) - len(f"blob:sha256/{BIG_SHA}"))
+
+
+@pytest.fixture
+def resolved_cap(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> int:
+    """Set ``AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES`` before the app reads its settings."""
+    cap: int = request.param
+    monkeypatch.setenv("AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES", str(cap))
+    return cap
+
+
+@pytest.mark.parametrize(
+    ("resolved_cap", "status"),
+    [(TEN_REFS_RESOLVED, 200), (TEN_REFS_RESOLVED - 1, 413)],
+    indirect=["resolved_cap"],
+)
+def test_the_cap_is_inclusive_and_read_from_the_setting(
+    resolved_cap: int, ref_client: TestClient, counter: DispatchCounter, status: int
+) -> None:
+    # The default (30,000,000) would pass this ~13.3 MB request; the configured cap moves the
+    # refusal to exactly one byte over it.
+    assert BODY_CAP < TEN_REFS_RESOLVED < DEFAULT_RESOLVED_REQUEST_MAX_BYTES
+    _upload_big(ref_client)
+
+    response = ref_client.post(
+        CHAT_PATH,
+        content=TEN_REFS,
+        headers={"Content-Type": "application/json", RUN_TOKEN_HEADER: RUN_1},
+    )
+
+    assert response.status_code == status, response.text[:500]
+    if status == 413:
+        detail = _too_large(response)
+        assert detail["limit_bytes"] == resolved_cap
+        assert detail["resolved_bytes"] == TEN_REFS_RESOLVED
+        assert counter.calls == []
+    else:
+        assert len(counter.calls) == 1
+
+
+def test_the_reference_cap_defaults_to_vertexs_request_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES", raising=False)
+
+    assert Settings().blob_resolved_request_max_bytes == RESOLVED_CAP == 30_000_000
+
+
+def test_a_reference_cap_below_the_inline_body_cap_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # WHY: a reference request must be able to carry at least what an inline one can.
+    monkeypatch.delenv("AIGW_MAX_REQUEST_BYTES", raising=False)
+    monkeypatch.setenv("AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES", str(BODY_CAP - 1))
+
+    with pytest.raises(ValidationError, match="AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES"):
+        Settings()
+
+
+def test_raising_the_body_cap_over_the_reference_cap_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES", raising=False)
+    monkeypatch.setenv("AIGW_MAX_REQUEST_BYTES", str(RESOLVED_CAP + 1))
+
+    with pytest.raises(ValidationError, match="AIGW_MAX_REQUEST_BYTES"):
+        Settings()
+
+
+def test_a_reference_cap_equal_to_the_inline_body_cap_is_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("AIGW_MAX_REQUEST_BYTES", raising=False)
+    monkeypatch.setenv("AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES", str(BODY_CAP))
+
+    assert Settings().blob_resolved_request_max_bytes == BODY_CAP
 
 
 def test_an_oversize_reference_request_is_refused_before_the_cache_key_is_computed(
@@ -201,7 +318,7 @@ def test_a_replay_with_150_references_is_refused_before_anything_is_hashed(
 
     detail = _too_large(_replay(ref_client, copy_id, _many_refs_body(150), RUN_1))
 
-    assert detail["limit_bytes"] == BODY_CAP
+    assert detail["limit_bytes"] == RESOLVED_CAP
     assert digests.calls == 0, "no frozen-copy digest was computed"
 
 

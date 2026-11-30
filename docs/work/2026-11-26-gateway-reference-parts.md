@@ -109,11 +109,11 @@ seen failing under its mutation (edited by hand, run, restored) and passing afte
 - **Resolved size bound (blocking, both reviews).** `checked_run_files` now sums, over EVERY
   reference occurrence, the `data:` URI's length less the reference's own, from the stored text's
   length (no URI built, nothing hashed), adds the body's own bytes, and answers the body cap's
-  413 `request_too_large` above `AIGW_MAX_REQUEST_BYTES` (the same setting, so PR 9 moves both).
+  413 `request_too_large` above `AIGW_MAX_REQUEST_BYTES` (superseded: its own cap, below).
   It runs with the scope check, before capture, the cache key and the frozen-copy digest, on chat
   and on replay. Tests: `test_blob_refs_bounds.py` (inclusive cap, never under the inline twin,
   metadata only), `test_chat_blob_ref_bounds.py` (the review's 40 x 1,000,008-byte repro → 413,
-  zero provider calls, the inline twin's same limit; 9 references still 200; no cache stage; a
+  zero provider calls, the inline twin refused too; no cache stage; a
   150-reference replay → 413 with zero digests).
 - **No capture header on `blob_unknown`.** `_Capture.record_exception` returns before recording
   or stamping. Tests: a file dropped after capture began (before and after the cache lookup) →
@@ -130,6 +130,14 @@ seen failing under its mutation (edited by hand, run, restored) and passing afte
   every occurrence shares the string. Test: 3 references → 1 store read, same provider body.
 - **Replay's real stream flag.** A streaming replay with a reference is the 422
   `blob_reference_streaming` before any store read or digest.
+- **The resolved-size bound has its own cap (owner, 2026-11-30).** The bound above first reused
+  `AIGW_MAX_REQUEST_BYTES` (12,582,912), which refused GDP.pdf (~18.35 MB resolved), the Case the
+  reference path exists for. It now reads `AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES`
+  (`blob_resolved_request_max_bytes`, default 30,000,000 in `core/blob_limits.py`: Vertex's
+  request limit, measured 27 Nov), refused below the body cap. Tests in
+  `test_chat_blob_ref_bounds.py`: an 18.35 MB PDF by reference → 200; the cap is inclusive and
+  read from the env (exact → 200, one byte under → 413); default, below-body-cap and
+  equal-to-body-cap settings. All 7 failed at `cd7458d33` and pass now.
 - **Kept:** a reference part with `cache_control` stays the 422 `blob_reference_unexpected_field`
   (the spec's closed shape).
 - **Known limitation, not fixed:** on a cache hit no swap runs, so a file dropped between the

@@ -574,7 +574,7 @@ def _admit_media(
             provider=provider,
             streaming=streaming,
             request_bytes=request_bytes,
-            max_bytes=request.app.state.settings.max_request_bytes,
+            max_bytes=request.app.state.settings.blob_resolved_request_max_bytes,
             stage="admit",
         )
     except HTTPException:
