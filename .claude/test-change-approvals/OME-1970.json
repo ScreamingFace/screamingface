@@ -16,7 +16,7 @@
     },
     "apps/aigateway/tests/fixtures/gateway_error_codes/codes.json": {
       "base_blob": "2255d4e858619dcae0f8234b819a36b4e79d30d4",
-      "approved_blob": "1685f7e5b6ba9d827d165d913454786e188f62df"
+      "approved_blob": "b56ee6c53d0c8a01f20713ce33718a1296a27fd0"
     }
   }
 }

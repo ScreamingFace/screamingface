@@ -10,6 +10,7 @@ written to disk; no log line or refusal carries the token or the file's bytes.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import builtins
 import hashlib
@@ -25,8 +26,9 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from aigateway.core.auth.middleware import current_account
-from aigateway.core.blob_upload import MAX_BLOB_UPLOAD_BYTES
+from aigateway.core.blob_limits import MAX_BLOB_UPLOAD_BYTES
 from aigateway.core.media_store import BlobScope, MediaStore
+from aigateway.core.upload_gate import UploadByteGate
 from aigateway.routes import blobs
 
 CALLER_A = "11111111-1111-1111-1111-111111111111"
@@ -51,8 +53,17 @@ def store() -> MediaStore:
     return MediaStore(max_bytes=100_000_000, scope_ttl_seconds=600)
 
 
+# The default in-flight budget (`AIGW_BLOB_UPLOAD_INFLIGHT_MAX_BYTES`).
+INFLIGHT_BUDGET = 60_000_000
+
+
 @pytest.fixture
-def app(store: MediaStore) -> FastAPI:
+def gate() -> UploadByteGate:
+    return UploadByteGate(max_bytes=INFLIGHT_BUDGET, wait_seconds=10)
+
+
+@pytest.fixture
+def app(store: MediaStore, gate: UploadByteGate) -> FastAPI:
     """Only the upload route, with the caller named by a test header instead of real auth.
 
     WHY a stand-in for `current_account`: the subject is the scope the route builds from the
@@ -60,6 +71,7 @@ def app(store: MediaStore) -> FastAPI:
     """
     app = FastAPI()
     app.state.media_store = store
+    app.state.blob_upload_gate = gate
     app.include_router(blobs.router)
 
     def _caller(request: Request) -> Any:
@@ -167,7 +179,10 @@ def test_a_declared_length_over_the_cap_is_refused_before_reading(
     assert store.held_bytes == 0
 
 
-def test_a_chunked_body_over_the_cap_is_refused(blob_client: TestClient, store: MediaStore) -> None:
+def test_a_body_that_crosses_the_cap_mid_stream_is_refused_and_closes(
+    blob_client: TestClient, store: MediaStore, gate: UploadByteGate
+) -> None:
+    # It declares the cap exactly, then sends 16,000,009 bytes: refused on the crossing chunk.
     def chunks() -> Iterator[bytes]:
         yield b"%PDF-1.7\n"
         for _ in range(16):
@@ -176,12 +191,17 @@ def test_a_chunked_body_over_the_cap_is_refused(blob_client: TestClient, store: 
     resp = blob_client.put(
         _path("0" * 64),
         content=chunks(),
-        headers={blobs.RUN_TOKEN_HEADER: TOKEN_RUN_1},
+        headers={
+            blobs.RUN_TOKEN_HEADER: TOKEN_RUN_1,
+            "Content-Length": str(MAX_BLOB_UPLOAD_BYTES),
+        },
     )
 
     assert resp.status_code == 413, resp.text
     assert resp.json()["detail"]["code"] == "blob_too_large"
+    assert resp.headers["connection"] == "close"
     assert store.held_bytes == 0
+    assert gate.held_bytes == 0
 
 
 @pytest.mark.parametrize("digest", ["abc", "G" * 64, "A" * 64, "0" * 63, "0" * 65])
@@ -326,6 +346,82 @@ def test_the_real_app_mounts_the_route_outside_the_app_wide_body_cap(
     )
     assert chat.status_code == 413
     assert chat.json()["detail"]["code"] == "request_too_large"
+
+
+# --- the declared length (review of #2067) ------------------------------------------------------
+# The in-flight byte gate, the read deadlines and disconnects: `test_blob_upload_inflight.py`.
+
+
+def test_a_body_without_a_declared_length_is_refused_before_reading(
+    blob_client: TestClient, store: MediaStore, gate: UploadByteGate
+) -> None:
+    # WHY: the route reserves an upload's memory from its declared size before reading it; the
+    # Engine always knows the size, so a chunked body is refused, not guessed at.
+    def chunks() -> Iterator[bytes]:
+        yield PNG
+
+    resp = blob_client.put(
+        _path(_digest(PNG)), content=chunks(), headers={blobs.RUN_TOKEN_HEADER: TOKEN_RUN_1}
+    )
+
+    assert resp.status_code == 411, resp.text
+    assert resp.json()["detail"]["code"] == "invalid_request"
+    assert "Content-Length" in resp.json()["detail"]["message"]
+    assert resp.headers["connection"] == "close"
+    assert store.held_bytes == 0
+    assert gate.held_bytes == 0
+
+
+@pytest.mark.parametrize("declared", ["many", "-5"])
+def test_an_unusable_declared_length_is_refused_like_a_missing_one(
+    app: FastAPI, store: MediaStore, declared: str
+) -> None:
+    # WHY in-process: a real server refuses these itself; the route must not size a
+    # reservation from one either way.
+    async def scenario() -> int:
+        sent: list[int] = []
+        scope: dict[str, Any] = {
+            "type": "http",
+            "method": "PUT",
+            "path": _path(_digest(PNG)),
+            "headers": [
+                (b"content-length", declared.encode()),
+                (blobs.RUN_TOKEN_HEADER.lower().encode(), TOKEN_RUN_1.encode()),
+            ],
+            "query_string": b"",
+        }
+
+        async def receive() -> dict[str, Any]:
+            return {"type": "http.request", "body": PNG, "more_body": False}
+
+        async def send(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                sent.append(message["status"])
+
+        await app(scope, receive, send)
+        return sent[0]
+
+    assert asyncio.run(scenario()) == 411
+    assert store.held_bytes == 0
+
+
+def test_a_body_longer_than_its_declared_length_is_refused(
+    blob_client: TestClient, store: MediaStore
+) -> None:
+    # WHY: the reservation is sized from the declared length, so the reader holds no more than
+    # it. A real server frames the body by its length; this pins the reader's own bound.
+    def chunks() -> Iterator[bytes]:
+        yield PDF
+        yield PDF
+
+    resp = blob_client.put(
+        _path(_digest(PDF + PDF)),
+        content=chunks(),
+        headers={blobs.RUN_TOKEN_HEADER: TOKEN_RUN_1, "Content-Length": str(len(PDF))},
+    )
+
+    assert resp.status_code == 413, resp.text
+    assert store.held_bytes == 0
 
 
 @pytest.fixture(autouse=True)
