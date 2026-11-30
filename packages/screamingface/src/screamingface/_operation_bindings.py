@@ -2,7 +2,10 @@
 
 import re
 
-_BODY = r"(?:model|synthesis|judge|writer|gate|selector)_\d+"
+# C15: a Router's JOIN `router_N` is an operation; its ADMIT, DECIDE and block names are not.
+# INVARIANT (C15): `router_N` is one-based ASCII, as the Router readers read it; the older
+# alternatives keep their grammar.
+_BODY = r"(?:(?:model|synthesis|judge|writer|gate|selector)_\d+|router_[1-9][0-9]*)"
 # E4c: a reference ends at a word boundary, so a Gate helper name such as `$gate_3_after` or
 # `$gate_3_decide` never decodes as the operation `gate_3` (branch-core BC-15).
 REFERENCE_END = r"(?![A-Za-z0-9_])"
