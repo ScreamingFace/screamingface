@@ -94,13 +94,16 @@ fail-closed behavior.
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:** as planned. `.githooks/pre-push` (in `run_stack` the runner runs in a
-  subshell that captures `git rev-parse --local-env-vars` with a checked status, refuses an
-  empty list, unsets it with a checked status, and only then starts the runner);
-  `.claude/scripts/tests/test_pre_push.py` (one inserted import line; prior tests unchanged);
-  `.claude/scripts/tests/test_pre_push_worktrees.py` (new, seven real-push cases); this ledger.
-- **Commits:** none yet; the change is an uncommitted candidate until PR-open, based on
-  `origin/main` at `2daf01ced`.
+- **Actual files:** the four planned paths plus the required OME-2088 task mirror
+  (`docs/tasks/2026-11-30-OME-2088-linked-worktree-append-only.md`). `.githooks/pre-push` (in
+  `run_stack` the runner runs in a subshell that captures `git rev-parse --local-env-vars` with
+  a checked status, refuses an empty list, unsets it with a checked status, and only then starts
+  the runner); `.claude/scripts/tests/test_pre_push.py` (one inserted import line; prior tests
+  unchanged); `.claude/scripts/tests/test_pre_push_worktrees.py` (new, seven real-push cases);
+  this ledger.
+- **Commits:** `665cb27fe` (`fix(repo): preserve append-only checks in linked worktrees`) on
+  `origin/main` at `2daf01ced`, opened as PR #2167. A follow-up commit on the same PR adds the
+  task mirror and this final Outcome; it changes no hook or test bytes.
 - **Gates:**
   - RED on the unchanged hook: a linked-worktree push of a weakened prior test was accepted
     (`✓ append-only test check`, `[new branch]`); `GIT_DIR` reached the gate from a linked
@@ -124,7 +127,8 @@ fail-closed behavior.
     the append-only test check on this change.
   - ruff 0.14.0 check and format, pyright 0 errors; the hook parses under `sh -n`, `dash -n`,
     `bash -n` and `bash --posix -n`; `git diff --check` clean.
-- **Deviations:** none from the plan. Known limit: a work tree with no `.git` of its own (the
+- **Deviations:** none in the change itself. Publication adds the required task mirror, which
+  the planned changes did not list. Known limit: a work tree with no `.git` of its own (the
   repository reached only through `--git-dir`) fails closed: the runner cannot find the
   repository and the push is blocked, before and after the revision. No checkout of this repo
   is laid out that way.
