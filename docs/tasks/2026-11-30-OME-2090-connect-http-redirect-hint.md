@@ -1,13 +1,13 @@
 ---
 id: OME-2090
 linear_url: https://linear.app/openmined/issue/OME-2090/idea-a-clearer-sfconnect-message-when-the-engine-url-starts-with-http
-status: In Review
+status: Done
 type: improvement
 priority: low
 labels: [client-sf, improvement-ideas, agentic, autonomous]
 parent:
 created: 2026-11-30
-closed:
+closed: 2026-11-30
 ---
 
 # Idea: a clearer sf.connect() message when the engine URL starts with http://
