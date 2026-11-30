@@ -81,8 +81,13 @@ if TYPE_CHECKING:
 
 _BINDING = OPERATION_BINDING
 # A quorum panel (OME-1557) gathers member results; it is a reference, never an operation.
+# INVARIANT (C15): url4's scanner reads `$$` as one literal dollar, left to right, before any
+# reference, so the escape comes first here too and `$$router_7` names nothing. It reads a name
+# as an ASCII identifier, so the scan is ASCII (`\d` is 0-9) while `_BINDING` keeps its grammar.
 _REFERENCE = re.compile(
-    rf"\$({OPERATION_BINDING.pattern.strip('^$')}|panel_\d+|{GATE_BLOCK_NAME}){REFERENCE_END}"
+    r"\$\$|"
+    rf"\$({OPERATION_BINDING.pattern.strip('^$')}|panel_\d+|{GATE_BLOCK_NAME}){REFERENCE_END}",
+    re.ASCII,
 )
 _BENCHMARK_ROUTE = re.compile(
     r"/benchmarks/([A-Za-z0-9._~/-]+?)/"
@@ -211,7 +216,7 @@ def _calls(candidate: Expression) -> dict[str, _Call]:
         dependencies = tuple(
             dict.fromkeys(
                 dependency
-                for reference in _REFERENCE.findall(context)
+                for reference in _references(context)
                 for dependency in panels.get(reference, (gate_join(reference),))
             )
         )
@@ -244,11 +249,17 @@ def _panel_dependencies(candidate: Expression) -> dict[str, tuple[str, ...]]:
             if isinstance(slot, Source | Binding) and isinstance(slot.value, Expression):
                 if isinstance(slot.value.intent, Text):
                     references.extend(
-                        gate_join(reference)
-                        for reference in _REFERENCE.findall(slot.value.intent.value)
+                        gate_join(reference) for reference in _references(slot.value.intent.value)
                     )
         panels[node.name] = tuple(references)
     return panels
+
+
+def _references(text: str) -> list[str]:
+    """The operation, panel and Gate block names ``text`` references, in text order."""
+
+    # WHY: `_REFERENCE` matches url4's `$$` escape with an empty name, which is no reference.
+    return [name for name in _REFERENCE.findall(text) if name]
 
 
 def _combine_operator_pairs(calls: Mapping[str, _Call]) -> tuple[tuple[Stage, str], ...]:

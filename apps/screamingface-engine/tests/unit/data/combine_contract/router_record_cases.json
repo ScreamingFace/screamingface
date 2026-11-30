@@ -1,0 +1,406 @@
+{
+  "_comment": [
+    "One parity table for the two lock-step readers of a stored Router result (C5, C15).",
+    "records: the completed screamingface.router-decision.v1 vectors, as stored text.",
+    "definitions: Router definitions D with their C3 revisions (v1-v5 are the C3 goldens).",
+    "cases: [id, base, old, new, verdict]; old occurs once in the base text (empty: no edit).",
+    "A definitions base is the row text [{\"binding\":\"router_7\",\"revision\":\"@\",\"definition\":D}],",
+    "where a remaining \"@\" is the edited D's recomputed revision.",
+    "verdict: accept | refuse | refuse-raw (only a raw-text reader sees it: a repeated key) |",
+    "refuse-client (the Engine's RE2 runs it; the Client's check refuses it) |",
+    "refuse-engine (the Client's check runs it; the Engine's RE2 refuses it).",
+    "The regex rows pin known differences between the two checks; they are not exhaustive.",
+    "identity: [id, rows, records, verdict]; a row [binding, definition] stores that D,",
+    "a record [binding, definition] is the selected vector naming that binding and D's",
+    "revision, and [binding, null] the failed_admit vector naming that binding."
+  ],
+  "records": {
+    "selected": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_7\",\"revision\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"best\",\"select\":\"one\"},\"evidence\":{\"source\":\"scoring\",\"model\":\"laya/router\",\"contract\":\"classification-scores-v1\",\"scores\":[{\"label\":\"code\",\"score\":0.875},{\"label\":\"general\",\"score\":0.125}]},\"outcome\":\"selected\",\"reason\":\"unique_max\",\"selected\":[{\"index\":0,\"label\":\"code\",\"model\":\"openrouter/openai/gpt-4o-mini\"}],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"router_7\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"candidate\",\"index\":0,\"label\":\"code\",\"model\":\"openrouter/openai/gpt-4o-mini\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":null,\"synthesis\":null,\"status\":\"answered\",\"failure\":null}",
+    "default": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_7\",\"revision\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"one\"},\"evidence\":{\"source\":\"llm\",\"labels\":[],\"unknown\":[\"chit\"],\"parse\":\"unrecognized\"},\"outcome\":\"default\",\"reason\":\"unknown_selected\",\"selected\":[],\"unknown_labels\":[\"chit\"],\"classifier_call\":{\"binding\":\"selector_2\",\"cost\":0.0004,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"branches\":[{\"role\":\"default\",\"index\":null,\"label\":null,\"model\":\"openrouter/meta-llama/llama-3.1-70b-instruct\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":2,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":null,\"synthesis\":null,\"status\":\"answered\",\"failure\":null}",
+    "no_selection": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_7\",\"revision\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"regex\",\"labels\":[],\"unknown\":[],\"parse\":\"no_match\"},\"outcome\":\"no_selection\",\"reason\":\"empty\",\"selected\":[],\"unknown_labels\":[],\"classifier_call\":null,\"branches\":[],\"quorum\":null,\"synthesis\":null,\"status\":\"abstained\",\"failure\":null}",
+    "abstained_synthesis": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_7\",\"revision\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[\"general\",\"code\"],\"unknown\":[],\"parse\":\"ok\"},\"outcome\":\"selected\",\"reason\":\"exact\",\"selected\":[{\"index\":1,\"label\":\"general\",\"model\":\"openrouter/meta-llama/llama-3.1-70b-instruct\"},{\"index\":0,\"label\":\"code\",\"model\":\"openrouter/openai/gpt-4o-mini\"}],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_2\",\"cost\":0.0004,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"branches\":[{\"role\":\"candidate\",\"index\":1,\"label\":\"general\",\"model\":\"openrouter/meta-llama/llama-3.1-70b-instruct\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},{\"role\":\"candidate\",\"index\":0,\"label\":\"code\",\"model\":\"openrouter/openai/gpt-4o-mini\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}",
+    "failed_classify": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_7\",\"revision\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"best\",\"select\":\"one\"},\"evidence\":null,\"outcome\":\"failed\",\"reason\":null,\"selected\":[],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"router_7\",\"cost\":null,\"engine_attempts\":2,\"upstream_attempts\":0,\"possibly_billed\":false},\"branches\":[],\"quorum\":null,\"synthesis\":null,\"status\":\"failed\",\"failure\":{\"phase\":\"classify\",\"code\":\"aigateway_http_503\"}}",
+    "failed_admit": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_7\",\"revision\":null,\"revision_scheme\":null,\"policy\":null,\"evidence\":null,\"outcome\":\"failed\",\"reason\":null,\"selected\":[],\"unknown_labels\":[],\"classifier_call\":null,\"branches\":[],\"quorum\":null,\"synthesis\":null,\"status\":\"failed\",\"failure\":{\"phase\":\"admit\",\"code\":\"router_definition_invalid\"}}"
+  },
+  "definitions": {
+    "v1": {
+      "revision": "sha256:25d95f844082f8802647d75bbfcc0cb4452528990df72d92a640ead3b4e98930",
+      "definition": {
+        "candidates": [
+          {
+            "description": "Programming questions.",
+            "label": "code",
+            "model": {
+              "model": "openrouter/openai/gpt-4o-mini",
+              "params": {},
+              "prompt": null
+            }
+          },
+          {
+            "description": "Everything else.",
+            "label": "general",
+            "model": {
+              "model": "openrouter/meta-llama/llama-3.1-70b-instruct",
+              "params": {},
+              "prompt": null
+            }
+          }
+        ],
+        "classifier": {
+          "contract": "classification-scores-v1",
+          "input": "choice",
+          "instructions": "Pick the expert for the question.",
+          "model": "laya/router",
+          "source": "scoring"
+        },
+        "default": null,
+        "policy": {
+          "match": "best",
+          "select": "one",
+          "type": "router-policy",
+          "version": 1
+        },
+        "quorum": null,
+        "synthesizer": null
+      }
+    },
+    "v2": {
+      "revision": "sha256:61273d67ca5ac7ad6711072150f20d21f36662690d2cdfcc8a7d81db870477eb",
+      "definition": {
+        "candidates": [
+          {
+            "description": "Everything else.",
+            "label": "general",
+            "model": {
+              "model": "openrouter/meta-llama/llama-3.1-70b-instruct",
+              "params": {},
+              "prompt": null
+            }
+          },
+          {
+            "description": "Programming questions.",
+            "label": "code",
+            "model": {
+              "model": "openrouter/openai/gpt-4o-mini",
+              "params": {},
+              "prompt": null
+            }
+          }
+        ],
+        "classifier": {
+          "contract": "classification-scores-v1",
+          "input": "choice",
+          "instructions": "Pick the expert for the question.",
+          "model": "laya/router",
+          "source": "scoring"
+        },
+        "default": null,
+        "policy": {
+          "match": "best",
+          "select": "one",
+          "type": "router-policy",
+          "version": 1
+        },
+        "quorum": null,
+        "synthesizer": null
+      }
+    },
+    "v3": {
+      "revision": "sha256:4817721933b6f2fe964f8fc6f856fe71fc3a211bc48b0b02ded1bc7188a2b208",
+      "definition": {
+        "candidates": [
+          {
+            "description": "Programming questions.",
+            "label": "code",
+            "model": {
+              "model": "openrouter/openai/gpt-4o-mini",
+              "params": {},
+              "prompt": null
+            }
+          },
+          {
+            "description": "Everything else.",
+            "label": "general",
+            "model": {
+              "model": "openrouter/meta-llama/llama-3.1-70b-instruct",
+              "params": {},
+              "prompt": null
+            }
+          }
+        ],
+        "classifier": {
+          "contract": "classification-scores-v1",
+          "input": "choice",
+          "instructions": "Pick the expert for the question.",
+          "model": "laya/router",
+          "source": "scoring"
+        },
+        "default": null,
+        "policy": {
+          "type": "unique-argmax-v1"
+        },
+        "quorum": null,
+        "synthesizer": null
+      }
+    },
+    "v4": {
+      "revision": "sha256:c75782a7999e73e1ba8bad72ae16b2083daba323c2d385c9ce9e5f1e357985ae",
+      "definition": {
+        "candidates": [
+          {
+            "label": "LABEL_0",
+            "model": {
+              "model": "openrouter/openai/gpt-4o-mini",
+              "params": {},
+              "prompt": null
+            }
+          },
+          {
+            "label": "LABEL_1",
+            "model": {
+              "model": "openrouter/meta-llama/llama-3.1-70b-instruct",
+              "params": {},
+              "prompt": null
+            }
+          }
+        ],
+        "classifier": {
+          "contract": "classification-scores-v1",
+          "input": "text",
+          "model": "bert/router",
+          "source": "scoring"
+        },
+        "default": null,
+        "policy": {
+          "match": "best",
+          "select": "one",
+          "type": "router-policy",
+          "version": 1
+        },
+        "quorum": null,
+        "synthesizer": null
+      }
+    },
+    "v5": {
+      "revision": "sha256:71feeae5684881461a5c4b70513cfd1841f471d54666df3d56ffbacb1f5a2a9f",
+      "definition": {
+        "candidates": [
+          {
+            "description": "Programming questions.",
+            "label": "code",
+            "model": {
+              "model": "openrouter/openai/gpt-4o-mini",
+              "params": {
+                "logprobs": "true",
+                "max_tokens": "256",
+                "stop": "END",
+                "temperature": "0.2"
+              },
+              "prompt": null
+            }
+          },
+          {
+            "description": "Everything else.",
+            "label": "general",
+            "model": {
+              "model": "openrouter/meta-llama/llama-3.1-70b-instruct",
+              "params": {},
+              "prompt": null
+            }
+          }
+        ],
+        "classifier": {
+          "contract": "classification-scores-v1",
+          "input": "choice",
+          "instructions": "Pick the expert for the question.",
+          "model": "laya/router",
+          "source": "scoring"
+        },
+        "default": null,
+        "policy": {
+          "match": "best",
+          "select": "one",
+          "type": "router-policy",
+          "version": 1
+        },
+        "quorum": null,
+        "synthesizer": null
+      }
+    },
+    "vote": {
+      "revision": "sha256:a7e793ef53299a1c58209d4caad6a1fa9592062639fb94bb1f7597ab97cdc389",
+      "definition": {
+        "candidates": [
+          {
+            "label": "code",
+            "model": {
+              "model": "openrouter/openai/gpt-4o-mini",
+              "params": {},
+              "prompt": null
+            }
+          },
+          {
+            "label": "general",
+            "model": {
+              "model": "openrouter/meta-llama/llama-3.1-70b-instruct",
+              "params": {},
+              "prompt": null
+            }
+          }
+        ],
+        "classifier": {
+          "multi": true,
+          "rules": [
+            {
+              "label": "code",
+              "pattern": "def "
+            },
+            {
+              "ignore_case": false,
+              "label": "general",
+              "pattern": "[a-z]+"
+            }
+          ],
+          "source": "regex"
+        },
+        "default": null,
+        "policy": {
+          "match": "exact",
+          "select": "all",
+          "type": "router-policy",
+          "version": 1
+        },
+        "quorum": "all",
+        "synthesizer": {
+          "extract": {
+            "args": {
+              "secret-arg": "a"
+            },
+            "op": "last_line"
+          },
+          "kind": "vote",
+          "normalize": {
+            "args": {},
+            "op": "text"
+          }
+        }
+      }
+    }
+  },
+  "cases": [
+    ["draft-schema", "selected", "router-decision.v1", "router-decision-draft.v1", "refuse"],
+    ["unknown-key", "selected", "\"failure\":null}", "\"failure\":null,\"x\":1}", "refuse"],
+    ["missing-key", "selected", ",\"quorum\":null", "", "refuse"],
+    ["unknown-key-policy", "selected", "\"select\":\"one\"}", "\"select\":\"one\",\"x\":1}", "refuse"],
+    ["unknown-key-score", "selected", "\"score\":0.875}", "\"score\":0.875,\"x\":1}", "refuse"],
+    ["unknown-key-selected", "selected", "gpt-4o-mini\"}]", "gpt-4o-mini\",\"x\":1}]", "refuse"],
+    ["unknown-key-call", "selected", "\"router_7\",\"cost\"", "\"router_7\",\"x\":1,\"cost\"", "refuse"],
+    ["unknown-key-branch", "selected", "true}]", "true,\"x\":1}]", "refuse"],
+    ["unknown-key-quorum", "abstained_synthesis", "\"answered\":2}", "\"answered\":2,\"x\":1}", "refuse"],
+    ["unknown-key-synthesis", "abstained_synthesis", "\"kind\":\"model\"", "\"kind\":\"model\",\"x\":1", "refuse"],
+    ["unknown-key-failure", "failed_admit", "\"phase\":\"admit\"", "\"phase\":\"admit\",\"x\":1", "refuse"],
+    ["repeat-key", "selected", "\"failure\":null}", "\"failure\":null,\"failure\":null}", "refuse-raw"],
+    ["repeat-key-score", "selected", "\"score\":0.875}", "\"score\":0.875,\"score\":0.875}", "refuse-raw"],
+    ["non-finite-cost", "selected", "\"cost\":null", "\"cost\":1e999", "refuse"],
+    ["nan-cost", "selected", "\"cost\":null", "\"cost\":NaN", "refuse"],
+    ["bool-attempts", "failed_classify", "\"engine_attempts\":2", "\"engine_attempts\":true", "refuse"],
+    ["bool-version", "selected", "\"version\":1", "\"version\":true", "refuse"],
+    ["bool-score", "selected", "\"score\":0.125", "\"score\":false", "refuse"],
+    ["bool-index", "selected", "[{\"index\":0", "[{\"index\":false", "refuse"],
+    ["negative-index", "selected", "[{\"index\":0", "[{\"index\":-1", "refuse"],
+    ["text-index", "selected", "[{\"index\":0", "[{\"index\":\"0\"", "refuse"],
+    ["unknown-reason", "selected", "\"reason\":\"unique_max\"", "\"reason\":\"best\"", "refuse"],
+    ["wrong-reason", "selected", "\"reason\":\"unique_max\"", "\"reason\":\"exact\"", "refuse"],
+    ["selected-abstains", "selected", "\"answered\",\"failure\"", "\"abstained\",\"failure\"", "refuse"],
+    ["answer-failing", "selected", "\"failure\":null}", "\"failure\":{\"phase\":\"admit\",\"code\":\"x\"}}", "refuse"],
+    ["no-selection-answers", "no_selection", "\"status\":\"abstained\"", "\"status\":\"answered\"", "refuse"],
+    ["failed-at-generate", "failed_classify", "\"phase\":\"classify\"", "\"phase\":\"generate\"", "refuse"],
+    ["admit-keeps-revision", "failed_admit", "\"revision\":null", "\"revision\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"", "refuse"],
+    ["bad-router", "selected", "\"router\":\"router_7\"", "\"router\":\"router_07\"", "refuse"],
+    ["bad-revision", "selected", "\"revision\":\"sha256:", "\"revision\":\"sha1:", "refuse"],
+    ["synthesis-no-selection", "abstained_synthesis", "\"no_votes\"", "\"no_selection\"", "refuse"],
+    ["lone-surrogate", "default", "meta-llama/", "\\ud800/", "refuse"],
+    ["scores-name-a-label-twice", "selected", "{\"label\":\"general\",\"score\":0.125}", "{\"label\":\"code\",\"score\":0.125}", "refuse"],
+    ["tie-selects", "selected", "\"score\":0.125", "\"score\":0.875", "refuse"],
+    ["billed-without-upstream", "failed_classify", "\"possibly_billed\":false", "\"possibly_billed\":true", "refuse"],
+    ["quorum-floor-over", "abstained_synthesis", "\"floor\":1", "\"floor\":3", "refuse"],
+    ["labels-out-of-order", "abstained_synthesis", "\"labels\":[\"general\",\"code\"]", "\"labels\":[\"code\",\"general\"]", "refuse"],
+    ["integer-score", "selected", "\"score\":0.875}", "\"score\":1}", "accept"],
+    ["integer-cost", "default", "\"cost\":0.0004", "\"cost\":0", "accept"],
+    ["escaped-pair", "default", "meta-llama/", "\\ud83d\\ude00/", "accept"],
+    ["huge-integer-score", "selected", "\"score\":0.875}", "\"score\":179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792}", "refuse"],
+    ["huge-negative-score", "selected", "\"score\":0.875}", "\"score\":-179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792}", "refuse"],
+    ["huge-integer-cost", "selected", "\"cost\":null", "\"cost\":179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792", "refuse"],
+    ["huge-negative-cost", "selected", "\"cost\":null", "\"cost\":-179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792", "refuse"],
+    ["largest-finite-integer-cost", "selected", "\"cost\":null", "\"cost\":179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497791", "accept"],
+    ["quorum-unmet-fails", "abstained_synthesis", "\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"status\":\"failed\",\"code\":\"aigateway_http_503\",\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":1},\"synthesis\":null,\"status\":\"failed\",\"failure\":{\"phase\":\"synthesize\",\"code\":\"aigateway_http_503\"}}", "accept"],
+    ["quorum-unmet-floor-over", "abstained_synthesis", "\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"status\":\"failed\",\"code\":\"aigateway_http_503\",\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":3,\"selected\":2,\"answered\":1},\"synthesis\":null,\"status\":\"failed\",\"failure\":{\"phase\":\"synthesize\",\"code\":\"aigateway_http_503\"}}", "refuse"],
+    ["quorum-met-synthesis-answered", "abstained_synthesis", "\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"answered\",\"reason\":null,\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"answered\",\"failure\":null}", "accept"],
+    ["quorum-met-vote-answered", "abstained_synthesis", "\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"vote\",\"status\":\"answered\",\"reason\":null,\"code\":null},\"status\":\"answered\",\"failure\":null}", "accept"],
+    ["quorum-met-synthesis-failed", "abstained_synthesis", "\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"failed\",\"reason\":null,\"code\":\"aigateway_http_503\",\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"failed\",\"failure\":{\"phase\":\"synthesize\",\"code\":\"aigateway_http_503\"}}", "accept"],
+    ["quorum-met-no-synthesis", "abstained_synthesis", "\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":null,\"status\":\"failed\",\"failure\":{\"phase\":\"synthesize\",\"code\":\"aigateway_http_503\"}}", "refuse"],
+    ["quorum-met-no-synthesis-not-met-code", "abstained_synthesis", "\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":null,\"status\":\"failed\",\"failure\":{\"phase\":\"synthesize\",\"code\":\"quorum_not_met\"}}", "refuse"],
+    ["quorum-at-floor-synthesis-answered", "abstained_synthesis", "\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"status\":\"failed\",\"code\":\"aigateway_http_503\",\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":1},\"synthesis\":{\"kind\":\"vote\",\"status\":\"answered\",\"reason\":null,\"code\":null},\"status\":\"answered\",\"failure\":null}", "accept"],
+    ["quorum-at-floor-no-synthesis", "abstained_synthesis", "\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"status\":\"failed\",\"code\":\"aigateway_http_503\",\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":1},\"synthesis\":null,\"status\":\"failed\",\"failure\":{\"phase\":\"synthesize\",\"code\":\"quorum_not_met\"}}", "refuse"],
+    ["quorum-unmet-not-met-code", "abstained_synthesis", "\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"status\":\"failed\",\"code\":\"aigateway_http_503\",\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":1},\"synthesis\":null,\"status\":\"failed\",\"failure\":{\"phase\":\"synthesize\",\"code\":\"quorum_not_met\"}}", "accept"],
+    ["quorum-unmet-with-synthesis", "abstained_synthesis", "\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"status\":\"failed\",\"code\":\"aigateway_http_503\",\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":1},\"synthesis\":{\"kind\":\"model\",\"status\":\"failed\",\"reason\":null,\"code\":\"aigateway_http_503\",\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"failed\",\"failure\":{\"phase\":\"synthesize\",\"code\":\"aigateway_http_503\"}}", "refuse"],
+    ["quorum-unmet-answered", "abstained_synthesis", "\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"status\":\"failed\",\"code\":\"aigateway_http_503\",\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":1},\"synthesis\":null,\"status\":\"answered\",\"failure\":null}", "refuse"],
+    ["quorum-unmet-abstained", "abstained_synthesis", "\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"status\":\"failed\",\"code\":\"aigateway_http_503\",\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":1},\"synthesis\":null,\"status\":\"abstained\",\"failure\":null}", "refuse"],
+    ["quorum-unmet-wrong-phase", "abstained_synthesis", "\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true},\"status\":\"abstained\",\"failure\":null}", "\"status\":\"failed\",\"code\":\"aigateway_http_503\",\"engine_attempts\":1,\"upstream_attempts\":1,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":1},\"synthesis\":null,\"status\":\"failed\",\"failure\":{\"phase\":\"generate\",\"code\":\"quorum_not_met\"}}", "refuse"],
+    ["v1-row", "v1", "", "", "accept"],
+    ["v2-row", "v2", "", "", "accept"],
+    ["v3-row", "v3", "", "", "refuse"],
+    ["v4-row", "v4", "", "", "accept"],
+    ["v5-row", "v5", "", "", "accept"],
+    ["vote-row", "vote", "", "", "accept"],
+    ["ignore-case-true", "vote", "{\"ignore_case\":false,", "{\"ignore_case\":true,", "accept"],
+    ["counted-quorum", "vote", "\"quorum\":\"all\"", "\"quorum\":2", "accept"],
+    ["no-extract", "vote", "{\"args\":{\"secret-arg\":\"a\"},\"op\":\"last_line\"}", "null", "accept"],
+    ["description-escaped-pair", "v1", "\"Everything else.\"", "\"Everything \\ud83d\\ude00.\"", "accept"],
+    ["stale-revision", "v1", "\"revision\":\"@\"", "\"revision\":\"sha256:0000000000000000000000000000000000000000000000000000000000000000\"", "refuse"],
+    ["row-bad-revision", "v1", "\"revision\":\"@\"", "\"revision\":\"sha1:0\"", "refuse"],
+    ["bad-binding", "v1", "\"binding\":\"router_7\"", "\"binding\":\"router_07\"", "refuse"],
+    ["helper-binding", "v1", "\"binding\":\"router_7\"", "\"binding\":\"router_7_admit\"", "refuse"],
+    ["unknown-row-key", "v1", "\"binding\":\"router_7\",", "\"binding\":\"router_7\",\"x\":1,", "refuse"],
+    ["missing-row-key", "v1", "\"binding\":\"router_7\",", "", "refuse"],
+    ["unknown-definition-key", "v1", "\"default\":null", "\"default\":null,\"x\":1", "refuse"],
+    ["definition-bool-version", "v1", "\"version\":1", "\"version\":true", "refuse"],
+    ["choice-without-description", "v1", "\"description\":\"Everything else.\",", "", "refuse"],
+    ["text-param-value", "v1", "gpt-4o-mini\",\"params\":{}", "gpt-4o-mini\",\"params\":{\"secret-key\":1}", "refuse"],
+    ["lookaround", "vote", "\"def \"", "\"(?=secret)\"", "refuse"],
+    ["text-normalize", "vote", "\"normalize\":{\"args\":{},\"op\":\"text\"}", "\"normalize\":\"text\"", "refuse"],
+    ["empty-step-op", "vote", "\"op\":\"text\"", "\"op\":\"\"", "refuse"],
+    ["rule-labels-differ", "vote", "{\"label\":\"code\",\"pattern\":\"def \"}", "{\"label\":\"chat\",\"pattern\":\"def \"}", "refuse"],
+    ["select-one-with-quorum", "vote", "\"select\":\"all\"", "\"select\":\"one\"", "refuse"],
+    ["quorum-over-count", "vote", "\"quorum\":\"all\"", "\"quorum\":3", "refuse"],
+    ["quorum-zero", "vote", "\"quorum\":\"all\"", "\"quorum\":0", "refuse"],
+    ["bool-quorum", "vote", "\"quorum\":\"all\"", "\"quorum\":true", "refuse"],
+    ["nan-quorum", "vote", "\"quorum\":\"all\"", "\"quorum\":NaN", "refuse"],
+    ["repeat-row-key", "v1", "\"binding\":\"router_7\"", "\"binding\":\"router_7\",\"binding\":\"router_7\"", "refuse-raw"],
+    ["repeat-definition-key", "v1", "\"default\":null", "\"default\":null,\"default\":null", "refuse-raw"],
+    ["repeat-param", "v1", "gpt-4o-mini\",\"params\":{}", "gpt-4o-mini\",\"params\":{\"secret-key\":\"a\",\"secret-key\":\"a\"}", "refuse-raw"],
+    ["repeat-arg", "vote", "{\"secret-arg\":\"a\"}", "{\"secret-arg\":\"a\",\"secret-arg\":\"a\"}", "refuse-raw"],
+    ["repeat-rule-key", "vote", "{\"ignore_case\":false,", "{\"ignore_case\":false,\"ignore_case\":false,", "refuse-raw"],
+    ["posix-class", "vote", "\"def \"", "\"[[:alpha:]]\"", "refuse-client"],
+    ["quoted-literal", "vote", "\"def \"", "\"\\\\Q+\\\\E\"", "refuse-client"],
+    ["braced-hex", "vote", "\"def \"", "\"\\\\x{41}\"", "refuse-client"],
+    ["any-byte", "vote", "\"def \"", "\"\\\\C\"", "refuse-client"],
+    ["large-program", "vote", "\"def \"", "\"a{1000}a{1000}a{1000}a{1000}a{1000}a{1000}\"", "refuse-engine"],
+    ["end-before-newline", "vote", "\"def \"", "\"def\\\\Z\"", "refuse-engine"],
+    ["comment-group", "vote", "\"def \"", "\"(?#c)def\"", "refuse-engine"],
+    ["named-unicode-escape", "vote", "\"def \"", "\"\\\\N{LATIN SMALL LETTER A}\"", "refuse-engine"],
+    ["long-unicode-escape", "vote", "\"def \"", "\"\\\\U00000041\"", "refuse-engine"],
+    ["inline-unicode-flag", "vote", "\"def \"", "\"(?u)def\"", "refuse-engine"],
+    ["scoped-unicode-flag", "vote", "\"def \"", "\"(?u:def)\"", "refuse-engine"],
+    ["ungreedy-flag", "vote", "\"def \"", "\"(?U)def\"", "refuse-client"],
+    ["angle-named-group", "vote", "\"def \"", "\"(?<n>def)\"", "refuse-client"]
+  ],
+  "identity": [
+    ["one-revision-each", [["router_2", "v1"], ["router_7", "v2"]], [["router_2", "v1"], ["router_7", "v2"]], "accept"],
+    ["stale-record", [["router_2", "v1"], ["router_7", "v2"]], [["router_2", "v1"], ["router_7", "v5"]], "refuse"],
+    ["swapped-definitions", [["router_2", "v2"], ["router_7", "v1"]], [["router_2", "v1"], ["router_7", "v2"]], "refuse"],
+    ["inline-router-has-no-row", [["router_7", "v2"]], [["router_2", "v1"], ["router_7", "v2"]], "accept"],
+    ["prepared-router-did-not-run", [["router_2", "v1"], ["router_7", "v2"]], [["router_7", "v2"]], "accept"],
+    ["failed-admit-has-no-revision", [["router_2", "v1"], ["router_7", "v2"]], [["router_2", null], ["router_7", "v2"]], "accept"]
+  ]
+}

@@ -511,6 +511,20 @@ validation). Then these repo-specific surfaces, each of which has already bitten
   Parse the generated file as an additional syntax check, never as an alternative to safe
   generation: `ast.parse` accepts syntactically valid malicious statements. Found on the
   OME-1116 importer; this lane missed it the first time, which is why this bullet exists.
+- **A route exempt from the body cap must close the connection on every refusal it sends
+  before the body ends.** The gateway's body-cap middleware
+  (`apps/aigateway/src/aigateway/middleware/body_cap.py`) answers an over-limit body with a
+  413 carrying `Connection: close`, so uvicorn drops the socket instead of reading the
+  caller's remainder. OME-1542 added that in its second review round (#1479), pinned against
+  real uvicorn by `apps/aigateway/tests/unit/test_body_cap_connection_close.py`. A route on
+  the middleware's `exempt_prefixes` skips all of that, so its own early refusals carry no
+  such header. The upload route `/v1/blobs/` is exempt, and in a review of #2067 its early
+  400/401/404/415 left uvicorn reading the rest of the body: a chunked client sent 210 MB
+  after a 415 and then reused the connection, and a POST declaring 10 GB got a 404 while the
+  server kept reading. That reopens the socket-pinning case OME-1542 closed for the capped
+  routes: a caller with no key trickles bytes and holds a socket indefinitely. Ask the
+  author: does every early 4xx on an exempt path send `Connection: close`, and is that
+  pinned by a wire-level test against real uvicorn, like OME-1542's?
 
 ## Lane 5 · Money & resources
 
@@ -571,6 +585,29 @@ uncapped bill.
   no TTL. Also: per-run concurrency goes through `FairShareGate` /
   `FairShareIOLayer` — a new IO path that bypasses it lets one run starve everyone
   else's.
+- **A memory budget must count real memory, after expansion and while data is in flight.**
+  A byte budget that charges less than the process really holds is a limit on paper only.
+  OME-1970 shipped three versions of this bug across two PRs:
+  - **Bookkeeping uncharged.** The gateway's in-memory file store
+    (`apps/aigateway/src/aigateway/core/media_store.py`, #2067) charged each file only its
+    base64 length, while each stored file also held about 417 bytes of Python bookkeeping.
+    A 3-byte upload was charged 4 bytes, so roughly 600,000 of them would pass the gateway
+    pod's 512 Mi limit (measured with `tracemalloc` on 200,000 seven-byte files).
+  - **Copies in flight uncharged.** A 15 MB upload held about 55 MB at peak in up to four
+    copies (the streamed `bytearray`, a `bytes` copy, the base64 bytes, the decoded `str`),
+    all outside the 40 MB budget, with no concurrency gate and no read deadline. Five at
+    once is about 275 MB, and a stalled client holds its buffer indefinitely (#2067).
+  - **Expansion uncharged.** A 7 KB chat request with 40 blob references to one 1 MB file
+    was expanded into a 53 MB provider request, where the same request sent inline gets 413.
+    The pinned-cache replay route hashed about 210 MB for 150 references before answering a
+    miss (#2069).
+
+  Ask the author: for any byte budget, what does it charge per item against what the
+  process really holds (bookkeeping, every copy alive at once)? For any lookup that turns a
+  short token into data (references, IDs, includes, decompression), where is the total
+  bounded after expansion, before the cache, capture or replay lookup, on every route that
+  expands it? For any streamed read, where are the concurrency or byte gate and the read
+  deadline?
 - **A new Benchmark must fit every size limit on the run path, and the PR must show it
   measured.** A Benchmark that seals cleanly can still be unrunnable: its Cases are read,
   parsed and sent through limits the importer never checks. Two reviews of #1833

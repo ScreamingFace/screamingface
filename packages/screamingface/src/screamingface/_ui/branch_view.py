@@ -22,6 +22,7 @@ from html import escape
 from typing import TYPE_CHECKING
 
 from screamingface._evaluation.gate_decision import _MAX_RAW
+from screamingface._evaluation.router_definitions import _ROUTER
 from screamingface._ui.combine_view import _label, dash_html, number_html
 from screamingface._ui.text import short
 from screamingface.budget import _DECIMAL
@@ -240,6 +241,15 @@ class _Pane:
             return []
         label = _label(self.graph, panel.operation_id)
         operation = self.operations.get(panel.operation_id)
+        # INVARIANT (C18): only a full `op_router_N` link is a Router's, and it resolves only when
+        # that JOIN operation retains the C5 record of the same Router. WHY the binding check: a
+        # decoded Case refuses another Router's record on it, a hand-built one does not.
+        router = panel.operation_id.removeprefix("op_")
+        if router != panel.operation_id and _ROUTER.fullmatch(router):
+            record = None if operation is None else operation.router
+            resolved = record is not None and record.get("router") == router
+            missing = "" if resolved else " · no evidence"
+            return [f"decided by · router · {escape(label)}{missing}"]
         missing = " · no evidence" if operation is None or operation.combine is None else ""
         return [f"decided by · combine · {escape(label)}{missing}"]
 

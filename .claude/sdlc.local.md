@@ -14,6 +14,7 @@ stacks:
       - python3 .claude/scripts/tests/test_check_mirror_status.py
       - python3 .claude/scripts/tests/test_pre_push.py
       - python3 .claude/scripts/tests/test_fork_workflow_guards.py
+      - python3 .claude/scripts/tests/test_workflow_triggers.py
       - python3 .claude/scripts/check_loop_parity.py
       # The docs/tasks <-> docs/work status gate (OME-1215). Reads two directories of
       # markdown; NO network and no Linear call, deliberately — a quality gate that needs
@@ -89,7 +90,7 @@ stacks:
     gates:
       - uv run ruff check
       - uv run ruff format --check
-      - uv run pyright
+      - uv run --extra notebook pyright
       # `-n auto` (pytest-xdist): one worker per core, so the step takes about as long as the
       # slowest test instead of the whole suite end to end. `--dist worksteal`, not the default
       # `load`: `load` hands each worker a run of neighbouring tests up front, so this suite's
@@ -98,6 +99,7 @@ stacks:
       # coverage before the floor is checked, so the floor means what it did serially (OME-1444).
       - uv run pytest -n auto --dist worksteal --cov=screamingface --cov-fail-under=95 -q
       - node --test tests/credit_refresh.test.mjs
+      - node --test tests/browser/analytics-colab.test.cjs
       - uv run --extra notebook python scripts/check_notebooks.py
       - uv build
       - uv run python scripts/check_distribution.py
