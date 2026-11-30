@@ -1,5 +1,5 @@
 ---
-ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2090   # the source idea ticket; used for the PR on owner order (2026-11-30)
 stack: screamingface
 status: done   # planned | in_progress | done | blocked
 started: 2026-11-30
@@ -51,7 +51,8 @@ set the `https://` address. Spec: `docs/spec/2026-11-30-connect-http-redirect-hi
   `hint`. `tests/test_connections.py` (+167 lines, 6 new tests, 30 cases).
   `tests/test_connection_panel.py` (+20 lines, 1 new test). `CHANGELOG.md` (Fixes entry). The
   spec, the plan and this ledger. No prior test was edited.
-- **Commits:** one focused commit on the branch `connect-http-redirect-hint`:
+- **Commits:** one focused commit on the branch `OME-2090-connect-http-redirect-hint`
+  (renamed from `connect-http-redirect-hint` at PR-open):
   `fix(screamingface): name the HTTPS address when the SF Engine redirects plain HTTP`.
 - **Gates:** RED first: 13 new cases failed because `hint` was `None` (the panel test
   included). GREEN: the two test files pass (106 cases). `run_gates.py screamingface`: ALL
@@ -77,5 +78,5 @@ set the `https://` address. Spec: `docs/spec/2026-11-30-connect-http-redirect-hi
     (`:99999`) and an unparseable `Location` cover the parse-error branch.
   - The panel test uses a loopback engine URL. The access-probe path of a non-loopback
     address was checked on the kind cluster, not in a unit test.
-  - The CHANGELOG entry names `OME-2090`, the source ticket. If the PR gets a different
-    issue id, change the entry at PR-open.
+  - No new issue was filed. On owner order the PR uses the source ticket `OME-2090`, and the
+    CHANGELOG entry names it.
