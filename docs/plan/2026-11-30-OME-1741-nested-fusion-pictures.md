@@ -16,7 +16,8 @@ date: 2026-11-30
    - single-level picture and text-only contexts: exact request bodies pinned;
    - today's quoted-url4 nested shape: sent as written, no error;
    - a text-only nested Case at depth 2 and 3: sent as written;
-   - 8 layers read; a 9th refused by name (`invalid_candidate_input`, "nests more than 8");
+   - 8 layers read; past 8 the whole text is sent as written, byte-identical to main, on model
+     and grading calls alike (owner decision, 2026-11-30);
    - malformed inner JSON / inner object `input` / inner non-Fusion JSON: sent as written;
      broken envelope at depth 2: refused by name;
    - grading: a nested picture context is refused ("judges read text only").
