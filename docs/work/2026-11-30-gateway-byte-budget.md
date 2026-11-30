@@ -1,9 +1,9 @@
 ---
 ticket: OME-1970
 stack: aigateway
-status: blocked
+status: done
 started: 2026-11-30
-finished:
+finished: 2026-11-30
 ---
 
 # gateway-byte-budget — resolved reference calls share one gateway-wide byte budget (OME-1970, PR 6 of 9)
@@ -64,10 +64,10 @@ stays off until this lands.
 
 ## Outcome (fill at the end — required before COMMIT)
 
-**Blocked before push (2026-11-30): the measurement says no budget the code allows (at least
-30,000,000, the resolved-size cap) keeps the full gateway server under 512 MiB with glibc's default
-allocator settings. Code and tests are done and committed on this branch; no push, no PR. Owner
-decision needed (below).**
+**Blocked, then unblocked (2026-11-30).** The first measurement showed no allowed budget held
+512 MiB, because glibc kept freed request bodies in its heap. The owner chose to cap glibc's mmap
+threshold first: OME-2004 PR 2 (`OME-2004-pr2-gateway-malloc-mmap-threshold`, #2160), merged into
+this branch (merge `fb3370135`). With it, the budget was measured again and set to 40,000,000.
 
 - **Actual files:** as planned. `core/dispatch_budget.py` (new), `core/admission.py` (`_admitted`:
   bytes, then slot, one queue budget), `core/blob_refs.py` (`RunFiles.resolved_bytes`,
@@ -105,12 +105,32 @@ decision needed (below).**
     8 PDF calls × 4 waves all 200, cgroup peak 501 MiB, `max_in_flight` 3; 4 calls of 29.33 MB:
     OOM-killed. Budget off, 8 PDF calls under 512m: OOM-killed.
   - Kit and raw JSON: the session scratchpad `pr6-budget/kit` and `pr6-budget/results`.
-- **Default:** set to the floor, 30,000,000, PROVISIONAL, with the numbers in the comment; it
-  does not hold 512 MiB as prod runs today.
-- **Owner decision needed:** (a) cap glibc's mmap threshold in the gateway (env
-  `MALLOC_MMAP_THRESHOLD_` in the chart, or `mallopt` at startup) as its own ticket first, then
-  size the budget (30,000,000-40,000,000 looks safe; 60,000,000 is not for cap-size calls);
-  (b) raise the pod's memory limit; or (c) both. The Engine's `blob_refs` flag stays off.
+- **Measured again with the allocator capped** (the branch image after the merge, same harness,
+  `--memory 512m`, 4 waves, stub holds each answer 10 s; peak = `VmHWM`, cgroup = `memory.peak`):
+
+  | Budget | Load per wave | Most in flight | Peak (MiB) | Between waves (MiB) | cgroup peak | OOM |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 40,000,000 | 4 cap calls (29,333,782) | 1 | 450, 430, 457, 475 | 257 → 316 | 470 | no |
+  | 40,000,000 | 8 PDF calls (18,346,668) | 2 | 475, 492, 479, 478 | 264 → 286 | 501 | no |
+  | 50,000,000 | 4 cap calls | 1 | 462, 455, 457, 476 | 274 → 317 | 461 | no |
+  | 50,000,000 | 8 PDF calls | 2 | 475, 455, 473, 455 | 264 → 263 | 468 | no |
+  | 60,000,000 | 4 cap calls (earlier run, env cap) | 2 | — | — | — | yes |
+
+- **Default:** 40,000,000. It keeps cap-size calls one at a time (peak 475 MiB, 37 MiB left) and
+  lets two GDP.pdf calls run (peak 492 MiB, 20 MiB left). 50,000,000 measured the same for these
+  uniform loads, but it also admits a cap call beside a PDF call (47,680,450), which was not
+  measured and is estimated at ~560 MiB; 60,000,000 admits two cap calls and was OOM-killed.
+  The arithmetic is in the constant's comment (`core/blob_limits.py`).
+- **Not measured:** the file store full (40,100,000) plus uploads in flight (60,000,000 budget)
+  at the same moment as the dispatch peak; the between-wave floor still drifts up ~50 MiB over 4
+  waves of cap calls (heap use below 1 MiB); amd64.
+- **Gates (after the merge and the default):** 46 relevant test files (the 3 new, 42 existing
+  importers of touched modules or their settings, and PR 2's image test): 831 passed. ruff, ruff
+  format, pyright clean on the touched files.
+- **Owner-verify:** the Engine's `blob_refs` flag stays off until this and OME-2004 PR 2 deploy;
+  then watch `sf-aigw` memory under a reference run.
 - **Deviations:** the measurement drove OpenRouter through a launcher that rewrites the pinned
   API base and skips the key check (both dial openrouter.ai), and set
-  `AIGW_OPENROUTER_LIVE_MODELS=false`, `AIGW_OPENROUTER_DYNAMIC=false` (no egress).
+  `AIGW_OPENROUTER_LIVE_MODELS=false`, `AIGW_OPENROUTER_DYNAMIC=false` (no egress). Raw JSON per
+  run (`results/*.jsonl`) and the kit (`stub_upstream.py`, `run_gw.py`, `drive.py`, `measure.py`,
+  `gc_diag.py`) stayed in the session scratchpad; the tables above are their summary.
