@@ -17,7 +17,7 @@ import asyncio
 
 import httpx
 import pytest
-from case_file_gateway_support import LosingGateway, call, endpoint, gateway_error
+from case_file_gateway_support import LosingGateway, call_model, endpoint, gateway_error
 
 from screamingface_engine.candidate_scope import candidate_invocation_scope
 from screamingface_engine.world import candidate_call_retry, gateway_transport
@@ -46,9 +46,9 @@ async def test_one_passing_upload_failure_is_asked_again_for_every_member(
     # The review's repro: 503 once on the upload, then 201, with 5 members calling at once.
     gateway = LosingGateway(upload_steps=[gateway_error(503, "gateway_internal_error")])
     async with gateway.client() as client:
-        handler = endpoint(client)
+        handler = endpoint(client, blob_refs=True)
         with run_case_files(), candidate_invocation_scope():
-            answers: list[str] = await asyncio.gather(*(call(handler) for _ in range(5)))
+            answers: list[str] = await asyncio.gather(*(call_model(handler) for _ in range(5)))
 
     assert answers == ["42"] * 5
     assert len(gateway.uploads) == 2
@@ -65,7 +65,7 @@ async def test_a_busy_upload_slot_is_sent_again_after_its_retry_after(
     gateway = LosingGateway(upload_steps=[busy])
     async with gateway.client() as client:
         with run_case_files():
-            assert await call(endpoint(client)) == "42"
+            assert await call_model(endpoint(client, blob_refs=True)) == "42"
 
     assert len(gateway.uploads) == 2
     assert _waits == [1.0]
@@ -75,7 +75,7 @@ async def test_an_upload_read_timeout_is_sent_again() -> None:
     gateway = LosingGateway(upload_steps=[gateway_error(408, "blob_upload_timeout")])
     async with gateway.client() as client:
         with run_case_files():
-            assert await call(endpoint(client)) == "42"
+            assert await call_model(endpoint(client, blob_refs=True)) == "42"
 
     assert len(gateway.uploads) == 2
 
@@ -85,7 +85,7 @@ async def test_an_upload_read_timeout_is_sent_again_only_once() -> None:
     gateway = LosingGateway(upload_steps=[timeout, timeout])
     async with gateway.client() as client:
         with run_case_files(), candidate_invocation_scope(), pytest.raises(ResolutionError):
-            await call(endpoint(client))
+            await call_model(endpoint(client, blob_refs=True))
 
     # INVARIANT: a 408 is not a Candidate's temporary answer, so stage 2 never adds to it.
     assert len(gateway.uploads) == 2
@@ -96,7 +96,7 @@ async def test_a_lost_connection_on_the_upload_is_sent_again() -> None:
     gateway = LosingGateway(upload_steps=[httpx.ReadError("connection reset")])
     async with gateway.client() as client:
         with run_case_files():
-            assert await call(endpoint(client)) == "42"
+            assert await call_model(endpoint(client, blob_refs=True)) == "42"
 
     assert len(gateway.uploads) == 2
 
@@ -115,7 +115,7 @@ async def test_a_refused_upload_is_never_asked_again(status: int, code: str) -> 
             candidate_invocation_scope(),
             pytest.raises(ResolutionError) as refused,
         ):
-            await call(endpoint(client))
+            await call_model(endpoint(client, blob_refs=True))
 
     assert refused.value.permanent is True
     assert len(gateway.uploads) == 1
@@ -128,7 +128,7 @@ async def test_an_unsupported_file_type_is_never_asked_again_and_stays_inline() 
     gateway = LosingGateway(upload_steps=[gateway_error(415, "blob_unsupported_media_type")])
     async with gateway.client() as client:
         with run_case_files(), candidate_invocation_scope():
-            assert await call(endpoint(client)) == "42"
+            assert await call_model(endpoint(client, blob_refs=True)) == "42"
 
     assert len(gateway.uploads) == 1
     (sent,) = gateway.calls

@@ -21,7 +21,7 @@ from case_file_gateway_support import (
     PNG_SHA256,
     TOKEN_HEADER,
     LosingGateway,
-    call,
+    call_model,
     endpoint,
 )
 
@@ -71,7 +71,7 @@ async def test_a_lost_file_is_uploaded_again_and_the_call_repeated_with_the_same
     gateway = LosingGateway(lose_before=lambda n: n == 1)
     async with gateway.client() as client:
         with run_case_files() as run:
-            answer: str = await call(endpoint(client))
+            answer: str = await call_model(endpoint(client, blob_refs=True))
 
     assert answer == "42"
     first, again = gateway.uploads
@@ -93,9 +93,9 @@ async def test_members_that_lose_one_file_together_share_one_upload_anew() -> No
     gateway = LosingGateway(lose_before=lambda n: n == 1)
     gateway.hold_first_calls(5)
     async with gateway.client() as client:
-        handler = endpoint(client)
+        handler = endpoint(client, blob_refs=True)
         with run_case_files(), candidate_invocation_scope():
-            answers: list[str] = await asyncio.gather(*(call(handler) for _ in range(5)))
+            answers: list[str] = await asyncio.gather(*(call_model(handler) for _ in range(5)))
 
     assert answers == ["42"] * 5
     assert len(gateway.uploads) == 2
@@ -113,7 +113,7 @@ async def test_a_second_blob_unknown_fails_the_call_as_x_blob_unknown_with_no_ot
             candidate_invocation_scope(),
             pytest.raises(ResolutionError) as failed,
         ):
-            await call(endpoint(client))
+            await call_model(endpoint(client, blob_refs=True))
 
     assert failed.value.code == "x.blob_unknown"
     # WHY retryable: the gateway lost the file, it did not refuse it; a later run can succeed.
@@ -132,14 +132,14 @@ async def test_a_capture_run_records_the_repeated_call_once_at_one_occurrence() 
     # once and the run's tally records one outcome, the stored 200.
     gateway = LosingGateway(lose_before=lambda n: n == 1)
     async with gateway.client() as client:
-        handler = endpoint(client)
+        handler = endpoint(client, blob_refs=True)
         with (
             request_scope(RequestScope(origin="run", capture=True)),
             capture_outcomes() as tally,
             run_case_files(),
         ):
             _capture_into(tally)
-            assert await call(handler) == "42"
+            assert await call_model(handler) == "42"
 
     lost, repeat = gateway.calls
     assert repeat.headers[CALL_OCCURRENCE_HEADER] == lost.headers[CALL_OCCURRENCE_HEADER]

@@ -84,3 +84,13 @@ the Candidate waits (`candidate_call_retry`). 411, 413 and 422 stay permanent.
   the owner on 2026-11-30 and pinned in `.claude/test-change-approvals/OME-1970.json`, which now
   names this branch. `_case_files_by_reference` keeps `used` optional so PR 7's streaming test
   calls it unchanged. Owner-verify: no run has used the flag against a real gateway yet.
+- **One fake gateway (owner-approved 2026-11-30).** Merged PR 7 at `cd645fe91`, which moved its
+  two fake gateways into one `FakeGateway` in `tests/unit/case_file_gateway_support.py`.
+  `LosingGateway` is now a thin subclass of it, added after it: the store that loses files
+  (503 `blob_unknown`), the scripted upload answers, the chat-call gate and the capture header,
+  with the constants and helpers defined once. WHY a subclass: once PR 7 lands on main, the
+  append-only gate guards every function body in that module, and a class added after it is a
+  pure addition. The 2 test files changed only their calls (`call_model`,
+  `endpoint(client, blob_refs=True)`); no assertion changed and none failed. 61 passed in the
+  9 Case-file and vocabulary files; 5 hand mutations of this PR's production changes, each red;
+  ruff, ruff format and pyright clean on the touched files.
