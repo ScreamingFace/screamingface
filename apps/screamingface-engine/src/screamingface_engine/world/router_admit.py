@@ -140,10 +140,16 @@ class _Refused(Exception):
         self.permanent = permanent
 
 
-async def admit(ports: RouterPorts, call: StepCall, files: Callable[[], Awaitable[None]]) -> str:
+async def admit(
+    ports: RouterPorts,
+    call: StepCall,
+    files: Callable[[], Awaitable[None]],
+    model_files: Callable[[frozenset[str]], Awaitable[None]] | None = None,
+) -> str:
     """ADMIT: the accepted document, an ADMIT refusal, or the input failure carried forward.
 
-    ``files`` awaits this run's shared OME-1809 file admission (a no-op without files).
+    ``files`` awaits this run's shared OME-1809 file admission (a no-op without files);
+    ``model_files`` admits the run's files for the occurrence's own Models.
 
     Raises:
         ResolutionError: `benchmark_contract_error` for a malformed step, or the run-file
@@ -168,6 +174,10 @@ async def admit(ports: RouterPorts, call: StepCall, files: Callable[[], Awaitabl
     # WHY after the preflight: the scoring CLASSIFY, the selector and every branch depend on this
     # document, so none reaches a provider before the run's files are admitted.
     await files()
+    if model_files is not None:
+        # INVARIANT: the parsed definition, not the run's url4 text, names what the occurrence
+        # can call, so a block composed at run time admits its files before any provider call.
+        await model_files(frozenset(ref.model for ref in _models(admitted.definition)))
     accepted = accepted_document(question, strict_json(call.intent))
     return remember("admit", router, accepted, Accepted(question, admitted))
 

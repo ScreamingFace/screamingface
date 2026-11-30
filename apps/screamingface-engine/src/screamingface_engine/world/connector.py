@@ -190,6 +190,7 @@ async def admit_run_files(
     cfg: AigatewayConfig,
     routes: Mapping[str, ModelSpec],
     attachments: Sequence[Attachment],
+    models: frozenset[str] = frozenset(),
 ) -> None:
     """OME-1809: admit the run's files once for the whole run (``admit_run_attachments``).
 
@@ -212,6 +213,7 @@ async def admit_run_files(
         attachments,
         default_route="/" + cfg.default_model,
         private_routes=frozenset(path for path, spec in routes.items() if not spec.public_schema),
+        models=models,
     )
 
 

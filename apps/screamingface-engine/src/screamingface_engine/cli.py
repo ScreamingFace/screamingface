@@ -59,7 +59,12 @@ def _run_server(app: str, *, factory: bool, host: str, port: int) -> None:
             finally:
                 super().handle_exit(sig, frame)
 
-    server = _DrainingServer(uvicorn.Config(app, factory=factory, host=host, port=port))
+    # WHY the pinned parser (C16, OME-2067): the root request-target limit is qualified for
+    # httptools only. `auto` would fall back to h11 without a word when httptools is missing; the
+    # pin fails the start with ModuleNotFoundError instead.
+    server = _DrainingServer(
+        uvicorn.Config(app, factory=factory, host=host, port=port, http="httptools")
+    )
     try:
         server.run()
     except KeyboardInterrupt:
