@@ -29,8 +29,19 @@ from urllib.parse import unquote_to_bytes
 
 import httpx
 
+from screamingface_engine.benchmarks.case_context import current_case_attempt, current_case_key
+from screamingface_engine.capture_outcomes import (
+    REPLAY_FIELD,
+    call_key_for_classification,
+    classification_request_digest,
+    current_capture_tally,
+    replay_classification_path,
+)
+from screamingface_engine.error_text import CONTROL_PLANE_TERMINAL_CODES
+from screamingface_engine.operation_accounting import SignalAccounting
 from screamingface_engine.request_scope import RequestScope, current_scope
 from screamingface_engine.world import gateway_transport
+from screamingface_engine.world.attempt_facts import AttemptObserver, observed_call
 from screamingface_engine.world.connector import AigatewayConfig
 from screamingface_engine.world.errors import RunnerRequestError
 
@@ -89,6 +100,28 @@ class ClassificationEndpoint:
         # reaches the Gateway, whatever its envelope holds.
         _refuse_mode(scope)
         model, text = _envelope(context, intent, params)
+        return await self.classify(model, text)
+
+    async def classify(
+        self, model: str, value: str | Mapping[str, object], *, binding: str | None = None
+    ) -> str:
+        """Classify ``value``, the scalar text or a C7 choice input, with ``model``.
+
+        The classification port of the routing core (contracts C8): `/classify` reaches it
+        after its mode refusal and envelope, and a routing adapter after its own.
+
+        WHY the input is sent as given: the Gateway owns the C7 input rules and refuses a shape
+        or a contract its target does not take before any upstream I/O; the routing preflight
+        has already checked the published limits.
+
+        ``binding`` names a bound call (C8: a Router's `router_N`); its attempt fact is published
+        when the call ends, as is a direct routing role's. The body never carries it.
+
+        Raises:
+            RunnerRequestError: `classifier_not_found` or `aigateway_bad_response`.
+            ResolutionError: the connector's own transport and refusal codes, unchanged.
+        """
+        scope = current_scope()
         provider, _, alias = model.partition("/")
         if not (provider and alias):
             # WHY no Gateway call: an ID without a provider prefix or an alias can name no
@@ -99,30 +132,97 @@ class ClassificationEndpoint:
             **gateway_transport.timeout_headers(self._cfg.timeout_s, self._cfg.admission_timeout_s),
         }
         try:
-            # WHY the `possibly_billed` mark is dropped: it is recorded for a priced answer, and
-            # this call's cost is reported unknown whatever happened to it.
-            response, _ = await gateway_transport._post_completion(
-                self._http_client,
-                headers=headers,
-                body={"model": model, "input": text},
-                path=CLASSIFICATIONS_PATH,
-            )
-            try:
-                gateway_transport._raise_for_status(response)
-            except gateway_transport._GatewayRefusal as exc:
-                # INVARIANT (E6): an absent, ungranted or chat model ID is one answer with one
-                # message, so a caller cannot tell them apart; the Gateway's text is not relayed.
-                if exc.status == 400 and (
-                    exc.code == _INVALID_MODEL or exc.refuses_provider(provider)
-                ):
-                    raise _not_found() from None
-                raise
-            return _result(gateway_transport._json_or_raise(response), model)
+            with observed_call(binding) as observer:
+                # WHY the `possibly_billed` mark is dropped: it is recorded for a priced answer,
+                # and this call's cost is reported unknown whatever happened to it.
+                response, _ = await gateway_transport._post_completion(
+                    self._http_client,
+                    headers=headers,
+                    body={"model": model, "input": value},
+                    path=CLASSIFICATIONS_PATH,
+                    observer=observer,
+                )
+                try:
+                    gateway_transport._raise_for_status(response)
+                except gateway_transport._GatewayRefusal as exc:
+                    # INVARIANT (E6): an absent, ungranted or chat model ID is one answer with one
+                    # message, so a caller cannot tell them apart; the Gateway's text is not
+                    # relayed.
+                    if exc.status == 400 and (
+                        exc.code == _INVALID_MODEL or exc.refuses_provider(provider)
+                    ):
+                        raise _not_found() from None
+                    raise
+                return _result(gateway_transport._json_or_raise(response), model)
         finally:
             # INVARIANT (E8 as amended): once the request is handed over, the classifier may
             # have run and billed, whatever came back, so exactly one unknown-cost record is
             # reported and the run total cannot claim a price. Every refusal above stays silent.
             gateway_transport._report_unpriced_call(provider, model)
+
+    async def router_classify(
+        self, model: str, value: str | Mapping[str, object], binding: str
+    ) -> tuple[str, SignalAccounting | None]:
+        """Classify a Router call live, or read its retained C9 answer during replay."""
+        scope = current_scope()
+        if scope.capture:
+            raise _unsupported("a Router classification cannot capture before its writer exists")
+        if scope.replay_frozen_copy is None:
+            return await self.classify(model, value, binding=binding), None
+        with observed_call(binding) as observer:
+            return await self._replay(model, value, binding, scope, observer)
+
+    async def _replay(
+        self,
+        model: str,
+        value: str | Mapping[str, object],
+        binding: str,
+        scope: RequestScope,
+        observer: AttemptObserver | None,
+    ) -> tuple[str, SignalAccounting]:
+        copy_id = scope.replay_frozen_copy
+        tally = current_capture_tally()
+        if (
+            copy_id is None
+            or tally is None
+            or tally.mode != "replay"
+            or tally.frozen_copy_id != copy_id
+        ):
+            raise RuntimeError("classification replay needs the run's matching capture tally")
+        body: dict[str, object] = {"model": model, "input": value}
+        attempt = current_case_attempt()
+        digest = classification_request_digest(body, binding, attempt)
+        case_key = current_case_key()
+        occurrence = tally.next_occurrence(case_key, "classify", digest)
+        headers = {
+            **gateway_transport._headers(scope),
+            **gateway_transport.timeout_headers(self._cfg.timeout_s, self._cfg.admission_timeout_s),
+            **call_key_for_classification(case_key, occurrence, binding, attempt),
+        }
+        try:
+            response, _ = await gateway_transport._post_completion(
+                self._http_client,
+                headers=headers,
+                body=body,
+                path=replay_classification_path(copy_id),
+                observer=observer,
+            )
+        except gateway_transport.ResolutionError as exc:
+            if exc.code in CONTROL_PLANE_TERMINAL_CODES:
+                raise
+            raise gateway_transport._replay_unavailable() from exc
+        refusal = gateway_transport._replay_refusal(response)
+        if refusal is not None:
+            raise refusal
+        if not response.is_success and REPLAY_FIELD not in response.headers:
+            raise gateway_transport._replay_unavailable()
+        gateway_transport._raise_for_status(response)
+        document = gateway_transport._json_or_raise(response)
+        result = _result(document, model)
+        accounting = gateway_transport._signal_accounting(
+            document.get("_aigw"), gateway_transport._REPLAYED
+        )
+        return result, accounting
 
 
 def _refuse_mode(scope: RequestScope) -> None:
