@@ -25,6 +25,7 @@ Usage: python3 .claude/scripts/tests/test_pre_push.py
 
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -274,6 +275,158 @@ def test_no_remote_main_stops_the_push_and_gates_nothing() -> None:
         assert gated == [], gated
     finally:
         box.cleanup()
+
+
+_SDK_FILE = "packages/screamingface/src/screamingface/_ui/branch_view.py"
+
+# WHY: unlike _STUB_UV, this makes the SDK gate fail so the hook's exit code is observable.
+_FAILING_SDK_STUB_UV = """#!/bin/sh
+echo "$3 $5" >> "$GATE_LOG"
+[ "$3" = screamingface ] && exit 1
+exit 0
+"""
+
+# INVARIANT: every card stack is either locally gated or names the CI workflow covering it.
+# WHY: a stack leaves this map in the same change that adds its run_stack line.
+_UNHOOKED_STACKS = {
+    "apps/analytics": "analytics-tests.yml",
+    "apps/report-intake": "report-intake-tests.yml",
+}
+
+
+def _branch_with(box: _Sandbox, rel_paths: list[str]) -> str:
+    """Cut a branch from upstream/main, commit each path, and return the branch point."""
+
+    _git(box.clone, "checkout", "-q", "-b", "change", "upstream/main")
+    for rel_path in rel_paths:
+        _commit_file(box.clone, rel_path, "branch change\n")
+    return _git(box.clone, "merge-base", "upstream/main", "HEAD").strip()
+
+
+def test_sdk_change_gates_exactly_the_sdk_against_the_branch_point() -> None:
+    """A branch that edits the SDK gets the SDK's gates, based on the branch point."""
+
+    box: _Sandbox = _Sandbox("upstream")
+    try:
+        cut: str = _branch_with(box, [_SDK_FILE])
+        code, output, gated = box.run_hook()
+        assert code == 0, output
+        assert gated == [f"screamingface {cut}"], gated
+    finally:
+        box.cleanup()
+
+
+def test_a_ledger_plus_sdk_source_and_test_push_gates_the_sdk_once() -> None:
+    """A ledger, an SDK source file and a new SDK test: before the SDK line, no gate ran."""
+
+    box: _Sandbox = _Sandbox("upstream")
+    try:
+        sdk_test: str = "packages/screamingface/tests/test_new.py"
+        cut: str = _branch_with(box, ["docs/work/sdk-change.md", _SDK_FILE, sdk_test])
+        code, output, gated = box.run_hook()
+        assert code == 0, output
+        assert gated == [f"screamingface {cut}"], gated
+    finally:
+        box.cleanup()
+
+
+def test_a_url4_change_never_gates_the_sdk() -> None:
+    """Another package under packages/ keeps its own gate only."""
+
+    box: _Sandbox = _Sandbox("upstream")
+    try:
+        cut: str = _branch_with(box, ["packages/url4/README.md"])
+        code, output, gated = box.run_hook()
+        assert code == 0, output
+        assert gated == [f"url4 {cut}"], gated
+    finally:
+        box.cleanup()
+
+
+def test_a_path_that_only_starts_like_the_sdk_never_gates_it() -> None:
+    """`packages/screamingface` must match a whole directory, not a longer path prefix."""
+
+    box: _Sandbox = _Sandbox("upstream")
+    try:
+        _branch_with(
+            box, ["packages/screamingface-docs/README.md", "packages/screamingface.md"]
+        )
+        code, output, gated = box.run_hook()
+        assert code == 0, output
+        assert gated == [], gated
+    finally:
+        box.cleanup()
+
+
+def test_an_sdk_and_engine_change_gates_both_once() -> None:
+    """Two stacks touched means two gate calls, each against the same branch point."""
+
+    box: _Sandbox = _Sandbox("upstream")
+    try:
+        cut: str = _branch_with(box, [_SDK_FILE, _ENGINE_FILE])
+        code, output, gated = box.run_hook()
+        assert code == 0, output
+        expected: list[str] = [f"screamingface {cut}", f"screamingface-engine {cut}"]
+        assert sorted(gated) == expected, gated
+    finally:
+        box.cleanup()
+
+
+def test_staged_or_untracked_sdk_files_gate_nothing() -> None:
+    """Only commits select a stack: SDK files that are staged or untracked are not pushed."""
+
+    box: _Sandbox = _Sandbox("upstream")
+    try:
+        _branch_with(box, ["docs/note.md"])
+        sdk_dir: pathlib.Path = box.clone / "packages" / "screamingface"
+        sdk_dir.mkdir(parents=True)
+        (sdk_dir / "staged.py").write_text("x = 1\n")
+        _git(box.clone, "add", "packages/screamingface/staged.py")
+        (sdk_dir / "untracked.py").write_text("y = 2\n")
+        code, output, gated = box.run_hook()
+        assert code == 0, output
+        assert gated == [], gated
+    finally:
+        box.cleanup()
+
+
+def test_a_failing_sdk_gate_stops_the_push() -> None:
+    """A red SDK gate fails the hook, and git then refuses the push."""
+
+    box: _Sandbox = _Sandbox("upstream")
+    try:
+        (box.bin_dir / "uv").write_text(_FAILING_SDK_STUB_UV)
+        cut: str = _branch_with(box, [_SDK_FILE])
+        code, output, gated = box.run_hook()
+        assert code == 1, output
+        assert gated == [f"screamingface {cut}"], gated
+    finally:
+        box.cleanup()
+
+
+def test_every_card_stack_is_hooked_or_listed_as_unhooked() -> None:
+    """A stack in .claude/sdlc.local.md needs a hook line or an explicit CI exception.
+
+    The SDK went ungated because the card named its root but the hook did not. The repo stack
+    (root `.`) stays excluded because hooking it would gate every push.
+    """
+
+    card: str = (_REPO_ROOT / ".claude" / "sdlc.local.md").read_text()
+    pairs = re.findall(r"^  - name: (\S+)\n    root: (\S+)$", card, re.MULTILINE)
+    card_stacks: dict[str, str] = {root: name for name, root in pairs if root != "."}
+    hooked: dict[str, str] = dict(
+        re.findall(r"^run_stack (\S+) (\S+)$", _HOOK.read_text(), re.MULTILINE)
+    )
+    assert card_stacks and hooked, (card_stacks, hooked)
+    for root, name in hooked.items():
+        assert card_stacks.get(root) == name, (root, name)
+    unhooked: set[str] = set(card_stacks) - set(hooked) - set(_UNHOOKED_STACKS)
+    assert unhooked == set(), f"card stacks with no run_stack line: {sorted(unhooked)}"
+    stale: set[str] = set(hooked) & set(_UNHOOKED_STACKS)
+    assert stale == set(), f"hooked stacks still in _UNHOOKED_STACKS: {sorted(stale)}"
+    workflows: pathlib.Path = _REPO_ROOT / ".github" / "workflows"
+    for root, workflow in _UNHOOKED_STACKS.items():
+        assert (workflows / workflow).is_file(), f"{root}: no CI workflow {workflow}"
 
 
 def main() -> int:
