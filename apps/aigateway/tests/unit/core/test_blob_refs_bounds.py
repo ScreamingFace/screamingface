@@ -6,8 +6,8 @@ a small request can name one uploaded file many times and become a very large pr
 
 INVARIANT under test:
 - the **resolved size**, the request's own bytes plus what every reference occurrence adds when
-  it becomes its ``data:`` URI, is bounded by the same cap as an inline body, before the cache
-  lookup, so a reference request is never let through where its inline twin gets 413;
+  it becomes its ``data:`` URI, is bounded by the reference path's cap before the cache lookup,
+  and is never below the inline twin's size, so the cap is never undercounted;
 - the swap builds one ``data:`` URI per file per call, however many times the file is named;
 - the swap reads the store only once the provider slot is taken, never while the call waits.
 """
@@ -113,8 +113,8 @@ def test_the_resolved_size_counts_every_occurrence_and_the_cap_is_inclusive() ->
 
 
 def test_the_resolved_size_is_never_below_the_inline_twins_size() -> None:
-    # WHY: the cap must refuse a reference request whenever it would refuse the same request
-    # sent inline; counting the `x_` keys too only errs towards refusing.
+    # WHY: a cap of N bytes must refuse a reference request whenever the same request sent
+    # inline is over N bytes; counting the `x_` keys too only errs towards refusing.
     body = _body(_ref(), _ref())
     inline_twin: int = len(json.dumps(_body(_inline(), _inline())).encode("utf-8"))
 

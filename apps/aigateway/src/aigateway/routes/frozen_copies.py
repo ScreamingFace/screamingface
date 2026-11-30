@@ -260,7 +260,7 @@ async def replay_chat_completions(
             provider=(provider := str(body.get("model", "")).split("/", 1)[0] or provider),
             streaming=body.get("stream") is True,
             request_bytes=len(await request.body()),
-            max_bytes=request.app.state.settings.max_request_bytes,
+            max_bytes=request.app.state.settings.blob_resolved_request_max_bytes,
             stage="replay",
         )
     try:
