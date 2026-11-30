@@ -40,7 +40,42 @@ run_stack() {
   root="$1"; stack="$2"
   if printf '%s\n' "$changed" | grep -q "^$root/"; then
     echo ">> gates: $stack"
-    uv run .claude/scripts/run_gates.py "$stack" --base "$base" || fail=1
+    # WHY: Git hands this hook repository variables (GIT_DIR from a linked worktree,
+    # GIT_CONFIG_PARAMETERS from `git -c ... push`). The runner's git calls run from the stack
+    # root, where an inherited GIT_DIR makes Git take that directory as the top of the work
+    # tree: every file reads as deleted and the append-only test check matches nothing. The
+    # runner starts without them, as Git starts a submodule, and finds the repository itself.
+    # INVARIANT: only the runner's environment changes; base and stack selection keep Git's.
+    # INVARIANT: the runner never starts with those variables. A failed, empty or malformed list,
+    # or any failed unset, fails this stack instead: `unset` with no names succeeds silently.
+    (
+      vars=$(git rev-parse --local-env-vars) || {
+        echo "pre-push: could not list Git's repository variables; not running $stack gates." >&2
+        exit 1
+      }
+      set -f
+      set -- $vars
+      [ "$#" -gt 0 ] || {
+        echo "pre-push: Git returned no repository variables; not running $stack gates." >&2
+        exit 1
+      }
+      for var; do
+        case "$var" in
+          [0-9]*|*[!A-Za-z0-9_]*)
+            echo "pre-push: Git returned an invalid repository variable; not running $stack gates." >&2
+            exit 1
+            ;;
+        esac
+      done
+      for var; do
+        unset "$var" || {
+          echo "pre-push: could not clear Git's repository variables; not running $stack gates." >&2
+          exit 1
+        }
+      done
+      set +f
+      uv run .claude/scripts/run_gates.py "$stack" --base "$base"
+    ) || fail=1
   fi
 }
 run_stack apps/aigateway aigateway
