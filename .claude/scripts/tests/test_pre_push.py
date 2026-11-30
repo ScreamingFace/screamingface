@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from test_pre_push_worktrees import *  # noqa: F403  # WHY: real-push worktree cases run here
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 _HOOK = _REPO_ROOT / ".githooks" / "pre-push"
