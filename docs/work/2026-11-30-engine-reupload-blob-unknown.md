@@ -94,3 +94,32 @@ the Candidate waits (`candidate_call_retry`). 411, 413 and 422 stay permanent.
   `endpoint(client, blob_refs=True)`); no assertion changed and none failed. 61 passed in the
   9 Case-file and vocabulary files; 5 hand mutations of this PR's production changes, each red;
   ruff, ruff format and pyright clean on the touched files.
+- **Review fixes (2026-11-30).** Merged PR 7 at `bc67ebebc` first (the approval manifest keeps
+  every PR 7 entry, names this branch and keeps this PR's two pins, blobs re-checked). Each new
+  test was red on `a485a0539` (the merge, before the fixes) and green after; the three pure pins
+  were red under their hand mutation.
+  - **A twice-timed-out upload now fails retryable.** A 408 `blob_upload_timeout` still standing
+    after its one re-send raises non-permanent with the gateway's code
+    (`_raise_for_upload_status`), as spec 5.8 says; before, `_raise_for_status` made it permanent.
+    Pin: `test_an_upload_read_timeout_is_sent_again_only_once` (new in this PR) now asserts the
+    code and `permanent is False`; red (`True is False`) before, green after.
+  - **The three upload retry limits are pinned.** A Candidate upload answered 503 every time ends
+    after 3 PUTs with waits [10, 30]; a judge's upload answered 503 makes 1 PUT; a deadline too
+    short for the wait starts no second try. Red under, in turn: the deadline check removed, the
+    judge given the Candidate's retries, the Candidate re-asked once.
+  - **One lost file of two: forget-all kept, the failure says "one of".** Both files go up again
+    (A, B, A, B), and `x.blob_unknown` now reads "no longer holds one of Case files sha256/…,
+    sha256/…". Pin: `test_a_lost_file_of_two_uploads_both_again_and_the_failure_says_one_of_them`
+    (`LosingGateway` gains `lost`, the files a loss drops). Red on the old message, green after.
+  - **The repeat after an upload anew checks the deadline.** Stage 1b applies stage 3's "does one
+    full try still fit" check before repeating; a repeat that does not fit returns the gateway's
+    `blob_unknown` (retryable). Pin: `test_a_repeat_that_would_outlast_the_deadline_is_not_started`
+    (30 s left, a try needs 125 s → 1 chat call); red (the repeat answered 42), green after, and
+    red again with the check removed.
+  - **The warning and the message say only what is always true.** The upload-anew warning names
+    the digest prefixes (never the run token), and the message no longer claims "it was uploaded
+    again" (a sibling call may have made the fresh upload): "the call was rebuilt from fresh
+    uploads and repeated once". Pinned in the two-file test.
+  - **Gates:** 105 passed in the 12 relevant Engine test files; ruff, ruff format, pyright clean on
+    the 4 touched files. The SDK test was not rerun: the code and its shape are unchanged, only the
+    message text. Worst-case PUT count unchanged (12 per file per Candidate post).

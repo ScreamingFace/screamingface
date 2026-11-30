@@ -202,7 +202,8 @@ class LosingGateway(FakeGateway):
 
     ``upload_steps``: the answers to successive uploads (``None`` stores the file, as a 201);
     after the list runs out every upload stores. ``lose_before``: a predicate on the chat call's
-    1-based number; when it holds, the store is emptied before that call is checked.
+    1-based number; when it holds, the store loses ``lost`` (every file when ``None``) before that
+    call is checked.
     """
 
     def __init__(
@@ -210,10 +211,12 @@ class LosingGateway(FakeGateway):
         *,
         upload_steps: list[UploadStep] | None = None,
         lose_before: Callable[[int], bool] = lambda _n: False,
+        lost: frozenset[str] | None = None,
     ) -> None:
         super().__init__()
         self.upload_steps: list[UploadStep] = list(upload_steps or [])
         self.lose_before: Callable[[int], bool] = lose_before
+        self.lost: frozenset[str] | None = lost
         self.held: set[str] = set()
         self.gate: Callable[[], Awaitable[None]] | None = None
         self._chats_seen: int = 0
@@ -239,7 +242,10 @@ class LosingGateway(FakeGateway):
     def _chat_answer(self, request: httpx.Request) -> httpx.Response:
         """``blob_unknown`` for a file not held, else the model's answer, stored by capture."""
         if self.lose_before(len(self.calls)):
-            self.held.clear()
+            if self.lost is None:
+                self.held.clear()
+            else:
+                self.held -= self.lost
         named: set[str] = set(_REFERENCE.findall(request.content.decode()))
         if named - self.held:
             return gateway_error(503, "blob_unknown")

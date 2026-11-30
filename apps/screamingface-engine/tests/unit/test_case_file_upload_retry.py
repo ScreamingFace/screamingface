@@ -14,12 +14,14 @@ one more upload, not five Cases.
 from __future__ import annotations
 
 import asyncio
+import time
 
 import httpx
 import pytest
 from case_file_gateway_support import LosingGateway, call_model, endpoint, gateway_error
 
 from screamingface_engine.candidate_scope import candidate_invocation_scope
+from screamingface_engine.request_scope import RequestScope, request_scope
 from screamingface_engine.world import candidate_call_retry, gateway_transport
 from screamingface_engine.world.case_file_refs import run_case_files
 from url4.core.errors import ResolutionError
@@ -84,12 +86,71 @@ async def test_an_upload_read_timeout_is_sent_again_only_once() -> None:
     timeout = gateway_error(408, "blob_upload_timeout")
     gateway = LosingGateway(upload_steps=[timeout, timeout])
     async with gateway.client() as client:
-        with run_case_files(), candidate_invocation_scope(), pytest.raises(ResolutionError):
+        with (
+            run_case_files(),
+            candidate_invocation_scope(),
+            pytest.raises(ResolutionError) as failed,
+        ):
             await call_model(endpoint(client, blob_refs=True))
 
     # INVARIANT: a 408 is not a Candidate's temporary answer, so stage 2 never adds to it.
     assert len(gateway.uploads) == 2
     assert gateway.calls == []
+    # WHY retryable: a stalled body is a passing failure (spec 5.8, Permanent: no), so the
+    # report says retryable and keeps the gateway's own code.
+    assert failed.value.code == "blob_upload_timeout"
+    assert failed.value.permanent is False
+
+
+async def test_a_candidate_upload_failing_every_time_is_asked_again_twice_then_fails(
+    _waits: list[float],
+) -> None:
+    # Example: the upload route answers 503 to all 3 tries a Candidate's chat call would get.
+    failing = gateway_error(503, "gateway_internal_error")
+    gateway = LosingGateway(upload_steps=[failing, failing, failing, failing])
+    async with gateway.client() as client:
+        with (
+            run_case_files(),
+            candidate_invocation_scope(),
+            pytest.raises(ResolutionError) as failed,
+        ):
+            await call_model(endpoint(client, blob_refs=True))
+
+    # INVARIANT: the Candidate's 2 retries with its 10 s and 30 s waits, then the answer stands.
+    assert len(gateway.uploads) == 3
+    assert _waits == list(candidate_call_retry.RETRY_WAITS_S)
+    assert failed.value.permanent is False
+    assert gateway.calls == []
+
+
+async def test_a_judge_upload_answered_503_is_not_asked_again(_waits: list[float]) -> None:
+    # WHY one PUT: a judge's call has its own re-asks, so the upload adds none to them.
+    gateway = LosingGateway(upload_steps=[gateway_error(503, "gateway_internal_error")])
+    async with gateway.client() as client:
+        with run_case_files(), pytest.raises(ResolutionError):
+            await call_model(endpoint(client, blob_refs=True))
+
+    assert len(gateway.uploads) == 1
+    assert _waits == []
+
+
+async def test_an_upload_retry_that_would_outlast_the_deadline_is_not_started(
+    _waits: list[float],
+) -> None:
+    # Example: 12 s left, but the 10 s wait plus one full upload (the client's 5 s read
+    # timeout) needs 15 s, so the 201 that a second try would get is never asked for.
+    gateway = LosingGateway(upload_steps=[gateway_error(503, "gateway_internal_error")])
+    async with gateway.client() as client:
+        with (
+            request_scope(RequestScope(origin="run", deadline=time.monotonic() + 12.0)),
+            run_case_files(),
+            candidate_invocation_scope(),
+            pytest.raises(ResolutionError),
+        ):
+            await call_model(endpoint(client, blob_refs=True))
+
+    assert len(gateway.uploads) == 1
+    assert _waits == []
 
 
 async def test_a_lost_connection_on_the_upload_is_sent_again() -> None:

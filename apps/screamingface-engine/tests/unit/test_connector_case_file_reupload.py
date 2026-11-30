@@ -13,10 +13,16 @@ costs one upload, not the Case.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import json
+import logging
+import time
 from typing import Any
 
 import pytest
 from case_file_gateway_support import (
+    PICTURE_PART,
     PNG_BYTES,
     PNG_SHA256,
     TOKEN_HEADER,
@@ -25,6 +31,7 @@ from case_file_gateway_support import (
     endpoint,
 )
 
+from screamingface_engine.benchmarks.contract import CANDIDATE_INPUT_V2_SCHEMA
 from screamingface_engine.candidate_scope import candidate_invocation_scope
 from screamingface_engine.capture_outcomes import (
     CALL_OCCURRENCE_HEADER,
@@ -39,6 +46,13 @@ from url4.core.errors import ResolutionError
 pytestmark = pytest.mark.asyncio
 
 _COPY = "6f1c2b0e-4c0a-4d7e-9a53-2f4f0f3a9b11"
+# A second picture, so a Case names two files and the gateway can lose just one of them.
+_PIE_BYTES: bytes = b"\x89PNG\r\n\x1a\n" + b"a pie chart, largest slice 42"
+_PIE_SHA256: str = hashlib.sha256(_PIE_BYTES).hexdigest()
+_PIE_PART: dict[str, Any] = {
+    "type": "image_url",
+    "image_url": {"url": "data:image/png;base64," + base64.b64encode(_PIE_BYTES).decode("ascii")},
+}
 
 
 @pytest.fixture(autouse=True)
@@ -145,6 +159,79 @@ async def test_a_capture_run_records_the_repeated_call_once_at_one_occurrence() 
     assert repeat.headers[CALL_OCCURRENCE_HEADER] == lost.headers[CALL_OCCURRENCE_HEADER]
     (outcome,) = tally.outcomes
     assert (outcome.status, outcome.answered) == ("stored", True)
+
+
+async def test_a_lost_file_of_two_uploads_both_again_and_the_failure_says_one_of_them(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Example: the Case names a bar chart and a pie chart; the gateway loses only the bar chart,
+    # before every call. AIDEV-NOTE: the upload anew forgets every file the call used (the loss
+    # is rare and one call cannot tell which file went), so both go up again.
+    gateway = LosingGateway(lose_before=lambda _n: True, lost=frozenset({PNG_SHA256}))
+    async with gateway.client() as client:
+        with (
+            caplog.at_level(logging.WARNING, logger=gateway_transport.logger.name),
+            run_case_files() as run,
+            pytest.raises(ResolutionError) as failed,
+        ):
+            await call_model(endpoint(client, blob_refs=True), context=_two_picture_case())
+
+    assert [upload.content for upload in gateway.uploads] == [
+        PNG_BYTES,
+        _PIE_BYTES,
+        PNG_BYTES,
+        _PIE_BYTES,
+    ]
+    assert len(gateway.calls) == 2
+    # INVARIANT: the gateway still holds the pie chart, so the failure claims only that ONE of
+    # the named files was lost, and names each by its digest prefix, never the run token.
+    message: str = str(failed.value)
+    assert "one of" in message
+    assert f"sha256/{PNG_SHA256[:12]}" in message
+    assert f"sha256/{_PIE_SHA256[:12]}" in message
+    assert run.token not in message
+    (warning,) = [record.getMessage() for record in caplog.records if "lost one of" in record.msg]
+    assert f"sha256/{PNG_SHA256[:12]}" in warning
+    assert f"sha256/{_PIE_SHA256[:12]}" in warning
+    assert run.token not in warning
+
+
+async def test_a_repeat_that_would_outlast_the_deadline_is_not_started() -> None:
+    # Example: 30 s left, but one full chat try needs 125 s (60 s execution, 60 s queue, 5 s
+    # margin), so after the upload anew the repeat is not sent and the gateway's answer stands.
+    gateway = LosingGateway(lose_before=lambda n: n == 1)
+    async with gateway.client() as client:
+        with (
+            request_scope(RequestScope(origin="run", deadline=time.monotonic() + 30.0)),
+            run_case_files(),
+            pytest.raises(ResolutionError) as failed,
+        ):
+            await call_model(endpoint(client, blob_refs=True))
+
+    assert len(gateway.calls) == 1
+    assert len(gateway.uploads) == 2
+    assert failed.value.code == "blob_unknown"
+    assert failed.value.permanent is False
+
+
+def _two_picture_case() -> str:
+    """One v2 Case naming two pictures: the bar chart and the pie chart."""
+    return json.dumps(
+        {
+            "schema": CANDIDATE_INPUT_V2_SCHEMA,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Which chart's largest value is 42?"},
+                        PICTURE_PART,
+                        _PIE_PART,
+                    ],
+                }
+            ],
+        },
+        separators=(",", ":"),
+    )
 
 
 def _capture_into(tally: CaptureTally) -> None:
