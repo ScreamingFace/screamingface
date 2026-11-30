@@ -55,8 +55,16 @@ MemberStatus = Literal["answered", "fail"]  # I-A3: a member is never "abstain"
 # code (fail_closed is a failure code, so they never share a status).
 # E4c (OME-1291, budget BU-5): budget_refused = a Budget refused the branch a Gate wanted and no
 # branch that makes no call could answer; a scored decline, never a failure code.
+# C10 (Router, Unit 6): no_selection = a Router selected no candidate and had no default. Readers
+# accept it before any writer exists; it is appended so every earlier position stays the same.
 AbstainReason = Literal[
-    "no_votes", "cut_not_met", "output_missing", "gate_not_met", "in_band", "budget_refused"
+    "no_votes",
+    "cut_not_met",
+    "output_missing",
+    "gate_not_met",
+    "in_band",
+    "budget_refused",
+    "no_selection",
 ]
 AnswerReason = Literal[
     "empty",
@@ -73,6 +81,7 @@ AnswerReason = Literal[
     "gate_not_met",
     "in_band",
     "budget_refused",
+    "no_selection",
 ]
 ABSTAIN_REASONS: tuple[AbstainReason, ...] = (
     "no_votes",
@@ -81,7 +90,11 @@ ABSTAIN_REASONS: tuple[AbstainReason, ...] = (
     "gate_not_met",
     "in_band",
     "budget_refused",
+    "no_selection",
 )
+# INVARIANT (C10): only a Router writes no_selection. NoVotes, the one combine writer that takes a
+# reason, keeps every other word, so no Gate, Band, Pick or budget path can raise it.
+_NO_VOTES_REASONS: frozenset[AbstainReason] = frozenset(ABSTAIN_REASONS) - {"no_selection"}
 # E4b part 5 (gate-record PRD): the words of a vote gate. ``GateCmp`` is the PASS condition: when
 # ``observed cmp threshold`` holds, the step keeps the majority (P4).
 GateCmp = Literal[">=", ">", "<=", "<"]
@@ -141,7 +154,7 @@ class NoVotes(Exception):
     records result.status="abstain" with this reason; it is never a failure code."""
 
     def __init__(self, message: str = "", *, reason: AbstainReason = "no_votes") -> None:
-        if reason not in ABSTAIN_REASONS:
+        if reason not in _NO_VOTES_REASONS:
             raise ValueError("unknown abstain reason")
         super().__init__(message or reason)
         self.reason: AbstainReason = reason
@@ -691,6 +704,17 @@ _SELECTOR_TOKENS = re.compile(r"[\s,;]+")
 _SELECTOR_TRIM = " \t\r\n.,;:!?\"'`()[]{}<>*"
 
 
+def selector_tokens(reply: str) -> list[str]:
+    """A selector reply's trimmed, non-empty tokens in reply order; none for a reply over the cap.
+
+    WHY public: the Router's llm reply parser (C5) keeps this tokenization and bound exactly.
+    """
+    if utf8_exceeds(reply, MAX_JUDGE_REPLY_BYTES):
+        return []
+    tokens = (token.strip(_SELECTOR_TRIM) for token in _SELECTOR_TOKENS.split(reply))
+    return [token for token in tokens if token]
+
+
 def parse_selector_reply(
     reply: str, labels: Sequence[str], *, multi: bool
 ) -> tuple[list[str], SelectorParse, str | None]:
@@ -701,10 +725,7 @@ def parse_selector_reply(
     each once. A single selector reads the first token only. ``raw`` is the first token that is
     not a declared label, cut at 64 characters; it is never the whole reply. Never raises.
     """
-    if utf8_exceeds(reply, MAX_JUDGE_REPLY_BYTES):
-        return [], "unparsed", None
-    tokens = [token.strip(_SELECTOR_TRIM) for token in _SELECTOR_TOKENS.split(reply)]
-    tokens = [token for token in tokens if token]
+    tokens = selector_tokens(reply)
     if not tokens:
         return [], "unparsed", None
     named = tokens if multi else tokens[:1]
@@ -883,6 +904,7 @@ __all__ = [
     "MAX_SELECTOR_RAW_CHARS",
     "SelectorParse",
     "parse_selector_reply",
+    "selector_tokens",
     "ABSTAIN_REASONS",
     "ACCOUNTING_SIGNALS",
     "DECIMAL_CONTEXT",

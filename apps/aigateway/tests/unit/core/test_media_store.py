@@ -14,9 +14,13 @@ import hashlib
 
 import pytest
 
-from aigateway.core.media_store import (
+from aigateway.config import Settings
+from aigateway.core.blob_limits import (
     ENTRY_OVERHEAD_BYTES,
+    MAX_BLOB_UPLOAD_BYTES,
     SCOPE_OVERHEAD_BYTES,
+)
+from aigateway.core.media_store import (
     BlobScope,
     MediaStore,
     StoredMedia,
@@ -267,3 +271,34 @@ def test_a_scope_dropped_for_room_comes_back_with_its_old_deadline_within_one_up
     clock.now += 1
     assert store.get(scope, second_digest) is None
     assert store.held_bytes == 0
+
+
+def test_the_scopes_repr_shows_no_part_of_the_tokens_hash() -> None:
+    # WHY: the route promises no log line carries the token or its hash; a scope in a log line or
+    # a traceback is a repr, so even a prefix of the hash stays out of it (review of #2067).
+    scope = BlobScope.of(CALLER_A, TOKEN_RUN_1)
+    assert scope is not None
+
+    text: str = repr(scope)
+
+    assert CALLER_A in text
+    assert scope.token_hash[:4] not in text
+
+
+def test_the_default_store_keeps_two_largest_files_of_one_run() -> None:
+    # WHY: the default is sized for two of the largest files; before the fix, two cost
+    # 2 × (20,000,000 + 1,024) + 1,024 = 40,003,072 bytes against a 40,000,000 budget, so the
+    # second upload of a run silently dropped the first.
+    budget: int = Settings.model_fields["blob_store_max_bytes"].default
+    store = MediaStore(max_bytes=budget, scope_ttl_seconds=60)
+    scope = _scope(CALLER_A, TOKEN_RUN_1)
+    assert scope is not None
+    first_digest, first = _media(b"%PDF-" + b"1" * (MAX_BLOB_UPLOAD_BYTES - 5), "application/pdf")
+    second_digest, second = _media(b"%PDF-" + b"2" * (MAX_BLOB_UPLOAD_BYTES - 5), "application/pdf")
+
+    store.put(scope, first_digest, first)
+    store.put(scope, second_digest, second)
+
+    assert store.get(scope, first_digest) is first
+    assert store.get(scope, second_digest) is second
+    assert store.held_bytes <= budget

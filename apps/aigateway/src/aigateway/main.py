@@ -26,6 +26,7 @@ from .core.auth.log_filter import (
     RedactProvisioningTokenFilter,
     install_provisioning_token_redaction,
 )
+from .core.blob_limits import UPLOAD_GATE_WAIT_SECONDS
 from .core.credential_blob.store import ORMStore
 from .core.credits.service import CreditService
 from .core.discovery_runtime import DiscoveryRuntime
@@ -48,6 +49,7 @@ from .core.request_cache.upload_job import CacheUploadRunner
 from .core.secrets.factory import build_secret_store, set_active_secret_store
 from .core.shutdown import close_through_cancellation
 from .core.snapshot_publish import build_snapshot_scheduler
+from .core.upload_gate import UploadByteGate
 from .core.usage_accounting.hooks import build_accounting_handler, build_attempt_handler
 from .db import close_db, init_db
 from .middleware import BodyCapMiddleware, CallIdMiddleware, UpstreamAttemptsMiddleware
@@ -488,6 +490,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.media_store = MediaStore(
         max_bytes=settings.blob_store_max_bytes,
         scope_ttl_seconds=settings.blob_scope_ttl_seconds,
+    )
+    # FEATURE (OME-1970): the byte gate every upload reserves its peak memory in before its body
+    # is read, so uploads in flight stay within their own budget (review of #2067).
+    app.state.blob_upload_gate = UploadByteGate(
+        max_bytes=settings.blob_upload_inflight_max_bytes,
+        wait_seconds=UPLOAD_GATE_WAIT_SECONDS,
     )
     # OME-1044: the Tavily retrieval lane takes no availability gate — it is unconditional
     # (owner decision), so unlike the response cache above there is nothing to configure.

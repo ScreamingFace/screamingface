@@ -28,31 +28,35 @@ Unit must prove, the first failing tests and the prior-test transitions that nee
 | 5.1 | `apps/aigateway/tests/fixtures/cache_hit_contract/openrouter_hit.json`, written by `tests/unit/test_cache_hit_contract_fixture.py` | The chat cache hit carries `x-aigw-upstream-attempts: 0` (C7) | `f935a58399c7` |
 | 5.2 | `apps/screamingface-engine/tests/unit/test_url4_executor.py` | Allowlist for the Router runtime module | At 5.2 base |
 | 5.2 | Engine tests pinning the exact `ENGINE_RESERVED_CODES` set, if any | `ROUTER_CODES` joins it | Listed in the Unit 5.2 ledger at its base |
-| 5.2 | Any test asserting a world without benchmarks serves no runtime routes | Router, branch and combine runtimes install with the Gateway world (C4) | Listed in the Unit 5.2 ledger at its base |
-| 5.2 | Engine tests pinning `_post_completion`'s return shape, if any | It also returns the Engine attempt count (C8) | Listed in the Unit 5.2 ledger at its base |
-| 6, readers | `apps/screamingface-engine/tests/unit/test_combine_pick_output.py` (`:358`, `:368`) | Vocabulary gains `no_selection` | At 6 base |
-| 6, readers | `apps/screamingface-engine/tests/unit/test_combine_band.py` (`:682-694`) | Same | At 6 base |
-| 6, readers | `apps/screamingface-engine/tests/unit/test_combine_gate_words.py` (`:776`, `:782`) | Same | At 6 base |
-| 6, readers | `apps/screamingface-engine/tests/unit/test_combine_evidence_words.py` (`:323`) | Same | At 6 base |
-| 6, readers | `apps/screamingface-engine/tests/unit/test_combine_evidence_contract_fixture.py` (`:488-490`) | `AbstainReason` minus writers' reasons must also exclude `no_selection` | At 6 base |
-| 6, readers | `apps/screamingface-engine/tests/unit/test_e4c_decision_cases.py` (`:167-169`) | Gate results never write `no_selection`; exclude it like `cut_not_met` | At 6 base |
-| 6, readers | `packages/screamingface/tests/test_gate_words.py` (`:591` and the lists at `:531`, `:598`) | Vocabulary gains `no_selection` | At 6 base |
-| 6, readers | `packages/screamingface/tests/test_band_words.py` | Same | At 6 base |
-| 6, readers | `packages/screamingface/tests/test_evidence_words.py` (`:460-475`) | Pinned `answer.v1` lists | At 6 base |
-| 6, readers | `packages/screamingface/tests/test_pick_output.py` (`:214-228`) | Pinned `answer.v1` lists | At 6 base |
-| 6, readers | `packages/screamingface/tests/data/schemas/screamingface.answer.v1.json` | Schema lists gain `no_selection` | At 6 base |
-| 6, readers | `apps/screamingface-engine/tests/unit/data/combine_contract/schemas/screamingface.combine-evidence.v1.json` | Same | At 6 base |
-| 6, readers | `apps/screamingface-engine/tests/unit/data/combine_contract/binding_names.json` | Pattern adds `router`; accepts `router_7`, rejects `router_7_admit`, `router_7_decide`, `router_7_block` (C15) | At 6 base |
-| 6, readers | Tests pinning the exact `candidate-result.v1` key set or the SDK `CandidateResult` fields, if any | `router_definitions` (C15) | Enumerated in the 6 spec |
-| 6, readers | Tests pinning the exact wire Case Operation key set, if any | `router` joins `combine` and `decision` as an optional key (C15) | Enumerated in the 6 spec |
-| 6 | `apps/aigateway/tests/unit/test_frozen_copy_support.py` (`:26`) | Entry kind gains `"classify"` | At 6 base |
-| 6 | `packages/screamingface/tests/public_surface_snapshot.json` | `Router`, `ScoringClassifier`, `RoutingPolicy`, `RouterAnswer`, the `route_answer` overloads | At 6 base |
-| 6, inputs | `packages/screamingface/tests/public_surface_snapshot.json` | The new `CandidateResult` field and constructor parameter `router_definitions` (C15) | At that PR's base |
-| 6 | `packages/screamingface/tests/data/surface_parity.json` | If parity covers the new exports | At 6 base |
+| 5.2 | Engine tests pinning the Gateway world's exact runtime routes, if any | The Router runtime joins the existing branch and combine runtimes, including without benchmarks (C4) | Listed in the Unit 5.2 ledger at its base |
+| 6, C10 readers | `apps/screamingface-engine/tests/unit/test_combine_pick_output.py` | Vocabulary gains `no_selection`; returned answers unchanged | `e8ecd83c4a8f334fad7b5325f77254767cbc9d92` |
+| 6, C10 readers | `apps/screamingface-engine/tests/unit/test_combine_band.py` | Same vocabulary delta | `2a79e58a72c011b51efc6702da631448ce5dcd94` |
+| 6, C10 readers | `apps/screamingface-engine/tests/unit/test_combine_gate_words.py` | Same vocabulary delta | `561939bc784df3d00466feb37d5d6189b7fc75ec` |
+| 6, C10 readers | `apps/screamingface-engine/tests/unit/test_combine_evidence_words.py` | Same vocabulary delta | `059dc827432f5fde8f0ae8c7e1c864f7fe1909e1` |
+| 6, C10 readers | `apps/screamingface-engine/tests/unit/test_combine_evidence_contract_fixture.py` | Exclude the new Router-only reason from prior writer samples | `d9df5ec0a67a119815ad597135b0b0d4c92f05b3` |
+| 6, C10 readers | `apps/screamingface-engine/tests/unit/test_e4c_decision_cases.py` | Gate still does not write `no_selection` | `cfab822320ca0a140c79a93c80d12feb12af0a07` |
+| 6, C10 readers | `packages/screamingface/tests/test_gate_words.py` | Reader/schema lists gain `no_selection` | `fe473507796a4ec18ce239f1a1fcd642d057cc97` |
+| 6, C10 readers | `packages/screamingface/tests/test_band_words.py` | Same reader/schema delta | `e82b4fa46ffe9f62cfe4221532efb8a59b6074c5` |
+| 6, C10 readers | `packages/screamingface/tests/test_evidence_words.py` | Same reader/schema delta | `01d9ea3400a7415e4747b3f8876d0fded2f1ffe7` |
+| 6, C10 readers | `packages/screamingface/tests/test_pick_output.py` | Same reader/schema delta | `49408f2520950463f91a5823d0d942956e1087ec` |
+| 6, C10 readers | `packages/screamingface/tests/data/schemas/screamingface.answer.v1.json` | Extend reason enums only | `f2275ecb6cb7a3174f14d7cb728d24f44ce31102` |
+| 6, C10 readers | `apps/screamingface-engine/tests/unit/data/combine_contract/schemas/screamingface.combine-evidence.v1.json` | Extend reason enums only | `db067f2be462652c44a3d4212340fa0d21608158` |
+| 6, C15 readers | `apps/screamingface-engine/tests/unit/data/combine_contract/binding_names.json` | Accept `router_7`, reject `router_7_admit`, `router_7_decide`, `router_7_block` | `226c5a61e17332f57a6c38fc182864e04e499fbd` |
+| 6, Gateway | `apps/aigateway/tests/unit/test_frozen_copy_support.py` | Entry kind gains `"classify"` | `e297e0c3e1363c7c42c1284702f2f69f5343fb00` |
+| 6, C15 readers or input snapshot | `packages/screamingface/tests/public_surface_snapshot.json` | `CandidateResult.router_definitions` and its constructor; approve when first exposed | `fd6ccf9f7f09e912842fe5a261144fdd35f7f2e4` |
+| 6, result writer | `apps/screamingface-engine/tests/unit/test_router_result_reader.py` | Its Router-bearing `CandidateResult` values take the default `schema`, v1 today (C15 stored-result contract). Rerun unchanged if construction derives v2 from content; otherwise approve the exact delta | `943def59c51f6f5157ae378c229c2821222e38ea` |
+| 6, SDK writers | `packages/screamingface/tests/public_surface_snapshot.json` | New Router types, errors, preparation and `route_answer` overloads; separately approve the writer delta | Snapshot blob above is the inventory baseline, not the writer's base |
+| 6, SDK writers | `packages/screamingface/tests/data/surface_parity.json` | Only if the exact public diff changes parity | `6236801c8f7075182120e7c6d5c3d2068b4b35a5` |
 | url4 leaf | url4 tests pinning the exact source-annotation key set or the builder's parameters, if any | `expand.at_most_one=true` uses the extensible execution-key form; the §8.1.3 exclusive source-key set stays unchanged (C19) | Enumerated in the url4 leaf ledger |
 
-The `no_selection` reader PR changes 10 prior test files and 2 schema fixtures; the stored-result
-reader PR changes `binding_names.json`. `packages/screamingface/tests/test_frozen_record_fields.py`
+Unit 6 inventory blobs above are from `99072d273706f5ac673d49f5cd605a763e66c220`, except the
+result-writer row, which is from `27b8d9b425f2df2b77e2ca0f0d2d230af41bc8a7`; none is an
+approval. At each leaf's exact base, obtain the owner's approval of each old/new blob pair in
+its own manifest before editing a prior test. If a changed base or newly discovered key-set test
+requires a different transition, stop and obtain its own approval. One Engine/SDK owner integrates
+the C10 ten prior tests and two schema fixtures, and C15's binding parity. Audit both workflow
+path lists and the Engine foreign-fixture inventory for any new cross-stack fixture dependency.
+`packages/screamingface/tests/test_frozen_record_fields.py`
 derives its lists from `ABSTAIN_REASONS` and the schema (`:104`): it is rerun, not changed.
 `apps/aigateway/tests/unit/test_frozen_copy_routes.py:188-198` keeps refusing an unknown provenance
 field such as `build`: `routers` becomes a known field, so the test stays unchanged. The pilot's
@@ -60,12 +64,18 @@ existing manifests (`OME-1822.json`, `OME-1823.json`) were approved against `ffc
 `b72408d416e7`; they are not relabeled or rewritten. Each Unit reruns the append-only check on
 its real diff and lists every path it reports in its ledger, including any missing above.
 `apps/screamingface-engine/tests/unit/test_classification_frozen_copy.py` keeps asserting that the
-direct classification mount refuses capture and replay; Router capture is tested in new files. The
-three pinned `report.v1` exports (`packages/screamingface/tests/data/report_v1_combine_report.json`,
+direct classification mount refuses capture and replay; Router capture is tested in new files.
+Prior `_post_completion` tests keep their two-value unpacking and are rerun unchanged. The optional
+observer has separate tests (C8).
+The three pinned `report.v1` exports (`packages/screamingface/tests/data/report_v1_combine_report.json`,
 `report_v1_gate_report.json`, `report_v1_vote_median_report.json`) stay byte-identical, because
 `router_definitions` and `router` are written only when present (C15): their tests are rerun, not
-changed. The url4 leaf changes no other prior test: unmarked and `;expand` sources keep their
-behavior and rendered bytes (C19).
+changed. The C15 stored-result contract keeps every Router-free `candidate-result.v1` body, index
+and receipt byte-identical, so prior result decoding, saved-run and storage tests are rerun, not
+changed. `apps/screamingface-studio/frontend/src/lib/engine/run.test.ts:1039` already refuses a
+v2 `schema` and stays unchanged. `packages/screamingface/tests/test_router_result_reader.py` reads
+records and definition rows, not result bodies, and is rerun. The url4 leaf changes no other prior
+test: unmarked and `;expand` sources keep their behavior and rendered bytes (C19).
 
 ## 3. First failing tests
 
@@ -74,13 +84,18 @@ behavior and rendered bytes (C19).
 | Pilot landing | The pilot's own routing tests on the integrated diff, unchanged, plus main's full suites |
 | 5.1 | A choice target receives a native SystemOne body whose criteria follow `options` order, and the response projects to `classification-scores-v1` in returned order |
 | 5.2 | The C3 golden vectors V1-V5 recomputed from their definitions, then the shared pure policy table (C6) as parametrized cases, with the named-profile adapter still mapping a tie to `routing_ambiguous` |
+| 5.2 | A dynamic named profile sends choices in branch order and hashes its bound parameters. A mixed configuration fails at startup; metadata refusal, tie and a missing or extra label make no branch call. The fixed-profile TOML, digest, scalar body and distinct refusal codes stay unchanged. |
+| 5.2 | Pure C6 `select="all"` yields the ordered selected indices and unknown evidence in the strict C5-compatible draft; include default and no-selection outcomes and malformed records. No subset execution or combine codec change. |
 | 6, readers | `screamingface.answer.v1` decoders in SDK and Engine accept `no_selection`; nothing writes it yet |
 | 6 | `sf.Router` construction: author order kept, `str` and `sf.Model` normalize to equal IR and the C3 vectors, input mutation cannot change it, every C1 matrix row |
 | 6 | `client.evaluate(router, benchmark=...)` against fake upstreams calls the classifier once and exactly one selected Model per Case |
 | 6 | `client.route_answer(router, question)` returns `RouterAnswer` decoded from a strict `router-answer.v1` envelope, with no benchmark and no outer Fusion |
+| 6, subset | Approved positive/failing rendered panel goldens drive Router-to-combine selection and inline subset execution; unselected calls are absent, quorum failure prevents synthesis and JOIN publishes one C5 record |
 | 6 | Capture then pinned replay of a Router run reproduces the decision and answer with zero live classifier or model I/O |
 | 6 | A classify capture whose possibly sent first reply is lost records an `ambiguous` classify outcome and a `partial` capture, even when a later Engine attempt answers; a connect-phase failure that sent nothing is not ambiguous |
 | 6, inputs | An oversize inline request is refused before capability mint, and the prepared carrier gives the same revision and selection |
+| 6, result reader | A strict `candidate-result.v2` body with an inline and a prepared Router decodes to equal values on the inline and disk lanes and publishes a version 2 receipt; the same body relabelled v1 is refused on both lanes |
+| 6, result writer | The held and parked builders emit identical `candidate-result.v2` bytes for a result whose only Router content is an operation `router`, and today's v1 bytes for a Router-free result |
 | url4 leaf | A text panel of two plain sources and one marked `;expand` source with an empty body packs two entries, counts two for `quorum` and records no failure; holding `["x"]`, the marked source packs `name: x` where the unmarked expansion packs bare `x` |
 | 7 | A Fusion of three single-select Routers over nine candidates runs three classifications, three selected generations and one synthesis |
 | 8 | The BERT reference fixture passes the scalar decoder and a two-label fixed Router; text one token over the reference server's token-aware bound, special tokens counted, is refused untruncated |
@@ -163,39 +178,67 @@ All against a fake HTTP upstream; it must pass before Unit 5.2 depends on the co
 |---|---|---|
 | 5.2 | C2, C3 | Strict IR per variant: a missing key, an unknown key, a wrong type; a `FixedScoring` with `instructions` present as a string, `null` or `""`; a `Plain` candidate under `ChoiceScoring`; a `Described` candidate under `FixedScoring`, even with `""`; a `unique-argmax-v1` policy inside `router-spec.v1`; a `router-policy` in a named profile; duplicate `Calls` bindings; a revision that does not recompute; each refused at ADMIT before any I/O |
 | 5.2 | C3 | Golden vectors V1-V5 byte-exact in the Engine core; V5 equals the SDK's compiled call parameters |
-| 5.2 | C4 | Lower-level C4 block fixture, not public placement: for each source (scoring, llm, regex), the classifier, every selected candidate and the default receive the injected `Q`; a Model synthesizer receives `{input: Q, panel}`; `sf.Vote` receives the panel only; an unselected or failed candidate's output never enters the panel |
+| 5.2 | C4 | In the lower-level single-select/default fixture, each classifier source and the branch that runs receive the injected `Q`; unselected branches make no calls. |
+| 6 | C4 | In the subset panel fixture, each selected Model receives `Q`, the Model synthesizer receives `{input: Q, panel}`, and `sf.Vote` receives the panel only. Unselected or failed candidate output never enters the panel. |
 | 5.2 | C4 | ADMIT preflight per role: an invisible classifier, a missing input capability, `limits: null`, and for each of the LLMClassifier Model, a candidate, the default and a Model synthesizer an unknown route, a missing Connection, a refused parameter and a non-executable route, each refused at ADMIT with zero classifier and zero chat requests |
-| 5.2 / 6 | C4, C9 | OME-1809 run-file admission: with image/PDF attachments, `run_model_routes` sees the LLMClassifier, every candidate, default and Model synthesizer for the inline and prepared carriers; one blind route ends the run with `intent_error`, zero Router C5 records and zero Router, sibling or synthesizer provider calls, while a private route absent from caller-visible metadata is not named. With a ScoringClassifier, classification upstream calls are also exactly zero: CLASSIFY cannot run before the shared admission check succeeds |
-| 5.2 / 6 | C4, C5 | Failure completion, one test per terminal path with the C5 record read from the Case recorder and the failure re-raised with its code and permanence: prepared-question input failure, per-occurrence metadata ADMIT refusal, scoring classify failure, LLMClassifier failure, invalid evidence, selected candidate failure, default failure, `quorum="all"` member failure, `quorum_not_met`, synthesizer failure; plus answered, default and `no_selection` paths. Each publishes exactly one record, and no record holds a message; the separate run-file admission refusal above publishes none |
+| 5.2 | C4 | File admission sees literal calls for the supported standalone single-select/default runtime. One blind route yields public `intent_error` and zero model/classify sends or C5 records; do not disclose a private route. |
+| 5.2 | C4 | Keep the static C4 route-enumeration fixture including a literal Model-synthesizer route as plan §8 requires; this checks scanning, not a compiled or executed subset panel. |
+| 6 | C4, C9, C14 | Extend the admission proof to literal calls in the inline and prepared carriers, including the subset Model synthesizer. No provider, sibling or synthesizer runs after a run-level file admission refusal; do not leak private routes. |
+| 5.2 | C4, C5 | Input-failure document, ADMIT refusal, classifier refusal, invalid evidence, selected/default failure, answered/default/no-selection: check one record, bounded code/permanence and no raw message. Test the input document independently of the prepared-question transport. Preserve strict C2/C3/C5 and pure C6 subset decisions. |
+| 6 | C4, C5, C13 | Subset selection reader checks occurrence and indices, preserves selected order and never executes an unselected member. Test `quorum="all"` required-member failure, numeric floor, `quorum_not_met`, synthesizer failure and success through the panel and inline entry. The panel emits one collected row, and JOIN publishes once. |
 | 5.2 | C4 | A Router outside a recorder scope is refused `router_unsupported` with zero model requests |
 | 5.2 | C5 | The draft is never accepted by the stored-result, report or envelope readers |
+| 5.2 | C4/C5 | The selected default's admitted Model and `Calls` supply the JOIN roles and attempt evidence. Malformed draft or mismatched occurrence/slots are contract errors. An input refusal takes precedence, performs no metadata or provider read and publishes exactly one `input` record with null definition fields; an `admit` refusal also has null fields. No valid binding means no invented record. |
 | 5.2 | C5, C6 | Llm reply parser: classifier order, duplicates once, every distinct unknown kept in reply order and cut at 64 characters, 33 distinct unknowns give `unparsed`; E4c Gate parsing unchanged |
 | 5.2 | C6 | Every table row, including regex `no_match` and llm `unparsed` giving `empty`, and llm `unrecognized` with and without a recognized label |
-| 5.2 | C8 | Attempt facts for scoring classify, LLMClassifier, candidate, default and Model synthesizer calls, on success and failure: an Engine transport retry gives `engine_attempts: 2`; OME-1872 retries count for chat; the header sums across Engine attempts; a missing header or a lost reply gives `null`; a replayed or cached call gives `0`; `possibly_billed` follows its table; no policy retry after a classifier failure and no default run |
+| 5.2 | C8 | Attempt facts for scoring classify, LLMClassifier, single-select candidate and default, on success and failure: an Engine transport retry gives `engine_attempts: 2`; OME-1872 retries count for chat; sum the headers across attempts; a missing header or lost reply makes the sum `null`; a cached attempt contributes `0`; `possibly_billed` follows its table. No policy retry or default run after classifier failure. |
+| 6 | C8, C9 | Apply the same attempt assertions to the executed subset's selected members and Model synthesizer, for success and failure. Replay contributes zero upstream attempts without erasing earlier counts or unknowns. |
+| 5.2 | C8 | Drive the direct named-profile entry through classifier and selected branch. Show internal role facts for success, refusal and failure, no fact for an unstarted role, no cross-invocation or late-cancellation write, no Candidate record, and identical public body and retry semantics. Test the optional observer through transport/queue and existing Candidate retries and on a final exception; no change to the two-value return. |
 | 5.2 | C8 | Seeds by source in a seeded run: scoring sends no seed and does not refuse; an LLMClassifier call carries the seed as the E4c selector call does; regex makes no call; direct `GET /classify` still refuses |
-| 5.2 | C11 | Spoof matrix: an upstream branch or classifier response carrying each Router code is not relayed as that code (reserved), per case, at terminal HTTP and in the C13 envelope |
-| 5.2 | C17 | `GET /v1/classifiers` projects rows strictly with both `limits` variants and `null`, refuses an unknown limit key or contract, applies the caller identity of `/v1/models`, and makes no inference |
-| 5.2 | C4 | A classifier-only world without benchmarks serves the Router, branch and combine routes, none as a direct mount, and runs an inline subset Router there |
+| 5.2 | C11 | Spoof matrix: upstream branch or classifier responses carrying each Router code cannot emit Engine-authored Router codes in Case evidence or terminal HTTP. |
+| 6 | C11, C13 | Repeat the spoof cases through the inline adapter; the envelope preserves the actual failure phase and a bounded code, never the spoofed Router code. |
+| 5.2 | C17 | `GET /v1/classifiers` projects rows strictly with both `limits` variants and `null`, omits a row with an unknown limit key or contract, applies the caller identity of `/v1/models`, and makes no inference |
+| 5.2 | C16/C17 | Fresh reads for two concurrent callers and a changed grant; no stale response on failure. Include a visible classifier outside the declared chat routes and profiles. Drop invalid or duplicate rows without changing valid order. Exercise inclusive byte bound, one byte more across chunks, unsupported encoding, malformed envelope and correctly empty list. Check private headers and zero inference. |
+| 5.2 | C4 | A classifier-only world without benchmarks serves the Router, branch and combine routes, none as a direct mount; single-select/default/no-selection execution only. |
+| 6 | C4, C13 | Execute the inline subset Router in that world after the panel goldens and reader are approved. |
 | 6 | C1 | Every constructor matrix row with its exception class: `quorum=True` is `TypeError`; `quorum=0` and `quorum=len+1` are `ValueError`; a non-`str` classifier ID, an empty one; `instructions` of the wrong type, empty, over the bound; a non-mapping `candidates`; a non-`str` key; a wrong classifier or policy object; a wrong `match` or `select` value and type; a non-mapping record, an extra key, a non-`str` description, a Recipe model; `optional=True` and explicit `name=` on candidate, default and synthesizer Models; selector label set unequal to candidate keys; every cross-field rule |
 | 6 | C1 | Closed synthesizer: `str`, `sf.Model` and `sf.Vote()` accepted; `sf.Vote(weights=...)`, `sf.Vote(over="benchmark")`, every other step, a Recipe, Pipeline and Fusion refused |
-| 6 | C9 | Run manifest: the same function at capture and replay; a capture seals `routers`; replay after changing any part of any Router's `D` (each source, policy, default, quorum) fails `frozen_copy_miss` before any replayed or live request; a copy sealed without `routers` fails the same way; an unknown copy fails `frozen_copy_unavailable`; a replay run without a Router sends no provenance request |
-| 6, inputs | C9, C14 | Prepared drift: capture with a prepared definition, change the source bytes behind a new reference while the expression still declares the captured revision, then replay the standalone Router: `frozen_copy_miss` before any request. A source changed after the run starts never reaches ADMIT, which reads the frozen `D` only |
+| 6 | C9 | Run manifest: the same function at capture and replay; a capture seals `routers`; replay after changing any part of any Router's `D` (each source, policy, default, quorum) fails `frozen_copy_miss` before any replayed or live request; a copy sealed without `routers` fails the same way; an unknown copy fails `frozen_copy_unavailable`; a replay run without a Router sends no provenance request. Capture and replay use the same immutable declaration object; execution adds no member. Manifest rows are exactly declarations with decodable raw `D`, ordered lexically by binding, including `router_10` before `router_2` |
+| 6, inputs | C9, C14 | Prepared drift: capture with a prepared definition, change the source bytes behind a new reference while the expression still declares the captured revision, then replay the standalone Router: `frozen_copy_miss` before any request. A source changed after the run starts never reaches ADMIT, which reads the frozen `D` only. The definition reference is static. Concurrent source mutation cannot change frozen raw `D`, ADMIT input or manifest. The prepared-question failure remains phase `input` and is not shadowed by C9 when membership matches |
 | 6, inputs | C4, C14 | A missing, denied, expired, malformed, partially published or digest-mismatched prepared question becomes the strict input failure document; scoring CLASSIFY receives only the whole failed ADMIT document, returns exactly `{"not_run": true}` and never sees an empty substituted input or calls its port; JOIN publishes exactly one C5 record at phase `input`, with zero classifier/chat calls. The same `not_run` document beside accepted ADMIT is `router_evidence_invalid`. Deadline and cancellation remain control-plane endings without a Router record. The worker/world reader passes the database-layer gate with no Tortoise/asyncpg/aiosqlite import |
-| 6 | C9, C16 | Run definition set refusals before `url4_run`, with zero requests and no Router record: 257 Routers in a raw expression, one `router` binding used twice, an unreadable or undecodable prepared source; the SDK refuses 257 Routers before submission; 256 run |
-| 6 | C9 | Classify entry key: binding, occurrence and attempt separate identical requests; no revision header exists; replay returns the recorded body with `X-AIGW-Upstream-Attempts: 0`, and a miss and an unavailable copy also carry `0`; a known captured price returns through the chat replay mapping as `cache.reference`, while today's `null` stays unknown |
+| 6 | C9, C16 | Static declaration boundary: 256 unique literal Router sites reach execution; site 257 and a second use of one binding (same or different `D`) fail permanent `router_definition_invalid` before any prepared-source read, frozen-copy open/provenance, URL4/chat evaluation, Gateway I/O or Router record. Unreachable gates, empty iterations and mutually exclusive branches still count; iteration rows and repeated aliases to one carrier do not multiply the site count. The SDK refuses 257 Routers before submission |
+| 6, inputs | C9, C14 | An unreadable, unauthorized, digest-mismatched or undecodable prepared definition fails with the reader's C14 code before copy open/URL4 and publishes no Router record. Duplicate/site-257 refusal precedes and makes zero prepared-source reads |
+| 6 | C9 | Carrier closure: the same inline definition is found at root, iteration body/intent/reducer, executable local context/deferred group, linked Candidate, corrective member/role, chat recipe and C13 answer intent. Inert parenthesized prose is not found. Remote-node and direct-run controls keep existing behavior. Cross-carrier duplicates are refused |
+| 6 | C9 | Dynamic membership: Router-free runtime evaluator text executes unchanged. Any Router it reaches must match a frozen binding and exact final intent or fail terminal `router_definition_invalid` before Router metadata, Connection/credential, classifier/model I/O, both file-admission ports and C5 publication. The Router input/context and unrelated sibling I/O limit is asserted explicitly |
+| 6 | C2, C3, C9 | Static intent and raw identity: a static Router site's `router-spec.v1` intent fails `router_definition_invalid` at the run boundary when it contains raw `$name`, unbound `$name`, `$$`, a bound reference or raw dollar at a nested carrier level. JSON `\u0024` decodes to the intended literal dollar and stays stable at every carrier level. Router-free text and runtime non-Router values keep existing behavior. The set keeps exact final intent and canonical raw `D`, recomputes revision, preserves candidate order and omitted-vs-explicit identity, ignores object-key order and never hashes a typed re-dump |
+| 6 | C2, C9 | Malformed/C2 ownership: a malformed root yields no declaration sites and follows the existing capture open/seal lifecycle before permanent `malformed_source`. An unparseable nested carrier has no executable Router site and retains its runtime error if reached. A matching static site with decodable but C2-invalid `D` contributes its recomputed manifest row and reaches the existing ADMIT C2 refusal when executed. Membership precedes input failure and C2 only for absent/changed/revoked members |
+| 6 | C9 | Scope order/lifetime: resolve → replay provenance or capture open → expression/chat evaluation → capture seal → revoke. Success, failure and cancellation revoke; a late copied child sees inactive. `_drive` is the only binder and refuses binding over a live lease. Concurrent runs isolate their sets; no Engine path nests `_drive` |
+| 6 | C9 | Membership: an active run rejects absent, changed or revoked members before ADMIT preflight, input-failure projection, file admission and C5 publication; an exact member continues through existing C2/C3 validation. Component-level ADMIT without an executor lease is unchanged |
+| 6 | C9 | MedXpertQA Router-free control: its runtime-produced commit recipe executes byte-equivalently and is not refused merely because Candidate Invocation receives runtime text |
+| 6 | C9 | MedXpertQA root-Router control: the statically linked root Router is frozen once by carrier-text position. Turn 2 may return the unchanged Candidate or a lifted model-only call; the unchanged Router matches membership and repeated Candidate aliases do not create a duplicate |
+| 6 | C9 | Chat tools control: the declaration set from static `request.intent` equals the set after `tools_expression(request.intent)`, which repoints only final model steps |
+| 6 | C9 | Evaluator registry parity: every production endpoint that evaluates `request.intent` (Candidate, corrective member/role, chat, and C13 after its inline-entry route lands) is registered. A new evaluator without a registry entry and carrier test fails the parity gate |
+| 6 | C9 | Classify entry key: binding, occurrence and attempt separate identical requests; no revision header exists. The replay result preserves the recorded fields and status and carries `X-AIGW-Upstream-Attempts: 0`, as do a miss and an unavailable copy. |
+| 6 | C9 | Capture owner vs. replay caller authority; original fields/status, replay-only `_aigw`, `request_economics.direct_cost_status="not_applicable"`. Successful replay: missing/malformed, measured zero and positive price reference. Recorded error: `usage_accounting.cache.reference: null`, original `detail` and supported headers. No provider/credential lookup or replay direct spend. Recheck chat/tool copies at the coordinated Gateway base. |
+| 6 | C12 | Dormant App replies `[]`; valid future IDs ignored by older readers; malformed or missing required claims refuse before mint or start. Legacy HTTP sequences stay fixed. Recheck withdrawal across replicas, including a stale-positive/racing start, and prove accepted work drains on compatible readers. |
+| 6, inputs | C14, C16 | Same digest under two principals does not cross authority. Interrupted upload never becomes visible; accepted inputs survive queue delay and worker replacement or admission refuses. Exercise expiry/sweep, revoked access, corrupt bytes, mixed carriers and C15 read-back with input/Gateway unavailable. Verify `L−1/L/L+1`, post-auth-only 414 and pre-parser refusal on the qualified profile. |
 | 6 | C13 | Overloads: pyright reveals `RoutedAnswer` for `str` and `RouterAnswer` for `sf.Router`; `profile=`/`input=` keywords work for both; `router=`/`question=` raise `TypeError` |
 | 6 | C13 | Strict `RouterAnswer`: every status row of the envelope table, a missing or unknown key, a `status` unequal to `decision.status` and a broken invariant are decode errors with no rerun |
 | 6 | C5, C13 | `selected` and `selected_model` decode from the envelope alone, with no Router object in scope, for `selected`, `default`, subset and `no_selection` outcomes; a `selected` entry or a `branches` entry without `model` is a decode error |
 | 6 | C13 | Failure mapping: each phase gives the Router execution error with its phase and code; `may_have_billed` is false only when every `Attempts` record is unbilled or no call ran; terminal frames give `True` |
-| 6 | C15 | Stored results: a Router Case keeps the completed C5 under `router` on its operation; the Router record is not a provider call (`is_provider` false, so the accounting index and budget fold skip it); a result without a Router is byte-identical; the stored `url4` decodes the used definition |
+| 6 | C15 | Stored results: a Router Case keeps the completed C5 under `router` on its operation; the Router record is not a provider call (`is_provider` false, so the accounting index and budget fold skip it); a result without a Router is a byte-identical `candidate-result.v1`, and one with a Router record is `candidate-result.v2`; the stored `url4` decodes the used definition |
 | 6 | C15 | Attribution: the JOIN record and every Router model call that ran (classifier selector, selected candidate, default, synthesizer) appear as operations; an unselected candidate appears in none; Gate attribution unchanged |
 | 6 | C10, C15 | Root outcome only: a standalone Router with `no_selection` stores the Case as abstained with the empty answer and `abstained` set; an answered Router stays answered; no Gate/Pipeline/Fusion/Cascade placement is admitted before Unit 7 |
 | 6, inputs | C15 | Snapshot: `router_definitions` appears only with a prepared Router and holds its `D`; the saved-run rebuild and a Recipe rebuild read back after the source expired with zero source reads; a stored `D` whose recomputed revision differs from the stored one or from its C5 records is refused |
-| 6, inputs | C15 | Persistence round trip: a prepared Router result saved through `sf.reports`, its source then unreadable behind a reader double that counts reads, comes back from `sf.reports.get` with an equal `router_definitions` and zero source reads; a copied saved run keeps it; its `report.v1` export carries the same list; a result body and a saved run without the key decode as before |
+| 6, inputs | C15 | Persistence round trip: a prepared Router result saved through `sf.reports`, its source then unreadable behind a reader double that counts reads, comes back from `sf.reports.get` with an equal `router_definitions` and zero source reads; a copied saved run keeps it; its `report.v1` export carries the same list; a v1 result body and a saved run without the key decode as before |
 | 6 | C15 | `report.v1` shape: an export without a prepared Router has no `router_definitions` key and the three pinned exports stay byte-identical; a Case Operation without a Router has no `router` key; with one, `router` passes the strict wire decoder and `CaseOperation.to_dict` unchanged |
-| 7 | C18 | Gate branch: a Router branch with `no_selection` gives the outer Gate result `abstain` with reason `no_selection`, the other branch makes zero calls and the Case is abstained; an answered Router branch stays answered; a failed one fails the Gate |
-| 7 | C18 | Cascade: a Router tier with `no_selection` followed by `sf.escalate_if(sf.unanswered())` runs the next tier once, and a failed Router tier does the same; a Router last tier with `no_selection` makes the Case abstain; a bare Router tier before a signal line is refused before submission |
-| 7 | C18 | Pipeline: a Router stage with `no_selection` before a Model stage makes zero downstream calls and stores the Case abstained with reason `no_selection`; a failed Router stage makes zero downstream calls and fails with its code; an answered Router stage passes its answer to the next stage, which runs once; a combine abstention inside a Pipeline still hands `""` on (AB-D2) |
+| 6, result reader | C15 | Partition: on the inline and disk lanes, a v1 body with a top-level `router_definitions` or a `router` key on a Case or Attempt operation, `null` included, and a v2 body with neither are refused; a Router-free v1 body, its index and its version 1 receipt keep their bytes and decoding, and a repeated top-level `schema` in a Router-free v1 inline body keeps today's decoding |
+| 6, result reader | C15 | Raw and value rules: each P1-P5 violation (byte order mark, invalid or overlong UTF-8, trailing data, a root that is not an object, truncation, a repeated name at any depth or after escape decoding, a lone surrogate escape, `NaN`, `-Infinity`, `1e400`) and each S1-S3 refusal is refused identically on both lanes; a 30-digit integer and an escaped surrogate pair are accepted with equal values |
+| 6, result reader | C15 | Receipt and lanes: a version 2 receipt is published only after P1-P5 and S1-S4; reuse needs an exact receipt whose contract equals the index `schema`; read-only, copy, download and mixed Candidates follow C15; every row of [the C15 falsifiers](#c15-stored-result-falsifiers) marked for this leaf |
+| 6, result writer | C15 | Engine: a separate v2 constant beside the unchanged v1 constant; held and parked builders derive the same contract and bytes; strict v2 encoding with `allow_nan=False`; the Engine `CandidateResult` enforces the same partition; no capability is advertised; every falsifier row marked for this leaf |
+| 7 | C18 | Gate branch: a taken Router terminal with a matching completed JOIN gives `answered` for `Paris` and `""`, or `abstain` with the exact `no_selection` or synthesis reason, with no other branch call. A failed JOIN fails the Gate with its original code. Missing, wrong-route, wrong-binding, ambiguous and wrong-Case/Attempt Router terminal records refuse with `benchmark_contract_error`; a missing ordinary Model record retains its existing behavior. |
+| 7 | C18 | Cascade: optional marked Router tier with quorum 0 under `sf.escalate_if(sf.unanswered())` does not escalate after a non-blank answer, and advances exactly once after `no_selection`, synthesis abstention, Router failure or a blank answer (`""` is an answered C5 record but an `empty` Vote member, so the tier Vote abstains `no_votes` as for any blank tier answer). A final Router tier abstains with its own reason; a bare Router tier before another signal line is refused before submission. The pre-D7 optional missing-route control can silently drop an answered tier and opens the otherwise-eligible next tier; it is not an admission safety condition. |
+| 7 | C18 | Pipeline: the `router_N_block` edge orders AFTER and DECIDE after JOIN; `then` reads the outer block value. Selected and default `Paris` and answered `""` run the next stage exactly once with those exact bytes; no-selection and synthesis abstention produce zero downstream calls and preserve their reasons; failed classify/admit produces zero downstream calls and keeps the JOIN code. Compare the Engine and SDK `gate-decision.v1` / `PanelLink` projections, including the unchanged combine handoff of `""` (AB-D2); reject a malformed Router panel or missing/mismatched C5. |
 | url4 leaf | C19 | Text panel: zero elements give no position, no `$name` binding, no entry and no failure, under `;required` and under `;optional`; one element packs `name: element` and binds `$name` to the raw element, `""` included; `quorum` counts zero and one |
 | url4 leaf | C19 | Broadcast panel: zero elements give no part; one element gives `source_name: name`, never `name[0]`; the quorum gate counts as the text panel does |
 | url4 leaf | C19 | Code binding: one element binds as `name` with the declared weight, never `name[0]` with a divided weight; zero elements bind nothing |
@@ -204,12 +247,130 @@ All against a fake HTTP upstream; it must pass before Unit 5.2 depends on the co
 | url4 leaf | C19 | Bytes: `url4.src(..., at_most_one=True)` writes exactly one `expand.at_most_one=true` after `;required` or `;optional`, and parse then render keeps its bytes; another value, a duplicate and placement before every source-level key are refused; unmarked and `;expand` sources keep theirs; every prior url4 test passes unchanged |
 | url4 leaf | C19 | Cross-version: a url4 install from `455166b0d`, in its own environment, runs the leaf's final rendered bytes of a text and a broadcast panel with two plain members and one marked member, under quorum 3 and quorum 2, with a process double that counts calls and records its sources. Zero elements: no source from the marked member; quorum 3 ends in `quorum_not_met` with zero process calls, and quorum 2 makes one call whose sources hold only the two plain members. One element: one source, bare in the text panel and `name[0]` in the broadcast collection. Two elements: two sources. The new reader, on the same bytes, gives no source, `name: element` and `source_name: name`, and the pinned code |
 | 6 | C12 | A Recipe with a Router anywhere but its root is refused before submission, with zero requests |
-| 7 | C12, C19 | Without `router-placement-v1`, the same Recipe is refused before `POST /runs` with zero requests and no marked source written; with it, the Router member slot is `member_i` with `;expand` and the mark |
-| 7 | C18 | Fusion member: a Router with `no_selection` beside two Models is absent from the answered panel, from the Model synthesizer's context and from the url4 resolved count, in the text and the broadcast panel, with no member failure recorded; an answered Router keeps its `member_i` label in both panels (C19), an answered `""` included; the member read follows the C5 status, never the text |
-| 7 | C18 | Quorum with one abstained Router of three members: default quorum `"all"` ends in `quorum_not_met` with no synthesis call; `quorum=2` synthesizes over the two that answered; `quorum=3` ends in `quorum_not_met`; an optional abstained Router under a numeric quorum is dropped the same way; a required Router failure still fails the Fusion; with skip members, the floor counts the abstained Router as selected and unanswered |
-| 7 | C18 | Synthesizer: a Router synthesizer with `no_selection` stores the root Candidate's Case abstained with reason `no_selection`; the same Fusion as a Gate branch gives an abstained Gate result |
+| 7 | C12, C19 | Without `router-placement-v1`, the same Recipe is refused before mint or submission with zero submission requests and no marked source written. With it, the guarded `member_i` contains the C4 block and member read, `;expand` and the mark. The parser mark and a later reader failure are not pre-I/O protection; exercise the actual C12 fence under Unit 9. |
+| 7 | C18 | Fusion member: exact `Paris`, `x)y` and `""` are one named answer at the original weight in text, broadcast and code; `no_selection` and synthesis abstention produce no position, binding or failure. Test default, required and optional failure. Test wrong binding, missing/wrong-scope or wrong-route record, nonempty intent and a recorded `Paris` with context `Lyon`: required refuses, optional omits by source failure, neither returns successful `[]`. The shared fixture uses the real C4 block once available and catches a mutant that always emits `[""]` and a mutant that skips context equality. |
+| 7 | C18 | Quorum with one abstained Router of three members: quorum `"all"` and `3` fail without synthesis, quorum `2` synthesizes only over the two answers; optional abstention under a numeric quorum is the same absence, not a tolerated failure. A required Router failure prevents synthesis; with skip members the floor counts the abstained Router as selected and unanswered. Include an all-required answered panel and an answered optional Router. |
+| 7 | C18 | Synthesizer: a Router synthesizer's recorded terminal is the enclosing answer, abstention or failure; `no_selection` gives final root Case abstention with that reason and gives abstention for the same Fusion as a taken Gate branch. No additional synthesis call and no alternate branch. |
 | 7 | C18 | Budget: a Router branch refused by `sf.WithBudget` records `budget_refused` with zero classifier/model calls; after a Router starts, its classifier/selected/default/synthesis charges reach later decisions; captured classifier price reaches replay through `cache.reference`, so live and replay make the same budget decisions |
 | 7 | C9, C18 | Three sibling Routers with identical classifier request bodies retain distinct binding/occurrence evidence: capture then replay reproduces all three decisions and costs without exchanging entries or making live calls |
+
+For the Unit 7 E7 fixture, record ordered effects, not sorted calls. In the delayed ADMIT control,
+assert `ADMIT → JOIN → member` and `ADMIT → JOIN → AFTER → DECIDE → OPEN → downstream` for their
+respective valid paths (parallel siblings need not be ordered). Use `$router_N` outside the named
+block as a negative control: it can be passed literally and supplies no edge. Pin the real C4
+render, both panels, code input and exact Gate intent/report projection after Unit 6 renders the
+block. Run the composed positive/failure counterparts with the real E7 readers, not patched reader
+doubles. The fixture lands with those tests, not with the contract amendment.
+
+### C15 stored-result falsifiers
+
+Each stored-result leaf passes the rows marked for it. The pre-reader SDK is the SDK at the reader
+leaf's base. A row marked activation is repeated in reader qualification before `router-v1` is
+advertised (C12).
+
+| ID | Leaf | Falsifier |
+|---|---|---|
+| F1 | Reader | Old-SDK poisoning handover: the pre-reader SDK reads a v2 `result.json` with a nested repeated member name, fails with its unsupported-schema error and leaves an index with a version 1 receipt. The new SDK, on the same directory, ignores that receipt, re-reads the raw body and refuses the repeated name |
+| F2 | Reader, writer | Downgrade: a valid v2 body with only an operation `router`, only `router_definitions`, or both, relabelled `screamingface.candidate-result.v1`, is refused by the SDK on the inline and disk lanes and by the Engine `CandidateResult`; a v1 body with `"router": {...}, "router": null` on one operation is refused by the SDK on both lanes |
+| F3 | Reader | Sorted keys and repeated `schema`: a v2 body serialized with sorted keys (`cases` before `schema`) holding, inside `cases[0]`, a nested repeated name, `1e500`, `NaN` or a lone surrogate, and a Router-bearing body that repeats `schema` as v2 and v1 in either order, are refused identically on the inline and disk lanes |
+| F4 | Reader | Carrier preservation: a v2 saved run copied by `ResultStore.copy_run` into a fresh store, and a cross-machine read with only a reconstructed manifest (no index, no receipt), still read strictly: a nested repeated key in the body is refused by the v2 rules, for a ticketed run with a ticket that matches the altered bytes |
+| F5 | Reader | Mixed Candidates: one Evaluation in one store with a Router-free v1 Candidate, its bytes as in the base fixtures, and a Router-bearing v2 Candidate decodes both; the v1 body, index and receipt keep their base bytes, and the pre-reader SDK still lists and reads the v1 Candidate (`saved-run.v1` unchanged) |
+| F6 | Reader | Read-only archives: a base v1 saved run with an index, with and without a receipt and with an index that predates `case_stats`, reads as at the base from a `0o555` directory; an unindexed directory of either contract keeps the base storage failure; an indexed v2 directory follows F12 and never builds a second index |
+| F7 | Writer | Parked and held parity: `CandidateResultBuilder` held (`finish_result`) and parked (`finish_body`), for (a) Router-free, (b) an inline Router with an operation `router` only, (c) a prepared Router with `router_definitions`, (d) a record revision that differs from its row and (e) `NaN` in a Router-bearing Case, gives v1 for (a) and v2 for (b) and (c) with identical bytes in both modes, refuses (d) at finish and never emits (e) |
+| F8 | Reader, writer, activation | External readers and rollback: Router-free v1 and Router-bearing v2 bodies go to the pre-reader SDK, Studio's `checkCandidateResult` and the new SDK after an Engine rollback (retained v2 results beside new v1 results). V1 passes the old SDK and Studio unchanged; v2 fails closed on both without poisoning a later new-SDK read; retained v2 results stay readable after the rollback |
+| F9 | Reader | Receipt binding: a v2 body with a version 1 receipt rebuilds to version 2; a v1 body with a version 2 receipt rebuilds to version 1; a wrong contract string or an altered index byte rebuilds; an altered result byte is an integrity error for a ticketed result and a rebuild otherwise |
+| F10 | Reader | Validate once: a warm v2 read through an exact version 2 receipt makes no raw-rule pass |
+| F11 | Reader | Repair after an old read: after the pre-reader SDK rewrites a valid v2 body's receipt to version 1, the next new read rebuilds exactly once and restores version 2, and the read after it is warm |
+| F12 | Reader | Read-only v2: in a read-only directory a v2 result reads through an exact version 2 receipt; with none, with a version 1 receipt or with a mismatch it gives the storage failure, writes nothing and builds no temporary index |
+| F13 | Reader | Bounded cost, measured by the [F13 cost protocol](#f13-cost-protocol): in every cell, on Python 3.12 and 3.13, the median raw-rule pass costs at most 0.25 × the median cold index build of the base, and its peak allocation does not grow with body size |
+| F14 | Writer | Non-finite refusal: a Router-bearing result with a non-finite value fails to store with a named error in both builder modes, and no stored v2 body contains a `NaN`, `Infinity` or `-Infinity` token |
+| F15 | Reader, writer | Shared corpus: the Engine `CandidateResult` and the SDK reader give the same accept or refuse verdict for every row of one shared v1/v2 corpus |
+| F16 | Writer | v1 identity: for every Router-free result, held and parked, the body equals the base `compact_json` bytes, `NaN` included, and every pinned Benchmark revision and imported fingerprint is unchanged |
+| F17 | Reader | No v2 index mutation: reading a v2 index never changes its bytes, and a v2 index with `case_stats` or `case_failures` removed is rebuilt, never upgraded in place |
+| F18 | Reader | Full-order strict parsing: `schema` placed first, last, or between `cases` and `router_definitions`, and a v1 body whose Router key precedes `schema`, give the same verdict on both lanes and, when accepted, values equal to the key-ordered body; nothing is published before the whole body is read |
+
+#### F13 cost protocol
+
+F13 is measured only by this protocol. Its bounds are the reader leaf's acceptance gate once the
+protocol has produced them on the leaf; until then they are candidates, set from the baseline
+below. A run that the host rules refuse gives no verdict, never a pass.
+
+- Corpus. Each body is generated at `27b8d9b42` with the lock-exact environment of
+  `packages/screamingface`, from `large_report` in
+  `packages/screamingface/tests/recovery_fixtures.py` (blob
+  `672d203451a7a6972a51926b18ce0f553798d995`). It is `json.dumps(body).encode()` with default
+  arguments, where `body` has the members `schema`, `"benchmark_id": "b"`,
+  `"benchmark_revision": "r"`, `"case_count": N`, `"score": 1.0`, `"coverage": 1.0`,
+  `"metrics": {}`, `"failures": []` and `cases`, in that order.
+  - Wide shape: `cases` is `[c.to_dict() for c in large_report(N).candidates[0].cases]`.
+  - Dense shape: the template `large_report(1).candidates[0].cases[0].to_dict()`, with `output`
+    set to `"short answer"` and `metadata` set to `{f"k{i}": {"n": i, "x": i / 7, "s": "v" * 8,
+    "l": [1, 2, 3]} for i in range(30)}`, repeated N times as `dict(template, case_id=i)` for i
+    from 0 to N-1.
+  - B1 is the Router-free v1 body. B2 is the same body with `schema` set to
+    `screamingface.candidate-result.v2` and a last member `router_definitions` holding one row,
+    `{"binding": "router_7", "revision", "definition"}` from `definitions.v1` of
+    `apps/screamingface-engine/tests/unit/data/combine_contract/router_record_cases.json` (blob
+    `c21127437f8cd50194790e53f897ef64ad772e0c`).
+  - The generator must reproduce these sizes and SHA-256 digests; the digests are the same on
+    Python 3.12 and 3.13.
+
+| Shape | N | B1 bytes | B1 SHA-256 | B2 bytes | B2 SHA-256 |
+|---|---|---|---|---|---|
+| Wide | 4,182 | 48,303,230 | `7fe7773ab705bb5e36710abbe4abfb02fed1ab3196a0e3f9ef6b2980151e30fd` | 48,304,008 | `968bfefe04aa9a4bf6ac75dfd8ecf36918794db62bdc3445ad9a8536f899568f` |
+| Wide | 20,000 | 231,033,089 | `ab752000d0c2ba5eb0a10d34376636861a7296127943efeef063eaa40e3c7a07` | 231,033,867 | `2d0c37d930e47ab001f114b964fa79a427ef86b51d098ce33b2729551b3484f2` |
+| Dense | 20,000 | 274,189,079 | `3969e2ea54f5b6163ea6a51298e03b36fe2848fd81944a25f2c6b55f34114dc4` | 274,189,857 | `77c1b58ddf2a98982973cc8b58735e3000dc78884af38b8827e5d25335eeeb4c` |
+| Dense | 60,000 | 822,589,079 | `93ef38b589136d3fe4cd34bd7fbbdf5c4dc284109e93aed1495d378b329519b2` | 822,589,857 | `897b190cd010f602de05a4953c1fc4719856e8f323a02892ffef6fa0e3a3ac15` |
+
+- Commands. Each sample is one fresh `python -I` process that times one call with
+  `time.perf_counter()`, after its imports.
+  - Base: in the lock-exact environment at the leaf's base,
+    `screamingface._results.cases.index_result(path)` on B1. This is the whole cold index build,
+    `validate_unicode` and publication included.
+  - Candidate: in the lock-exact environment at the leaf's head, the leaf's raw-rule entry point,
+    named by its F13 test, over B2 opened for binary reading: the work a v2 cold read adds before
+    S1-S4.
+- Cache and process. A cell is one shape, size and Python version. Before a cell the driver reads
+  B1 and B2 once in full, so both are in the page cache. Each sample gets a fresh, empty
+  directory into which the driver copies the body as `result.json` outside the timed process,
+  and the directory is deleted after the sample. One warm-up sample per command is discarded,
+  then 7 samples per command are taken, base and candidate interleaved.
+- Statistic and variance. A cell's ratio is the median candidate time over the median base time,
+  and must be at most 0.25. Each command's spread, (maximum - minimum) / median over its 7
+  samples, must be at most 0.20; a larger spread refuses the run as host noise. A refused run
+  is repeated in full, and samples from different runs are never combined.
+- Memory. The candidate call also runs under `tracemalloc`, started just before the call, in its
+  own fresh process: one discarded warm-up and 3 samples per cell, keeping the largest peak. For
+  each shape and Python version the larger size's peak is at most 1.25 × the smaller size's, and
+  every peak is at most 4 MiB. The timed candidate processes also record the growth of
+  `ru_maxrss` across the call (bytes on macOS, KiB on Linux; recorded in bytes), and the larger
+  size's growth is at most the smaller size's plus 4 MiB. These bounds hold because each shape
+  fixes the member count of its largest object: P3 keeps the member names of every object still
+  open, so one object with very many members is outside F13.
+- Python and host. CPython 3.12 and 3.13 each give their own verdict, and both must pass. Hosts:
+  a dedicated physical or virtual machine, macOS arm64 or Linux x86-64 or arm64, with the corpus
+  and the sample directories on a local disk, at least 8 GiB of available memory and no other
+  benchmark or build load during the run. The run is refused on a shared CI runner, on a
+  free-threaded, debug or non-CPython interpreter, under an emulated architecture, with an `ijson`
+  backend other than `yajl2_c`, or when the variance rule fails.
+- Record. The leaf records the host, both Python versions, the base and head commits, the B1 and
+  B2 digests, every sample, and each cell's medians, spreads, ratio, peaks and `ru_maxrss` growth.
+- Baseline. Measured at `27b8d9b42` on macOS arm64 (Apple M1 Pro, 10 cores, 32 GiB) with CPython
+  3.12.9 and 3.13.11, following this protocol, with a streaming prototype of the raw-rule pass
+  (P1-P3 and P5 over `ijson`; P4 is the existing `validate_unicode`, already inside the base
+  build) as the candidate. Every cell passes. The tightest is the dense shape on Python 3.13, at
+  0.22, so the leaf's pass must stay close to the prototype's cost.
+
+| Shape | N | Python | Base median | Candidate median | Ratio | Largest spread | Peak | `ru_maxrss` growth |
+|---|---|---|---|---|---|---|---|---|
+| Wide | 4,182 | 3.12.9 | 0.60 s | 0.056 s | 0.09 | 0.06 | 159 KiB | 128 KiB |
+| Wide | 20,000 | 3.12.9 | 2.71 s | 0.266 s | 0.10 | 0.05 | 159 KiB | 192 KiB |
+| Dense | 20,000 | 3.12.9 | 9.03 s | 1.708 s | 0.19 | 0.05 | 314 KiB | 272 KiB |
+| Dense | 60,000 | 3.12.9 | 27.06 s | 5.142 s | 0.19 | 0.05 | 314 KiB | 368 KiB |
+| Wide | 4,182 | 3.13.11 | 0.58 s | 0.055 s | 0.10 | 0.05 | 160 KiB | 352 KiB |
+| Wide | 20,000 | 3.13.11 | 2.66 s | 0.262 s | 0.10 | 0.13 | 160 KiB | 416 KiB |
+| Dense | 20,000 | 3.13.11 | 8.10 s | 1.768 s | 0.22 | 0.03 | 317 KiB | 720 KiB |
+| Dense | 60,000 | 3.13.11 | 24.22 s | 5.320 s | 0.22 | 0.02 | 317 KiB | 736 KiB |
 
 ## 6. Acceptance per Unit
 
@@ -218,9 +379,12 @@ All against a fake HTTP upstream; it must pass before Unit 5.2 depends on the co
 | 5.2 | Dynamic choices run through the generalized named-profile path with one selected generation; legacy profile bytes and errors unchanged; C8 matrix through the direct entry | 4, 8, 10 |
 | 6 | C1-C6, C9-C13, C15, C17: standalone evaluation, inline answers, subset with quorum and synthesis, `no_selection`, capability refusal before `POST /runs`, raw malformed IR refused at ADMIT, a completed record for every standalone/root terminal path in stored results, capture and replay of every complete terminal path, partial classification capture on lost-reply ambiguity, binding/attempt-aware classify keys, report read-back; the exact built base wheel repeats Router/decode/report smoke in an exact-lock clean environment where Pydantic/Tortoise are absent before any Client writer release | 1, 5, 6, 7, 10, 11, 13 |
 | 6, inputs | C14 and C16: carrier parity, missing/denied/expired/mismatched/partial sources including queued worker reads, size extremes, unknown outcomes with no rerun, prepared drift refused at the replay boundary, read-back after input expiry from `router_definitions`; qualify each supported Uvicorn parser/protocol with one-write and fragmented delivery using the largest real Authorization/identity/trace header set, choose the Engine limit below the smallest whole-request envelope, assert in-envelope over-limit gives post-auth 414 and outer parser refusal may give pre-App 400 | 12 |
+| 6, result reader | The C15 stored-result contract in the SDK, before any writer: v2 on both lanes, the v1 Router-key refusal, P1-P5 and S1-S4, the version 2 receipt and the old-SDK repair, and read-only, copy, download and mixed behavior; falsifiers F1-F6, F8-F13, F15, F17 and F18 | None; the stored-result contract version is a wire decision, not a design rule |
+| 6, result writer | After the exact SDK reader candidate is approved, the dormant Engine writer: a separate v2 constant with the v1 constant, Benchmark revisions and v1 bytes unchanged, held and parked parity, strict v2 encoding and no capability advertised; falsifiers F2, F7, F8, F14, F15 and F16. Activation is not part of this leaf: the legacy audit and reader qualification come first (C15 rollout, C12) | None; the stored-result contract version is a wire decision, not a design rule |
 | url4 leaf | C19 in both panels and the code binding; the refusals (no `;expand`, no name, the mark before every source-level key on an expression-valued source); the cross-version run on the `455166b0d` reader; parse, render and builder round trip; clean base-wheel execution with Pydantic absent; prior url4 suites unchanged | None; C19 is a url4 form, not a design rule |
 | 7 | C18: one-Router and three-Router Fusion; every C18 row in §5 (Gate branch, Cascade tier and last tier, Pipeline stage, Fusion member under each quorum, synthesizer, budget); three-Router capture/replay preserves sibling identities and costs; a failed Router member keeps its C5 record; recursive candidates are refused; the `router-placement-v1` check (C12) | 2, 3, 9, 13, 14 |
-| 8 | BERT scalar fixture and fixed-label Router (V4 form), complete label coverage, tie and unknown-winner handling, token-aware refusal at and over the bound reaching the Router as a classifier failure (C7); serving stack has its own lock/artifact and leaks no dependency into shared manifests | 4 |
+| 8A | Model-free [fixed-label reference](contracts-replay.md#fixed-label-reference-unit-8a) matrix below, including actual Client → Engine → Gateway → loopback fixture through existing scalar classify; isolated build, lock and artifact verification | Scalar portion of 4 |
+| 8B | After 6 and 8A, standalone fixed-label Router in the V4 form; complete label coverage, tie and unknown-winner handling, and over-bound native refusal reaching the Router as a classifier failure with no generation or default call | Router portion of 4 |
 | 9 | The rebuilt SDK wheel repeats the Unit 6 clean-base proof; an exact exported `[runtime]` lock environment installs it with `--no-deps`, asserts material versions, boots its vendored Gateway and separate Engine environment and passes strict records, attempt headers and fake capture/replay; live BERT, Laya and Jev use separate approved endpoints; hosted Linux/NATS/JetStream run covers intermediary URL limits; a new App with an old eligible worker refuses standalone and composed Router plans, a C19-marked Fusion included, before any source, classifier, model, sibling or synthesizer I/O, with zero paid calls; withdrawing `router-placement-v1` stops new marked submissions while accepted ones drain (C12) | 8, 12, 13 |
 
 Across Units, every Router test also checks: unselected candidates make zero calls, every Engine
@@ -231,6 +395,100 @@ claimed free retry. Every strict numeric boundary rejects `NaN`, positive/negati
 multiple variants. Run the same vectors through Gateway/Engine Pydantic models, raw JSON/stored-result
 readers, the C13 envelope and the dependency-free SDK decoder.
 
+### Unit 8A model-free first RED
+
+Start with the real reference HTTP boundary and fake tokenizer/head ports with call counters.
+Give the fixture synthetic token IDs and two logits, with output labels from the approved contract.
+First pin exact text delivery and the token cliff: 511 and 512 IDs including special tokens are
+accepted and passed unchanged to the head once; 513 returns the exact native 422 body and runs
+the head zero times. Include a case where special tokens alone push it over and a fixture that
+would pass if the server truncated at 512. This proves the adapter's control flow, not real counts
+for any text under the selected checkpoint.
+
+| Boundary | Required deterministic witness |
+|---|---|
+| Request codec | A text with leading/trailing whitespace, mixed case and Unicode reaches the tokenizer unchanged. Duplicate, missing and unknown keys, a batch, null or numeric input, and invalid UTF-8 or a lone surrogate refuse before tokenization. At the inclusive wire bound a valid body reaches JSON validation; one byte more, including fragmented delivery, refuses with zero tokenizer/head calls. |
+| Media and precedence | Use the header/combined-failure vectors below. Check status, exact closed error body, uncompressed `application/json`, and body-reader/tokenizer/head counts at each rejected boundary. |
+| Output codec | Equal logits give ordered `NEGATIVE`, `POSITIVE` at 0.5 each; another pair proves full-vector softmax rather than sorting, thresholding or taking a maximum. Test large finite logits and refuse wrong arity, NaN, infinities and booleans without emitting scores. |
+| Offline provisioning | Use the exact fixture manifest below; verify when each malformed input fails before loader entry and while external networking is denied. |
+| Scalar composition and readiness | Use separate pinned Gateway and Engine processes and the SDK over loopback. Gateway uses multi-account auth with synthetic identities and grants/Connections, not the single anonymous principal of disabled auth. Test one granted caller plus denied and missing-Connection callers (zero upstream calls). Verify the original text and ordered normalized scores, and readiness `ping` through the same codec. A native over-token 422 makes one upstream send with no overload resend and maps to sanitized 502 `provider_error` at Gateway. A C7 character limit refuses before any send; keep existing scalar top-k coverage unchanged. |
+| Isolation | From the isolated project, use `uv lock --check --offline`, `uv run --frozen --offline pytest -q` and its pinned lint, type and build checks. Inspect the Linux x86_64 CPU / Python 3.12 wheel resolution and built reference artifact; exclude weights, fetched tokenizer/config files and caches. Check the product manifests, locks and SDK base/runtime inclusion paths did not acquire any serving dependency. |
+
+**Native header and precedence vectors.** Unless noted, use body `{"inputs":"ping"}` and a
+valid fake encoding and head. Treat each listed disallowed form as a separate case.
+
+| Headers or body | Response and boundary |
+|---|---|
+| `application/json` with no `Content-Encoding`; `application/json; charset=utf-8` with `identity`; `Application/JSON ; CHARSET="UTF-8"` with `Identity` and surrounding spaces/tabs | Each returns 200 and one head call. |
+| Missing or duplicate `Content-Type` (even identical), comma list, `application/problem+json`, wrong charset, extra or repeated charset parameter, whitespace around `=` | 415 `unsupported_media_type`; no body read. |
+| Valid `Content-Type`, but empty, duplicate or comma-list `Content-Encoding`, or `gzip` | 415 `unsupported_media_type`; no body read. |
+| Refused header and a body of 65,537 bytes that is also invalid JSON | 415 wins; no body read. |
+| Valid headers and 65,537 bytes of invalid JSON in two chunks | 413 `request_too_large` wins; never call tokenizer/head. |
+| Valid headers, at most 65,536 bytes, but `{"inputs":"ping","extra":0}` with a tokenizer double that would emit 513 IDs | 400 `invalid_request` wins; no tokenizer or head call. |
+| Valid request, 513 IDs including specials, and a head double that would raise | 422 `input_token_limit_exceeded` wins; exactly one tokenizer call and no head call. At 512 IDs with the same failing head, return 500 `classifier_failed`. |
+
+**Offline fixture.** Put only the manifest below and these four fake regular files at the test
+artifact root: `config.json` and `tokenizer_config.json` contain the two bytes `{}`;
+`model.safetensors` contains the four bytes `head`; `vocab.txt` contains the three bytes `abc`.
+None has a newline. These bytes are for fake loaders only, not a model checkpoint. For the
+manifest use the exact UTF-8 bytes of the fenced JSON below, with LF line endings and one final LF.
+Set `SF_BERT_REFERENCE_MANIFEST_SHA256` outside that root to
+`9f94a3b04de4138225dc013b8cb2d858f99279ea87eb658b184d127e64b699a7`.
+
+```json
+{
+  "schema": "screamingface.bert-reference-artifacts.v1",
+  "model": "distilbert/distilbert-base-uncased-finetuned-sst-2-english",
+  "revision": "714eb0fa89d2f80546fda750413ed43d93601a13",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "config.json",
+      "size_bytes": 2,
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "path": "model.safetensors",
+      "size_bytes": 4,
+      "sha256": "9f2e6d33a3717ee826353a404ba4618d1aeeb6879ad7936bce8ed5f46814924d"
+    },
+    {
+      "path": "tokenizer_config.json",
+      "size_bytes": 2,
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "path": "vocab.txt",
+      "size_bytes": 3,
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    }
+  ]
+}
+```
+
+The valid snapshot reaches the fake loaders. Each invalid variant fails startup with zero loads:
+
+- Keep the expected digest fixed and remove only the final LF; also test missing, malformed or
+  mismatched external digest and an in-tree digest file in place of the external setting.
+- Separately supply the matching digest of each malformed manifest from the test harness, so schema
+  checks cannot pass merely by failing the digest check. Try wrong version/identity, missing,
+  extra and duplicate keys at both record levels, empty files, repeated or reversed paths, `true`
+  or `2e0` as a size, and uppercase hex. Try `/vocab.txt`, `../vocab.txt`, `./vocab.txt`, a nested or
+  backslash path, a non-ASCII or uppercase alias, and the reserved `manifest.json` as file paths.
+- Keep the manifest fixed and change one file's length, or change one byte without changing its length.
+  Remove a listed file, add a hidden file or nested directory, or replace a listed file with a
+  directory or FIFO. Reject a symlink replacing the root, manifest or a listed file, even if it points
+  to the exact bytes inside or outside the root. Assert refusal without opening a non-regular
+  payload for hashing, following a symlink, or making a fallback download.
+
+Record exact base, interpreter, platform, lock/fixture digests, commands, outcomes, counters and
+any skips. Keep the harness and fixtures in the isolated project so the product test suites do not
+read them. A skipped or stubbed public path does not establish scalar composition. Preserve existing
+product tests. Unit 8B tests the V4 fixed-score form with the qualified labels, exact matching and
+no dynamic instructions/descriptions (reject even null or empty fields). Keep the existing C3 V4
+hash vector unchanged. Neither the fixture result nor a sentiment score establishes real inference,
+hosted readiness or Router quality; Unit 9 requires a separately approved window.
+
 ## 7. Not proven before Unit 9
 
 | Item | Why | Detection |
@@ -238,5 +496,6 @@ readers, the C13 envelope and the dependency-free SDK decoder.
 | Live classifier behavior (BERT, Laya, Jev) | Needs approved endpoints, keys and a window | Unit 9 qualification |
 | Hosted transport and auth | Local substitutes are not the hosted path | Unit 9 hosted run |
 | Proxy and ingress URL limits | Not measurable locally | Unit 9, before enabling the hosted path |
-| Mixed App/worker and App/Gateway rollout | Needs deployed old components | Characterization before hosted activation with a C19-marked Fusion and zero paid calls; withdraw and drain before an older worker takes work again (C12) |
+| Mixed App/worker and App/Gateway rollout | Requires characterization of the actual old eligible worker, which may lack the C18 member endpoint even when its parser has C19 | First reproduce `endpoint_not_found` under required after ready-sibling/Router effects, and silent answered-member loss under optional (including possible Cascade escalation). Before hosted activation, prove new App, raw or stale-positive submission and C19-marked Fusion are refused by the C12 admission/fleet fence before any source, classifier, Model, sibling or synthesizer I/O, with zero paid calls. Withdraw, fence and drain before an older worker takes work again. |
 | Classifier token budgets and truncation reporting | Provider-specific | Unit 5.1 fixtures, Unit 8 reference server, then Unit 9 live check |
+| v1 results carrying a Router key in retained environments | Needs read access to the retained stores; local fixtures are not evidence | The C15 audit, with an explicit disposition for any cohort found, before `router-v1` is advertised |

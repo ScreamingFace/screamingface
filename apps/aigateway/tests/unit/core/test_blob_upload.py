@@ -7,16 +7,21 @@ is refused and dropped, and no chunk after it is pulled off the connection.
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import hashlib
+import tracemalloc
 from collections.abc import AsyncIterator
 
 import pytest
 
+from aigateway.core.blob_limits import MAX_BLOB_UPLOAD_BYTES
 from aigateway.core.blob_upload import (
-    MAX_BLOB_UPLOAD_BYTES,
     BlobDigestMismatch,
     BlobTooLarge,
     BlobUnsupportedMediaType,
+    BlobUploadTimedOut,
+    base64_text,
     receive_upload,
 )
 
@@ -155,3 +160,149 @@ async def test_an_oversize_body_is_refused_on_the_crossing_chunk_and_never_read_
         await receive_upload(wire.stream(), digest="0" * 64)
 
     assert wire.pulled == 16
+
+
+# --- deadlines and copies (review of #2067) ------------------------------------------------------
+
+
+class _StallingWire:
+    """A body that sends its first chunks, then stops sending without ending (a stalled client)."""
+
+    def __init__(self, chunks: list[bytes], *, pause_seconds: float = 3600.0) -> None:
+        self._chunks: list[bytes] = chunks
+        self._pause_seconds: float = pause_seconds
+
+    async def stream(self) -> AsyncIterator[bytes]:
+        """Yield the chunks, then wait far longer than any deadline before the next one."""
+        for chunk in self._chunks:
+            yield chunk
+        await asyncio.sleep(self._pause_seconds)
+        yield b"never reached"
+
+
+class _TricklingWire:
+    """A body that keeps sending one small chunk every ``gap_seconds``, forever."""
+
+    def __init__(self, *, gap_seconds: float) -> None:
+        self._gap_seconds: float = gap_seconds
+        self.pulled: int = 0
+
+    async def stream(self) -> AsyncIterator[bytes]:
+        """Yield a PDF header, then one byte per gap, never ending."""
+        yield PDF
+        while True:
+            await asyncio.sleep(self._gap_seconds)
+            self.pulled += 1
+            yield b"t"
+
+
+@pytest.mark.asyncio
+async def test_a_body_that_stops_sending_is_refused_after_the_idle_deadline() -> None:
+    # WHY: a stalled sender must not hold its in-flight reservation (and its buffer) for ever;
+    # uvicorn has no read timeout of its own.
+    loop = asyncio.get_running_loop()
+    started: float = loop.time()
+
+    with pytest.raises(BlobUploadTimedOut):
+        await receive_upload(
+            _StallingWire([PDF]).stream(),
+            digest="0" * 64,
+            idle_timeout_seconds=0.05,
+            total_timeout_seconds=30,
+        )
+
+    assert loop.time() - started < 1.0
+
+
+@pytest.mark.asyncio
+async def test_a_body_that_trickles_under_the_idle_deadline_is_refused_at_the_total_one() -> None:
+    # A byte every 10 ms never trips a 1 s idle deadline, so only the total deadline ends it.
+    wire = _TricklingWire(gap_seconds=0.01)
+    loop = asyncio.get_running_loop()
+    started: float = loop.time()
+
+    with pytest.raises(BlobUploadTimedOut):
+        await receive_upload(
+            wire.stream(), digest="0" * 64, idle_timeout_seconds=1, total_timeout_seconds=0.2
+        )
+
+    elapsed: float = loop.time() - started
+    assert 0.15 <= elapsed < 1.0
+    assert wire.pulled > 3
+
+
+@pytest.mark.asyncio
+async def test_a_body_that_keeps_sending_inside_both_deadlines_is_read() -> None:
+    payload: bytes = PDF + b"steady" * 10
+    digest: str = hashlib.sha256(payload).hexdigest()
+
+    async def steady() -> AsyncIterator[bytes]:
+        for chunk in _split(payload, 8):
+            await asyncio.sleep(0.005)
+            yield chunk
+
+    received = await receive_upload(
+        steady(), digest=digest, idle_timeout_seconds=1, total_timeout_seconds=5
+    )
+
+    assert received.data == payload
+
+
+@pytest.mark.asyncio
+async def test_the_reader_holds_one_copy_of_the_file_not_two() -> None:
+    # WHY: the review measured one 15 MB upload at 55 MB; a `bytes(...)` copy of the read buffer
+    # was one whole extra file. The reader now hands back its buffer itself, so its peak is the
+    # buffer (up to 1/8 over-allocated as it grows) plus a chunk, never two files.
+    size: int = 3_000_000
+    payload: bytes = PDF + b"x" * (size - len(PDF))
+    chunks: list[bytes] = _split(payload, 65_536)
+    digest: str = hashlib.sha256(payload).hexdigest()
+
+    tracemalloc.start()
+    try:
+        baseline: int = tracemalloc.get_traced_memory()[0]
+        received = await receive_upload(_Wire(chunks).stream(), digest=digest)
+        peak: int = tracemalloc.get_traced_memory()[1] - baseline
+    finally:
+        tracemalloc.stop()
+
+    assert len(received.data) == size
+    assert peak < 1.3 * size, f"the reader peaked at {peak:,} bytes for a {size:,}-byte file"
+
+
+@pytest.mark.parametrize("size", [0, 1, 2, 3, 196_607, 196_608, 196_609, 1_000_001])
+def test_base64_text_matches_one_whole_encode_and_empties_the_buffer(size: int) -> None:
+    # WHY these sizes: the text is built slice by slice, so each slice edge (196,608 bytes, a
+    # multiple of 3) and each base64 padding case must give exactly one whole encode's text.
+    payload: bytes = bytes(i % 251 for i in range(size))
+    buffer: bytearray = bytearray(payload)
+
+    text: str = base64_text(buffer)
+
+    assert text == base64.b64encode(payload).decode("ascii")
+    assert len(buffer) == 0
+
+
+def test_base64_text_peaks_at_two_copies_of_the_base64() -> None:
+    # WHY: one whole `b64encode` of a 15 MB buffer peaked at 46,496,360 bytes (its output plus
+    # its own working copy, beside the read buffer). Built in slices, with the read buffer
+    # emptied before the text is made, the peak is the base64 bytes plus their text, 2 × 4/3.
+    size: int = 3_000_000
+
+    tracemalloc.start()
+    try:
+        # WHY built after `start`: freeing a block tracemalloc never saw is not counted, so the
+        # buffer must be traced for its release to show in the peak.
+        buffer: bytearray = bytearray(size)
+        baseline: int = tracemalloc.get_traced_memory()[0]
+        text: str = base64_text(buffer)
+        peak: int = tracemalloc.get_traced_memory()[1] - baseline
+    finally:
+        tracemalloc.stop()
+
+    assert len(text) == 4_000_000
+    # Over the buffer already held: the base64 bytes (4,000,000) and the text (4,000,000) once
+    # the buffer (3,000,000) is freed, plus a slice in hand. A whole encode would add its own
+    # 2,000,000-byte working copy beside the buffer, and fail this.
+    bound: int = 2 * 4_000_000 - size + 256 * 1024
+    assert peak < bound, f"encoding peaked at {peak:,} bytes over the {size:,}-byte buffer"

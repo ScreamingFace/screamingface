@@ -82,6 +82,32 @@ def _declared_length(scope: Scope) -> int | None:
     return None
 
 
+def _closing_on_refusal(send: Send) -> Send:
+    """Wrap ``send`` so every refusal (status 400 and up) closes the connection behind it.
+
+    FEATURE (OME-1970, review of #2067): an exempt path has no body cap in front of it, and most
+    of its refusals come before the body ends: a bad name or token, no caller (401), no such
+    route (404, 405), the upload route's own 411/413/415/408/503. On keep-alive uvicorn would
+    keep reading the caller's remainder; a review saw a chunked client send 210 MB after a 415
+    and then reuse the socket. `Connection: close` makes uvicorn close the transport after the
+    response instead, the same rule as `_refuse` below (OME-1542).
+    INVARIANT: one ``connection`` header, whatever the app already set; a success is untouched.
+    """
+
+    async def send_closing(message: Message) -> None:
+        if message["type"] == "http.response.start" and message["status"] >= 400:
+            headers: list[tuple[bytes, bytes]] = [
+                (name, value)
+                for name, value in message.get("headers", ())
+                if name.lower() != b"connection"
+            ]
+            headers.append((b"connection", b"close"))
+            message = {**message, "headers": headers}
+        await send(message)
+
+    return send_closing
+
+
 class BodyCapMiddleware:
     """Refuse a request whose body is larger than its path's limit with a 413."""
 
@@ -113,7 +139,7 @@ class BodyCapMiddleware:
             await self.app(scope, receive, send)
             return
         if self.exempt_prefixes and route_path(scope).startswith(self.exempt_prefixes):
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, _closing_on_refusal(send))
             return
         limit = self.path_limits.get(route_path(scope), self.max_bytes)
         declared = _declared_length(scope)

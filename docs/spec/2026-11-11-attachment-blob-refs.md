@@ -147,6 +147,15 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
   the PDF floor (Bedrock refuses a PDF over about 20,000,000 bytes of base64, measured on 24 and
   26 Nov 2026; OME-1970 decision 4). A declared length over it is refused before reading; a body
   that crosses it is refused on the crossing chunk, which is never kept.
+- (Amended 2026-11-30, review of #2067.) An upload must declare its size in `Content-Length`
+  (411 otherwise; the engine always knows the size), and reads at most that many bytes. Before
+  reading, it reserves its peak memory, 2.7 × the declared size (measured: a 15,000,000-byte
+  upload peaks at 40,122,888 bytes, the base64 bytes and their text alive together), against an
+  in-flight budget `AIGW_BLOB_UPLOAD_INFLIGHT_MAX_BYTES` (60,000,000 by default: one largest
+  upload beside smaller ones). An upload that finds no room within 10 s is answered a retryable
+  503 `blob_upload_busy`. The body must keep arriving: no chunk for 10 s, or no end within 60 s,
+  is a 408 `blob_upload_timeout`. Every refusal on this path closes the connection, so the
+  gateway never keeps reading a refused body.
 - The gateway reads the body as a stream, computing SHA-256 and size as it reads, and refuses a
   digest mismatch. It stores only png, jpeg, gif, webp and pdf, recognised by the file's leading
   bytes, with the same signatures as the engine's run blob store.
@@ -168,11 +177,14 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
   or no token finds nothing; the request then gets "unknown file", cached answer or not. The
   scope check runs before the cache lookup.
 - The store holds each file's base64 text once per scope, in memory only, never on disk. It is
-  bounded in bytes (`AIGW_BLOB_STORE_MAX_BYTES`, 40,000,000 by default, provisional until a Linux
-  gateway pod's idle memory is measured) and drops the least recently used file first.
+  bounded in bytes (`AIGW_BLOB_STORE_MAX_BYTES`, 40,100,000 by default: two of the largest files
+  of one run with their bookkeeping; provisional until a Linux gateway pod's idle memory is
+  measured) and drops the least recently used file first.
 - A scope lives `AIGW_BLOB_SCOPE_TTL_SECONDS` after its first upload (58,800 s by default: the
   engine's 16 h run deadline plus the hour its run capability allows for queueing), then every
-  file under it is dropped.
+  file under it is dropped. One exception (amended 2026-11-30): a scope whose last file was
+  dropped for room is forgotten, so the run's next upload starts a new lifetime. That gives a run
+  nothing a fresh token would not, and keeps empty scope records out of memory.
 - A restart, a file dropped for room, or a second gateway pod that never got the file all read
   as "unknown file"; the engine uploads again (one extra upload per pod).
 
@@ -180,9 +192,18 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
 
 - Resolution happens inside the provider's upstream slot (the per-provider limit, default 4),
   after the cache lookup misses. Waiting requests hold only their JSON (G2).
-- A per-process cache keyed by digest holds each file's base64 text once, shared by every
-  request that references it (G3). It is bounded in bytes, evicts unreferenced entries first,
-  and is never written to disk.
+- (Amended 2026-11-30, replacing a per-process cache keyed by digest alone, which 5.4's scopes
+  superseded.) The file store (5.4) holds each file's base64 text once per scope, shared by
+  every model call of that run that references it (G3), and never writes it to disk. Its budget
+  charges each file its base64 length plus 1,024 bytes of bookkeeping, and each live scope
+  1,024 bytes, so a flood of tiny files or fresh tokens fills the budget instead of growing
+  memory past it. One least-recently-used order spans every scope: making room drops the file
+  used longest ago, whichever run it belongs to. A file in use by a call in flight can be
+  dropped too; the call already holds its own copy of the text.
+- Uploads in flight have their own budget (5.3): each reserves 2.7 × its declared size before
+  its body is read and gives it back when it is stored or refused, so the upload path holds at
+  most the store's budget plus the in-flight budget (about 100 MB by default), however many
+  uploads arrive at once.
 - A gateway-wide byte budget admits upstream dispatches by their resolved size: a request whose
   attachments would push in-flight bytes past the budget waits for room. It never fails for
   memory alone; a request larger than the whole budget is refused as permanent `request_too_large`.
@@ -191,8 +212,15 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
   process baseline. The builder either raises the gateway's memory limit or sets the budget below
   that worst case, and records the numbers.
 - `AIGW_MAX_REQUEST_BYTES` (12 MiB) applies to the body the caller sends. A reference request is a
-  few KB, so it passes. The upstream body is bounded by the resolved-size check against the run
-  cap instead.
+  few KB, so it passes the body cap. (Amended 2026-11-30, review of #2069.) The same setting also
+  bounds its **resolved size**, the body's own bytes plus, for every reference occurrence, its
+  `data:` URI's length less the reference's own: 40 references to one 1,000,008-byte PNG in a
+  7,035-byte request resolve to 53,338,635 bytes, so the gateway answers the body cap's own 413
+  `request_too_large`, as it does the inline twin. The chat route and the frozen-copy replay route
+  both check it with the scope check, before any cache key, capture or frozen-copy digest, from
+  the stored text's length (no `data:` URI is built). Counting the `x_` keys too keeps the total
+  at or above the inline twin's size (about 50 bytes over per reference). The gateway-wide
+  dispatch budget above (OME-1970 PR 6) bounds concurrent calls; this check bounds one call.
 
 ### 5.6 Engine side
 
@@ -250,6 +278,10 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
 | `blob_digest_mismatch` (new, 422) | gateway upload | yes | uploaded bytes do not hash to the digest in the path |
 | `blob_too_large` (new, 413) | gateway upload | yes | file over 15,000,000 bytes |
 | `blob_unsupported_media_type` (new, 415) | gateway upload | yes | leading bytes are none of png, jpeg, gif, webp, pdf |
+| `invalid_request` (existing, 411) | gateway upload | yes | no `Content-Length` (amended 2026-11-30) |
+| `blob_upload_busy` (new, 503, `Retry-After: 1`) | gateway upload | no | the in-flight budget stayed full for 10 s (amended 2026-11-30) |
+| `blob_upload_timeout` (new, 408) | gateway upload | no | no chunk for 10 s, or the body not complete within 60 s (amended 2026-11-30) |
+| `client_disconnected` (existing, 499) | gateway upload | no | the engine went away mid-upload; one INFO line, nothing stored (amended 2026-11-30) |
 | `blob_unknown` (new, 503) | gateway chat and frozen-copy replay | no | the gateway does not hold the file for this run's scope (another run's token, no token, never uploaded, dropped, a restart); answered before the cache lookup, or inside the upstream slot, never after upstream spend; never captured into a frozen copy |
 | `x.blob_unknown` (new, engine) | engine, from the gateway's `blob_unknown` | no | the engine uploads again and repeats the call once (OME-1970 PR 8) |
 | `request_too_large` (existing, 413) | gateway | yes | resolved attachments larger than the whole byte budget |

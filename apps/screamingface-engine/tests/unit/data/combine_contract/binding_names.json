@@ -1,5 +1,5 @@
 {
-  "pattern": "^(?:model|synthesis|judge|writer|gate|selector)_\\d+$",
-  "accept": ["model_1", "synthesis_2", "judge_3", "writer_4", "gate_5", "selector_6"],
-  "reject": ["answer_5", "model_", "Model_1", "judge-1", "writer_x", "loop_candidate", "synthesis_1 ", "", "gate_3_after", "gate_3_decide", "gate_3_block", "selector_", "sel_2"]
+  "pattern": "^(?:(?:model|synthesis|judge|writer|gate|selector)_\\d+|router_[1-9][0-9]*)$",
+  "accept": ["model_1", "synthesis_2", "judge_3", "writer_4", "gate_5", "selector_6", "router_7", "router_10"],
+  "reject": ["answer_5", "model_", "Model_1", "judge-1", "writer_x", "loop_candidate", "synthesis_1 ", "", "gate_3_after", "gate_3_decide", "gate_3_block", "selector_", "sel_2", "router_7_admit", "router_7_decide", "router_7_block", "router_0", "router_01", "router_+1", "router_ 7", "router_\u0661", "router_\uff17"]
 }

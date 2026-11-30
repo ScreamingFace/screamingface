@@ -99,3 +99,45 @@ upstream spend.
   docstrings) and 700 test lines, over the ~400 LoC estimate. (4) The gateway code is
   `blob_unknown`, not the ticket's `x.blob_unknown`: the gateway's code list admits only
   `[a-z][a-z0-9_]*`; the Engine's `x.` name is PR 8's.
+
+## Review fixes (2026-11-30)
+
+Reviews of #2069 at `548654a7c`. Merged `upstream/main` (#2068, #2103) and the reviewed PR 4
+(`upstream/OME-1970-pr4-gateway-upload-store`, `219fae491`), never rebased. Every new test was
+seen failing under its mutation (edited by hand, run, restored) and passing after.
+
+- **Resolved size bound (blocking, both reviews).** `checked_run_files` now sums, over EVERY
+  reference occurrence, the `data:` URI's length less the reference's own, from the stored text's
+  length (no URI built, nothing hashed), adds the body's own bytes, and answers the body cap's
+  413 `request_too_large` above `AIGW_MAX_REQUEST_BYTES` (the same setting, so PR 9 moves both).
+  It runs with the scope check, before capture, the cache key and the frozen-copy digest, on chat
+  and on replay. Tests: `test_blob_refs_bounds.py` (inclusive cap, never under the inline twin,
+  metadata only), `test_chat_blob_ref_bounds.py` (the review's 40 x 1,000,008-byte repro → 413,
+  zero provider calls, the inline twin's same limit; 9 references still 200; no cache stage; a
+  150-reference replay → 413 with zero digests).
+- **No capture header on `blob_unknown`.** `_Capture.record_exception` returns before recording
+  or stamping. Tests: a file dropped after capture began (before and after the cache lookup) →
+  503, no `X-AIGW-Capture`, no stored entry.
+- **One warning per `blob_unknown`.** `logged_blob_unknown` writes one WARNING with stage
+  (`admit`, `cache`, `in_slot`, `replay`), provider, status, classification and the 12-character
+  digest prefix, at each place the refusal is raised; never the token or its hash. Tests: one per
+  stage in `test_chat_blob_ref_failures.py`.
+- **Mutation pins.** The swap waits for the provider slot (held slot → zero store reads);
+  `blob_unknown` never reaches the dispatch-failure funnel (no funnel call, no "dispatch failed"
+  line); the scope check refuses a lying `x_size` (422) and another run's token with a copy header
+  at `admit`, before the capture.
+- **One `data:` URI per file per call.** `RunFiles.inline` reads and builds each digest once;
+  every occurrence shares the string. Test: 3 references → 1 store read, same provider body.
+- **Replay's real stream flag.** A streaming replay with a reference is the 422
+  `blob_reference_streaming` before any store read or digest.
+- **Kept:** a reference part with `cache_control` stays the 422 `blob_reference_unexpected_field`
+  (the spec's closed shape).
+- **Known limitation, not fixed:** on a cache hit no swap runs, so a file dropped between the
+  cache lookup and `capture.finish` cannot be read for the capture's digest: the caller gets 200
+  with `X-AIGW-Capture: failed` and nothing is pinned for that call (on a miss the capture keys
+  the file the swap sent, so it still pins).
+- **Gates:** 57 relevant test files (the changed modules' tests and importers, the PR's own, the
+  upload-route and code-declaration tests): 1192 passed, 11 skipped. Engine
+  `test_gateway_codes_parity.py` 2 passed. ruff, ruff format, pyright clean on the 6 touched
+  aigateway files. Append-only check vs `upstream/main` green with the re-pinned
+  `OME-1970.json`. `frozen_copies.py` is 450 lines; `chat.py` was 883 and is now 907.
