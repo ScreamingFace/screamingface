@@ -65,6 +65,11 @@ body is freed as the call returns, at every gateway send site that carries a mod
   Hand mutation: 11 of 11 mutants killed (each site's release removed, the close-before-release
   removed on the two error paths, the helper's closed-only guard removed). Full gates run in the
   pre-push hook.
+- **Added on review (owner, 2026-11-30):** `test_two_concurrent_calls_each_get_their_own_answer_and_free_their_own_body`
+  pins that releasing a response never mixes answers up: two OpenRouter calls in flight at once,
+  a stub that answers each by what its request says ("call A" → "A"), each caller gets its own
+  answer and both bodies are freed. With the release skipped in the handler's `post`, the answers
+  still match and the freed-body assert fails. File now 15 passed.
 - **Measured ($0, stub upstream, gateway image built from each tree, arm64, `--cpus 1`, the kit's
   `litellm_waves.py`, 2 × 45.7 MB calls per wave, retained RSS 5 s after each wave):**
   OpenRouter path main 217.4 → 304.7 → 392.0 → 479.2 → 566.5 → 652.5 → 739.8 MiB (one full GC →

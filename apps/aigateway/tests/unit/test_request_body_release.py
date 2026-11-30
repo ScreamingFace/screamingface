@@ -431,3 +431,62 @@ async def test_an_open_streaming_response_keeps_its_stream() -> None:
 
         assert await response.aread() == b"data: B\n\n"
         await response.aclose()
+
+
+@pytest.mark.asyncio
+async def test_two_concurrent_calls_each_get_their_own_answer_and_free_their_own_body(
+    cyclic_gc_off: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # WHY: releasing replaces only the closed response's stream; the answer the caller reads is
+    # the body already cached on that same response, and httpx pairs each response with the
+    # request it sent. Two calls in flight at once must each still get their own answer, and
+    # both bodies must go.
+    # INVARIANT: the stub answers each request by what it carries, so a swapped answer fails.
+    fake = install_fake_transport(monkeypatch)
+    quiet_litellm(monkeypatch)
+
+    def answer_by_sender(request: httpx.Request) -> httpx.Response:
+        """Answer "A" to the call that says "call A", "B" to the one that says "call B"."""
+        text: str = json.loads(request.content)["messages"][0]["content"]
+        name: str = text.split(":", 1)[0].removeprefix("call ")
+        choice: dict[str, Any] = {
+            **OPENAI_COMPLETION["choices"][0],
+            "message": {"role": "assistant", "content": name},
+        }
+        return _json_answer(200, {**OPENAI_COMPLETION, "choices": [choice]})
+
+    sent = SentRequests(answer_by_sender)
+    fake.respond = sent
+    handler = build_accounting_handler()
+    plugin = OpenRouterProviderPlugin()
+    model: str = "openrouter/openai/gpt-4o-mini"
+
+    async def ask(name: str) -> str:
+        """One call whose 2 MB message names ``name``; returns the answer's text."""
+        body: dict[str, Any] = plugin.prepare_chat_body(
+            {
+                "model": model,
+                "messages": [{"role": "user", "content": f"call {name}: {_PICTURE_TEXT}"}],
+                "max_tokens": 1,
+            }
+        )
+        body.setdefault("api_base", "https://provider.example/v1")
+        collector = RequestAccountingCollector(
+            provider="openrouter", requested_model=model, transport=TRANSPORT_LITELLM_ASYNC_HTTP
+        )
+        with bound_collector(collector):
+            reply: dict[str, Any] = await plugin.chat_completion(
+                {**body, "api_key": "test-key", "client": handler}
+            )
+        return str(reply["choices"][0]["message"]["content"])
+
+    try:
+        answers: list[str] = list(await asyncio.gather(ask("A"), ask("B")))
+        fake.sent.clear()  # the fake's own strong list; production keeps none
+        await _event_loop_settled()
+
+        assert answers == ["A", "B"]
+        assert len(sent.refs) == 2
+        assert sent.alive() == 0, "a request body outlived its call (httpx response loop)"
+    finally:
+        await handler.close()
