@@ -33,6 +33,8 @@ _WRITTEN = frozenset(
         "blob_digest_mismatch",
         "blob_too_large",
         "blob_unsupported_media_type",
+        "blob_upload_busy",
+        "blob_upload_timeout",
         "cache_job_not_found",
         "cache_load_in_progress",
         "cache_manifest_too_large",
