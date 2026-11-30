@@ -4,6 +4,13 @@ Status: draft, 2026-11-11. Owner: Sergey Bershadsky. Evidence: the research doc
 "Attachment memory cost: proof and storage options"
 (https://claude.ai/artifact/USXsTTKz3VuEdjpGoyZr6k), measured on 2026-11-11.
 
+**Amended 2026-11-26 ([OME-1970](https://linear.app/openmined/issue/OME-1970/check-every-case-against-the-hosts-size-floor-when-it-is-sealed-and),
+decisions 2, 3, 4 and 10).** The gateway cannot reach the engine App (8 below), so the grant and
+the gateway's fetch (old 5.3 and 5.4) are replaced by an upload: the engine sends each file to
+the gateway once per run, and the gateway keeps it in memory under the caller and the run's token.
+Benchmark Case files now go by reference too, and the cache key stays today's (5.7). The amended
+sections say so where they changed.
+
 **Baseline.** This builds on the OME-1529 image-input stack, which is not on `main` yet: url4 run
 attachments and caps (OME-1543, #1587), the engine's attachment parts (OME-1545, #1588) and run
 file admission (OME-1809). File paths below are as they stand on that stack. No unit of this spec
@@ -46,9 +53,6 @@ it, per HupBaHa's review of 2026-11-13.)
 - Provider file uploads (Anthropic Files API, OpenAI Files, Gemini Files). The 20 MB target fits
   every provider's inline request limit, so they are not needed yet.
 - Zero-copy inside url4. url4 may keep holding each attachment once for the run (G1 allows it).
-- Benchmark Case pictures. They travel as base64 inside the Case's message envelope (OME-1678),
-  not in url4's `attachments[]`, and stay inline (owner, 2026-11-11). The importer bounds them at
-  8,000,000 bytes per Case.
 - Changing how SDK users or other callers send pictures to the gateway directly. Inline `data:`
   URIs stay supported, unchanged.
 - Streaming the gateway's upstream request body. LiteLLM and the provider plugins build their
@@ -58,10 +62,10 @@ it, per HupBaHa's review of 2026-11-13.)
 
 - The gateway can be made to dial an address a caller chooses. `media_intake.py`'s invariant
   stands: a caller never picks what the gateway fetches.
-- A blob grant, a log line or an error carries the run id (it is the run's bearer capability),
-  the tenant's email, or file bytes.
+- A log line or an error carries the run id (it is the run's bearer capability), the run token
+  (5.4), the tenant's email, or file bytes.
 - A digest alone authorizes a read. A digest is guessable whenever the content is.
-- A grant minted for one run reads another run's blob.
+- A file uploaded by one run is used by another run.
 - The inline path regresses for callers that do not use references.
 
 ## 5. Design
@@ -73,13 +77,15 @@ it, per HupBaHa's review of 2026-11-13.)
    `https://` attachment sources are written through as they are fetched (new).
 2. The engine sends each attachment to the gateway as a blob reference part, never as base64,
    when the gateway is configured to accept references (5.6).
-3. The engine attaches a short-lived grant to each request. The grant lets the gateway read
-   exactly the referenced blobs of this run.
-4. The gateway checks the request shape, runs the cache lookup on the reference form, and waits
-   for its upstream slot holding only the small JSON.
-5. Inside the slot, just before dispatch, the gateway resolves each reference. It fetches the
-   blob once from its one configured blob source, verifies the digest, encodes base64 once per
-   process and reuses it across requests. Then it builds the provider body as today.
+3. (Amended 2026-11-26.) Before the run's first model call, the engine uploads each file the run
+   references to the gateway, once, with the run's token (5.3, 5.4). Every request of the run
+   carries the same token.
+4. The gateway checks the request shape and the token's scope, runs the cache lookup (5.7), and
+   waits for its upstream slot holding only the small JSON.
+5. Inside the slot, just before dispatch, the gateway resolves each reference from its own
+   memory, fetching nothing, and builds the provider body as today. A file it no longer holds is
+   answered "unknown file" before any upstream spend; the engine uploads it again and repeats
+   the call.
 
 ### 5.2 The reference part (wire format, engine to gateway)
 
@@ -96,53 +102,108 @@ An attachment is one content part, in the same position F2 puts inline parts tod
   treats it as one.
 - `x_media_type` is required. The gateway's modality backstop (OME-1807) and per-type policy
   read it, since they can no longer read it off a `data:` header.
-- `x_size` is the decoded size. The gateway uses it for admission (5.5) before any fetch, and
-  refuses the request if the fetched bytes differ.
-- Names prefixed `x_` are a placeholder for the builder to settle with the gateway's part
-  parser; the fields themselves are the contract.
+- `x_size` is the decoded size. The gateway uses it for admission (5.5) before resolving, and
+  refuses the request if the stored file's size differs (amended 2026-11-26: the gateway reads
+  the file from its own store, 5.4, not from a fetch).
 
-### 5.3 The grant (engine to gateway to engine)
+(Built 2026-11-26, OME-1970 PR 5; this replaces "names prefixed `x_` are a placeholder".) The
+shape above is the contract, field names included:
 
-- Sent once per request in a header, `X-SF-Blob-Grant`. It covers every reference in that
-  request.
-- It binds: the blob scope (tenant and run), the set of digests the request references, and an
-  expiry. The process that runs the connector mints it: the App in local and in-process modes,
-  the worker pod under `runner="queue"`. The key is a new engine secret, separate from the
-  artifact signing key, delivered to the worker through the job env the way
-  `URL4_CLOUD_ARTIFACT_SIGNING_KEY` already is (author's call). The construction follows
-  `artifacts/signing.py` (HMAC, domain-separated) under a new prefix.
-- The scope must not be readable by the gateway. The grant is encrypted and authenticated (an
-  AEAD) or is an opaque handle the App resolves; the builder picks. Logs on both sides record a
-  grant fingerprint, never the grant.
-- Expiry: long enough to cover the request's upstream retries and queueing. The builder sets it
-  from the connector's deadline (`_current_deadline`), with a floor of 5 minutes.
-- The gateway treats the grant as opaque. It passes it back to the engine with each blob read.
-  It never stores it: not in the request cache, not in a frozen-copy entry, not in logs.
+- A part is a reference when its `image_url.url` or `file.file_data` is a string starting
+  `blob:`. Everything else about the part grammar is the inline part's, so every admission check
+  that judges an inline part (the data:-only guard, each provider's role and file policy, the
+  modality backstop by part type) judges a reference part the same way.
+- The shape is closed: exactly 64 lowercase hex characters; `x_media_type` `image/*` on an
+  `image_url` part and `application/pdf` on a `file` part, as an inline part's MIME must be;
+  `x_size` a positive integer; no key beyond those shown (`image_url` holds only `url` and
+  `detail`, `file` only `file_data` and `filename`). Anything else is the 422
+  `unsupported_content_part`. WHY closed: any other key would ride to the provider beside the
+  file, and change the cache key away from the inline request's (5.7).
+- `x_media_type` must equal the type the upload read from the file's leading bytes, and
+  `x_size` its decoded size; a difference is the 422 `unsupported_content_part`
+  (`blob_reference_mismatch`). The cache key and the provider request use the stored type, so
+  `data:image/png;base64,` in the key is the spelling the Engine's own seal writes inline (both
+  sides name the type from the same leading-byte signatures).
+- A streaming request with a reference is refused with the 422 `unsupported_content_part`
+  (`blob_reference_streaming`): a stream has no cache entry or frozen copy to share.
+- Inside the upstream slot, before the first attempt, each reference part becomes the inline
+  part: the same part without `x_media_type` and `x_size`, with
+  `data:<stored type>;base64,<stored base64>` where the reference stood. The provider and every
+  adapter see exactly today's inline request; an adapter that meets a reference refuses it
+  (`unresolved_blob_reference`).
 
-### 5.4 Blob reads (gateway to engine App)
+### 5.3 The upload (engine to gateway)
 
-- The gateway has one configured blob source, `AIGW_BLOB_SOURCE_URL` (origin only, refused at
-  startup otherwise, like `S3ObjectStoreConfig`). With it unset, the gateway refuses reference
-  parts with a typed 422, and the engine falls back to inline (5.6).
-- Read: `GET <source>/blob/sha256/<hex>` with the grant as the credential. The App accepts a
-  grant as an alternative to `URL4-Capability` on this route only, checks that the digest is in
-  the grant, and reads under the grant's scope. Any mismatch is the same 404 a missing blob
-  gives.
-- The App streams the body, so serving a 20 MB blob does not hold it whole. This is new work:
-  today `get_blob` reads the whole blob and verifies it before answering. The streamed read keeps
-  verify-on-read by hashing while it streams and aborting the response on a mismatch (author's call;
-  the client also verifies, below).
-- The gateway reads with a byte bound of `x_size`, verifies SHA-256 while reading, and refuses a
-  short, long or mismatched body as permanent, before any upstream spend. The gateway gains the
-  `x.blob_digest_mismatch` code, spelled as the engine and url4 spell it.
+(Amended 2026-11-26, replacing the grant. The gateway's namespace allows egress only to DNS, its
+database, model providers and tracing, and the engine App accepts calls only from its own
+platform callers, so the gateway can never read from the App. The engine already calls the
+gateway on port 9105, so an upload needs no new network rule, no grant and no new secret.)
+
+- `PUT /v1/blobs/sha256/<64 lowercase hex>` on the gateway, the body the file's raw bytes, with
+  the run's token in `X-AIGW-Run-Token` (5.4). The path spells the file the way the reference
+  does (`blob:sha256/<hex>`). The answer is 201 with the reference, the type and the size, which
+  the engine copies into the reference part's `x_media_type` and `x_size` (5.2).
+- The route is outside the gateway's 12 MiB body cap and has its own: 15,000,000 bytes per file,
+  the PDF floor (Bedrock refuses a PDF over about 20,000,000 bytes of base64, measured on 24 and
+  26 Nov 2026; OME-1970 decision 4). A declared length over it is refused before reading; a body
+  that crosses it is refused on the crossing chunk, which is never kept.
+- (Amended 2026-11-30, review of #2067.) An upload must declare its size in `Content-Length`
+  (411 otherwise; the engine always knows the size), and reads at most that many bytes. Before
+  reading, it reserves its peak memory, 2.7 × the declared size (measured: a 15,000,000-byte
+  upload peaks at 40,122,888 bytes, the base64 bytes and their text alive together), against an
+  in-flight budget `AIGW_BLOB_UPLOAD_INFLIGHT_MAX_BYTES` (60,000,000 by default: one largest
+  upload beside smaller ones). An upload that finds no room within 10 s is answered a retryable
+  503 `blob_upload_busy`. The body must keep arriving: no chunk for 10 s, or no end within 60 s,
+  is a 408 `blob_upload_timeout`. Every refusal on this path closes the connection, so the
+  gateway never keeps reading a refused body.
+- The gateway reads the body as a stream, computing SHA-256 and size as it reads, and refuses a
+  digest mismatch. It stores only png, jpeg, gif, webp and pdf, recognised by the file's leading
+  bytes, with the same signatures as the engine's run blob store.
+- Uploading a file the run already stored is accepted and replaces it, so the engine's retry
+  after "unknown file" never fails on a file still held.
+- The engine uploads each file once per run, keeping the set of digests it has sent, and hashes
+  each file once when the Case is loaded, not per call.
+
+### 5.4 The run token and the file store (gateway)
+
+(Amended 2026-11-26, replacing the blob reads.)
+
+- The gateway believes `X-User-Email` from every pod that can reach port 9105, and the Runner,
+  which executes a Benchmark's scorer code, is one of them. So a caller identity is not enough:
+  the engine mints a random **run token** per run (`secrets.token_urlsafe(32)`), sends it with
+  each upload and each model call, and never logs it.
+- The gateway stores each file under its **scope**, the caller's account id plus the SHA-256 of
+  the token, and the file's digest. A lookup with another run's token, another caller's identity
+  or no token finds nothing; the request then gets "unknown file", cached answer or not. The
+  scope check runs before the cache lookup.
+- The store holds each file's base64 text once per scope, in memory only, never on disk. It is
+  bounded in bytes (`AIGW_BLOB_STORE_MAX_BYTES`, 40,100,000 by default: two of the largest files
+  of one run with their bookkeeping; provisional until a Linux gateway pod's idle memory is
+  measured) and drops the least recently used file first.
+- A scope lives `AIGW_BLOB_SCOPE_TTL_SECONDS` after its first upload (58,800 s by default: the
+  engine's 16 h run deadline plus the hour its run capability allows for queueing), then every
+  file under it is dropped. One exception (amended 2026-11-30): a scope whose last file was
+  dropped for room is forgotten, so the run's next upload starts a new lifetime. That gives a run
+  nothing a fresh token would not, and keeps empty scope records out of memory.
+- A restart, a file dropped for room, or a second gateway pod that never got the file all read
+  as "unknown file"; the engine uploads again (one extra upload per pod).
 
 ### 5.5 Gateway memory model
 
 - Resolution happens inside the provider's upstream slot (the per-provider limit, default 4),
   after the cache lookup misses. Waiting requests hold only their JSON (G2).
-- A per-process cache keyed by digest holds each file's base64 text once, shared by every
-  request that references it (G3). It is bounded in bytes, evicts unreferenced entries first,
-  and is never written to disk.
+- (Amended 2026-11-30, replacing a per-process cache keyed by digest alone, which 5.4's scopes
+  superseded.) The file store (5.4) holds each file's base64 text once per scope, shared by
+  every model call of that run that references it (G3), and never writes it to disk. Its budget
+  charges each file its base64 length plus 1,024 bytes of bookkeeping, and each live scope
+  1,024 bytes, so a flood of tiny files or fresh tokens fills the budget instead of growing
+  memory past it. One least-recently-used order spans every scope: making room drops the file
+  used longest ago, whichever run it belongs to. A file in use by a call in flight can be
+  dropped too; the call already holds its own copy of the text.
+- Uploads in flight have their own budget (5.3): each reserves 2.7 × its declared size before
+  its body is read and gives it back when it is stored or refused, so the upload path holds at
+  most the store's budget plus the in-flight budget (about 100 MB by default), however many
+  uploads arrive at once.
 - A gateway-wide byte budget admits upstream dispatches by their resolved size: a request whose
   attachments would push in-flight bytes past the budget waits for room. It never fails for
   memory alone; a request larger than the whole budget is refused as permanent `request_too_large`.
@@ -151,8 +212,22 @@ An attachment is one content part, in the same position F2 puts inline parts tod
   process baseline. The builder either raises the gateway's memory limit or sets the budget below
   that worst case, and records the numbers.
 - `AIGW_MAX_REQUEST_BYTES` (12 MiB) applies to the body the caller sends. A reference request is a
-  few KB, so it passes. The upstream body is bounded by the resolved-size check against the run
-  cap instead.
+  few KB, so it passes the body cap. (Amended 2026-11-30, review of #2069; owner, 2026-11-30.)
+  Its **resolved size**, the body's own bytes plus, for every reference occurrence, its `data:`
+  URI's length less the reference's own, is bounded by its own setting,
+  `AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES`, 30,000,000 by default, because the cap follows the path
+  (5.6): the reference path exists to carry Cases over the inline cap. 30,000,000 is Vertex's
+  request limit (measured 27 Nov 2026 through OpenRouter: 29,998,330 bytes passed, 30,040,330
+  refused), the smallest of any host OpenRouter can pick, so nothing bigger could be answered.
+  So GDP.pdf (18,346,668 bytes of base64, ~18.35 MB resolved) is answered by reference, while 40
+  references to one 1,000,008-byte PNG in a 7,035-byte request resolve to 53,338,635 bytes and
+  get 413 `request_too_large`. The setting is refused below `AIGW_MAX_REQUEST_BYTES`, so a
+  reference request carries at least what an inline one can. The chat route and the frozen-copy
+  replay route both check it with the scope check, before any cache key, capture or frozen-copy
+  digest, from the stored text's length (no `data:` URI is built). Counting the `x_` keys too
+  keeps the total at or above the inline twin's size (about 50 bytes over per reference). This
+  check bounds one call; memory across concurrent resolved calls is the gateway-wide dispatch
+  budget above (OME-1970 PR 6), and the Engine's `blob_refs` flag stays off until it lands.
 
 ### 5.6 Engine side
 
@@ -178,57 +253,78 @@ An attachment is one content part, in the same position F2 puts inline parts tod
 
 ### 5.7 Cache and frozen copies
 
-- The global cache key and the frozen-copy request digest are computed on the request as sent,
-  so a reference request keys on the digest, not on the base64. This is cheaper than today
-  (the research measured the key digest at 18.7 ms for an 8 MB inline body).
-- A reference request and the inline request for the same file share one key (owner,
-  2026-11-11; first decided on the PR #1450 request-key thread, 2026-10-23, and listed unfiled on
-  `OME-1681`). Key material replaces each media part, inline or reference, with its media type
-  and the SHA-256 of its decoded bytes. Hashing an inline payload's decoded bytes is cheaper than
-  hashing it inside the canonical JSON today.
-- This is a `KEY_REVISION` bump. It abandons every stored cache entry whose request has a media
-  part, and frozen copies of picture runs captured before it stop replaying (accepted, owner,
-  2026-11-11). Text-only entries keep their keys only if the builder can keep their key material
-  byte-identical; otherwise the bump abandons them too, and the unit says so.
-- A frozen-copy entry stores the request in reference form, with no grant. Replay is served from
-  the copy and never resolves the reference, so a swept blob does not break replay.
+(Amended 2026-11-26, OME-1970 decision 2: the key stays today's.)
+
+- Both stores key a request by the SHA-256 of its canonical JSON with the file's base64 inside:
+  the gateway's response cache and the frozen copy a published run is replayed from. Changing
+  what goes into that JSON would stop every stored picture entry from matching, so the response
+  cache would pay again and a pinned replay would be refused.
+- So the key stays today's. For a request carrying a reference, the gateway hashes the same bytes
+  an inline request carries: the JSON before the file, then the stored file as its `data:` URI,
+  then the JSON after, streamed into the hash without building the whole string. A reference
+  request and the inline request for the same file share one key, and there is no `KEY_REVISION`
+  bump; no stored entry or frozen copy is abandoned.
+- The gateway hashes the whole file again on every call that references it, about 45 ms for an
+  18 MB PDF (extrapolated from 18.7 ms for 8 MB, not measured), off the event loop. Accepted so
+  that no cached answer is lost.
+- A frozen-copy entry stores the request in reference form (each part as its inline shape with
+  `blob:sha256/<hex>` where the file stood, no `x_` fields), with no token, so a row stays a few
+  KB. Its digest is the inline request's. (Amended 2026-11-26, OME-1970 PR 5.) Replay of a
+  reference request computes that digest from the file too, so the replaying run must hold each
+  file under its own token, as a live call must; a missing one is `blob_unknown`, and the
+  engine uploads it again. A replay never calls a provider.
+- The scope check (5.4) runs before both lookups. The key is computed in a worker thread, which
+  reads the file store under its lock.
 
 ### 5.8 Errors
 
 | Code | Where | Permanent | When |
 | --- | --- | --- | --- |
-| `unsupported_content_part` (existing, 422) | gateway | yes | reference part with no blob source configured, or malformed |
-| `x.blob_grant_invalid` (new, 403) | engine App, reported by gateway | yes | grant expired, forged, or does not cover the digest |
-| `source_not_found` (existing) | engine App | yes | blob not in the grant's scope, or swept |
-| `x.blob_digest_mismatch` (existing in engine and url4, new in gateway) | gateway | yes | fetched bytes do not match the digest or `x_size` |
-| `request_too_large` (existing, 413) | gateway | yes | resolved attachments larger than the whole byte budget |
-| `blob_source_unavailable` (new, 503) | gateway | no | blob source unreachable; retried like other transient upstream failures |
+| `unsupported_content_part` (existing, 422) | gateway | yes | reference part malformed, its type or size differs from the stored file, or sent on a stream (5.2) |
+| `invalid_request` (existing, 400) | gateway upload | yes | malformed digest in the path, or no usable run token |
+| `blob_digest_mismatch` (new, 422) | gateway upload | yes | uploaded bytes do not hash to the digest in the path |
+| `blob_too_large` (new, 413) | gateway upload | yes | file over 15,000,000 bytes |
+| `blob_unsupported_media_type` (new, 415) | gateway upload | yes | leading bytes are none of png, jpeg, gif, webp, pdf |
+| `invalid_request` (existing, 411) | gateway upload | yes | no `Content-Length` (amended 2026-11-30) |
+| `blob_upload_busy` (new, 503, `Retry-After: 1`) | gateway upload | no | the in-flight budget stayed full for 10 s (amended 2026-11-30) |
+| `blob_upload_timeout` (new, 408) | gateway upload | no | no chunk for 10 s, or the body not complete within 60 s (amended 2026-11-30) |
+| `client_disconnected` (existing, 499) | gateway upload | no | the engine went away mid-upload; one INFO line, nothing stored (amended 2026-11-30) |
+| `blob_unknown` (new, 503) | gateway chat and frozen-copy replay | no | the gateway does not hold the file for this run's scope (another run's token, no token, never uploaded, dropped, a restart); answered before the cache lookup, or inside the upstream slot, never after upstream spend; never captured into a frozen copy |
+| `x.blob_unknown` (new, engine) | engine, from the gateway's `blob_unknown` | no | the engine uploads again and repeats the call once (OME-1970 PR 8) |
+| `request_too_large` (existing, 413) | gateway chat and frozen-copy replay | yes | a reference request's resolved size is over `AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES` (30,000,000), before any cache key or digest (amended 2026-11-30); resolved attachments larger than the whole byte budget (PR 6) |
 
-No error or log carries file bytes, the grant, the run id or the tenant's email.
+(Amended 2026-11-26.) The grant codes are gone with the grant. The gateway spells its codes as
+plain identifiers, `blob_digest_mismatch` rather than url4's `x.blob_digest_mismatch`, because
+every code it writes is declared in its code list, which admits only `[a-z][a-z0-9_]*` (gateway
+code provenance, `docs/spec/2026-11-23-gateway-code-provenance.md`); the engine maps them.
+
+No error or log carries file bytes, the run token, the run id or the tenant's email.
 
 ## 6. Decided
 
 - Scope: engine and gateway (owner, 2026-11-11).
 - Target: about 20 MB per run, inline to providers; no provider uploads (owner, 2026-11-11).
-- The gateway gets bytes by fetching from the engine with a grant, not by reading the bucket
-  (owner, 2026-11-11). Tenant and run authorization stays in the engine.
+- The gateway gets bytes by an upload from the engine, once per run, stored under the caller
+  and the run's token (owner, 2026-11-26, OME-1970 decisions 3 and 4; replaces the grant and the
+  fetch of 2026-11-11, because the gateway cannot reach the App).
 - The url4 cap first drops to about 6,000,000 bytes in a separate fix (owner, 2026-11-11;
   superseded 2026-11-15 — the gateway cap rose to 12 MiB instead and url4 stays at 8,000,000).
-- Benchmark Case pictures stay inline; only url4 attachments go by reference.
+- Benchmark Case files go by reference too (owner, 2026-11-25, OME-1970; replaces "Case
+  pictures stay inline").
 - The cap follows the path: 20 MB by reference, 8,000,000 bytes inline.
-- Inline and reference media share one cache key; the `KEY_REVISION` bump and the loss of old
-  picture frozen copies are accepted.
+- Inline and reference media share one cache key, and it is today's key: no `KEY_REVISION`
+  bump, no stored entry or frozen copy lost (owner, 2026-11-26, OME-1970 decision 2).
 
 ## 7. Left to the builder
 
-- Grant construction (AEAD token or opaque handle), within 5.3's constraints.
 - The exact field names of the reference part (5.2).
-- The base64 cache's size and eviction details, and the byte budget's value with its pod limit
-  (5.5).
+- The byte budget's value with its pod limit, and the file store's final size, both from a Linux
+  measurement of the gateway pod's idle memory (5.4, 5.5).
 - How the S3 backend writes large blobs (single PUT or multipart).
 - How the work splits into units. Suggested: (a) blob store chunked read/write and write-through;
-  (b) App grant credential and streamed GET; (c) gateway reference parts, resolution, byte
-  budget and the media cache key; (d) engine reference parts, grant minting and inline fallback;
+  (b) the gateway upload route and file store (amended 2026-11-26); (c) gateway reference parts,
+  resolution, byte budget and today's cache key over a reference; (d) engine uploads, reference
+  parts, the run token and inline fallback;
   (e) the cap that follows the path. Each lands alone;
   (e) lands last.
 
@@ -238,6 +334,9 @@ No error or log carries file bytes, the grant, the run id or the tenant's email.
   only the engine calls the gateway. The gateway unit (c) starts by checking the charts and the
   cluster layout; if the gateway cannot reach the App, that unit stops and comes back to the
   owner before any code (owner, 2026-11-11).
+- Checked 2026-11-26 (OME-1970): it cannot. The gateway's network rules allow egress only to
+  DNS, its database, model providers and tracing, and the App accepts calls only from its own
+  platform callers. Hence the upload design in 5.3 and 5.4.
 
 ## 9. Acceptance
 
@@ -246,7 +345,7 @@ No error or log carries file bytes, the grant, the run id or the tenant's email.
 - Gateway, same load: memory for waiting requests independent of file size; peak within the
   byte budget plus process baseline.
 - A run with 20,000,000 bytes of attachments completes against a deployed gateway.
-- Tests: a forged, expired or wrong-scope grant reads nothing; a digest not in the grant reads
-  nothing; a grant never appears in a stored cache entry, frozen copy or log line; a reference
-  never makes the gateway dial anything but its configured source; the inline path is
-  byte-identical to today for callers that send `data:` URIs.
+- Tests: another run's token, another caller or no token reads nothing; an expired scope reads
+  nothing; a run token never appears in a stored cache entry, frozen copy or log line; a
+  reference never makes the gateway dial anything; an uploaded file is never written to disk;
+  the inline path is byte-identical to today for callers that send `data:` URIs.

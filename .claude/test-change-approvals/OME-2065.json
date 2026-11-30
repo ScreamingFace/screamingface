@@ -1,0 +1,11 @@
+{
+  "issue": "OME-2065",
+  "branch": "OME-2065-sdk-candidate-result-v2",
+  "reason": "Owner approved the additive CandidateResult Router definitions surface",
+  "files": {
+    "packages/screamingface/tests/public_surface_snapshot.json": {
+      "base_blob": "fd6ccf9f7f09e912842fe5a261144fdd35f7f2e4",
+      "approved_blob": "8ed64383dc8f0cfd943cdec4cfbcc4aa4e007407"
+    }
+  }
+}

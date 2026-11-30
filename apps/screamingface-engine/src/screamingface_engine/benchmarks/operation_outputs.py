@@ -47,6 +47,8 @@ from dataclasses import dataclass
 
 from screamingface_engine.benchmarks.contract import OperationOutput
 from screamingface_engine.budget import CallCharge, call_charge
+from screamingface_engine.combine.decision import GateResult
+from screamingface_engine.combine.evidence import ResultRecord
 from screamingface_engine.operation_accounting import SignalAccounting, combine_operation_accounting
 from screamingface_engine.operation_calls import OperationCall
 from url4.core.errors import ParseError
@@ -56,10 +58,18 @@ from url4.core.parser import build
 # INVARIANT: kept in lock-step with the Client's operation projection, where
 # `operation_id = "op_" + binding` and bindings are model_N / synthesis_N / judge_N / writer_N
 # (OME-1289 E4a). `tests/unit/data/combine_contract/binding_names.json` pins this pattern in
-# both packages. E4c adds a Gate's JOIN `gate_N` and a LabelModel call `selector_N`.
-_BINDING = re.compile(r"^(?:model|synthesis|judge|writer|gate|selector)_\d+$")
+# both packages. E4c adds a Gate's JOIN `gate_N` and a LabelModel call `selector_N`. C15 adds a
+# Router's JOIN `router_N`; its ADMIT, DECIDE and block names stay non-operations.
+# INVARIANT (C15): `router_N` is the Router vocabulary's one-based ASCII binding, so `router_0`,
+# `router_01` or a non-ASCII digit is no operation; the older alternatives keep their grammar.
+_BINDING = re.compile(
+    r"^(?:(?:model|synthesis|judge|writer|gate|selector)_\d+|router_[1-9][0-9]*)$"
+)
 # E4c: the one named inner expression of a Gate, and a Gate's two gated iterates (branch-core D3).
 _GATE_BLOCK = re.compile(r"gate_\d+_block")
+# C15: a root block the final reference follows to its JOIN, a Gate's or a Router's.
+# WHY not `_GATE_BLOCK`: attribution enters Router blocks only with the Router writer.
+_FINAL_BLOCK = re.compile(r"(?:gate_\d+|router_[1-9][0-9]*)_block")
 _GATE_ITERATE = re.compile(r"gate_\d+_(?:then|else)")
 
 # The root intent that names exactly one source (`$synthesis_1`), nothing else around it.
@@ -115,6 +125,31 @@ def attribute_operation_outputs(
     return operations
 
 
+def final_operation(
+    expression: str, operations: Sequence[OperationOutput] | None
+) -> OperationOutput | None:
+    """The attributed operation the expression's result IS, or None.
+
+    The same rule as `final_operation_abstained`: the root intent is exactly `$name` (a Gate
+    block is followed to its JOIN) and exactly one operation is `op_<name>`.
+    """
+
+    if operations is None or (name := _final_reference(expression)) is None:
+        return None
+    matches = [op for op in operations if op.operation_id == f"op_{name}"]
+    return matches[0] if len(matches) == 1 else None
+
+
+def final_operation_abstain_reason(
+    expression: str, operations: Sequence[OperationOutput] | None
+) -> str | None:
+    """The abstain reason of the final operation's combine result, Gate decision result or Router
+    record; None when the final operation did not abstain (the chat result's `abstain_reason`)."""
+    final = final_operation(expression, operations)
+    result = _abstained_result(final)
+    return _router_abstain_reason(final) if result is None else result.reason
+
+
 def final_operation_abstained(
     expression: str, operations: Sequence[OperationOutput] | None
 ) -> bool:
@@ -125,17 +160,40 @@ def final_operation_abstained(
     Prose intents, other roots and unattributed names are never marked (OME-1289, erd section 9).
     E4c: a root `$gate_N_block` is followed through the block's intent `$gate_N` to the Gate's
     JOIN, whose decision result copies the result of the branch that ran (branch-core D12).
+    C15: a root `$router_N_block` is followed the same way to the Router's JOIN, whose completed
+    record abstains with no selection or with an abstained synthesis.
     """
 
-    if operations is None or (name := _final_reference(expression)) is None:
-        return False
-    matches = [op for op in operations if op.operation_id == f"op_{name}"]
-    if len(matches) != 1:
-        return False
-    combine, decision = matches[0].combine, matches[0].decision
-    return (combine is not None and combine.result.status == "abstain") or (
-        decision is not None and decision.result is not None and decision.result.status == "abstain"
+    final = final_operation(expression, operations)
+    return _abstained_result(final) is not None or _router_abstain_reason(final) is not None
+
+
+def _abstained_result(final: OperationOutput | None) -> ResultRecord | GateResult | None:
+    """The first abstain result of the final operation: its combine result, then its decision's."""
+
+    if final is None:
+        return None
+    candidates = (
+        None if final.combine is None else final.combine.result,
+        None if final.decision is None else final.decision.result,
     )
+    for result in candidates:
+        if result is not None and result.status == "abstain":
+            return result
+    return None
+
+
+def _router_abstain_reason(final: OperationOutput | None) -> str | None:
+    """The abstain reason of a Router JOIN whose completed record abstained, or None."""
+
+    router = None if final is None else final.router
+    if router is None or router.status != "abstained":
+        return None
+    # INVARIANT (C5): a Router abstains by selecting none, or by its synthesis abstaining with
+    # an answer.v1 reason of its own.
+    if router.outcome == "no_selection":
+        return "no_selection"
+    return None if router.synthesis is None else router.synthesis.reason
 
 
 def final_reference(expression: str) -> str | None:
@@ -154,6 +212,7 @@ def _final_reference(expression: str) -> str | None:
     """The `name` of a root intent that is exactly `$name`; None for any other root.
 
     E4c: a name that is a Gate block is followed to the block's own `$name` (the Gate's JOIN).
+    C15: so is a Router block, to the Router's JOIN.
     """
 
     try:
@@ -169,9 +228,9 @@ def _final_reference(expression: str) -> str | None:
 
 
 def _gate_block(node: Expression, name: str) -> Expression | None:
-    """The inner expression of the Gate block `name` among `node`'s sources, if it is one."""
+    """The inner expression of the Gate or Router block `name` among `node`'s sources, if any."""
 
-    if _GATE_BLOCK.fullmatch(name) is None:
+    if _FINAL_BLOCK.fullmatch(name) is None:
         return None
     return next(
         (
@@ -354,6 +413,8 @@ def _fingerprint(value: object) -> _Fingerprint | None:
 
 __all__ = [
     "attribute_operation_outputs",
+    "final_operation",
+    "final_operation_abstain_reason",
     "final_operation_abstained",
     "final_reference",
     "parsed_iterate_body",

@@ -86,9 +86,13 @@ _FINGERPRINTS: dict[str, str] = {
     # still writes its grade; every Case kept, published ids HELD (owner decision 2026-11-17,
     # a re-grade and revision bump follow in their own PR).
     # hle: published id d30effc2a0698079 (fingerprint was the same).
-    "hle": "6bf010527abe2411",
+    # OME-1970: the one 14950 px picture (hle Case 250, hle_diamond Case 35) is shrunk to
+    # 8000×1488, a Named Deviation, so the Case Digests and fingerprints moved again
+    # (hle 6bf010527abe2411, hle_diamond 7261715107987e29 after OME-1939). OWNER DECISION
+    # OME-1970: the published ids are HELD by named exception (owner, 2026-11-27).
+    "hle": "0c3d712629ad9515",
     # hle_diamond: published id 9640c5c7e59fc61e (fingerprint was the same).
-    "hle_diamond": "7261715107987e29",
+    "hle_diamond": "02f3cbc9fce746be",
     # FutureX-Past Judge bug (2026-11-19): the Judge no longer pins temperature 0, which no
     # OpenRouter endpoint for gpt-5.4 accepts, so every level-3/4 Judge call failed. Same Cases,
     # a grading fix: published id HELD at 200cf4f72481ffb0 (owner decision 2026-11-19; the
@@ -125,8 +129,11 @@ _FINGERPRINTS: dict[str, str] = {
     # OME-1477 PR 2: MMMU's open-answer task, judged once the judge read inspect's question.
     "mmmu_open": "8ce88e420239ae4d",
     # OME-1733: LABBench2 FigQA2 and TableQA2 image, a local Task judged by Sonnet 4.5.
-    "labbench2_figqa2_img": "770667413b4b1e51",
-    "labbench2_tableqa2_img": "742c148e87b15f69",
+    # OME-1970: FigQA2's Cases 4 and 82 re-sent as lossless WebP (published id HELD by named
+    # exception, owner 2026-11-27: same pixels, only the file format changed); TableQA2 moved
+    # only because the package source is hashed.
+    "labbench2_figqa2_img": "56b6f3cd02eae7e4",
+    "labbench2_tableqa2_img": "a2d354dc9bf19699",
     # OME-1855: ZeroBench's 100 main questions with their pictures, one-sample pass@1. Its seal
     # survived Pillow 13 (OME-1853): replayed inside the linux/amd64 image, the Case Digest
     # 7b1b680a… came back unchanged, so neither the Cases nor this fingerprint moved.
