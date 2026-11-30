@@ -10,8 +10,6 @@ from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from typing import BinaryIO, Literal
 
-import ijson
-
 from screamingface.errors import ExecutionError
 
 V1 = "screamingface.candidate-result.v1"
@@ -71,6 +69,8 @@ def profile_stream(  # noqa: C901, PLR0912, PLR0915 - F13 requires one allocatio
 ) -> ResultProfile:
     """Read one whole disk body and return its authoritative contract and Router presence."""
 
+    import ijson
+
     source = _StrictUtf8(stream)
     names: list[set[str] | None] = []
     schema: object = _MISSING
@@ -129,6 +129,8 @@ def _schema_value(events: Iterator[tuple[str, object]]) -> object:
 
 def _has_operation_router(stream: BinaryIO) -> bool:
     """Resolve a rare written ``router`` key without taxing the common hot loop."""
+
+    import ijson
 
     stream.seek(0)
     events = iter(ijson.basic_parse(stream, use_float=False))
