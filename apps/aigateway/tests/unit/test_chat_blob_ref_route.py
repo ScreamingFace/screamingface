@@ -184,6 +184,45 @@ def test_the_provider_receives_exactly_the_inline_request(
     assert "x_media_type" not in str(reference_sent)
 
 
+def test_the_provider_receives_exactly_the_inline_request_for_a_pdf_file_part(
+    ref_client: TestClient, counter: DispatchCounter
+) -> None:
+    # STORY: GDP.pdf Cases carry a PDF in a `file` part (`file_data`, with a `filename`), not a
+    # picture in `image_url`. The provider must get those bytes unchanged too, so a call by
+    # reference bills exactly the tokens of its inline twin.
+    pdf: bytes = b"%PDF-1.7\n" + bytes(range(256)) * 8
+    pdf_sha: str = hashlib.sha256(pdf).hexdigest()
+    uri: str = "data:application/pdf;base64," + base64.b64encode(pdf).decode("ascii")
+
+    def body(file: dict[str, Any], **extra: Any) -> dict[str, Any]:
+        """One call whose file part is ``file``, otherwise identical."""
+        part: dict[str, Any] = {"type": "file", "file": file, **extra}
+        return {"model": "anthropic/claude-haiku-4-5", "messages": _messages(part)}
+
+    inline = _chat(ref_client, body({"file_data": uri, "filename": "GDP.pdf"}), token=None)
+    assert inline.status_code == 200, inline.text
+    stored = ref_client.put(
+        f"/v1/blobs/sha256/{pdf_sha}", content=pdf, headers={RUN_TOKEN_HEADER: RUN_1}
+    )
+    assert stored.status_code == 201, stored.text
+    assert stored.json()["media_type"] == "application/pdf"
+
+    response = _chat(
+        ref_client,
+        body(
+            {"file_data": f"blob:sha256/{pdf_sha}", "filename": "GDP.pdf"},
+            x_media_type="application/pdf",
+            x_size=len(pdf),
+        ),
+    )
+
+    assert response.status_code == 200, response.text
+    inline_sent, reference_sent = counter.calls
+    assert reference_sent == inline_sent
+    assert f"blob:sha256/{pdf_sha}" not in str(reference_sent)
+    assert "x_media_type" not in str(reference_sent)
+
+
 def test_a_captured_reference_call_is_stored_in_reference_form_under_the_inline_digest(
     ref_client: TestClient,
 ) -> None:
