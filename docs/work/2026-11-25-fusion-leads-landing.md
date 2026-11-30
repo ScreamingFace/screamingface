@@ -3,7 +3,7 @@ ticket: OME-1916
 stack: scoreboard
 status: in_review
 started: 2026-11-25
-finished: 2026-11-25
+finished: 2026-11-30
 ---
 
 # fusion-leads-landing — Show leaderboards where fusions outperform solo models first
@@ -132,3 +132,57 @@ an exact set. Proposed the one-line diff and asked for direct confirmation rathe
 self-approving (see git history of this file for the full original question). Resolved: the
 owner created the approval manifest and applied the edit himself; see Deviations above for
 how that was independently verified before proceeding.
+
+## Round 2 (2026-11-30) — follow-up fixes from Dmitry's PR #2060 review
+
+Merged `origin/main` into the branch first (82 commits behind; clean auto-merge, no
+conflicts — `.claude/sdlc.local.md` and `.github/workflows/scoreboard-tests.yml` both
+contain only concurrent-PR append lines that merged without needing manual union
+resolution).
+
+Addressed:
+
+- **High — raw score bypassed validation.** `list_benchmark_summaries`'s per-kind max now
+  reuses `_candidate_score(row)` (skip on `None`) instead of the raw `row["score"]`, matching
+  the nullable-candidate pattern `_best_score` already used. Added
+  `test_fusion_leads_ignores_a_candidate_whose_score_is_unreadable_even_at_the_top` to
+  `test_catalog_fusion_leads.py` (corrupts `ran_with_providers` on the row with the single
+  highest score via the same raw-SQL pattern `test_catalog_summary.py` uses).
+- **High — non-mapping metadata crashed the classifier.** `classify_candidate_kind` now
+  folds an `isinstance(metadata, Mapping)` check into the `candidate` lookup (a ternary, not
+  an early return — a fourth `return` would have tripped `PLR0911 max-returns=3`, caught by
+  `ruff check` on the first gate run and fixed before commit). Added
+  `test_a_non_mapping_value_is_unknown_never_an_exception` (array/string/number/boolean) to
+  `test_candidate_kind.py` — a pure addition, no existing test body touched.
+- **High — PostgreSQL cases skipped in CI.** Added `tests/unit/test_catalog_fusion_leads.py`
+  next to `test_catalog_summary.py` in the `postgres` job's named pytest list in
+  `.github/workflows/scoreboard-tests.yml`. Left `test_postgres_regressions_run_in_ci.py`
+  (the guard script) untouched per instruction — still green locally after the workflow
+  edit; its own suggested detection-logic extension is **deferred, pending Filip** (would
+  need a byte-exact test-change approval, out of scope for this follow-up).
+- **Medium — Ruff `extend-exclude` silenced all linting, not just formatting.** Moved the
+  `test_catalog_summary.py` exclusion to `[tool.ruff.format]` (format-only); removed the
+  top-level `[tool.ruff]` `extend-exclude`. The existing `[tool.ruff.lint.per-file-ignores]`
+  `E501` entry for that file now does the actual exempting work for `ruff check`, and every
+  other lint rule applies to it again. Updated both section comments to describe the split.
+- **Non-blocking — strict boolean check in the portal sorter.** `catalog.js`'s
+  `leadRank` now compares `=== true` on both sides instead of truthiness. Verified
+  `catalog-fusion-order.test.js`'s existing fixtures are all real booleans or the field
+  omitted — ordering expectations unaffected.
+
+Explicitly skipped, per instruction: Dmitry's open-ended non-blocking coverage suggestions
+(tie/null/negative/multi-board/search/pagination), and the guard-script extension (noted
+above).
+
+**Gates:** `uv run .claude/scripts/run_gates.py scoreboard` → ALL GATES GREEN (append-only
+check, ruff check, ruff format --check, pyright, `pytest --cov=scoreboard
+--cov-fail-under=80 -q`, every `node --test` line in the stack card). Directly re-ran the
+two touched Python test files standalone: 27 passed, 10 skipped (postgres-parametrized, no
+local postgres server), 0 failed. The postgres-in-CI guard test still passes after the
+workflow edit.
+
+**Commits:** see PR #2060 — pushed as follow-up commits on the same branch, no new PR
+opened.
+
+**Deviations:** none beyond the `PLR0911` fix above (a lint-driven implementation detail,
+not a scope change) and the two explicitly-deferred items noted above.
