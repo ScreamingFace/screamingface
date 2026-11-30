@@ -3,7 +3,7 @@
 FEATURE: Case files by blob reference (OME-1970, PR 4). The upload route
 (`routes/blobs.py`), its reader (`core/blob_upload.py`), its byte gate (`core/upload_gate.py`),
 the file store (`core/media_store.py`) and the settings that size them (`config.py`) all share
-these numbers.
+these numbers; PR 5 adds the default bound on a reference request's resolved size.
 
 INVARIANT: this module imports nothing from the app, so `config.py` can read it without
 importing a core module that itself imports `config` (review of #2067).
@@ -59,6 +59,18 @@ UPLOAD_IDLE_TIMEOUT_SECONDS: float = 10.0
 #: one upload can hold room the others wait for.
 UPLOAD_TOTAL_TIMEOUT_SECONDS: float = 60.0
 
+#: FEATURE (OME-1970, PR 5): the default bound on a reference request's **resolved size**, its own
+#: bytes plus what every reference adds once swapped for its ``data:`` URI
+#: (`core/blob_refs.py::checked_run_files`, setting ``AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES``).
+#: WHY 30,000,000: Vertex refuses a request over 30,000,000 bytes (measured 27 Nov 2026 through
+#: OpenRouter: 29,998,330 passed, 30,040,330 refused), the smallest request limit of any host
+#: OpenRouter can pick, so nothing bigger could be answered anyway. It is above the inline body
+#: cap on purpose: the reference path exists to carry Cases the inline one cannot (an
+#: 18,346,668-byte PDF in base64). It stops one small request from resolving to ~1 GB (40
+#: references to one 20,000,000-byte file). Memory across concurrent resolved calls is the byte
+#: budget's (OME-1970 PR 6); the Engine's ``blob_refs`` flag stays off until then.
+DEFAULT_RESOLVED_REQUEST_MAX_BYTES: int = 30_000_000
+
 
 def base64_length(size_bytes: int) -> int:
     """How many base64 characters a file of ``size_bytes`` encodes to (4 per started 3 bytes)."""
@@ -75,6 +87,7 @@ def upload_reservation_bytes(size_bytes: int) -> int:
 
 
 __all__ = [
+    "DEFAULT_RESOLVED_REQUEST_MAX_BYTES",
     "ENTRY_OVERHEAD_BYTES",
     "MAX_BLOB_UPLOAD_BYTES",
     "SCOPE_OVERHEAD_BYTES",

@@ -12,7 +12,8 @@ module turns such a request into what the rest of the gateway already handles:
   URI would be, which PR 3's key builders hash as the stored file, so the key is today's inline
   key (decision 2);
 - the **resolved-size bound** (`checked_run_files`), with the scope check: the request's own bytes
-  plus what each reference adds once swapped stay within the inline body cap (review of #2069);
+  plus what each reference adds once swapped stay within the reference path's own cap,
+  ``AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES`` (30,000,000 by default, review of #2069);
 - the **swap** (`RunFiles.inline`), inside the upstream slot: the inline request itself, built
   from the store just before the provider call, so a waiting request holds only its small JSON.
 
@@ -124,11 +125,12 @@ def logged_blob_unknown(sha256: str, *, stage: BlobUnknownStage, provider: str) 
 
 
 class ResolvedRequestTooLarge(HTTPException):
-    """The request with its files resolved is over the inline body cap: the body cap's 413.
+    """The request with its files resolved is over the reference path's cap: 413.
 
-    WHY the body cap's own code and limit (``request_too_large``, ``AIGW_MAX_REQUEST_BYTES``): a
-    reference request must be refused exactly where its inline twin is, and raising that one
-    setting raises both bounds together.
+    WHY the body cap's code (``request_too_large``) with its own limit
+    (``AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES``, never below ``AIGW_MAX_REQUEST_BYTES``): the caller
+    handles one "too big" refusal, while the cap follows the path, since the reference path
+    exists to carry Cases over the inline cap.
     """
 
     def __init__(self, *, limit: int, resolved: int) -> None:
@@ -363,14 +365,16 @@ def checked_run_files(
     stream with the typed 422 (``blob_reference_streaming``: a stream commits its 200 before
     dispatch, and has no key or capture to share), else scope-checked (`RunFiles.require`), else
     bounded by its **resolved size**: ``request_bytes`` (the body as it arrived) plus what every
-    reference occurrence adds once swapped, against ``max_bytes``, the inline body cap. Over it
-    is `ResolvedRequestTooLarge` (413), before any cache key, capture or frozen-copy digest.
+    reference occurrence adds once swapped, against ``max_bytes``, the reference path's cap
+    (``AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES``). Over it is `ResolvedRequestTooLarge` (413), before
+    any cache key, capture or frozen-copy digest.
 
     Example (review of #2069): a 7,035-byte request naming one 1,000,008-byte PNG 40 times
-    resolves to 7,035 + 40 x (22 + 1,333,344 - 76) = 53,338,635 bytes, over 12,582,912: 413, as
-    its inline twin is. WHY counting the ``x_`` keys too: the total is then never below the
-    inline twin's size (about 50 bytes over per reference), so the bound never lets through a
-    request the inline cap refuses.
+    resolves to 7,035 + 40 x (22 + 1,333,344 - 76) = 53,338,635 bytes, over 30,000,000: 413.
+    One 13,760,000-byte PDF named once resolves to about 18,350,000 bytes: under it, answered,
+    though its inline twin is over the 12,582,912-byte body cap. WHY counting the ``x_`` keys
+    too: the total is then never below the inline twin's size (about 50 bytes over per
+    reference), so the bound never lets through a request of a size it means to refuse.
     """
     references: list[BlobRefPart] = references_in(messages, provider=provider)
     if not references:
