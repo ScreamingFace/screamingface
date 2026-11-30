@@ -1,13 +1,13 @@
 ---
 id: OME-2088
 linear_url: https://linear.app/openmined/issue/OME-2088/make-the-append-only-pre-push-gate-work-in-linked-worktrees
-status: In Review
+status: Done
 type: task
 priority: urgent
 labels: [bug, repo-dev-processes, agentic, autonomous, task]
 parent: OME-1318
 created: 2026-11-30
-closed:
+closed: 2026-11-30
 ---
 
 # Make the append-only pre-push gate work in linked worktrees
