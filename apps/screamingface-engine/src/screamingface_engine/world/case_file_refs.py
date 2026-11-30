@@ -12,9 +12,11 @@ Stages of one call, in execution order (`reference_parts`):
 1. Find each inline file part: an ``image_url`` or ``file`` part whose value is exactly
    ``data:<type>;base64,<text>``. Anything else (text, a ``data:`` URI with parameters) is left
    as it is.
-2. Decode it and take its SHA-256 and size, off the event loop.
+2. Take its SHA-256 and size, off the event loop, decoding a chunk at a time, so a call never
+   holds the whole decoded file just to learn which file it is.
 3. Upload it unless this run already did (`RunCaseFiles.stored_type`): one upload per file per
-   run, shared by every call that needs it at once, a Fusion's members included.
+   run, shared by every call that needs it at once, a Fusion's members included. Only that one
+   upload decodes the whole file; the calls awaiting it hold no decoded copy.
 4. Write the reference part: the inline part with the reference where the ``data:`` URI stood,
    plus ``x_media_type`` and ``x_size`` (the gateway checks both against what it stored).
 
@@ -43,10 +45,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import hashlib
 import re
 import secrets
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -64,6 +67,9 @@ _VALUE_KEY: Mapping[str, str] = {"image_url": "url", "file": "file_data"}
 # WHY no parameters admitted: the gateway writes the stored file back as exactly
 # `data:<type>;base64,<text>`, so only a part already spelled that way comes back unchanged.
 _PLAIN_DATA_URI = re.compile(r"data:(?P<mime>[\w.+-]+/[\w.+-]+);base64,", re.ASCII)
+# WHY 64 Ki characters: a multiple of 4, so every chunk but the last decodes whole; a call
+# measuring a 13.76 MB file holds 64 KiB of text and 48 KiB of bytes at a time, not 32 MB.
+_HASH_CHUNK_CHARS = 64 * 1024
 # WHY 32 bytes: `token_urlsafe(32)` is 43 characters, 256 bits; the gateway admits 32 to 256
 # URL-safe characters (`routes/blobs.py` `_RUN_TOKEN`).
 _TOKEN_BYTES = 32
@@ -107,17 +113,20 @@ class RunCaseFiles:
     # digest → the upload in flight or done; its result is the type the gateway read.
     _uploads: dict[str, asyncio.Future[str | None]] = field(default_factory=dict, repr=False)
 
-    async def stored_type(self, digest: str, data: bytes, uploader: CaseFileUploader) -> str | None:
+    async def stored_type(
+        self, digest: str, decode: Callable[[], bytes], uploader: CaseFileUploader
+    ) -> str | None:
         """The type the gateway stored ``digest`` as, uploading it first if this run has not.
 
         In one line: the first caller starts the upload, every concurrent or later caller awaits
         that same upload, and a failed upload is forgotten so the next call tries again.
+        ``decode`` gives the file's bytes; only the upload calls it, in a worker thread.
         """
         upload: asyncio.Future[str | None] | None = self._uploads.get(digest)
         if upload is None:
             # INVARIANT: registered before this coroutine's first await, so a sibling call
             # scheduled in the same run finds it and never starts a second upload.
-            upload = asyncio.ensure_future(uploader.upload(digest, data))
+            upload = asyncio.ensure_future(_decoded_upload(digest, decode, uploader))
             self._uploads[digest] = upload
             upload.add_done_callback(lambda done: self._forget_failure(digest, done))
         # WHY shield: one cancelled member must not cancel the upload its siblings await.
@@ -134,6 +143,14 @@ class RunCaseFiles:
         # the one moment no caller is left to await it.
         for upload in list(self._uploads.values()):
             upload.cancel()
+
+
+async def _decoded_upload(
+    digest: str, decode: Callable[[], bytes], uploader: CaseFileUploader
+) -> str | None:
+    """Decode the file off the event loop, then upload it: the run's one full copy of its bytes."""
+    data: bytes = await asyncio.to_thread(decode)
+    return await uploader.upload(digest, data)
 
 
 _RUN_FILES: ContextVar[RunCaseFiles | None] = ContextVar("case_file_refs_run", default=None)
@@ -190,14 +207,22 @@ class _InlineFile:
     part_type: str
     mime: str
     sha256: str
-    data: bytes
+    size: int
+    # The part's own data: URI and where its base64 starts: a reference, never a copy.
+    uri: str = field(repr=False)
+    start: int
+
+    def decoded(self) -> bytes:
+        """The file's bytes, decoded in full (only the upload calls this; a worker thread)."""
+        return base64.b64decode(self.uri[self.start :], validate=True)
 
 
 def _inline_file(part: object) -> tuple[str, str, str, int] | None:
     """``(part type, MIME, data: URI, where its base64 starts)`` of a plain inline file part.
 
     ``None`` for any other part. WHY an offset, not the base64 text: slicing would copy a
-    15 MB string on every look; only `_measured` copies it, once, in a worker thread.
+    15 MB string on every look; `_measured` reads it a chunk at a time, and only the run's one
+    upload copies it whole, in a worker thread.
     """
     part_type: object = part.get("type") if isinstance(part, Mapping) else None
     if (
@@ -215,9 +240,20 @@ def _inline_file(part: object) -> tuple[str, str, str, int] | None:
 
 
 def _measured(part_type: str, mime: str, uri: str, start: int) -> _InlineFile:
-    """Decode one file and take its SHA-256 (stage 2; run in a worker thread)."""
-    data: bytes = base64.b64decode(uri[start:], validate=True)
-    return _InlineFile(part_type, mime, hashlib.sha256(data).hexdigest(), data)
+    """Take one file's SHA-256 and size, a chunk at a time (stage 2; run in a worker thread)."""
+    digest = hashlib.sha256()
+    size: int = 0
+    end: int = len(uri)
+    for at in range(start, end, _HASH_CHUNK_CHARS):
+        chunk: str = uri[at : at + _HASH_CHUNK_CHARS]
+        # INVARIANT: refuses exactly what one whole `b64decode(..., validate=True)` refuses;
+        # a chunk decodes alone, so padding before the last chunk must be refused here.
+        if "=" in chunk and at + _HASH_CHUNK_CHARS < end:
+            raise binascii.Error("base64 padding before the end of the data")
+        data: bytes = base64.b64decode(chunk, validate=True)
+        digest.update(data)
+        size += len(data)
+    return _InlineFile(part_type, mime, digest.hexdigest(), size, uri, start)
 
 
 def _reference_part(part: Mapping[str, Any], file: _InlineFile) -> dict[str, Any]:
@@ -228,7 +264,7 @@ def _reference_part(part: Mapping[str, Any], file: _InlineFile) -> dict[str, Any
         "type": file.part_type,
         file.part_type: inner,
         "x_media_type": file.mime,
-        "x_size": len(file.data),
+        "x_size": file.size,
     }
 
 
@@ -266,7 +302,7 @@ async def reference_parts(
             # Stage 2 — measure, off the event loop (a 15 MB file takes tens of milliseconds).
             file: _InlineFile = await asyncio.to_thread(_measured, *found)
             # Stage 3 — once per run.
-            stored: str | None = await scope.stored_type(file.sha256, file.data, uploader)
+            stored: str | None = await scope.stored_type(file.sha256, file.decoded, uploader)
             if stored is None:
                 scope.inline = True
                 return [dict(message) for message in messages]
