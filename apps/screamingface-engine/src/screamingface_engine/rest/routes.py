@@ -254,6 +254,49 @@ def _require_q(q: str | None) -> str:
     return q
 
 
+# FEATURE: Router Recipe extension C16 (OME-2067), the root request-target limit.
+# WHY its own symbol and not `job_env.MAX_DIRECT_TARGET_BYTES`: both are 8 KiB today, but they bound
+# different contracts (a root `GET /?q=` here, a direct mount there); lowering one must not move
+# the other.
+MAX_ROOT_TARGET_BYTES = 8 * 1024
+
+
+def _root_target_bytes(scope: Mapping[str, Any]) -> int:
+    """The bytes of the origin-form ``path?query`` the server received, from the raw ASGI scope.
+
+    INVARIANT: never the bound ``q`` and never a decode and re-encode; an escape counts as the
+    bytes it travelled as. ``root_path`` is removed once when it prefixes ``raw_path`` (uvicorn
+    prepends it). An empty query adds nothing. A server that omits ``raw_path`` counts the route
+    path ``/`` as one byte.
+    """
+    raw_path = scope.get("raw_path")
+    if raw_path is None:
+        path_bytes = 1
+    else:
+        root = str(scope.get("root_path") or "").encode()
+        path_bytes = len(raw_path) - (len(root) if root and raw_path.startswith(root) else 0)
+    query = scope.get("query_string") or b""
+    return path_bytes + (1 + len(query) if query else 0)
+
+
+def _refuse_oversized_target(scope: Mapping[str, Any]) -> None:
+    """Raise the permanent 414 for a root target above :data:`MAX_ROOT_TARGET_BYTES`.
+
+    INVARIANT: the detail carries counts only, never the target or ``q``: they hold the plan.
+    """
+    target_bytes = _root_target_bytes(scope)
+    if target_bytes > MAX_ROOT_TARGET_BYTES:
+        raise ProblemException(
+            status=414,
+            title="URI Too Long",
+            detail=(
+                f"The request target is {target_bytes} bytes; the limit is {MAX_ROOT_TARGET_BYTES}."
+            ),
+            code="uri_too_long",
+            permanent=True,
+        )
+
+
 # INVARIANT: a run must never be scheduled before a subscriber is attached to its topic —
 # otherwise the run's terminal frame could be produced with nothing observing the stream.
 async def _require_subscriber(interest: SubscriberGate, topic: str) -> None:
@@ -676,6 +719,9 @@ _START_RESPONSES: dict[int | str, dict[str, Any]] = {
         ),
         "headers": PRIVATE_HEADERS_DOC,
     },
+    414: _problem(
+        "The request target exceeds the root limit of 8,192 bytes (`code: uri_too_long`)."
+    ),
     428: _problem("Attach a WebSocket to the topic before starting the run."),
     503: {
         **_problem("The run queue could not be read or is unavailable. Retry after `Retry-After`."),
@@ -806,6 +852,9 @@ async def start_run(
     accept = _open_accept(request, traceparent, topic)
     with _accepting(accept):
         refuse_selector(request.headers)
+        # INVARIANT (C16): after auth and the selector refusal, before any application work: the
+        # 503 below, `q` validation, `Prefer`, the subscriber 428, topic claim and scheduling.
+        _refuse_oversized_target(request.scope)
         deps = _deps(request)
         url4 = _require_q(q)
         pref = _parse_prefer(prefer or "")
