@@ -12,6 +12,20 @@ FEATURE: OME-2041 — one named exception to "only shapes" above: within an auth
 as an arbitrary scalar, and `display_name` is accepted as an alias for the known `full_name` key.
 This is a first-class ergonomic/validation improvement on the client only — the Scoreboard side
 (OME-2015) already accepts both as ordinary `authors_metadata` keys today.
+
+KNOWN BEHAVIOR CHANGE (OME-2041, accepted): on `main` before this change, the board stored
+`website` as an unvalidated, free-form key, so a stored entry could hold a bare domain with no
+scheme, both `display_name` and `full_name` set at once, or a `display_name` 201–500 characters
+long. This file now validates all three going forward, so a caller who reads back an existing
+score with one of those legacy shapes in `authors_metadata` and round-trips it unchanged through
+`leaderboards.edit(...)` will get a client-side `ValueError` where the same call used to succeed
+on `main`: a non-http(s) `website` fails `validate_author_website`; both `display_name` and
+`full_name` set is refused as ambiguous by `_author_profile`; and a `display_name` over 200
+characters is renamed onto `full_name` and can then exceed the board's `full_name` cap. This is
+intentional — the fields are being tightened going forward, and old stored values are not
+grandfathered. A caller who hits this needs to fix the offending field in their own payload
+(pick one of `display_name`/`full_name`, give `website` an http(s) scheme, or shorten the name)
+before the edit will succeed.
 """
 
 from __future__ import annotations

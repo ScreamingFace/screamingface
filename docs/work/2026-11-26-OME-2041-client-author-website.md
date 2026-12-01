@@ -135,3 +135,35 @@ Out of scope (per ticket): account-level default profile (no server-side account
 - **Deviations:** none from the plan.
 - **Merged `origin/main` first** (branch was ~77 commits behind): `git fetch origin main` +
   `git merge origin/main --no-edit`, clean, no conflicts.
+
+## Review round — 2026-12-01 (independent review)
+
+### Finding
+
+An independent review confirmed a real, PR-introduced behavior change: on `main` today, a stored
+`authors_metadata` entry can hold an arbitrary `website` string (e.g. a bare domain, no scheme)
+because the board currently treats `website` as an unvalidated, free-form text key up to 500
+characters. This PR's `validate_author_website`/`_author_profile` now validate `website`,
+`display_name` vs `full_name`, and `display_name` length strictly on the client. A caller who
+reads back an existing score with one of three legacy shapes already stored —  a non-http(s)
+`website`, both `display_name` and `full_name` set, or a `display_name` 201–500 characters long —
+and round-trips that `authors_metadata` object unchanged through `leaderboards.edit(...)` now
+gets a client-side `ValueError` where the same call used to succeed on `main`.
+
+### Decision
+
+Filip (ticket owner) reviewed the finding and decided to **accept it as an intentional, known
+tightening**: ship as-is, record it, do not block the merge, do not sequence this behind OME-2015
+or an audit of prod data first, and do not change validation behavior to grandfather old stored
+values. Recorded here per that decision; no code-behavior change made. A plain-language note of
+this was added to the module docstring in `credit_metadata.py` (see the "KNOWN BEHAVIOR CHANGE
+(OME-2041, accepted)" paragraph) so a future reader hits the explanation before the `ValueError`.
+
+### Outcome
+
+- **Actual files:** `credit_metadata.py` (module docstring only — one new paragraph documenting
+  the accepted behavior change; no validation logic touched) and this ledger.
+- **Gates:** `uv run .claude/scripts/run_gates.py screamingface` — ALL GATES GREEN (docstring-only
+  change; no test behavior affected).
+- **Deviations:** none — documentation-only follow-up, no migration or grandfathering path added,
+  no validation logic changed, per the user's explicit instruction for this round.
