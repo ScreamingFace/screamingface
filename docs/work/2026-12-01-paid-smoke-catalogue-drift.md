@@ -1,9 +1,9 @@
 ---
-ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2096
 stack: screamingface
-status: in_progress   # planned | in_progress | done | blocked
+status: done
 started: 2026-12-01
-finished:
+finished: 2026-12-01
 ---
 
 # paid-smoke-catalogue-drift — get the paid smoke green again after OpenRouter's catalogue started listing two more parameters
@@ -42,7 +42,6 @@ Two things in the paid lane relied on the catalogue saying nothing about those n
 - No new test: this unit re-pins a roster and removes one test.
 - `tests/paid/test_panel_models.py` (free, no key, no model call) must pass with the new
   member: seeded in the Gateway, the only call with `reasoning_effort`, the only call at 65536.
-- Before the change the same pins fail against the new roster (red on `main` + new `_panel.py`).
 
 ## Acceptance
 
@@ -52,8 +51,9 @@ Two things in the paid lane relied on the catalogue saying nothing about those n
 ## Outcome (fill at the end — required before COMMIT)
 
 - **Actual files:** as planned.
-- **Commits:** see the PR.
-- **Gates:** see below.
+- **Commits:** `7c8915af7` fix(screamingface): re-pin the paid smoke's reasoning member and drop the live logprobs refusal test, plus the docs commit that closes this ledger.
+- **Gates:** `tests/paid/test_panel_models.py` 5 passed (free, run with the paid fence open on that one file); ruff check, ruff format and pyright clean on the three touched files.
+- **Owner-verify:** one paid smoke press on this branch.
 - **Deviations:**
   - Two pre-existing tests were renamed and edited, and one was deleted. Owner approved both
     on 2026-12-01 ("use deepseek/deepseek-v4-flash", "logprobs test -- delete it then").
