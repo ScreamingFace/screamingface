@@ -1,13 +1,13 @@
 ---
 id: OME-2086
 linear_url: https://linear.app/openmined/issue/OME-2086/build-the-engine-router-run-definition-set-and-lease
-status: In Progress
+status: Done
 type: task
 priority: urgent
 labels: [screamingface-engine, agentic, autonomous, task]
 parent: OME-1306
 created: 2026-11-30
-closed:
+closed: 2026-12-01
 ---
 
 # Build the Engine Router run definition set and lease
@@ -17,9 +17,9 @@ replay provenance against the live lease, writes classification capture outcomes
 manifest. The declaration lease is revoked before awaited Case-file cleanup, so late children cannot
 start new Router or upload effects after the run ends.
 
-This repository record is local qualification only. Engine delivery still requires the accepted
-Gateway deployment receipt and combined independent review; capability rollout and production remain
-on hold.
+The Engine slice merged in [#2199](https://github.com/ScreamingFace/screamingface/pull/2199) as
+`82dfb56ac`. Dev rollout verification and the Laya smoke follow separately. Capability rollout
+and production activation remain on hold.
 
 Ledger: `docs/work/2026-11-30-engine-router-definition-set.md`.
-Branch: `OME-2086-e6b-atomic-engine`.
+Branch: `OME-2086-router-run-declarations`.
