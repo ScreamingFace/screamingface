@@ -1,13 +1,14 @@
 """Paid E2E for the E4b part 3 signal sources (recipes PRD RC#8, RC#9).
 
-FEATURE: the declared logprob source reads the reply logprobs of a live OpenRouter model, and a
-model that refuses logprobs fails the Case with the engine code ``logprobs_unsupported``.
-STORY: as a researcher, I run the README logprob recipe on the pinned model and see a finite value,
-and I see the failure text when a model cannot return logprobs.
-INVARIANT: the SDK preflight passes the refusing model (the catalog marks it supported), so the
-failure comes from the runtime path, not from the SDK.
-WHY paid: only a live OpenRouter call proves that the pinned model returns logprobs and that a
-refusing model fails with the engine code.
+FEATURE: the declared logprob source reads the reply logprobs of a live OpenRouter model.
+STORY: as a researcher, I run the README logprob recipe on the pinned model and see a finite value.
+WHY paid: only a live OpenRouter call proves that the pinned model returns logprobs.
+WHY no live refusal test (removed 2026-12-01, run 46635339913): it needed a model the gateway
+catalog does not mark as refusing logprobs but which refuses them when called. OpenRouter's catalog
+now lists logprobs per model, so the SDK's free parameter check refuses such a model before the
+run starts. The run-time refusal (``logprobs_unsupported``) stays proven for free by the Engine's
+``test_logprobs_unsupported_mapping.py`` and the gateway's
+``test_openrouter_parameter_refusal_code.py``.
 Runs only on the paid button (tests/conftest.py deselects tests/paid otherwise).
 """
 
@@ -26,9 +27,6 @@ pytestmark = pytest.mark.paid
 
 # Unit 1 ledger (docs/work/2026-10-15-e4b-signal-sources.md, "Unit 1 note"):
 PINNED_LOGPROB_MODEL: Final = "openrouter/openai/gpt-4o-mini"
-# The gateway catalog marks logprobs `supported` for this model, but OpenRouter refuses it:
-# the SDK preflight lets it pass, and the runtime path must give logprobs_unsupported.
-UNCATALOGUED_REFUSING_MODEL: Final = "openrouter/anthropic/claude-haiku-4.5"
 _BENCHMARK: Final = "inspect-gsm8k"  # short answers: the cheapest board with one Case
 _PARAMS: Final[dict[str, int | float]] = {"max_tokens": 1024, "temperature": 0.0}
 
@@ -67,15 +65,3 @@ def test_pinned_openrouter_model_returns_logprobs(paid_stack: PaidStack) -> None
     value = combine.members[0].signals["lp"]
     assert value is not None and math.isfinite(value) and value <= 0.0  # RC-3
     assert combine.declared == {"lp": {"source": "logprob", "form": "mean"}}
-
-
-def test_uncatalogued_refusing_model_fails_logprobs_unsupported(paid_stack: PaidStack) -> None:
-    case = _evaluate_one_case(paid_stack, UNCATALOGUED_REFUSING_MODEL, "signal_sources_refusal")
-
-    codes = [failure.code for failure in case.failures]
-    assert "logprobs_unsupported" in codes, codes  # RC-E1, Q5
-    assert "unsupported_model_parameter" not in codes  # the preflight did not stop it (P12)
-    assert case.status != "scored"
-    refusal = next(f for f in case.failures if f.code == "logprobs_unsupported")
-    # fixed engine text (P13); the first 30 characters are checked in the ledger (unit 3 constant)
-    assert "may not return token log-probabilities" in refusal.message

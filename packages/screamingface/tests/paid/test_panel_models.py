@@ -38,19 +38,20 @@ def test_panel_models_are_gateway_seeds() -> None:
     )
 
 
-_QWEN: str = "openrouter/qwen/qwen3.7-flash"
-#: The panel-wide params every non-qwen call keeps, spelled as literals so a drift in
+#: The panel's one reasoning member (qwen3.7-flash until 2026-12-01, see `_panel.py`).
+_REASONING_MEMBER: str = "openrouter/deepseek/deepseek-v4-flash"
+#: The panel-wide params every other call keeps, spelled as literals so a drift in
 #: `_panel.PANEL_PARAMS` itself is caught here rather than silently followed.
 _SHARED_PARAMS: dict[str, object] = {"max_tokens": 32768, "temperature": 0.0}
 
 
-def test_only_the_qwen_member_caps_its_reasoning() -> None:
-    """INVARIANT: qwen alone carries reasoning_effort="low" and a 65536 cap; others unchanged.
+def test_only_the_reasoning_member_caps_its_reasoning() -> None:
+    """INVARIANT: the reasoning member alone carries reasoning_effort="low" and a 65536 cap.
 
-    WHY (run 37442602029, 2026-10-06): qwen spent the whole 32768-token cap on reasoning on
-    both lab_bench cloning Cases and wrote no answer, so the Fusion Cases died with
-    model_token_cap. Paid run 37453343696 showed "low" alone still capped 1 of 2 Cases, so qwen
-    also gets the model's own 65536 completion maximum. Only qwen re-keys its cache.
+    WHY (run 37442602029, 2026-10-06, on the previous reasoning member qwen3.7-flash): it spent
+    the whole 32768-token cap on reasoning on both lab_bench cloning Cases and wrote no answer,
+    so the Fusion Cases died with model_token_cap. Paid run 37453343696 showed "low" alone
+    still capped 1 of 2 Cases, hence the doubled cap. Only this member re-keys its cache.
     """
     from _panel import fusion_panel
 
@@ -66,7 +67,7 @@ def test_only_the_qwen_member_caps_its_reasoning() -> None:
     assert len(calls) == 3, "the panel must stay two Model members plus a Model synthesizer"
     params_by_model = {call.model: dict(call.params) for call in calls}
 
-    assert params_by_model.pop(_QWEN) == {
+    assert params_by_model.pop(_REASONING_MEMBER) == {
         **_SHARED_PARAMS,
         "max_tokens": 65536,
         "reasoning_effort": "low",
@@ -77,8 +78,8 @@ def test_only_the_qwen_member_caps_its_reasoning() -> None:
     }
 
 
-def test_compiled_panel_forwards_reasoning_effort_on_the_qwen_call_only() -> None:
-    """The SDK's compile step must hand reasoning_effort to the Engine unchanged, on qwen only.
+def test_compiled_panel_forwards_reasoning_effort_on_the_reasoning_member_only() -> None:
+    """The SDK's compile step must hand reasoning_effort to the Engine unchanged, on one call.
 
     Pins the path `sf.Model(params=...)` -> parameter assignment -> URL4 call: the value the
     owner chose is what the Engine receives (the Engine json-decodes params, so "low" stays
@@ -93,15 +94,15 @@ def test_compiled_panel_forwards_reasoning_effort_on_the_qwen_call_only() -> Non
         assignment.model: dict(assignment.params) for assignment in compiled.parameter_assignments
     }
 
-    assert assignments[_QWEN]["reasoning_effort"] == "low"
+    assert assignments[_REASONING_MEMBER]["reasoning_effort"] == "low"
     assert [model for model, params in assignments.items() if "reasoning_effort" in params] == [
-        _QWEN
+        _REASONING_MEMBER
     ]
     assert compiled.url4 is not None
     assert compiled.url4.count("reasoning_effort=low") == 1
-    assert assignments[_QWEN]["max_tokens"] == 65536
+    assert assignments[_REASONING_MEMBER]["max_tokens"] == 65536
     raised_cap = [model for model, params in assignments.items() if params["max_tokens"] == 65536]
-    assert raised_cap == [_QWEN]
+    assert raised_cap == [_REASONING_MEMBER]
 
 
 # --- The Corrective Loop entry (OME-1527 row 15b) ---
