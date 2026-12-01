@@ -40,16 +40,20 @@ ENV AIGW_HOST=0.0.0.0 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# OME-2004 (PR 2): give freed request bodies back to the OS. glibc's malloc hands every block over
-# this size straight to the kernel (mmap) and returns it on free; smaller blocks live in its heap,
-# which it rarely shrinks. Left unset, glibc RAISES the threshold after the first big free (up to
-# 32 MiB), so later 10-32 MB request bodies land in the heap and stay there after the call ends.
-# Setting it pins it at 1 MiB. Measured 30 Nov 2026 (full gateway, arm64 Docker, stub provider,
-# 512 MiB limit): 4 calls of an 18.35 MB PDF per wave; unset, 265 MiB idle -> 485 MiB peak in
-# wave 1 and OOM-killed in wave 2; set, back to 282 MiB between all 6 waves. A full gc.collect()
-# found 0 objects while malloc_trim(0) gave back 88 MiB, so it was the allocator.
-# The pin needs glibc: musl (alpine) ignores this variable, which the image test guards.
-# Only this image gets it: a local `uv run` keeps glibc's default.
+# OME-2004 (PR 2): give freed request bodies back to the OS. glibc's malloc serves a request at or
+# over its mmap threshold with its own mapping (mmap) when no free heap chunk fits it, and unmaps
+# it on free; everything else lives in its heap, which it rarely shrinks. Left unset, glibc RAISES
+# the threshold after the first big free (up to 32 MiB), so later 10-32 MB request bodies land in
+# the heap and stay there after the call ends. Setting it pins a static 1 MiB threshold, so large
+# allocations that miss the free list use mmap and go back to the kernel on free; it also turns
+# off glibc's dynamic threshold and trim adjustment, process-wide. Measured 30 Nov 2026 (full
+# gateway, arm64 Docker, stub provider, 512 MiB limit): 4 calls of an 18.35 MB PDF per wave;
+# unset, 265 MiB idle -> 485 MiB process high-water mark (VmHWM) in wave 1 and OOM-killed in
+# wave 2; set, back to 282 MiB between all 6 waves. A full gc.collect() found 0 objects while
+# malloc_trim(0) gave back 88 MiB, so it was the allocator.
+# The pin needs glibc (musl ignores this variable), this stage last (the build ships the final
+# stage), and no GLIBC_TUNABLES or `env -i` here, which would override or drop it; the Dockerfile
+# pin test guards all four. Only this image gets it: a local `uv run` keeps glibc's default.
 ENV MALLOC_MMAP_THRESHOLD_=1048576
 
 WORKDIR /app
