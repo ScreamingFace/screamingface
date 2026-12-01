@@ -22,8 +22,9 @@ limit for an unknown key). A caller who reads back an existing score with one of
 shapes in `authors_metadata` and round-trips it unchanged through `submit(...)` or
 `leaderboards.edit(...)` can now hit a refusal where the same call used to succeed on `main` —
 some refusals are client-side, one is not:
-  - a `website` that fails any of `validate_http_url`'s rules (wrong scheme, user info, control
-    characters or whitespace, no host) raises a client-side `ValueError`;
+  - a `website` that is not a string raises a client-side `TypeError`; a string `website` that
+    fails any of `validate_http_url`'s rules (empty, wrong scheme, user info, control characters
+    or whitespace, no host) raises a client-side `ValueError`;
   - a non-string `display_name` (the board accepted any scalar here before) raises a client-side
     `TypeError`;
   - both `display_name` and `full_name` set is refused client-side as ambiguous by
