@@ -70,21 +70,25 @@ class DispatchByteBudget:
         return len(self._waiters)
 
     @asynccontextmanager
-    async def hold(self, nbytes: int, *, timeout_s: float | None = None) -> AsyncIterator[None]:
+    async def hold(self, nbytes: int) -> AsyncIterator[None]:
         """Hold ``nbytes`` of the budget for the ``async with`` block, waiting in line for room.
 
         Stages, in execution order:
 
         1. Refuse a hold that could never fit (more than the whole budget): it would only wait
-           out its timeout. The chat route refuses such a call with 413 first; this is the backstop.
+           out its caller's deadline. The chat route refuses such a call with 413 first; this is
+           the backstop.
         2. Take the bytes now if nobody is waiting and they fit; else queue behind the calls
-           already waiting and sleep until a release grants them, for at most ``timeout_s``.
+           already waiting and sleep until a release grants them.
         3. Run the block.
         4. Give the bytes back, then grant the calls at the head of the queue that now fit.
 
+        WHY no timeout here: the caller owns the deadline (`core/admission.py::_admitted` wraps
+        the byte wait and the slot wait in one ``asyncio.timeout``); a cancellation while waiting
+        leaves nothing held.
+
         Raises:
             ValueError: ``nbytes`` is negative or more than the whole budget; nothing is held.
-            TimeoutError: no room came within ``timeout_s``; nothing is held.
         """
         # Stage 1 — a hold that can never fit.
         if nbytes < 0:
@@ -95,8 +99,7 @@ class DispatchByteBudget:
                 f"{self._max_bytes:,} bytes"
             )
         # Stage 2 — take the bytes, in turn.
-        async with asyncio.timeout(timeout_s):
-            await self._acquire(nbytes)
+        await self._acquire(nbytes)
         # Stage 3 — the block runs holding them.
         try:
             yield

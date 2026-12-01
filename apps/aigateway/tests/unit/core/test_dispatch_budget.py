@@ -215,8 +215,10 @@ def test_a_wait_past_its_timeout_raises_and_holds_nothing() -> None:
         budget = DispatchByteBudget(max_bytes=BUDGET)
         async with budget.hold(BUDGET):
             with pytest.raises(TimeoutError):
-                async with budget.hold(PDF_CALL, timeout_s=0.01):
-                    pass
+                # The caller owns the deadline (admission's one asyncio.timeout).
+                async with asyncio.timeout(0.01):
+                    async with budget.hold(PDF_CALL):
+                        pass
             during: int = budget.held_bytes
         return during, budget.waiting
 
@@ -232,8 +234,9 @@ def test_a_hold_larger_than_the_whole_budget_is_refused_at_once() -> None:
             pass
         with pytest.raises(ValueError, match="cannot fit"):
             # The timeout only stops a broken budget from waiting forever; it is never reached.
-            async with budget.hold(BUDGET + 1, timeout_s=1):
-                pass
+            async with asyncio.timeout(1):
+                async with budget.hold(BUDGET + 1):
+                    pass
 
     asyncio.run(scenario())
 

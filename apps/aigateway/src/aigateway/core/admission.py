@@ -11,7 +11,7 @@ import logging
 import math
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any, cast
 
 from fastapi import HTTPException, Request
@@ -86,16 +86,21 @@ async def _admitted(
     whole block. A call with ``hold_bytes == 0`` (text-only or inline) is admitted exactly as
     before: the slot alone, never the budget.
 
-    Stages, in execution order:
+    Stages, in execution order, stages 1 and 2 under ONE ``asyncio.timeout(queue_s)``:
 
-    1. Bytes. Wait in line for ``hold_bytes`` of the budget, for at most ``queue_s``.
-    2. Slot. Wait for the provider slot for what is left of the same ``queue_s``.
-    3. The block runs holding both; on any exit the slot is given back, then the bytes.
+    1. Bytes. Wait in line for ``hold_bytes`` of the budget (reference calls only).
+    2. Slot. Wait for the provider slot.
+    3. Refuse an admission that finished past the deadline (a wakeup can run before the
+       overdue timeout callback), giving back what it took.
+    4. The block runs holding both, outside the admission deadline; on any exit the slot is
+       given back, then the bytes.
 
     WHY bytes before the slot: prod runs 50 OpenRouter slots per pod, so the byte budget is the
     real limit. A big call waiting for bytes while holding a slot would keep other runs' text-only
-    calls out. WHY one shared ``queue_s``: both waits are admission; the caller's queue budget
-    (by default the execution timeout, 1800 s in prod) bounds them together.
+    calls out. WHY one timeout around both waits, and none passed to either: both waits are
+    admission, and the caller's queue budget (by default the execution timeout, 1800 s in prod)
+    bounds them together. With a timeout per wait, the second had to be recomputed from the
+    first by hand, and handing it a fresh ``queue_s`` let a call wait 2 x 1800 s (#2164 review).
 
     Example, budget 60,000,000 and 50 slots: calls of 18,346,668 and 30,000,000 are in flight
     (48,346,668 held). A third of 18,346,668 waits at stage 1 holding no slot; a text-only call
@@ -104,20 +109,21 @@ async def _admitted(
     Raises:
         TimeoutError: ``queue_s`` ran out at stage 1 or 2; nothing is held.
     """
-    if hold_bytes <= 0:
-        async with provider_slot(app, provider, limit, timeout_s=queue_s):
-            yield
-        return
-    budget: DispatchByteBudget = app.state.blob_dispatch_budget
-    loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
-    deadline: float = loop.time() + queue_s
-    # Stage 1 — bytes.
-    async with budget.hold(hold_bytes, timeout_s=queue_s):
-        # Stage 2 — the slot, within what is left of the queue budget.
-        left: float = max(deadline - loop.time(), 0.0)
-        async with provider_slot(app, provider, limit, timeout_s=left):
-            # Stage 3 — the call.
-            yield
+    async with AsyncExitStack() as held:
+        # INVARIANT: the only admission deadline. Neither wait below takes a timeout of its own.
+        async with asyncio.timeout(queue_s) as admission:
+            if hold_bytes > 0:
+                # Stage 1 — bytes.
+                budget: DispatchByteBudget = app.state.blob_dispatch_budget
+                await held.enter_async_context(budget.hold(hold_bytes))
+            # Stage 2 — the slot.
+            await held.enter_async_context(provider_slot(app, provider, limit))
+        # Stage 3 — refuse a late admission; the exit stack gives back the slot, then the bytes.
+        deadline: float | None = admission.when()
+        if deadline is not None and asyncio.get_running_loop().time() >= deadline:
+            raise TimeoutError
+        # Stage 4 — the call.
+        yield
 
 
 async def _dispatch(

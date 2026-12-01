@@ -24,6 +24,7 @@ import pytest
 from fastapi import HTTPException, Request
 
 from aigateway.config import Settings
+from aigateway.core.concurrency import provider_slot
 from aigateway.core.dispatch_budget import DispatchByteBudget
 from aigateway.routes.chat_dispatch import _dispatch_with_backpressure
 
@@ -219,5 +220,45 @@ async def test_a_byte_wait_past_the_queue_budget_is_the_retryable_503() -> None:
         assert budget.waiting == 0
     assert refused.value.status_code == 503
     assert cast(dict[str, str], refused.value.detail)["code"] == "provider_queue_timeout"
+    assert calls == []
+    assert budget.held_bytes == 0
+
+
+@pytest.mark.asyncio
+async def test_the_byte_wait_and_the_slot_wait_share_one_queue_deadline() -> None:
+    # WHY (#2164 review): bytes and slot are both admission, under ONE queue budget. The budget
+    # is full for the first 0.2 s of a 0.4 s queue budget, then every slot is. The 503 must come
+    # at 0.4 s; a slot wait given a fresh budget would answer at 0.6 s (2 x 1800 s in prod).
+    queue_s: float = 0.4
+    budget = DispatchByteBudget(max_bytes=BUDGET)
+    request, _ = _request(budget, slots=1, queue_s=queue_s)
+    calls: list[dict[str, Any]] = []
+
+    async def provider(body: dict[str, Any]) -> str:
+        calls.append(body)
+        return "answer"
+
+    loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
+    async with provider_slot(request.app, PROVIDER, 1):
+        bytes_freed = asyncio.Event()
+
+        async def fill_the_budget_for_a_while() -> None:
+            """Hold every byte for the first half of the queue budget."""
+            async with budget.hold(BUDGET):
+                await asyncio.sleep(queue_s / 2)
+            bytes_freed.set()
+
+        filler = asyncio.create_task(fill_the_budget_for_a_while())
+        await _until(lambda: budget.held_bytes == BUDGET)
+        started: float = loop.time()
+        with pytest.raises(HTTPException) as refused:
+            await _dispatch(request, _plugin(provider), PDF_CALL)
+        waited: float = loop.time() - started
+        await filler
+
+    assert bytes_freed.is_set(), "the call got its bytes, then waited for the slot"
+    assert refused.value.status_code == 503
+    assert cast(dict[str, str], refused.value.detail)["code"] == "provider_queue_timeout"
+    assert waited < queue_s * 1.25, f"admission waited {waited:.2f} s for a {queue_s} s budget"
     assert calls == []
     assert budget.held_bytes == 0

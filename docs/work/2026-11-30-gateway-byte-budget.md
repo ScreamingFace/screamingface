@@ -134,3 +134,17 @@ this branch (merge `fb3370135`). With it, the budget was measured again and set 
   `AIGW_OPENROUTER_LIVE_MODELS=false`, `AIGW_OPENROUTER_DYNAMIC=false` (no egress). Raw JSON per
   run (`results/*.jsonl`) and the kit (`stub_upstream.py`, `run_gw.py`, `drive.py`, `measure.py`,
   `gc_diag.py`) stayed in the session scratchpad; the tables above are their summary.
+- **Review fix (2026-12-01): one admission deadline.** The review showed the bytes wait and the
+  slot wait each took their own timeout, the slot's recomputed by hand from the first; handing
+  the slot a fresh `queue_s` let a call wait 2 x the queue budget with all 136 tests green.
+  `_admitted` now wraps both waits in ONE `asyncio.timeout(queue_s)` (an `AsyncExitStack` keeps
+  both held for the call, which runs outside it) and checks for an admission that finished past
+  the deadline, as `provider_slot` did alone. `DispatchByteBudget.hold` takes no timeout any more;
+  `provider_slot` keeps its optional one (a test on main calls it) but `_admitted` passes none.
+  Pin: `test_the_byte_wait_and_the_slot_wait_share_one_queue_deadline` (budget full for half of a
+  0.4 s budget, then every slot: the 503 comes before 0.5 s). It passes on the old code too (that
+  code computed the remainder correctly); hand mutants on the new code, each red: the slot given
+  its own fresh `queue_s` outside the shared deadline (the new test), and the late-admission check
+  removed (`test_expired_waiter_never_dispatches_when_slot_wakes_before_timeout_callback`, main's).
+  346 passed in the 27 test files touching admission, the slots or the budget; ruff, ruff format
+  and pyright clean on the 4 touched files.
