@@ -134,3 +134,12 @@ def test_a_route_that_cannot_be_placed_makes_the_run_unreadable() -> None:
     )
 
     assert recipe_shape(run) is None
+
+
+@pytest.mark.parametrize("prompt", ["/no_think", "/think", "/no_think Answer briefly."])
+def test_a_path_shaped_prompt_is_not_a_model_call(prompt: str) -> None:
+    # Second Opus review of #2074: Qwen's `/no_think` switch parsed as a bare route and read a
+    # solo run as a fusion.
+    run = _stored(src(f"/openrouter/qwen/qwen3?q=($input)!'{prompt}'", name="model_1"))
+
+    assert recipe_shape(run) == "solo"

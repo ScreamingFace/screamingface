@@ -15,6 +15,7 @@ Parsed with the url4 grammar, never searched as text.
 
 from __future__ import annotations
 
+import logging
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -45,11 +46,18 @@ EMPTY_INTENT = "''"
 
 type RecipeShape = Literal["solo", "fusion"]
 
+logger = logging.getLogger("scoreboard.recipe_shape")
+
 
 def _expression(value: str) -> Expression | None:
     try:
         node = build(value)
     except (Url4Error, ValueError, RecursionError):
+        return None
+    except Exception:  # noqa: BLE001 - fail closed, never crash the sync run
+        # WHY: a stored url4 is user input; any other parser failure makes the run unreadable,
+        # which withholds the flag on its board, instead of failing the whole CronJob run.
+        logger.warning("recipe shape: url4 parser raised unexpectedly", exc_info=True)
         return None
     return node if isinstance(node, Expression) else None
 
@@ -83,12 +91,24 @@ def _nested(node: object) -> Expression | None:
 
 
 def _recipe_notes(program: Expression) -> set[int]:
-    """The ids of the `_sf_recipe` texts: the Client's label, never part of the program."""
-    return {
+    """The ids of texts that are never a program: the `_sf_recipe` note, and every model call's
+    prompt.
+
+    WHY prompts: a prompt that is one path-shaped token, such as Qwen's `/no_think`, parses as a
+    bare route and would count as a second model call (second Opus review of #2074). Only an
+    operator's instruction (`/ensemble/...`) or a source's text carries a sub-program.
+    """
+    notes = {
         id(node.value)
         for node in walk(program)
         if isinstance(node, Source) and node.name == RECIPE_NOTE_SOURCE
     }
+    prompts = {
+        id(node.intent)
+        for node in walk(program)
+        if isinstance(node, RelExpr) and _is_model_route(node.path)
+    }
+    return notes | prompts
 
 
 def _is_model_route(path: str) -> bool:
