@@ -1,7 +1,7 @@
 ---
 id: OME-2092
 linear_url: https://linear.app/openmined/issue/OME-2092/write-router-classification-capture-metadata-in-ai-gateway
-status: In Progress
+status: Done
 type: task
 priority: high
 labels: [aigateway, agentic, autonomous, task]
