@@ -5,7 +5,9 @@ body plus every reference's ``data:`` URI, PR 5) is what it holds in the gateway
 while it dispatches; ``AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES`` sizes the budget.
 
 INVARIANT under test: a reference call holds exactly its resolved size during the provider call
-and nothing after it, on success and on an upstream error; an inline call holds nothing; a
+and nothing after it, on success and on an upstream error, and charges 7.7 x that to the memory
+total it shares with the file store, given back with its file leases; an inline call holds
+nothing; a
 reference call larger than the whole budget is the permanent 413 ``request_too_large`` with
 nothing sent upstream; the setting is refused below the resolved-size cap, because a request the
 gateway accepts would otherwise never fit and could only time out.
@@ -22,8 +24,10 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from aigateway.config import Settings
-from aigateway.core.blob_limits import DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES
+from aigateway.core.blob_limits import DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES, dispatch_memory_bytes
+from aigateway.core.blob_memory import BlobMemoryBudget
 from aigateway.core.dispatch_budget import DispatchByteBudget
+from aigateway.core.media_store import MediaStore
 from tests.unit.test_chat_blob_ref_bounds import (
     BIG_DATA_URI,
     BIG_SHA,
@@ -47,13 +51,21 @@ class BudgetWatcher:
     def __init__(self) -> None:
         """No app yet; the fixture binds it once the client exists."""
         self.budget: DispatchByteBudget | None = None
+        self.memory: BlobMemoryBudget | None = None
+        self.store: MediaStore | None = None
+        self.leased_during: list[int] = []
         self.held_during: list[int] = []
+        self.memory_during: list[int] = []
         self.fail: bool = False
 
     async def __call__(self, body: dict[str, Any]) -> Any:
         """Record the budget's held bytes, then answer (or fail like a broken provider)."""
         assert self.budget is not None
         self.held_during.append(self.budget.held_bytes)
+        if self.memory is not None:
+            self.memory_during.append(self.memory.held_bytes)
+        if self.store is not None:
+            self.leased_during.append(self.store.leased_files)
         if self.fail:
             raise RuntimeError("the provider broke")
         return SimpleNamespace(model_dump=lambda: chat_response(f"live-{len(self.held_during)}"))
@@ -72,6 +84,8 @@ def ref_client(
 ) -> TestClient:
     arrange_provider(authenticated_client, credential_blobs)
     watcher.budget = cast(Any, authenticated_client.app).state.blob_dispatch_budget
+    watcher.memory = cast(Any, authenticated_client.app).state.blob_memory
+    watcher.store = cast(Any, authenticated_client.app).state.media_store
     return authenticated_client
 
 
@@ -106,6 +120,29 @@ def test_a_reference_call_gives_its_bytes_back_after_an_upstream_error(
     assert response.status_code == 502, response.text[:500]
     assert watcher.held_during == [TWO_REFS_RESOLVED]
     assert watcher.budget is not None and watcher.budget.held_bytes == 0
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_reference_call_charges_the_memory_total_and_gives_all_of_it_back(
+    fails: bool, ref_client: TestClient, watcher: BudgetWatcher
+) -> None:
+    # WHY (review of #2164): the store, the uploads and the calls share one memory total. During
+    # the call it holds the stored file plus 7.7 x the resolved size; after it, only the store's
+    # charge is left: the call's bytes and its lease on the file both came back.
+    _upload_big(ref_client)
+    app: Any = cast(Any, ref_client.app)
+    at_rest: int = app.state.blob_memory.held_bytes
+    assert at_rest == app.state.media_store.held_bytes
+    watcher.fail = fails
+
+    response = _post_two_refs(ref_client)
+
+    assert response.status_code == (502 if fails else 200), response.text[:500]
+    assert watcher.memory_during == [at_rest + dispatch_memory_bytes(TWO_REFS_RESOLVED)]
+    assert watcher.leased_during == [1], "the call held its one file while the provider ran"
+    assert app.state.blob_memory.held_bytes == at_rest
+    assert app.state.media_store.leased_files == 0
+    assert app.state.media_store.retained_bytes == 0
 
 
 def test_an_inline_call_holds_no_bytes(ref_client: TestClient, watcher: BudgetWatcher) -> None:

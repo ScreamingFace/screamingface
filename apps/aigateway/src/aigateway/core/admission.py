@@ -17,7 +17,7 @@ from typing import Any, cast
 from fastapi import HTTPException, Request
 
 from .concurrency import effective_provider_limit, provider_slot
-from .dispatch_budget import DispatchByteBudget
+from .dispatch_budget import DispatchByteBudget, DispatchHold
 
 logger = logging.getLogger(__name__)
 EXECUTION_HEADER = "x-aigw-execution-timeout-s"
@@ -77,23 +77,25 @@ def _check_caller_deadline(overall: asyncio.Timeout) -> None:
 
 @asynccontextmanager
 async def _admitted(
-    app: Any, provider: str, limit: int, *, queue_s: float, hold_bytes: int
+    app: Any, provider: str, limit: int, *, queue_s: float, hold: DispatchHold | None
 ) -> AsyncIterator[None]:
     """Admit one call: its bytes in the byte budget (reference calls only), then its provider slot.
 
     FEATURE (OME-1970, PR 6, decision 6): a call with Case files by reference holds its resolved
     size in the gateway-wide `DispatchByteBudget` (``app.state.blob_dispatch_budget``) for the
-    whole block. A call with ``hold_bytes == 0`` (text-only or inline) is admitted exactly as
-    before: the slot alone, never the budget.
+    whole block. A call with no ``hold`` (text-only or inline) is admitted exactly as before: the
+    slot alone, never the budget.
 
     Stages, in execution order, stages 1 and 2 under ONE ``asyncio.timeout(queue_s)``:
 
-    1. Bytes. Wait in line for ``hold_bytes`` of the budget (reference calls only).
+    1. Bytes. Wait in line for ``hold.nbytes`` of the budget (reference calls only).
     2. Slot. Wait for the provider slot.
     3. Refuse an admission that finished past the deadline (a wakeup can run before the
        overdue timeout callback), giving back what it took.
     4. The block runs holding both, outside the admission deadline; on any exit the slot is
-       given back, then the bytes.
+       given back, then the bytes, unless ``hold.release_with`` owns them: then its owner (the
+       chat route) gives them back once the call's failure has become the gateway's own error
+       and the resolved body is collectable (review of #2164).
 
     WHY bytes before the slot: prod runs 50 OpenRouter slots per pod, so the byte budget is the
     real limit. A big call waiting for bytes while holding a slot would keep other runs' text-only
@@ -107,15 +109,17 @@ async def _admitted(
     goes straight to stage 2 and takes slot 3 of 50.
 
     Raises:
-        TimeoutError: ``queue_s`` ran out at stage 1 or 2; nothing is held.
+        TimeoutError: ``queue_s`` ran out at stage 1 or 2; nothing is held (bytes owned by
+            ``hold.release_with`` are given back when it closes).
     """
     async with AsyncExitStack() as held:
         # INVARIANT: the only admission deadline. Neither wait below takes a timeout of its own.
         async with asyncio.timeout(queue_s) as admission:
-            if hold_bytes > 0:
-                # Stage 1 — bytes.
+            if hold is not None and hold.nbytes > 0:
+                # Stage 1 — bytes, entered on the stack that will give them back.
                 budget: DispatchByteBudget = app.state.blob_dispatch_budget
-                await held.enter_async_context(budget.hold(hold_bytes))
+                owner: AsyncExitStack = held if hold.release_with is None else hold.release_with
+                await owner.enter_async_context(budget.hold(hold.nbytes, keep=hold.keep))
             # Stage 2 — the slot.
             await held.enter_async_context(provider_slot(app, provider, limit))
         # Stage 3 — refuse a late admission; the exit stack gives back the slot, then the bytes.
@@ -127,7 +131,11 @@ async def _admitted(
 
 
 async def _dispatch(
-    request: Request, provider: str, call: Callable[[], Awaitable[Any]], *, hold_bytes: int = 0
+    request: Request,
+    provider: str,
+    call: Callable[[], Awaitable[Any]],
+    *,
+    hold: DispatchHold | None = None,
 ) -> Any:
     settings = request.app.state.settings
     execution = _budget(request, EXECUTION_HEADER, settings.provider_execution_timeout_s)
@@ -146,9 +154,7 @@ async def _dispatch(
     try:
         async with asyncio.timeout(remaining) as overall:
             try:
-                async with _admitted(
-                    request.app, provider, limit, queue_s=queue, hold_bytes=hold_bytes
-                ):
+                async with _admitted(request.app, provider, limit, queue_s=queue, hold=hold):
                     _check_caller_deadline(overall)
                     admitted = time.monotonic()
                     async with asyncio.timeout(execution):
@@ -206,13 +212,13 @@ async def dispatch_with_budgets(
     provider: str,
     call: Callable[[], Awaitable[Any]],
     *,
-    hold_bytes: int = 0,
+    hold: DispatchHold | None = None,
 ) -> Any:
     """Cancel on disconnect; ASGI does not automatically cancel request handlers.
 
     The non-streaming route has consumed the complete request body before dispatch.
-    ``hold_bytes`` (OME-1970): a reference call's resolved size, held in the byte budget before
-    the provider slot is taken (`_admitted`); ``0`` for every other call.
+    ``hold`` (OME-1970): a reference call's resolved size (and who gives it back), held in the
+    byte budget before the provider slot is taken (`_admitted`); ``None`` for every other call.
     """
 
     work = asyncio.current_task()
@@ -233,7 +239,7 @@ async def dispatch_with_budgets(
     try:
         # WHY: dispatch in the request task so caller cancellation reaches
         # semaphore.acquire directly, without a child-task scheduling gap.
-        return await _dispatch(request, provider, call, hold_bytes=hold_bytes)
+        return await _dispatch(request, provider, call, hold=hold)
     finally:
         disconnect.cancel()
         await asyncio.gather(disconnect, return_exceptions=True)

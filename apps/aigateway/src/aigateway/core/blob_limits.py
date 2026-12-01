@@ -74,17 +74,40 @@ DEFAULT_RESOLVED_REQUEST_MAX_BYTES: int = 30_000_000
 #: FEATURE (OME-1970, PR 6): the default size of the dispatch byte budget
 #: (`core/dispatch_budget.py`, setting ``AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES``), the most resolved
 #: bytes every reference call in flight holds at once.
-#: WHY 40,000,000: the largest round value whose worst mix was measured under the 512 Mi pod limit
-#: with margin. Measured 30 Nov 2026 on the full gateway server in its own image (glibc's mmap
-#: threshold capped at 1 MiB, OME-2004 PR 2; arm64 Docker on a Mac, 1 CPU, 512 MiB limit,
-#: OpenRouter's LiteLLM path against a stub, not prod), 4 waves each, peak = process VmHWM:
-#: - one call at the cap (29,333,782 resolved bytes; two never fit): peak 475 MiB, 37 MiB left;
-#: - two GDP.pdf calls (2 x 18,346,668 = 36,693,336): peak 492 MiB, 20 MiB left.
-#: Arithmetic: ~265 MiB after start-up and one upload, plus ~210 MiB for the bytes in flight
-#: (about 5.5-6.9 bytes of memory per resolved byte at the peak, LiteLLM's copies included).
-#: WHY not 50,000,000 or more: it lets a cap call run beside a PDF call (47,680,450), about
-#: 265 + 190 + 105 = 560 MiB; 60,000,000 lets two cap calls run and was OOM-killed.
+#: WHY 40,000,000: a ceiling on resolved bytes alone, which keeps one call at the cap from running
+#: beside a second (two were OOM-killed in a 512 MiB container); the memory the calls may hold
+#: beside the store and the uploads is bounded by the shared total (`DEFAULT_BLOB_MEMORY_MAX_BYTES`
+#: below, review of #2164). With this ceiling alone (30 Nov 2026, the gateway's own image with
+#: glibc's mmap threshold capped, arm64 Docker, 1 CPU, 512 MiB limit, a stub provider, not prod)
+#: the container peaked (cgroup ``memory.peak``) at 470 MiB with calls at the cap one at a time and
+#: 501 MiB with two GDP.pdf calls at once; the shared total now admits one GDP.pdf call at a time.
 DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES: int = 40_000_000
+
+#: FEATURE (OME-1970, PR 6, review of #2164): the memory one resolved call holds while it
+#: dispatches, per resolved byte, on top of its Case files already in the store: the body with its
+#: ``data:`` URIs, its JSON encoding and LiteLLM's and httpx's copies of it.
+#: WHY 7.7: measured 30 Nov 2026 (the gateway's own image, glibc's mmap threshold capped at 1 MiB,
+#: arm64 Docker, 1 CPU, 512 MiB limit, a stub provider, not prod): one call at the cap, 29,333,782
+#: resolved bytes, raised the container's memory (cgroup ``memory.peak``) from 265.0 MiB at rest
+#: with its two files stored to 478.5 MiB at its worst wave: 213.5 MiB = 223,870,976 bytes, 7.63
+#: per resolved byte. Other runs measured 5.5-7.6; 7.7 is the worst, rounded up.
+DISPATCH_MEMORY_FACTOR: float = 7.7
+
+#: FEATURE (OME-1970, PR 6, review of #2164): the default of ``AIGW_BLOB_MEMORY_MAX_BYTES``, the
+#: one memory total the file store, the uploads in flight and the resolved calls draw from
+#: (`core/blob_memory.py`), in estimated bytes of memory above the process at rest.
+#: WHY 262,000,000: the least that holds one call at the resolved-size cap with its file stored,
+#: rounded up: 30,000,000 x 7.7 = 231,000,000 for the call (`dispatch_memory_bytes`), plus
+#: 30,000,000 + 1,024 + 1,024 for its file as the store charges it = 261,002,048. That pair is the
+#: largest fill the total allows. Measured 1 Dec 2026 (same setup as the factor above, 4 waves
+#: each, container peak per wave): calls at the cap peaked at 451.5 MiB, 60.5 MiB under the
+#: chart's 512 Mi pod limit; the store full plus the largest upload plus a call at the cap at
+#: 433.2 MiB. The amd64 image, run under emulation on the same Mac, peaked at 485.1 MiB, 26.9 MiB
+#: left, about 95 MiB of it page cache (the ledger's "Review fixes (2026-12-01, Dmitry)"). A
+#: larger total would let a second call or an upload in beside it, which the pod cannot hold (two
+#: calls at the cap were OOM-killed). A pod given more memory needs a larger total, set with its
+#: limit: 2 Gi → 1,700,000,000 (the ledger).
+DEFAULT_BLOB_MEMORY_MAX_BYTES: int = 262_000_000
 
 
 def base64_length(size_bytes: int) -> int:
@@ -101,8 +124,19 @@ def upload_reservation_bytes(size_bytes: int) -> int:
     return math.ceil(size_bytes * UPLOAD_RESERVATION_FACTOR) + UPLOAD_RESERVATION_FLOOR_BYTES
 
 
+def dispatch_memory_bytes(resolved_bytes: int) -> int:
+    """The memory one resolved call is charged in the shared total while it dispatches.
+
+    e.g. GDP.pdf resolved, 18,346,668 bytes → 141,269,344 bytes (7.7 x, rounded up); a call at the
+    30,000,000-byte cap → 231,000,000.
+    """
+    return math.ceil(resolved_bytes * DISPATCH_MEMORY_FACTOR)
+
+
 __all__ = [
+    "DEFAULT_BLOB_MEMORY_MAX_BYTES",
     "DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES",
+    "DISPATCH_MEMORY_FACTOR",
     "DEFAULT_RESOLVED_REQUEST_MAX_BYTES",
     "ENTRY_OVERHEAD_BYTES",
     "MAX_BLOB_UPLOAD_BYTES",
@@ -113,5 +147,6 @@ __all__ = [
     "UPLOAD_RESERVATION_FLOOR_BYTES",
     "UPLOAD_TOTAL_TIMEOUT_SECONDS",
     "base64_length",
+    "dispatch_memory_bytes",
     "upload_reservation_bytes",
 ]

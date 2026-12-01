@@ -49,8 +49,8 @@ from ..core.blob_upload import (
     base64_text,
     receive_upload,
 )
-from ..core.media_store import BlobScope, MediaStore, StoredMedia
-from ..core.upload_gate import UploadByteGate, UploadGateBusy
+from ..core.media_store import BlobScope, MediaStore, MediaStoreFull, StoredMedia
+from ..core.upload_gate import UploadByteGate, UploadGateBusy, UploadReservation
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +144,9 @@ async def upload_blob(digest: str, request: Request, current: CurrentAccount) ->
     7. Store: ``MediaStore.put`` under (caller, SHA-256 of the token, digest), dropping the least
        recently used files if the budget needs room. Uploading a file the run already stored is
        accepted and replaces it — the Engine re-uploads after the gateway dropped one (PR 8).
+       The reservation is given back just before, in the same synchronous step, so the file's
+       charge in the gateway's memory total takes the room the reservation leaves (OME-1970
+       PR 6); a total that still has no room → 503 ``blob_upload_busy``.
 
     Example: a 13,760,000-byte PDF with SHA-256 ``ab12…`` and token ``Zq…`` (43 characters) →
     reserve 37,217,536 bytes, then 201
@@ -204,9 +207,9 @@ async def upload_blob(digest: str, request: Request, current: CurrentAccount) ->
     # Stage 4 — reserve the upload's peak memory before reading a byte.
     gate: UploadByteGate = request.app.state.blob_upload_gate
     try:
-        async with gate.reserve(upload_reservation_bytes(declared)):
-            return await _read_encode_store(request, digest, scope, declared)
-    except UploadGateBusy:
+        async with gate.reserve(upload_reservation_bytes(declared)) as reservation:
+            return await _read_encode_store(request, digest, scope, declared, reservation)
+    except (UploadGateBusy, MediaStoreFull):
         logger.info(
             "blob upload refused: blob_upload_busy (%d of %d in-flight bytes reserved)",
             gate.held_bytes,
@@ -223,7 +226,11 @@ async def upload_blob(digest: str, request: Request, current: CurrentAccount) ->
 
 
 async def _read_encode_store(
-    request: Request, digest: str, scope: BlobScope, declared: int
+    request: Request,
+    digest: str,
+    scope: BlobScope,
+    declared: int,
+    reservation: UploadReservation,
 ) -> dict[str, Any]:
     """Stages 5-7 of ``upload_blob``, run inside the upload's reservation."""
     # Stage 5 — read at most the declared length, hashing and type-checking as it arrives.
@@ -287,8 +294,10 @@ async def _read_encode_store(
         size_bytes=size_bytes,
         base64_text=await asyncio.to_thread(base64_text, received.data),
     )
-    # Stage 7 — keep it for this run.
+    # Stage 7 — keep it for this run. INVARIANT: no await between these two lines, so the room
+    # the reservation leaves in the memory total is the file's (the total wakes waiters later).
     store: MediaStore = request.app.state.media_store
+    reservation.give_back()
     store.put(scope, digest, media)
     logger.info(
         "blob stored: sha256 %s… %s, %d bytes (store holds %d of %d charged bytes)",

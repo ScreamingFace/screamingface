@@ -17,16 +17,44 @@ pass because a starved upload gets a 503 in 10 s and the Engine retries; a starv
 would sit out its whole queue budget (1800 s in prod) and then fail.
 WHY no lock: the budget lives on one event loop, and every check-then-take runs with no await
 between them, so the pair is one step.
+FEATURE (review of #2164): given the gateway's one memory total (`core/blob_memory.py`), a call
+also needs room there for 7.7 x its resolved size (`dispatch_memory_bytes`), the file store gives
+way to it (drops old files it does not name), and while it waits at the head of the line, uploads
+wait behind it. Without the total (``memory=None``) only ``max_bytes`` bounds it, as before.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections import deque
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Hashable
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass
 
-__all__ = ["DispatchByteBudget"]
+from .blob_limits import DISPATCH_MEMORY_FACTOR, dispatch_memory_bytes
+from .blob_memory import BlobMemoryBudget
+
+__all__ = ["DispatchByteBudget", "DispatchHold"]
+
+# What a call that does not fit is short of (`DispatchByteBudget._try_take`).
+_SHORT_OF_BYTES: str = "max_bytes"
+_SHORT_OF_MEMORY: str = "memory"
+
+
+@dataclass(frozen=True, slots=True)
+class DispatchHold:
+    """What one reference call asks of the byte budget, from the chat route down to admission.
+
+    ``nbytes``: its resolved size. ``keep``: its own files' store keys, which the store must not
+    drop to make room for it. ``release_with``: the exit stack the hold is entered on, so its
+    owner (the chat route) gives the bytes back only once the call's failure, if any, has become
+    the gateway's own error and the provider's exception, which still holds the resolved body, is
+    gone (review of #2164); ``None`` gives them back when the dispatch ends.
+    """
+
+    nbytes: int
+    keep: frozenset[Hashable] = frozenset()
+    release_with: AsyncExitStack | None = None
 
 
 class DispatchByteBudget:
@@ -41,18 +69,30 @@ class DispatchByteBudget:
     30,000,000-byte call ends, 18,346,668 are held; the PDF call goes (36,693,336), then the small
     one (44,693,336).
 
+    With the memory total, the head must also fit there (after the store gives way), at 7.7 x its
+    resolved size. Total 262,000,000, the store holding only a cap call's two files (29,330,000):
+    the call (29,333,782 resolved, 225,870,122 of memory) runs, 255,200,122 held. A 4,000,000-byte
+    call behind it fits ``max_bytes`` (33,333,782 of 40,000,000) but not the total (30,800,000
+    asked, 6,799,878 left; the running call's files are leased, so the store cannot drop them):
+    it waits until the first call ends.
+
     Args:
-        max_bytes: the most bytes held at once, across every resolved call.
+        max_bytes: the most resolved bytes held at once, across every resolved call.
+        memory: the gateway's one memory total for Case files; ``None`` keeps only ``max_bytes``.
     """
 
-    def __init__(self, *, max_bytes: int) -> None:
-        """An empty budget of ``max_bytes``."""
+    def __init__(self, *, max_bytes: int, memory: BlobMemoryBudget | None = None) -> None:
+        """An empty budget of ``max_bytes``, drawing from ``memory`` too when given."""
         if max_bytes <= 0:
             raise ValueError("the dispatch byte budget must be positive")
         self._max_bytes: int = max_bytes
         self._held: int = 0
-        # The calls waiting, oldest first: (bytes asked, the future set once they are granted).
-        self._waiters: deque[tuple[int, asyncio.Future[None]]] = deque()
+        self._memory: BlobMemoryBudget | None = memory
+        # The calls waiting, oldest first: (bytes asked, files to keep, the future set once they
+        # are granted).
+        self._waiters: deque[tuple[int, frozenset[Hashable], asyncio.Future[None]]] = deque()
+        if memory is not None:
+            memory.on_room(self._grant)
 
     @property
     def held_bytes(self) -> int:
@@ -69,19 +109,37 @@ class DispatchByteBudget:
         """How many calls are queued for bytes right now."""
         return len(self._waiters)
 
+    @property
+    def largest_hold(self) -> int:
+        """The largest resolved size that can ever be held: ``max_bytes``, or less with a total.
+
+        e.g. ``max_bytes`` 40,000,000 and a total of 262,000,000 → 34,025,974 (its 7.7 x rounds up
+        to exactly 262,000,000); with no total, 40,000,000.
+        """
+        if self._memory is None:
+            return self._max_bytes
+        largest: int = min(self._max_bytes, int(self._memory.max_bytes / DISPATCH_MEMORY_FACTOR))
+        while largest > 0 and dispatch_memory_bytes(largest) > self._memory.max_bytes:
+            largest -= 1
+        return largest
+
     @asynccontextmanager
-    async def hold(self, nbytes: int) -> AsyncIterator[None]:
+    async def hold(
+        self, nbytes: int, *, keep: frozenset[Hashable] = frozenset()
+    ) -> AsyncIterator[None]:
         """Hold ``nbytes`` of the budget for the ``async with`` block, waiting in line for room.
 
         Stages, in execution order:
 
-        1. Refuse a hold that could never fit (more than the whole budget): it would only wait
-           out its caller's deadline. The chat route refuses such a call with 413 first; this is
-           the backstop.
-        2. Take the bytes now if nobody is waiting and they fit; else queue behind the calls
-           already waiting and sleep until a release grants them.
+        1. Refuse a hold that could never fit (more than `largest_hold`): it would only wait out
+           its caller's deadline. The chat route refuses such a call with 413 first; this is the
+           backstop.
+        2. Take the bytes now if nobody is waiting and they fit (with a memory total: there too,
+           the store dropping files not in ``keep`` if that is enough); else queue behind the
+           calls already waiting and sleep until a release grants them.
         3. Run the block.
-        4. Give the bytes back, then grant the calls at the head of the queue that now fit.
+        4. Give the bytes back (and the memory), then grant the calls at the head of the queue
+           that now fit.
 
         WHY no timeout here: the caller owns the deadline (`core/admission.py::_admitted` wraps
         the byte wait and the slot wait in one ``asyncio.timeout``); a cancellation while waiting
@@ -93,13 +151,13 @@ class DispatchByteBudget:
         # Stage 1 — a hold that can never fit.
         if nbytes < 0:
             raise ValueError("a hold must not be negative")
-        if nbytes > self._max_bytes:
+        if nbytes > self.largest_hold:
             raise ValueError(
                 f"a hold of {nbytes:,} bytes cannot fit the dispatch budget of "
-                f"{self._max_bytes:,} bytes"
+                f"{self.largest_hold:,} bytes"
             )
         # Stage 2 — take the bytes, in turn.
-        await self._acquire(nbytes)
+        await self._acquire(nbytes, keep)
         # Stage 3 — the block runs holding them.
         try:
             yield
@@ -107,7 +165,7 @@ class DispatchByteBudget:
             # Stage 4. INVARIANT: synchronous, so a cancellation arriving here cannot skip it.
             self._release(nbytes)
 
-    async def _acquire(self, nbytes: int) -> None:
+    async def _acquire(self, nbytes: int, keep: frozenset[Hashable]) -> None:
         """Hold ``nbytes`` now if nobody is ahead and they fit; else wait in line until granted.
 
         A cancellation while waiting (a client disconnect, the queue budget's timeout) leaves no
@@ -115,11 +173,14 @@ class DispatchByteBudget:
         granted by a release but cancelled before it ran again gives the bytes straight back.
         """
         # WHY "nobody waiting": FIFO. A call that fits must still not pass one already waiting.
-        if not self._waiters and self._held + nbytes <= self._max_bytes:
-            self._held += nbytes
-            return
+        if not self._waiters:
+            short: str | None = self._try_take(nbytes, keep)
+            if short is None:
+                return
+            # This call now heads the line; uploads wait behind it if memory is what it lacks.
+            self._note_head_waiting(short == _SHORT_OF_MEMORY)
         turn: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        entry: tuple[int, asyncio.Future[None]] = (nbytes, turn)
+        entry: tuple[int, frozenset[Hashable], asyncio.Future[None]] = (nbytes, keep, turn)
         self._waiters.append(entry)
         try:
             await turn
@@ -135,22 +196,49 @@ class DispatchByteBudget:
                 self._grant()
             raise
 
+    def _try_take(self, nbytes: int, keep: frozenset[Hashable]) -> str | None:
+        """Take ``nbytes`` (and their memory) if they fit both: ``None``; else take nothing.
+
+        Returns what the call is short of when it does not fit: ``max_bytes``, or the memory
+        total (only then do uploads wait behind it, `BlobMemoryBudget.call_waiting`).
+        """
+        if self._held + nbytes > self._max_bytes:
+            return _SHORT_OF_BYTES
+        memory: BlobMemoryBudget | None = self._memory
+        if memory is not None and not memory.take_giving_way(dispatch_memory_bytes(nbytes), keep):
+            return _SHORT_OF_MEMORY
+        self._held += nbytes
+        return None
+
+    def _note_head_waiting(self, short_of_memory: bool) -> None:
+        """Tell the memory total whether the head of the line waits for room there."""
+        if self._memory is not None:
+            self._memory.set_call_waiting(short_of_memory)
+
     def _release(self, nbytes: int) -> None:
-        """Give ``nbytes`` back, then let in whoever heads the line and now fits."""
+        """Give ``nbytes`` (and their memory) back, then let in whoever heads the line and fits."""
         self._held -= nbytes
+        if self._memory is not None:
+            self._memory.give(dispatch_memory_bytes(nbytes))
         self._grant()
 
     def _grant(self) -> None:
-        """Grant the waiting calls in order, from the head, while the next one fits."""
+        """Grant the waiting calls in order, from the head, while the next one fits.
+
+        WHY the head's state is noted once, at the end: noting "not waiting" then "waiting" again
+        for the same head would wake the uploads, whose wake runs this again, every loop turn.
+        """
+        short: str | None = None
         while self._waiters:
-            nbytes, turn = self._waiters[0]
+            nbytes, keep, turn = self._waiters[0]
             if turn.done():
                 # WHY: a cancelled waiter's future is cancelled at once, but it leaves the line
                 # only when its task runs again; it must not block the line or be granted.
                 self._waiters.popleft()
                 continue
-            if self._held + nbytes > self._max_bytes:
-                return
+            short = self._try_take(nbytes, keep)
+            if short is not None:
+                break
             self._waiters.popleft()
-            self._held += nbytes
             turn.set_result(None)
+        self._note_head_waiting(short == _SHORT_OF_MEMORY)

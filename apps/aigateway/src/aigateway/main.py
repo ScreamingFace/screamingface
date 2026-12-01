@@ -27,6 +27,7 @@ from .core.auth.log_filter import (
     install_provisioning_token_redaction,
 )
 from .core.blob_limits import UPLOAD_GATE_WAIT_SECONDS
+from .core.blob_memory import BlobMemoryBudget
 from .core.credential_blob.store import ORMStore
 from .core.credits.service import CreditService
 from .core.discovery_runtime import DiscoveryRuntime
@@ -486,22 +487,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.request_cache_store = TortoiseRequestCacheStore(
         availability=ConfiguredCacheAvailability(settings.request_cache_enabled)
     )
+    # FEATURE (OME-1970, PR 6, review of #2164): the one memory total the store, the uploads and
+    # the resolved calls below all draw from, each within its own cap too.
+    app.state.blob_memory = BlobMemoryBudget(max_bytes=settings.blob_memory_max_bytes)
     # FEATURE (OME-1970): uploaded Case files, in memory only and per process — a restart or a
     # second pod starts empty, and the Engine uploads again (PR 8).
     app.state.media_store = MediaStore(
         max_bytes=settings.blob_store_max_bytes,
         scope_ttl_seconds=settings.blob_scope_ttl_seconds,
+        memory=app.state.blob_memory,
     )
     # FEATURE (OME-1970): the byte gate every upload reserves its peak memory in before its body
     # is read, so uploads in flight stay within their own budget (review of #2067).
     app.state.blob_upload_gate = UploadByteGate(
         max_bytes=settings.blob_upload_inflight_max_bytes,
         wait_seconds=UPLOAD_GATE_WAIT_SECONDS,
+        memory=app.state.blob_memory,
     )
     # FEATURE (OME-1970, PR 6): the byte budget every chat call with Case files by reference holds
     # its resolved size in, from before its upstream slot to the end of its dispatch.
     app.state.blob_dispatch_budget = DispatchByteBudget(
-        max_bytes=settings.blob_dispatch_inflight_max_bytes
+        max_bytes=settings.blob_dispatch_inflight_max_bytes, memory=app.state.blob_memory
     )
     # OME-1044: the Tavily retrieval lane takes no availability gate — it is unconditional
     # (owner decision), so unlike the response cache above there is nothing to configure.

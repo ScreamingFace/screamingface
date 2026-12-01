@@ -25,7 +25,7 @@ from fastapi import HTTPException, Request
 
 from aigateway.config import Settings
 from aigateway.core.concurrency import provider_slot
-from aigateway.core.dispatch_budget import DispatchByteBudget
+from aigateway.core.dispatch_budget import DispatchByteBudget, DispatchHold
 from aigateway.routes.chat_dispatch import _dispatch_with_backpressure
 
 PROVIDER: str = "openrouter"
@@ -64,9 +64,8 @@ def _plugin(provider_call: Callable[[dict[str, Any]], Awaitable[Any]]) -> Any:
 
 async def _dispatch(request: Request, plugin: Any, hold_bytes: int) -> Any:
     """One chat dispatch, as `_dispatch_and_finalize_accounting` makes it."""
-    return await _dispatch_with_backpressure(
-        request, plugin, PROVIDER, dict(BODY), hold_bytes=hold_bytes
-    )
+    hold: DispatchHold | None = DispatchHold(hold_bytes) if hold_bytes else None
+    return await _dispatch_with_backpressure(request, plugin, PROVIDER, dict(BODY), hold=hold)
 
 
 def _free_slots(request: Request) -> int:
@@ -104,7 +103,7 @@ async def test_a_call_waiting_for_bytes_holds_no_slot_so_a_text_call_goes_ahead(
     plugin = _plugin(provider)
     first = asyncio.create_task(
         _dispatch_with_backpressure(
-            request, plugin, PROVIDER, {**BODY, "tag": "first"}, hold_bytes=PDF_CALL
+            request, plugin, PROVIDER, {**BODY, "tag": "first"}, hold=DispatchHold(PDF_CALL)
         )
     )
     await _until(lambda: budget.held_bytes == PDF_CALL)
