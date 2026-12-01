@@ -113,6 +113,7 @@ class _Rollback(Exception):  # noqa: N818 - control flow, not an error
 class _Board:
     scores_by_id: dict[str, float]
     best_solo: float | None
+    unreadable: int
 
 
 class _Boards:
@@ -139,6 +140,15 @@ class _Boards:
             .values("id", "url4_expression")
         }
         solo = [row.score for row in rows if shapes.get(row.source_id) == "solo"]
+        unreadable = sum(1 for row in rows if shapes.get(row.source_id) is None)
+        if unreadable:
+            # INVARIANT: no email; the board id and a count say where to look.
+            logger.info(
+                "hubspot sync: board %s has %d run(s) whose model calls cannot be read; "
+                "no SOTA flag is set on it",
+                benchmark_id,
+                unreadable,
+            )
         baselines = await (
             Baseline.filter(benchmark_id=benchmark_id).using_db(self._connection).values("score")
         )
@@ -146,21 +156,29 @@ class _Boards:
         return _Board(
             scores_by_id={row.source_id: row.score for row in rows},
             best_solo=max(solo) if solo else None,
+            unreadable=unreadable,
         )
 
     async def qualifies(self, score: dict[str, Any]) -> bool:
         """Rule B (Filip, 2026-11-20): a fusion that beats every solo reference on its board.
 
         Solo is one model called once; anything else, one model sampled and combined included,
-        is a fusion (Filip and Irina, 2026-11-26), read from the run's Recipe.
+        is a fusion (Filip and Irina, 2026-11-26), counted from the model calls in its url4.
 
         INVARIANT: a board with no solo reference gives no flag, and a tie is not a win.
+        INVARIANT (fail closed): a board with any ranked run whose calls cannot be read gives no
+        flag. That run could be the strongest solo, and the flag is never cleared once set.
         """
         if recipe_shape(score["url4_expression"]) != "fusion":
             return False
         board = await self.get(score["benchmark_id"])
         on_board = board.scores_by_id.get(str(score["id"]))
-        return on_board is not None and board.best_solo is not None and on_board > board.best_solo
+        return (
+            board.unreadable == 0
+            and on_board is not None
+            and board.best_solo is not None
+            and on_board > board.best_solo
+        )
 
 
 async def _queue(

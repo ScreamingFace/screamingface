@@ -16,8 +16,21 @@ Parsed with the url4 grammar, never searched as text.
 from __future__ import annotations
 
 from typing import Literal
+from urllib.parse import urlsplit
 
-from url4 import Expression, Iteration, RelExpr, Source, Text, Url4Error, build, walk
+from url4 import (
+    Expression,
+    Iteration,
+    RelExpr,
+    RelUrl,
+    RemoteExpr,
+    Source,
+    Text,
+    Url,
+    Url4Error,
+    build,
+    walk,
+)
 
 CANDIDATE_SOURCE = "candidate"
 RECIPE_NOTE_SOURCE = "_sf_recipe"
@@ -50,7 +63,7 @@ def _program(value: str) -> Expression | None:
     node = _expression(value)
     if node is None:
         return None
-    makes_calls = any(isinstance(inner, (RelExpr, Iteration)) for inner in walk(node))
+    makes_calls = any(isinstance(inner, (RelExpr, RelUrl, Iteration)) for inner in walk(node))
     return node if makes_calls else None
 
 
@@ -78,25 +91,50 @@ def _recipe_notes(program: Expression) -> set[int]:
     }
 
 
+def _is_model_route(path: str) -> bool:
+    segments = [segment for segment in path.split("/") if segment]
+    return bool(segments) and segments[0] not in NON_MODEL_NAMESPACES
+
+
+def _call_path(node: object) -> str | None:
+    """The route path `node` calls, or None if it is not a call.
+
+    WHY both forms: `route(input)!'prompt'` parses as a RelExpr, a bare `route?q=...` as a RelUrl
+    (Opus review of #2074); both call the route.
+    """
+    if isinstance(node, RelExpr):
+        return node.path
+    if isinstance(node, RelUrl):
+        return urlsplit(node.value).path
+    return None
+
+
+def _calls_at(node: object, notes: set[int], depth: int) -> int | None:
+    """Model calls made at `node` itself, or inside a program written in it; None if unplaceable."""
+    if isinstance(node, (Url, RemoteExpr)):
+        # WHY fail closed: an absolute URL or a remote url4 node could be a model or not.
+        return None
+    path = _call_path(node)
+    if path is not None:
+        return int(_is_model_route(path))
+    inner = None if id(node) in notes else _nested(node)
+    return 0 if inner is None else _model_calls(inner, depth + 1)
+
+
 def _model_calls(program: Expression, depth: int = 0) -> int | None:
-    """Model calls in `program` and every program nested in it; None past the depth bound."""
+    """Model calls in `program` and every program nested in it.
+
+    None past the depth bound, or when the program calls a route this cannot place.
+    """
     if depth > MAX_DEPTH:
         return None
     notes = _recipe_notes(program)
     calls = 0
     for node in walk(program):
-        if isinstance(node, RelExpr):
-            segments = [segment for segment in node.path.split("/") if segment]
-            calls += int(bool(segments) and segments[0] not in NON_MODEL_NAMESPACES)
-            continue
-        if id(node) in notes:
-            continue
-        inner = _nested(node)
-        if inner is not None:
-            nested = _model_calls(inner, depth + 1)
-            if nested is None:
-                return None
-            calls += nested
+        found = _calls_at(node, notes, depth)
+        if found is None:
+            return None
+        calls += found
     return calls
 
 

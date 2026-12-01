@@ -104,8 +104,14 @@ For one submitter:
   inside quoted sub-programs (a corrective loop's member). Quoted text counts as a program only
   when it parses to an expression that makes a call, so a prompt is never opened. The
   `_sf_recipe` note and `metadata.candidate_kind` are never read: they are labels, and nothing
-  ties them to what the run executes (Dmitry, #2074 review, 2026-11-30). A run whose url4
-  cannot be read, or that makes no model call, is neither a fusion nor a solo reference.
+  ties them to what the run executes (Dmitry, #2074 review, 2026-11-30). A call counts in both
+  url4 forms, `route(input)!'prompt'` and a bare `route?q=...`. A run whose url4 cannot be
+  read, that makes no model call, or that calls a route the count cannot place (an absolute URL,
+  a remote url4 node) is neither a fusion nor a solo reference. **Fail closed:** while any
+  ranked run on a board is unreadable, no fusion on that board is flagged, and the job logs the
+  board id with the count; such a run could be the strongest solo, and a flag is never cleared
+  (Opus review of #2074, 2026-12-01). A routed run (a gate over two or more models) counts as a
+  fusion, though each Case runs one branch.
   Checked on prod 2026-12-01: all 658 public board entries read; the same four people
   qualify as with the note; the 6 runs where note and count differ make one model call.
 

@@ -192,3 +192,10 @@ Written in the spec.
   released in the repo but not on PyPI; the fixtures are the current Client's output.
 - Found on the way, not fixed here: the Client's decoder rejects its own compile of a
   `SelfCorrective` whose model has no explicit prompt (`to_python()` fails too).
+- Independent Opus review (2026-12-01): a model call written as a bare URL (`route?q=...`,
+  a RelUrl) counted as zero, so a fusion could read as solo and a solo as unreadable; and an
+  unreadable run silently left the solo references. Fixed: both call forms count; an absolute
+  URL or remote node makes the run unreadable; while any ranked run on a board is unreadable,
+  no fusion there is flagged and the job logs the board and count. Prod recheck: all 658 runs
+  still read, no board withheld, same four people. Spec now states that a routed run counts as
+  a fusion.

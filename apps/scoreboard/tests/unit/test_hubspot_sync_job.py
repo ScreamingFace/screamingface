@@ -467,7 +467,9 @@ async def test_a_run_without_a_readable_url4_is_neither_fusion_nor_solo(
     await run_sync(FakeSink(), CONFIG, now=NOW)
 
     rows = await _rows()
-    assert (rows[fusion.id].sota_qualified, rows[old_fusion.id].sota_qualified) == (True, False)
+    # The unreadable runs are never flagged, and while they rank on the board nothing is: one of
+    # them could be the strongest solo (fail closed, Opus review of #2074).
+    assert (rows[fusion.id].sota_qualified, rows[old_fusion.id].sota_qualified) == (False, False)
 
 
 # --- deleting scores still works with sync rows ----------------------------------------------

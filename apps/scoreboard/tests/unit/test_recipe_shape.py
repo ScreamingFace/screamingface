@@ -90,3 +90,47 @@ def test_a_prompt_that_reads_like_prose_is_not_opened_as_a_program() -> None:
 )
 def test_an_unreadable_run_is_neither(stored: str | None) -> None:
     assert recipe_shape(stored) is None
+
+
+def _bare(route: str, name: str) -> Node:
+    """A model call written as a bare URL, `route?q=$input`: url4 reads it as a RelUrl."""
+    return src(f"{route}?q=$input", name=name)
+
+
+@pytest.mark.parametrize(
+    ("sources", "shape"),
+    [
+        ((("bare", "/openrouter/acme/m1"),), "solo"),
+        ((("bare", "/openrouter/acme/m1"), ("bare", "/openrouter/other/m2")), "fusion"),
+        ((("bare", "/openrouter/acme/m1"), ("call", "/openrouter/other/m2")), "fusion"),
+        (
+            (
+                ("bare", "/openrouter/acme/m1"),
+                ("bare", "/openrouter/other/m2"),
+                ("call", "/ensemble/vote/v1"),
+            ),
+            "fusion",
+        ),
+    ],
+)
+def test_a_model_call_written_as_a_bare_url_counts(
+    sources: tuple[tuple[str, str], ...], shape: str
+) -> None:
+    # Opus review of #2074: a bare-URL member counted as zero calls, so a fusion read as solo
+    # and a solo as unreadable.
+    nodes = [
+        (_bare if form == "bare" else _call)(route, f"model_{i}")
+        for i, (form, route) in enumerate(sources, start=1)
+    ]
+
+    assert recipe_shape(_stored(*nodes)) == shape
+
+
+def test_a_route_that_cannot_be_placed_makes_the_run_unreadable() -> None:
+    # An absolute URL could be a model or not; the count fails closed.
+    run = _stored(
+        _call("/openrouter/acme/m1", "model_1"),
+        src("https://example.org/v1/chat?q=$input", name="model_2"),
+    )
+
+    assert recipe_shape(run) is None
