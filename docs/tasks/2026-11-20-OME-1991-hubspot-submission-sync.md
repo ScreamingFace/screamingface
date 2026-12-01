@@ -25,3 +25,7 @@ Branch: `OME-1991-hubspot-submission-sync`.
 Follow-up #2074 (2026-11-26): the CronJob log now carries the run summary and each HubSpot
 write; the SOTA flag reads the run's Recipe (one model node is solo, anything else, self fusion
 included, is a fusion) instead of the Client's `candidate_kind` label.
+
+Review round (2026-12-01): the SOTA flag now counts the model calls in the run's url4 (one call
+is solo, more is a fusion) and never reads the `_sf_recipe` note; `set_last_active` writes are
+logged; real prod runs are kept as test fixtures.

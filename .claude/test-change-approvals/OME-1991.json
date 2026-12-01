@@ -1,0 +1,14 @@
+{
+  "issue": "OME-1991",
+  "branch": "OME-1991-hubspot-sync-logging",
+  "approver": "owner (Filip, in the #2074 session)",
+  "date": "2026-12-01",
+  "scope": "The HubSpot sync's SOTA tests (test_a_fusion_beating_every_solo_model_sets_the_sota_flag, test_rule_b, test_a_solo_model_never_qualifies_even_alone_at_the_top) describe a run by the model calls in its url4 instead of the Client's `candidate_kind` label; the `_score` helper writes a real url4 with those calls instead of `metadata.candidate_kind`.",
+  "reason": "Rule B now decides solo or fusion from the model calls in the run's url4 (Filip and Irina, 2026-11-26; Dmitry's #2074 review), so a test that sets only the label no longer describes a solo or fused run. Owner approved rewriting these prior tests on 2026-11-26.",
+  "files": {
+    "apps/scoreboard/tests/unit/test_hubspot_sync_job.py": {
+      "base_blob": "966259b6085c4fa83dca0538bac524e3c40e7b82",
+      "approved_blob": "6f7240069146b3197acdb45fc0f2bed47ab400d6"
+    }
+  }
+}

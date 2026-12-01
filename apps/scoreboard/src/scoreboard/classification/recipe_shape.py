@@ -1,63 +1,121 @@
-"""Is a stored run a single model, or anything more? Read from the Recipe the run carries.
+"""Is a stored run one model, or anything more? Counted from the run's own url4 program.
 
-FEATURE: the HubSpot sync's SOTA rule (Filip and Irina, 2026-11-26): a solo run is one model,
-called once; everything else, a model sampled several times and combined ("self fusion")
-included, is a fusion.
+FEATURE: the HubSpot sync's SOTA rule (Filip and Irina, 2026-11-26): a run that calls one model
+once is solo; a run with more model calls, one model sampled and combined included ("self
+fusion"), is a fusion.
 
-WHY the Recipe, not `Score.models` or `metadata.candidate_kind`: `models` lists each route once,
-so three samples of one model plus a selector look like one plain call; the Client's label calls
-real multi-model runs `pipeline`. The Client writes the run's Recipe as JSON into a `_sf_recipe`
-source of the Candidate expression (`screamingface/_evaluation/topology.py`), and the stored
-`url4_expression` keeps it. Parsed with the url4 grammar, never searched as text.
+WHY the calls and not the `_sf_recipe` note or `metadata.candidate_kind`: both are labels the
+Client attaches, and nothing ties them to what the run executes (Dmitry, #2074 review). The url4
+is the program itself. Counting its model calls needs only the url4 grammar: no Client decoder,
+no label to trust. Checked on prod 2026-12-01: same SOTA outcome for all 19 submitters as the
+note; the 6 runs that differ make exactly one model call.
+
+Parsed with the url4 grammar, never searched as text.
 """
 
 from __future__ import annotations
 
-import json
 from typing import Literal
 
-from url4 import Expression, Source, Text, Url4Error, build
+from url4 import Expression, Iteration, RelExpr, Source, Text, Url4Error, build, walk
 
-RECIPE_SOURCE = "_sf_recipe"
-RECIPE_SCHEMA = "screamingface.recipe.v1"
 CANDIDATE_SOURCE = "candidate"
+RECIPE_NOTE_SOURCE = "_sf_recipe"
+# WHY these two namespaces: a run's other calls are ScreamingFace operators (`/ensemble/...`:
+# combine, select, branch) and grading (`/benchmarks/...`); every other route is a model behind
+# the gateway (`/openrouter/...`, endpoint routes). On prod, 2026-12-01, these were the only
+# three first path segments across 655 runs.
+NON_MODEL_NAMESPACES = frozenset({"ensemble", "benchmarks"})
+# WHY a bound: a nested program is opened at most this deep; the Client nests two levels at most.
+MAX_DEPTH = 6
+EMPTY_INTENT = "''"
 
 type RecipeShape = Literal["solo", "fusion"]
 
 
-def _named_text(expression: object, name: str) -> str | None:
-    if not isinstance(expression, Expression):
-        return None
-    matches = [
-        node.value
-        for node in expression.sources
-        if isinstance(node, Source) and node.name == name and isinstance(node.value, Text)
-    ]
-    return matches[0].value if len(matches) == 1 else None
-
-
-def _recipe_kind(url4_expression: str) -> object:
-    """The top Recipe node's `kind`, or None when the Recipe cannot be read."""
+def _expression(value: str) -> Expression | None:
     try:
-        candidate = _named_text(build(url4_expression), CANDIDATE_SOURCE)
-        raw = None if candidate is None else _named_text(build(candidate), RECIPE_SOURCE)
-        payload = None if raw is None else json.loads(raw)
-    except (Url4Error, ValueError, RecursionError):  # ValueError covers JSONDecodeError
+        node = build(value)
+    except (Url4Error, ValueError, RecursionError):
         return None
-    if not isinstance(payload, dict) or payload.get("schema") != RECIPE_SCHEMA:
+    return node if isinstance(node, Expression) else None
+
+
+def _program(value: str) -> Expression | None:
+    """`value` parsed as a url4 program: an expression that makes at least one call.
+
+    WHY "makes a call": the grammar also reads plain prose (a prompt) as a one-item expression;
+    only an expression with a call or a row body in it is a program.
+    """
+    node = _expression(value)
+    if node is None:
         return None
-    recipe = payload.get("recipe")
-    return recipe.get("kind") if isinstance(recipe, dict) else None
+    makes_calls = any(isinstance(inner, (RelExpr, Iteration)) for inner in walk(node))
+    return node if makes_calls else None
+
+
+def _nested(node: object) -> Expression | None:
+    """A program written inside `node`: a branch or row body, or quoted text that is a program.
+
+    WHY any quoted text: the Client writes sub-programs into a source's text (a Candidate), and
+    into an operator call's instruction (a corrective loop's member and coach calls). A prompt or
+    other data text does not parse as a url4 program and is skipped.
+    """
+    if isinstance(node, Iteration):
+        # WHY wrapped as a group: url4 parses an iteration body the same way per row.
+        return _program(f"({node.body})!{node.intent or EMPTY_INTENT}")
+    if isinstance(node, Text):
+        return _program(node.value)
+    return None
+
+
+def _recipe_notes(program: Expression) -> set[int]:
+    """The ids of the `_sf_recipe` texts: the Client's label, never part of the program."""
+    return {
+        id(node.value)
+        for node in walk(program)
+        if isinstance(node, Source) and node.name == RECIPE_NOTE_SOURCE
+    }
+
+
+def _model_calls(program: Expression, depth: int = 0) -> int | None:
+    """Model calls in `program` and every program nested in it; None past the depth bound."""
+    if depth > MAX_DEPTH:
+        return None
+    notes = _recipe_notes(program)
+    calls = 0
+    for node in walk(program):
+        if isinstance(node, RelExpr):
+            segments = [segment for segment in node.path.split("/") if segment]
+            calls += int(bool(segments) and segments[0] not in NON_MODEL_NAMESPACES)
+            continue
+        if id(node) in notes:
+            continue
+        inner = _nested(node)
+        if inner is not None:
+            nested = _model_calls(inner, depth + 1)
+            if nested is None:
+                return None
+            calls += nested
+    return calls
 
 
 def recipe_shape(url4_expression: str | None) -> RecipeShape | None:
-    """`solo` when the run's Recipe is one model node, `fusion` for any other Recipe.
+    """`solo` for one model call, `fusion` for more, None when the run cannot be read.
 
-    INVARIANT: None (neither) when the Recipe cannot be read: no expression, an unparsable one,
-    no single `_sf_recipe`, or another schema. The SOTA rule then neither flags the run nor
-    counts it as a solo reference.
+    INVARIANT: None (neither) for no expression, an unparsable one, no `candidate`, no model
+    call at all, or nesting past the bound. The SOTA rule then neither flags the run nor counts
+    it as a solo reference.
     """
-    kind = _recipe_kind(url4_expression) if url4_expression else None
-    if not isinstance(kind, str):
+    if not url4_expression:
         return None
-    return "solo" if kind == "model" else "fusion"
+    root = _expression(url4_expression)
+    candidate = None
+    if root is not None:
+        for source in root.sources:
+            if isinstance(source, Source) and source.name == CANDIDATE_SOURCE:
+                candidate = _nested(source.value)
+    calls = _model_calls(candidate) if candidate is not None else None
+    if not calls:
+        return None
+    return "solo" if calls == 1 else "fusion"

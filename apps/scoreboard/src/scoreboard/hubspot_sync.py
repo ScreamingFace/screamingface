@@ -317,6 +317,20 @@ async def _write_card(
         )
 
 
+async def _write_last_active(
+    sink: CrmSink, contact: Contact, target: Target, *, announce: bool
+) -> None:
+    day = last_active_to_write(contact.last_active, target.last_active)
+    if day is None:
+        return
+    await sink.set_last_active(contact.id, day)
+    if announce:
+        # WHY logged after the call: only a write HubSpot accepted is reported as done.
+        logger.info(
+            "hubspot sync: set last active date %s on contact %s", day.isoformat(), contact.id
+        )
+
+
 async def _apply(
     sink: CrmSink, email: str, target: Target, stages: Stages, *, announce: bool = False
 ) -> str | None:
@@ -337,9 +351,7 @@ async def _apply(
         contact = await sink.create_contact(email)
         if announce:
             logger.info("hubspot sync: created contact %s", contact.id)
-    day = last_active_to_write(contact.last_active, target.last_active)
-    if day is not None:
-        await sink.set_last_active(contact.id, day)
+    await _write_last_active(sink, contact, target, announce=announce)
     if cards:
         properties = card_changes(cards[0], target, stages) or {}
     else:

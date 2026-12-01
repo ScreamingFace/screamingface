@@ -169,3 +169,26 @@ Written in the spec.
 - Known and accepted: a self-corrective run (one model revising its own answer) counts as a
   fusion; the first real run loads every unqueued score's expression at once (tens of MB at
   most).
+
+### Dmitry's review of #2074 (2026-11-30) and the call-count rule (2026-12-01)
+
+- Dmitry requested changes: (1) reading the `_sf_recipe` note's top `kind` accepts malformed,
+  duplicate-key or incomplete notes and can durably set or suppress SOTA; (2) prior tests
+  rewritten without an approval manifest, branch stale; (3) `set_last_active` not logged;
+  (4) fixtures only for url4 1.4.1, not what the current writer emits.
+- Tried and dropped: the Client's full decoder through a private seam (OME-2091, canceled). The
+  `screamingface` package bundles the scoreboard, engine and gateway as its runtime, so the
+  scoreboard cannot depend on it; a stored column filled by a separate job and a second
+  validator in the scoreboard were also judged too many moving parts (Filip).
+- Decision (Filip, 2026-12-01): count the model calls in the run's url4 and ignore the note.
+  One model call is solo, more is a fusion; operator (`/ensemble`) and grading (`/benchmarks`)
+  calls do not count; branch bodies and quoted sub-programs (corrective members) are opened;
+  quoted text counts as a program only if it makes a call (url4 1.4.1 reads plain prose as a
+  one-item expression). Read-only prod check: all 658 public entries read, the same four
+  people qualify; Justice's first qualifying run is now his self-corrective ifeval run.
+- Review points: approval manifest `.claude/test-change-approvals/OME-1991.json`; `main`
+  merged in (merge commit, no force-push); `set_last_active` logged after HubSpot accepts it;
+  seven real prod runs saved as fixtures under `tests/unit/data/recipe_shape/`. url4 2.0 is
+  released in the repo but not on PyPI; the fixtures are the current Client's output.
+- Found on the way, not fixed here: the Client's decoder rejects its own compile of a
+  `SelfCorrective` whose model has no explicit prompt (`to_python()` fails too).

@@ -91,17 +91,23 @@ For one submitter:
   target if the target is later. A card in Project completed, Publication or Dropped out is
   never moved (those are set by hand).
 - **SOTA flag (rule B, Filip, 2026-11-20, "for starters"):** a submission qualifies when
-  1. it is a fusion: its Recipe is anything other than one model node (Irina, 2026-11-19: only
-     a fusion, not a solo model; Filip and Irina, 2026-11-26: one model sampled several times
+  1. it is a fusion: its url4 makes two or more model calls (Irina, 2026-11-19: only a
+     fusion, not a solo model; Filip and Irina, 2026-11-26: one model sampled several times
      and combined, "self fusion", is a fusion too);
   2. the board, at its registered revision, has at least one solo reference: an entry whose
-     Recipe is one model node, or an imported single-model baseline;
+     url4 makes exactly one model call, or an imported single-model baseline;
   3. its score is strictly higher than every solo reference on that board.
 
-  The Recipe is the JSON the Client writes into the `_sf_recipe` source of the Candidate
-  (`screamingface.recipe.v1`); the job parses the stored `url4_expression` with the `url4`
-  package (PyPI pin) and reads the top node's `kind`. A run whose Recipe cannot be read is
-  neither a fusion nor a solo reference.
+  The job parses the stored `url4_expression` with the `url4` package (PyPI pin) and counts
+  the model calls in the Candidate: every call whose route is not a ScreamingFace operator
+  (`/ensemble/...`) or grading (`/benchmarks/...`), including calls inside branch bodies and
+  inside quoted sub-programs (a corrective loop's member). Quoted text counts as a program only
+  when it parses to an expression that makes a call, so a prompt is never opened. The
+  `_sf_recipe` note and `metadata.candidate_kind` are never read: they are labels, and nothing
+  ties them to what the run executes (Dmitry, #2074 review, 2026-11-30). A run whose url4
+  cannot be read, or that makes no model call, is neither a fusion nor a solo reference.
+  Checked on prod 2026-12-01: all 658 public board entries read; the same four people
+  qualify as with the note; the 6 runs where note and count differ make one model call.
 
   Checked once, when the job first processes the submission, and recorded in the sync row.
   On the first qualifying submission, set `sf_sota_achieved` = true and `sf_sota_entry` to
@@ -109,6 +115,10 @@ For one submitter:
   from the Client's `candidate_kind` label (Irina): it called Shuai Wu's two-model
   gdpval-text duo `pipeline`, so the flag missed it. `Score.models` was rejected too: it
   lists each route once, so three samples of one model plus a selector look like one call.
+  Rejected after Dmitry's review: using the Client's full Recipe decoder (the Client package
+  bundles the scoreboard itself, so the scoreboard cannot depend on it), a stored shape column
+  filled by a separate job, and a second Recipe validator in the scoreboard; each adds a
+  moving part the call count does not need.
   Rejected alternatives: top
   score alone (trivial on empty boards), the Pareto frontier (7 of 8 people on 2026-11-19).
 - **😱 Last Active Date (contact):** the time of the newest eligible submission, written

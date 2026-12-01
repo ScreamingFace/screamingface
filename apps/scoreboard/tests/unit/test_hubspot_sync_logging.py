@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -79,6 +80,7 @@ async def test_a_real_run_logs_each_created_contact_and_card(
 
     assert _lines(caplog) == [
         "hubspot sync: created contact c-1",
+        "hubspot sync: set last active date 2026-11-10 on contact c-1",
         "hubspot sync: created card new-card for contact c-1 in stage s1, set "
         "sf_leaderboard_url, sf_submission_count",
     ]
@@ -99,6 +101,7 @@ async def test_a_real_run_logs_what_changed_on_an_existing_card(
         await run_sync(sink, CONFIG, now=NOW)
 
     assert _lines(caplog) == [
+        "hubspot sync: set last active date 2026-11-02 on contact c-9",
         "hubspot sync: card deal-9 for contact c-9: stage s1 -> s2, set "
         f"{PROP_ENTRY}, {PROP_COUNT}",
     ]
@@ -134,3 +137,42 @@ async def test_a_dry_run_does_not_repeat_the_sinks_own_lines(
         await run_sync(FakeSink(), CONFIG, now=NOW, dry_run=True)
 
     assert _lines(caplog) == []
+
+
+async def test_a_last_active_date_already_current_is_not_logged(
+    tortoise_db: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _board()
+    await _score("ana@uni.edu", day=1)
+    sink = FakeSink()
+    sink.contacts["ana@uni.edu"] = Contact("c-9", "Ana", None, date(2026, 11, 5))
+    sink.cards["c-9"] = [CardState("deal-9", "s1", {PROP_COUNT: "1"}, frozenset())]
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        await run_sync(sink, CONFIG, now=NOW)
+
+    assert [write[0] for write in sink.writes] == ["update_card"]
+    assert _lines(caplog) == [
+        "hubspot sync: card deal-9 for contact c-9: set " + ", ".join(sorted(sink.writes[0][2])),
+    ]
+
+
+class _LastActiveFails(FakeSink):
+    async def set_last_active(self, contact_id: str, day: date) -> None:
+        raise CrmError(503)
+
+
+async def test_a_failed_last_active_write_is_logged_as_a_failure_only(
+    tortoise_db: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _board()
+    await _score("ana@uni.edu")
+    sink = _LastActiveFails()
+    sink.contacts["ana@uni.edu"] = Contact("c-9", "Ana", None, None)
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        await run_sync(sink, CONFIG, now=NOW)
+
+    assert _lines(caplog) == [
+        "hubspot sync: one submitter failed (hubspot_503), next attempt 2026-11-20T12:05:00+00:00",
+    ]
