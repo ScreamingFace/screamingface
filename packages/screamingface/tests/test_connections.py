@@ -518,3 +518,170 @@ def test_provider_keys_require_https_outside_loopback() -> None:
         client.connect("openrouter", api_key=SECRET)
 
     assert failure.value.code == "secure_transport_required"
+
+
+_REDIRECT_HINT = "The SF Engine redirected to {origin}. Set `engine_url` to that address."
+
+
+def _redirecting_client(
+    engine_url: str,
+    location: str | None,
+    *,
+    status: int = 301,
+    seen: list[str] | None = None,
+) -> sf.Client:
+    def redirect(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(str(request.url))
+        headers = {} if location is None else {"location": location}
+        return httpx.Response(status, headers=headers)
+
+    return sf.Client(engine_url=engine_url, http_transport=httpx.MockTransport(redirect))
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_plain_http_redirect_to_https_names_the_https_origin(status: int) -> None:
+    # STORY: as a user who typed http:// for a hosted SF Engine, I see which address to set
+    # instead of a bare "HTTP 301" (OME-2090).
+    seen: list[str] = []
+    client = _redirecting_client(
+        "http://engine.example",
+        "https://engine.example/v1/connections?state=private#fragment",
+        status=status,
+        seen=seen,
+    )
+
+    with client, pytest.raises(sf.ProviderConnectionError) as failure:
+        client.connections.list()
+
+    message = f"SF Engine provider connection failed with HTTP {status}"
+    hint = _REDIRECT_HINT.format(origin="https://engine.example")
+    assert failure.value.status == status
+    assert failure.value.code == "connection_engine_error"
+    assert failure.value.retryable is False
+    assert str(failure.value) == message
+    assert failure.value.hint == hint
+    assert failure.value.user_message == f"{message}\n\nHint: {hint}"
+    # INVARIANT: the redirect is reported, never followed — one request, on the configured URL.
+    assert seen == ["http://engine.example/v1/connections"]
+
+
+@pytest.mark.parametrize(
+    ("engine_url", "location", "origin"),
+    [
+        (
+            "http://engine.example:8080",
+            "https://engine.example:8443/v1/connections",
+            "https://engine.example:8443",
+        ),
+        ("http://engine.example", "https://engine.example:443/", "https://engine.example"),
+        ("http://ENGINE.example", "https://engine.EXAMPLE/", "https://engine.example"),
+        ("http://[::1]:9108", "https://[::1]:9443/v1/connections", "https://[::1]:9443"),
+        ("http://127.0.0.1:9108", "https://127.0.0.1/", "https://127.0.0.1"),
+    ],
+)
+def test_https_redirect_hint_keeps_the_configured_host_and_the_redirect_port(
+    engine_url: str,
+    location: str,
+    origin: str,
+) -> None:
+    client = _redirecting_client(engine_url, location)
+
+    with client, pytest.raises(sf.ProviderConnectionError) as failure:
+        client.connections.list()
+
+    assert failure.value.hint == _REDIRECT_HINT.format(origin=origin)
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://login.example/cdn-cgi/access/login?next=engine.example",
+        "https://engine.example.evil.example/",
+        "https://evil.example/engine.example",
+        "http://engine.example/v1/connections/",
+        "/v1/connections/",
+        "//engine.example/v1/connections",
+        "https://user:secret@engine.example/",
+        "https://user@engine.example/",
+        "https://engine.example:99999/",
+        "https://[engine.example/",
+        "https:///v1/connections",
+        "",
+        None,
+    ],
+)
+def test_a_redirect_that_is_not_an_https_upgrade_of_the_same_host_has_no_hint(
+    location: str | None,
+) -> None:
+    # INVARIANT: Location is server-controlled, and on plain HTTP anyone on the path can set
+    # it. The hint may only name HTTPS on the host the caller configured — never another host.
+    client = _redirecting_client("http://engine.example", location)
+
+    with client, pytest.raises(sf.ProviderConnectionError) as failure:
+        client.connections.list()
+
+    assert failure.value.status == 301
+    assert failure.value.code == "connection_engine_error"
+    assert failure.value.hint is None
+    assert failure.value.user_message == "SF Engine provider connection failed with HTTP 301"
+
+
+@pytest.mark.parametrize(
+    ("engine_url", "status"),
+    [
+        ("https://engine.example", 301),
+        ("http://engine.example", 300),
+        ("http://engine.example", 304),
+        ("http://engine.example", 500),
+        ("http://engine.example", 404),
+    ],
+)
+def test_only_a_redirect_from_a_plain_http_engine_gets_the_https_hint(
+    engine_url: str,
+    status: int,
+) -> None:
+    client = _redirecting_client(engine_url, "https://engine.example/", status=status)
+
+    with client, pytest.raises(sf.ProviderConnectionError) as failure:
+        client.connections.list()
+
+    assert failure.value.status == status
+    assert failure.value.hint is None
+
+
+def test_https_redirect_hint_covers_writes_without_sending_them_twice() -> None:
+    requests: list[httpx.Request] = []
+
+    def redirect(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(308, headers={"location": "https://127.0.0.1:9108/"})
+
+    client = sf.Client(
+        engine_url="http://127.0.0.1:9108",
+        http_transport=httpx.MockTransport(redirect),
+    )
+
+    with client, pytest.raises(sf.ProviderConnectionError) as failure:
+        client.connect("openrouter", api_key=SECRET)
+
+    assert failure.value.hint == _REDIRECT_HINT.format(origin="https://127.0.0.1:9108")
+    assert SECRET not in failure.value.user_message
+    assert [(request.method, request.url.scheme) for request in requests] == [("PUT", "http")]
+
+
+@pytest.mark.asyncio
+async def test_async_client_gets_the_same_https_redirect_hint() -> None:
+    client = sf.AsyncClient(
+        engine_url="http://engine.example",
+        http_transport=httpx.MockTransport(
+            lambda _: httpx.Response(301, headers={"location": "https://engine.example/"})
+        ),
+    )
+
+    async with client:
+        with pytest.raises(sf.ProviderConnectionError) as failure:
+            await client.connections.list()
+
+    assert failure.value.code == "connection_engine_error"
+    assert failure.value.hint == _REDIRECT_HINT.format(origin="https://engine.example")

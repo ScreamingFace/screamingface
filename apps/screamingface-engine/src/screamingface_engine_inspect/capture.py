@@ -249,7 +249,10 @@ class _StandIn:
         from inspect_ai.model import ModelOutput
 
         if self.messages is not None:
-            raise CaptureError(f"case {self.case_id}: the solver called generate twice")
+            raise CaptureError(
+                f"case {self.case_id}: multi-turn solver: not supported on the import lane, "
+                "see OME-1521"
+            )
         if state.tools:
             raise CaptureError(
                 f"case {self.case_id}: the solver gave the model {len(state.tools)} tool(s); "

@@ -1,0 +1,28 @@
+---
+id: OME-2004
+linear_url: https://linear.app/openmined/issue/OME-2004/the-production-ai-gateway-pod-is-oom-killed-again-and-again-16
+status: Done
+type: bug
+priority: high
+labels: [bug, aigateway, agentic]
+parent: none
+created: 2026-11-23
+closed: 2026-11-30
+---
+
+# The production AI Gateway pod is OOM-killed again and again (16 restarts in 3.5 days, 512Mi limit)
+
+The gateway kept every model call's encoded JSON request body in memory after the call ended.
+httpx makes each `Response` and its bound stream point at each other, and the `Request` with its
+body hangs off that loop, so only CPython's full cyclic GC could free it, and the gateway rarely
+reaches one. On a $0 repro (stub upstream, LiteLLM's OpenRouter path, two 45.7 MB picture calls per
+wave) memory grew 217 → 740 MiB in six waves.
+
+The fix breaks the loop once a response is closed (`core/response_release.py`), at every gateway
+send site that carries a model-call body: the shared LiteLLM handler (OpenRouter, Anthropic,
+Ollama, Hugging Face), the local provider, remote endpoints, Codex, Gemini and Antigravity. The
+same repro stays flat at 217 MiB. Not covered: the direct OpenAI provider (its SDK owns the
+response) and streaming through LiteLLM.
+
+Ledger: `docs/work/2026-11-30-gateway-httpx-body-leak.md`.
+Branch: `OME-2004-gateway-httpx-body-leak`.
