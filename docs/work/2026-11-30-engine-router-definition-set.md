@@ -1,9 +1,9 @@
 ---
 ticket: OME-2086
 stack: screamingface-engine
-status: in_progress
+status: done
 started: 2026-11-30
-finished:
+finished: 2026-12-01
 ---
 
 # engine-router-definition-set — atomic Unit 6 Router provenance
@@ -82,12 +82,12 @@ The candidate is atomic: no declaration, replay, writer, or guard leaf may land 
   cancellation survive cleanup and bridge closing.
 - Every file meets its cap; exact composition, focused/mutation receipts and dual project gates bind one
   unstaged/uncommitted seal for two independent reviews.
-- Local assembly is not a deployment receipt. Engine merge/delivery, capability rollout, C14 and
-  production activation remain HOLD.
+- Local checks do not establish deployment. Verify the merged Engine revision and run the Laya
+  smoke separately on dev. Capability rollout, C14 and production activation remain on hold.
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:** the 19 planned paths, unstaged and uncommitted: 17 Engine source/test paths,
+- **Actual files:** the 19 planned paths in the merged change: 17 Engine source/test paths,
   this ledger and the OME-2086 task mirror. Line counts: definition set 220, Gateway endpoints 394,
   corrective 417, Router ADMIT 340, executor 1,456, capture outcomes 403, error text 229,
   classification 421, connector 869, replay module 87, replay tests 312 and 254, writer tests 326
@@ -116,5 +116,8 @@ The candidate is atomic: no declaration, replay, writer, or guard leaf may land 
   the scanned set not threaded, cleanup not awaited and lease revocation removed.
 - **Gates:** Engine gates (append-only, Ruff, format, Pyright, layering, full suite with coverage)
   green on Python 3.13.11 and 3.12.9; URL4 gates and repository gates green.
-- **Deviations:** none in scope. Status stays in progress: no commit or pull request yet, and
-  Engine merge, delivery, capability rollout, C14 and production activation remain on hold.
+- **Delivery:** [#2199](https://github.com/ScreamingFace/screamingface/pull/2199) squash-merged on
+  2026-12-01 as `82dfb56ac`. The landed diff matches the independently approved 19-path revision.
+  Engine checks on Python 3.12 and 3.13, E2E replay, CodeQL, mirror status, and image builds passed.
+- **Deviations:** none in scope. Dev rollout and Laya verification follow separately; neither was
+  observed by the implementation checks.
