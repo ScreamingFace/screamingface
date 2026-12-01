@@ -20,9 +20,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from copy import deepcopy
+from dataclasses import dataclass
 from typing import Any
+from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from ..core.admission import dispatch_with_budgets
 from ..core.auth.middleware import CurrentAccount
@@ -33,9 +36,26 @@ from ..core.classification_input import (
     parse_choice_input,
 )
 from ..core.endpoint_access import EndpointOperation, permits
-from ..core.provider_access import apply_authorization, provider_access_for
-from ..core.retry import RetryPolicy, with_overload_retry
+from ..core.frozen_copy.headers import (
+    CAPTURE_HEADER,
+    COPY_HEADER,
+    RETRY_AFTER_HEADER,
+    STORED_HEADERS_FIELD,
+    MalformedCallKey,
+    parse_classification_call_key,
+    publish_capture_headers,
+)
+from ..core.frozen_copy.models import STATUS_OPEN, FrozenCopy
+from ..core.frozen_copy.store import (
+    FrozenCopySealed,
+    FrozenCopyStore,
+    frozen_copy_store_for,
+    log_capture_failure,
+)
+from ..core.provider_access import Selector, apply_authorization, provider_access_for
+from ..core.retry import RetryPolicy, case_insensitive_header, with_overload_retry
 from ..tracing import provider_span
+from ..unhandled_errors import generic_detail
 from .provider_access_http import refusals_as_http, selector_from_request
 
 logger = logging.getLogger(__name__)
@@ -52,15 +72,107 @@ _GATEWAY_BACKPRESSURE_CODES = frozenset({"provider_queue_timeout"})
 
 
 @router.post("/v1/classifications")
-async def create_classification(request: Request, current: CurrentAccount) -> dict[str, Any]:
+async def create_classification(
+    request: Request, current: CurrentAccount, response: Response
+) -> dict[str, Any]:
     with refusals_as_http():
         selector = selector_from_request(request)
     model, value = await _model_and_input(request)
+    capture = await _begin_capture(request, current.id, model, value)
+    try:
+        answer = await _classify_live(request, str(current.id), selector, model, value)
+    except Exception as exc:
+        await capture.record_exception(request, exc)
+        raise
+    await capture.record(answer, 200)
+    response.headers.update(capture.headers)
+    return answer
+
+
+@dataclass(slots=True)
+class _Capture:
+    outcome: str | None
+    target: tuple[FrozenCopyStore, FrozenCopy] | None = None
+    snapshot: dict[str, Any] | None = None
+    key: tuple[str, int, str, int | None] | None = None
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {} if self.outcome is None else {CAPTURE_HEADER: self.outcome}
+
+    async def record(self, body: Any, status: int) -> None:
+        if self.target is None or self.key is None:
+            return
+        store, copy = self.target
+        case, occurrence, binding, attempt = self.key
+        try:
+            await store.capture(
+                copy,
+                "classify",
+                self.snapshot,
+                body,
+                status,
+                case_key=case,
+                occurrence=occurrence,
+                binding=binding,
+                attempt=attempt,
+            )
+        except FrozenCopySealed:
+            self.outcome = "refused"
+        except Exception as exc:
+            self.outcome = "failed"
+            log_capture_failure("classify", exc, copy_id=copy.id)
+        else:
+            self.outcome = "stored"
+
+    async def record_exception(self, request: Request, exc: Exception) -> None:
+        if self.outcome is None:
+            return
+        if isinstance(exc, HTTPException):
+            # WHY: replay keeps the live retry hint, but there is no delivered answer on a 499.
+            if exc.status_code != _CLIENT_DISCONNECTED:
+                stored: dict[str, Any] = {"detail": exc.detail}
+                retry_after = case_insensitive_header(exc.headers, RETRY_AFTER_HEADER)
+                if retry_after is not None:
+                    stored[STORED_HEADERS_FIELD] = {RETRY_AFTER_HEADER: retry_after}
+                await self.record(stored, exc.status_code)
+            exc.headers = {**(exc.headers or {}), **self.headers}
+        else:
+            await self.record({"detail": generic_detail()}, 500)
+            publish_capture_headers(request, self.headers)
+
+
+async def _begin_capture(
+    request: Request, account_id: UUID, model: str, value: str | dict[str, Any]
+) -> _Capture:
+    raw = request.headers.get(COPY_HEADER)
+    if raw is None:
+        return _Capture(None)  # The consumer reads the absent header as missing.
+    try:
+        copy_id = UUID(raw)
+        key = parse_classification_call_key(request.headers)
+    except (ValueError, MalformedCallKey):
+        return _Capture("refused")
+    try:
+        store = frozen_copy_store_for(request.app)
+        copy = await store.get(copy_id)
+        if copy is None or copy.account_id != account_id or copy.status != STATUS_OPEN:
+            return _Capture("refused")
+        # INVARIANT: the store sees only the replay request, even if dispatch mutates a choice.
+        snapshot = {"model": model, "input": deepcopy(value)}
+    except Exception as exc:
+        log_capture_failure("classify", exc, copy_id=copy_id)
+        return _Capture("failed")
+    return _Capture("failed", (store, copy), snapshot, key)
+
+
+async def _classify_live(
+    request: Request, account_id: str, selector: Selector, model: str, value: str | dict[str, Any]
+) -> dict[str, Any]:
     provider = model.split("/", 1)[0] if "/" in model else ""
     if not provider:
         raise HTTPException(status_code=400, detail="model must be provider-prefixed")
 
-    account_id = str(current.id)
     plugin = request.app.state.providers.get(provider)
     if plugin is None or not permits(
         request.app, provider, account_id=account_id, operation=EndpointOperation.INVOKE
