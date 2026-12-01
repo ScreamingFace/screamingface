@@ -123,3 +123,9 @@ the Candidate waits (`candidate_call_retry`). 411, 413 and 422 stay permanent.
   - **Gates:** 105 passed in the 12 relevant Engine test files; ruff, ruff format, pyright clean on
     the 4 touched files. The SDK test was not rerun: the code and its shape are unchanged, only the
     message text. Worst-case PUT count unchanged (12 per file per Candidate post).
+- **Merged PR 7's second-review fixes (2026-12-01)** at `bd4da6e57` (`f829fbf2c`; PR 7 now holds
+  `upstream/main` at `88413c54e`): `gateway_transport.py` resolved to this PR's version, which
+  already holds PR 7's ported `_raise_for_upload_status`; the approval manifest keeps this
+  branch's name and its two pins, blobs re-checked, append-only check passes. 2,325 passed,
+  3 skipped in the 133 Engine test files that import the Case-file, transport, executor or
+  vocabulary code; ruff, ruff format and pyright clean on the touched files.
