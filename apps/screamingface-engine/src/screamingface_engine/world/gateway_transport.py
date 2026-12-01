@@ -946,6 +946,8 @@ _NO_UPLOAD_ROUTE = frozenset({404, 405})
 # The upload route's answer to bytes it reads as none of its file types
 # (`blob_unsupported_media_type`).
 _UNSUPPORTED_FILE_TYPE = 415
+# The gateway's upload read timeout (408 `blob_upload_timeout`).
+_REQUEST_TIMEOUT = 408
 
 
 class _GatewayUploader:
@@ -987,7 +989,7 @@ class _GatewayUploader:
             # WHY not a failure: the file can still ride inline, as one read as another type does.
             logger.info("case file type not stored sha256=%s…; part sends inline", digest[:12])
             return case_file_refs.NOT_STORED
-        _raise_for_status(resp)
+        _raise_for_upload_status(resp)
         stored: object = _json_or_raise(resp).get("media_type")
         if not isinstance(stored, str):
             raise ResolutionError(
@@ -997,6 +999,20 @@ class _GatewayUploader:
             )
         logger.info("case file uploaded sha256=%s… bytes=%d", digest[:12], len(data))
         return stored
+
+
+def _raise_for_upload_status(resp: httpx.Response) -> None:
+    """`_raise_for_status` for an upload, except a 408 raises retryable.
+
+    WHY: `_raise_for_status` reads every 4xx as permanent, and a stalled body
+    (``blob_upload_timeout``, spec 5.8: Permanent no) is a passing failure, so each call waiting
+    on this file would otherwise fail as never retryable. The gateway's own code is kept.
+    """
+    if resp.status_code != _REQUEST_TIMEOUT:
+        _raise_for_status(resp)
+        return
+    code, message, text, _refusal = _refusal_detail(resp)
+    raise _GatewayRefusal(message, code=code, permanent=False, status=resp.status_code, detail=text)
 
 
 async def _case_files_by_reference(

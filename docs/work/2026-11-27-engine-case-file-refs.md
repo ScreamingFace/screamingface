@@ -142,3 +142,48 @@ head `cd7458d33` (no `case_file_refs` module); the behaviour fixes also fail on 
   `test_an_upload_whose_bytes_do_not_hash_to_its_digest_is_refused_for_good` pins it. With a
   production mutant that uploads one byte short, 8 tests go red with the check and 6 without.
   34 passed in the 3 Case-file files plus `test_gateway_codes_parity.py`; ruff and pyright clean.
+- **Review fixes (2026-12-01).** From the second review of head `bc67ebebc` (four findings).
+  Merged `upstream/main` at `88413c54e` first (clean; main now holds PR 4 and PR 5). Every new
+  test is in `tests/unit/test_case_file_refs_second_review.py` (17 tests); 8 were red on
+  `bc67ebebc` and are green after, 9 pass on both by design (named below). Five hand mutants,
+  applied and restored in place, each red.
+  - **1. An Imported Board's Cases route applies the inline cap.** `_admitted_by_modalities`
+    now calls `refuse_oversize_inline_cases` on the served rows (only the selected ones, so
+    O(selected)), parsed by a generator that a reference world never reads. Supersedes the
+    "raw-rows Cases route only" deviation above. Pins:
+    `test_an_imported_board_refuses_an_oversize_case_a_count_selects` and
+    `test_an_imported_board_measures_only_the_cases_an_id_list_selects` (prefix and id list,
+    flag off refused, flag on served); red on `bc67ebebc` (DID NOT RAISE), green after; red with
+    the call removed.
+  - **2. A run ends only after its uploads and their decodes stop.** New
+    `RunCaseFiles.aclose`: refuses any new upload, cancels the ones in flight, then gathers them
+    and their decode tasks; `_decoded_upload` runs the decode as its own task, shielded, so a
+    cancelled upload no longer orphans its worker thread. `runner/executor.py` `_drive` awaits it
+    in a `finally` inside the run's `with` (normal, error, cancel and terminal exits all pass it).
+    What `bc67ebebc` actually did: in all four exits the cancelled upload task had finished
+    before `execute` returned and no PUT was sent (the cancel lands on the decode's await), but
+    the decode thread was still running, holding a whole decoded file after the run. Pins:
+    `test_a_run_ends_only_after_its_uploads_and_their_decodes_have_stopped[normal|error|cancel|terminal]`
+    (executor-level, the real `_drive`, a decode held in its thread) and
+    `test_closing_the_run_files_joins_the_decode_and_starts_no_later_upload`; red on `bc67ebebc`
+    (decode still running; no `aclose`), green after; red with the `aclose` call removed (4),
+    with the decodes left out of the gather (5), and with the closed guard removed (1).
+  - **3. A 408 upload timeout is retryable.** `_raise_for_upload_status` ported from PR 8
+    (`9cf9c48ba`, same name and body; PR 8's re-send stays in PR 8). Pin:
+    `test_an_upload_timeout_is_retryable_and_the_size_and_digest_refusals_stay_permanent[408-…]`
+    red on `bc67ebebc` (`True is False`), green after, red with the 408 branch removed; the
+    411/413/422 cases are guards that pass on both.
+  - **4. Malformed base64: no change, evidence for a pushback.** The connector reads every
+    Case's envelope (`candidate_input._data_uri_mime`, via `_native_messages`) before it builds
+    a request, flag on or off, so invalid characters, early padding and wrapped base64 all fail
+    as `invalid_candidate_input`, permanent, with no upload and no chat call; `_measured`'s
+    `binascii.Error` is reachable only by a direct `reference_parts` caller (PR 7's unit tests).
+    Pin: `test_a_case_with_malformed_base64_fails_typed_the_same_with_the_flag_on_or_off`
+    (3 malformations × both flags), green on `bc67ebebc` and after.
+  - **Housekeeping.** `.claude/test-change-approvals/OME-1970.json` restored to main's version
+    (PR 7 edits no test that exists on main); the append-only check alone, run as the pre-push
+    hook runs it, passes for the Engine and aigateway stacks against `88413c54e`.
+  - **Gates:** 2,269 passed, 3 skipped in the 125 Engine test files that import a touched
+    module (`case_selection`, `case_file_refs`, `gateway_transport`, `runner.executor`,
+    `picture_admission`, the shared fake gateway), extra-less venv; ruff, ruff format and pyright
+    clean on the 5 touched files.

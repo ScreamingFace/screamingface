@@ -112,6 +112,9 @@ class RunCaseFiles:
     inline: bool = False
     # digest → the upload in flight or done; its result is the type the gateway read.
     _uploads: dict[str, asyncio.Future[str | None]] = field(default_factory=dict, repr=False)
+    # The decodes still running in a worker thread, so `aclose` can wait for each to finish.
+    _decodes: set[asyncio.Future[bytes]] = field(default_factory=set, repr=False)
+    _closed: bool = field(default=False, repr=False)
 
     async def stored_type(
         self, digest: str, decode: Callable[[], bytes], uploader: CaseFileUploader
@@ -122,11 +125,15 @@ class RunCaseFiles:
         that same upload, and a failed upload is forgotten so the next call tries again.
         ``decode`` gives the file's bytes; only the upload calls it, in a worker thread.
         """
+        if self._closed:
+            # INVARIANT: no upload starts once the run has ended; a call still running then is
+            # work of a cancelled run, so it is cancelled too.
+            raise asyncio.CancelledError
         upload: asyncio.Future[str | None] | None = self._uploads.get(digest)
         if upload is None:
             # INVARIANT: registered before this coroutine's first await, so a sibling call
             # scheduled in the same run finds it and never starts a second upload.
-            upload = asyncio.ensure_future(_decoded_upload(digest, decode, uploader))
+            upload = asyncio.ensure_future(self._decoded_upload(digest, decode, uploader))
             self._uploads[digest] = upload
             upload.add_done_callback(lambda done: self._forget_failure(digest, done))
         # WHY shield: one cancelled member must not cancel the upload its siblings await.
@@ -144,13 +151,42 @@ class RunCaseFiles:
         for upload in list(self._uploads.values()):
             upload.cancel()
 
+    async def aclose(self) -> None:
+        """End the run's uploads: cancel each one in flight, then wait until it and its decode stop.
 
-async def _decoded_upload(
-    digest: str, decode: Callable[[], bytes], uploader: CaseFileUploader
-) -> str | None:
-    """Decode the file off the event loop, then upload it: the run's one full copy of its bytes."""
-    data: bytes = await asyncio.to_thread(decode)
-    return await uploader.upload(digest, data)
+        Stages, in execution order:
+
+        1. Refuse any new upload (`stored_type` raises ``CancelledError`` from here on).
+        2. Cancel every upload in flight. One awaiting its decode stops there, so its PUT is
+           never sent; one mid-PUT has that request cancelled.
+        3. Wait for every upload and every decode thread to finish. WHY the decodes too: a
+           cancelled task does not stop its worker thread, which would go on holding a whole
+           decoded file after the run.
+
+        INVARIANT (review of #2089): once this returns, no upload task of this run is pending
+        and no decode of it runs, so no Gateway upload can start after the run (or after the
+        world closes its client). Failures are already the calls' to report; none is raised here.
+        """
+        # Stage 1 — no new upload.
+        self._closed = True
+        # Stage 2 — cancel what is in flight.
+        self.cancel_uploads()
+        # Stage 3 — wait for it, decodes included.
+        await asyncio.gather(*self._uploads.values(), *self._decodes, return_exceptions=True)
+
+    async def _decoded_upload(
+        self, digest: str, decode: Callable[[], bytes], uploader: CaseFileUploader
+    ) -> str | None:
+        """Decode the file off the event loop, then upload it: the run's one full copy of its bytes.
+
+        WHY the decode is a task of its own, shielded: cancelling the upload must not orphan its
+        worker thread; `aclose` waits on the task, so no decode outlives the run.
+        """
+        decoding: asyncio.Future[bytes] = asyncio.ensure_future(asyncio.to_thread(decode))
+        self._decodes.add(decoding)
+        decoding.add_done_callback(self._decodes.discard)
+        data: bytes = await asyncio.shield(decoding)
+        return await uploader.upload(digest, data)
 
 
 _RUN_FILES: ContextVar[RunCaseFiles | None] = ContextVar("case_file_refs_run", default=None)
@@ -158,7 +194,11 @@ _RUN_FILES: ContextVar[RunCaseFiles | None] = ContextVar("case_file_refs_run", d
 
 @contextmanager
 def run_case_files() -> Iterator[RunCaseFiles]:
-    """Bind a fresh holder, and so a fresh run token, for the length of one run."""
+    """Bind a fresh holder, and so a fresh run token, for the length of one run.
+
+    The run awaits `RunCaseFiles.aclose` before it leaves (`runner/executor.py` `_drive`); the
+    cancel below is the floor for a caller that cannot await.
+    """
     holder = RunCaseFiles()
     token = _RUN_FILES.set(holder)
     try:

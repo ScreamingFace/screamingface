@@ -1,7 +1,7 @@
 """Serve and validate public cases before native URL4 selection and execution."""
 
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 
 from screamingface_engine.activity_kinds import ActivityKind
 from screamingface_engine.benchmarks.board_store import BoardStore
@@ -153,6 +153,23 @@ def board_cases_handler(
 
 
 async def _admitted_by_modalities(node: Url4Node, needs: frozenset[str], served: str) -> str:
-    """Serve the selected rows once the Candidate can take this board's pictures and PDFs."""
+    """Serve the selected rows once the Candidate can take this board's pictures and PDFs.
+
+    An inline world also refuses a selected Case too big to send, as `_admitted` does (OME-1970).
+    """
+    # WHY ``served``: an Imported Board serves only the selected rows (`board_cases_handler`), so
+    # measuring them is O(selected), and they are the rows (envelope included) the calls send.
+    refuse_oversize_inline_cases(node, _served_rows(served))
     await refuse_blind_candidate(node, needs=needs)
     return served
+
+
+def _served_rows(served: str) -> Iterator[dict[str, object]]:
+    """The served Cases as rows, parsed only once the inline check reads them.
+
+    WHY a generator: `refuse_oversize_inline_cases` returns before reading any row in a world
+    that sends Case files by reference, so such a run never parses the served Cases here.
+    """
+    rows: object = json.loads(served)
+    if isinstance(rows, list):
+        yield from (row for row in rows if isinstance(row, dict))
