@@ -22,6 +22,7 @@ from aigateway.core.content_parts import (
     text_only,
 )
 from aigateway.core.provider_error_text import error_message_from_body
+from aigateway.core.response_release import release_request_body
 from aigateway.core.upstream_attempts import observe
 from aigateway.core.usage_modalities import IMAGE_AND_FILE_KEY
 
@@ -473,11 +474,18 @@ class CodexCustomLLM(CustomLLM):
                 return await _model_response_from_response(response, fallback_model)
             finally:
                 await _close_response(response)
+                release_request_body(response)
 
         # INVARIANT (contract C7): the inference send reaches the attempt header.
         async with observe(self._http_client_factory()) as http_client:
             async with http_client.stream("POST", CODEX_RESPONSES_URL, **kwargs) as response:
-                return await _model_response_from_response(response, fallback_model)
+                try:
+                    return await _model_response_from_response(response, fallback_model)
+                finally:
+                    # WHY (OME-2004): the SSE reader may stop at `response.completed` before the
+                    # stream ends; close it first, then free the request body.
+                    await response.aclose()
+                    release_request_body(response)
 
 
 def ensure_litellm_codex_provider_registered(handler: CodexCustomLLM | None = None) -> None:

@@ -1187,11 +1187,17 @@ class Url4Executor(Executor):
                     run_trace_scope(trace),
                     self._scope_context(),
                     capture_outcomes() as tally,
-                    run_case_files(),
+                    run_case_files() as case_files,
                 ):
                     _bind_frozen_copy_mode(tally)
                     state.capture_tally = tally
-                    return await self._evaluate_in_copy(url4, trace, bridge, tally)
+                    try:
+                        return await self._evaluate_in_copy(url4, trace, bridge, tally)
+                    finally:
+                        # INVARIANT (OME-1970 PR 7 review): however the run ends, it ends only
+                        # once no upload of its own is pending and no decode runs, so none
+                        # reaches the gateway after the run or races the world's client close.
+                        await case_files.aclose()
             finally:
                 bridge.close()
 

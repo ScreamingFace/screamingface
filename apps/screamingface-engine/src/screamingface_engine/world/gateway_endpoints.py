@@ -11,6 +11,9 @@ is a direct mount and every Gateway world serves them, with or without Benchmark
 FEATURE (Unit 6, C13): the inline entry `/ensemble/router/v1/answer` registers with them; its
 evaluate port is the one url4 part of `router_answer`.
 
+FEATURE (Unit 7, C18): the member read `/ensemble/router/v1/member` registers with them too, under
+the same taken-route check; its recorded failure code passes through the same conversion.
+
 WHY its own module (OME-1822 review, C3): registering an endpoint speaks url4, the node, its
 request and its error type, which `classification.py` and `routing.py` may not import
 (`tests/unit/test_url4_executor.py` pins the importers); and `factory.py` builds the world
@@ -23,7 +26,13 @@ import weakref
 from collections.abc import Awaitable, Callable, Mapping
 
 from screamingface_engine.error_text import CONTROL_PLANE_TERMINAL_CODES
-from screamingface_engine.world import router_admit, router_answer, router_decide, router_join
+from screamingface_engine.world import (
+    router_admit,
+    router_answer,
+    router_decide,
+    router_join,
+    router_member,
+)
 from screamingface_engine.world.classification import CLASSIFY_ROUTE, ClassificationEndpoint
 from screamingface_engine.world.config import WorldConfigError, routes_for
 from screamingface_engine.world.connector import AigatewayConfig, AigatewayWorld, admit_run_files
@@ -41,6 +50,7 @@ from screamingface_engine.world.router_steps import (
     ROUTER_CLASSIFY_ROUTE,
     ROUTER_DECIDE_ROUTE,
     ROUTER_JOIN_ROUTE,
+    ROUTER_MEMBER_ROUTE,
     ROUTER_OPEN_ROUTE,
     StepCall,
 )
@@ -153,7 +163,7 @@ def _relayed(exc: ResolutionError) -> ResolutionError:
 
 
 def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
-    """Register the five Router steps and the inline entry (C4, C13); a taken route fails.
+    """Register the five Router steps, the inline entry and the member read; a taken route fails.
 
     INVARIANT (C8): the classification port is the one `/classify` uses, over the world's own
     Gateway client; ADMIT's preflight reads that client too, so every Router read and call carries
@@ -190,6 +200,7 @@ def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
         (ROUTER_OPEN_ROUTE, _pure(router_decide.open_branch)),
         (ROUTER_JOIN_ROUTE, _pure(router_join.join)),
         (ROUTER_ANSWER_ROUTE, answer),
+        (ROUTER_MEMBER_ROUTE, _pure(router_member.member)),
     )
     for route, handler in steps:
         if route in taken:
