@@ -204,3 +204,77 @@ def test_fusion_leads_ignores_a_candidate_whose_score_is_unreadable_even_at_the_
     assert response.status_code == 200
     row = next(b for b in response.json()["benchmarks"] if b["id"] == "corrupt-top")
     assert row["fusion_leads"] is False
+
+
+def test_fusion_leads_is_not_suppressed_by_a_corrupt_top_ranked_model_row(
+    catalog_client: TestClient,
+) -> None:
+    """Mirror of `test_fusion_leads_ignores_a_candidate_whose_score_is_unreadable_even_at_the_top`,
+    with the corrupt top row on the MODEL side instead of the fusion side.
+
+    This is the scenario that prompted the second review of OME-1916: a corrupt
+    top-ranked MODEL row leaves `best_score: null` (by `_best_score`'s deliberate,
+    unrelated no-fallback rule — a corrupt `board_rank == 1` row is never replaced by a
+    lower one), while `fusion_leads` is a different question entirely: which kind wins
+    among what is actually readable. Confirmed with the owner (OME-1916): `fusion_leads`
+    must keep comparing the best READABLE row per kind, so it should still correctly
+    report the fusion-vs-model comparison among the clean rows underneath, undistracted by
+    `best_score`'s own null. A corrupt row must never count toward its kind's max, but it
+    must also never silently suppress a genuine win by the OTHER kind.
+    """
+    assert catalog_client.portal is not None
+
+    async def seed() -> None:
+        await Benchmark.create(
+            id="corrupt-top-model", display_name="Corrupt top model", revision="r1", case_count=10
+        )
+        conn = Tortoise.get_connection("default")
+        dialect = conn.capabilities.dialect
+        corrupted = await Score.create(
+            benchmark_id="corrupt-top-model",
+            spec_id="m-corrupt",
+            benchmark_revision="r1",
+            score=0.99,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "model"},
+        )
+        await conn.execute_query(
+            "UPDATE scores SET ran_with_providers = ? WHERE id = ?"
+            if dialect == "sqlite"
+            else "UPDATE scores SET ran_with_providers = $1 WHERE id = $2",
+            ["broken-json" if dialect == "sqlite" else '"broken-json"', str(corrupted.id)],
+        )
+        await Score.create(
+            benchmark_id="corrupt-top-model",
+            spec_id="m-clean",
+            benchmark_revision="r1",
+            score=0.6,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "model"},
+        )
+        await Score.create(
+            benchmark_id="corrupt-top-model",
+            spec_id="f-clean",
+            benchmark_revision="r1",
+            score=0.65,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+
+    catalog_client.portal.call(seed)
+    response = catalog_client.get("/v1/benchmarks/summary")
+    assert response.status_code == 200
+    row = next(b for b in response.json()["benchmarks"] if b["id"] == "corrupt-top-model")
+    # best_score is null: _best_score only ever reads the board_rank == 1 row (the
+    # corrupt 0.99 model row) and never falls back to a lower row.
+    assert row["best_score"] is None
+    # fusion_leads is still correctly computed from the readable rows underneath: the
+    # clean fusion row (0.65) beats the clean model row (0.6), a genuine fusion win that
+    # the corrupt top row must not suppress.
+    assert row["fusion_leads"] is True

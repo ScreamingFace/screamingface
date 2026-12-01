@@ -134,6 +134,19 @@ def _fusion_leads_verdict(best_by_kind: dict[CandidateKindVerdict, float]) -> bo
     """OME-1916's decided criterion: best fusion score beats best solo-model score, a
     direct max-vs-max comparison. Neither group present, or only one of the two, cannot
     be a fusion win.
+
+    INTENTIONAL divergence from `_best_score`'s no-fallback rule (owner-confirmed,
+    OME-1916): `_best_score` only ever reads the single `board_rank == 1` row, so a
+    corrupt top row serves `best_score: null` with no fallback to a lower row — a corrupt
+    selected row must not be replaced with a lower row that top=1 would never have
+    returned. `fusion_leads` is answering a different question (which kind is winning
+    among what is actually readable), so the per-kind max-tracking loop in
+    `list_benchmark_summaries` below SKIPS any row `_candidate_score` can't read (corrupt
+    `ran_with_providers`), regardless of its `board_rank`, and lets the next-readable row
+    of that kind decide the max. A corrupt row — fusion or model, top-ranked or not — must
+    never suppress a genuine fusion or model win among the readable candidates. See
+    `test_fusion_leads_ignores_a_candidate_whose_score_is_unreadable_even_at_the_top` and
+    its mirror case in `test_catalog_fusion_leads.py`.
     """
     fusion, model = best_by_kind.get("fusion"), best_by_kind.get("model")
     return fusion is not None and model is not None and fusion > model

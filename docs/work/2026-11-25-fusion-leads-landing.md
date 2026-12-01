@@ -186,3 +186,50 @@ opened.
 
 **Deviations:** none beyond the `PLR0911` fix above (a lint-driven implementation detail,
 not a scope change) and the two explicitly-deferred items noted above.
+
+## Round 3 (2026-12-01) — second-review follow-up: test + doc the best_score/fusion_leads asymmetry
+
+A second, independent review flagged an unaddressed asymmetry: `_best_score` only ever
+reads the single `board_rank == 1` row (deliberate, no-fallback — a corrupt selected row
+must not be replaced with a lower row that top=1 would never have returned), while
+`fusion_leads`'s per-kind max-tracking loop SKIPS a row `_candidate_score` can't read and
+lets the next-readable row of that kind decide the max. A corrupt top-ranked MODEL row
+could therefore leave `best_score: null` while `fusion_leads: true` still reads off a clean
+fusion row underneath — the card shows no score but still sorts to the top as a "fusion
+win".
+
+Put to Filip (ticket owner) directly: keep the fallback, or make `fusion_leads` mirror
+`best_score`'s no-fallback rule. **Decision: keep the fallback as built** — `fusion_leads`
+answers a different question (which kind wins among what is actually readable) and must
+keep comparing the best READABLE row per kind, independent of what `best_score` shows for
+the top rank. No behavior change; this round is test-and-documentation only.
+
+Merged `origin/main` first (3 commits behind — `feat(aigateway): capture Router
+classifications for replay (#2174)` and its ancestors; clean auto-merge, no conflicts, no
+shared files actually touched on both sides despite the diffstat looking large).
+
+Added:
+
+- `test_fusion_leads_is_not_suppressed_by_a_corrupt_top_ranked_model_row` to
+  `test_catalog_fusion_leads.py` — the mirror of the existing
+  `test_fusion_leads_ignores_a_candidate_whose_score_is_unreadable_even_at_the_top` (which
+  covers a corrupt FUSION row on top): corrupts `ran_with_providers` on the single
+  highest-scoring row (a MODEL row, 0.99), with a clean model row (0.6) and a clean fusion
+  row (0.65) underneath. Asserts `best_score is None` (the corrupt top row, unreadable, with
+  no fallback) **and** `fusion_leads is True` (computed correctly from the readable rows:
+  clean fusion 0.65 beats clean model 0.6), proving the corrupt top row suppresses neither
+  the score display's correctness nor the fusion comparison below it.
+- A code comment on `_fusion_leads_verdict` in `catalog.py` documenting the divergence as
+  INTENTIONAL and owner-confirmed (cites OME-1916), cross-referencing both the existing and
+  new test, kept consistent with the test file's own "must not... silently suppress a
+  genuine fusion win" framing.
+
+No change to `_candidate_score`, `_row_candidate_kind`, or `_fusion_leads_verdict`'s actual
+logic.
+
+**Gates:** `uv run .claude/scripts/run_gates.py scoreboard` → ALL GATES GREEN. New test run
+standalone: `1 passed, 1 skipped` (postgres-parametrized, no local postgres server).
+
+**Commits:** pushed as a follow-up commit on the same branch, no new PR opened.
+
+**Deviations:** none.
