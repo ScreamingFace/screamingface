@@ -1,13 +1,13 @@
 ---
 id: OME-2079
 linear_url: https://linear.app/openmined/issue/OME-2079/qualify-c14-postgresql-authority-holds-under-faults
-status: In Progress
+status: Done
 type: task
 priority: urgent
 labels: [screamingface-engine, agentic, autonomous, task]
 parent: OME-1306
 created: 2026-11-30
-closed:
+closed: 2026-12-01
 ---
 
 # Qualify C14 PostgreSQL authority holds under faults
