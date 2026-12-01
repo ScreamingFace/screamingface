@@ -15,7 +15,7 @@ full gateway server for OME-1970's byte budget showed the pod's memory still cli
 waves of large calls: a full `gc.collect()` found 0 objects, while `malloc_trim(0)` gave back
 88 MiB. The freed bodies sit in glibc's heap. glibc sends a block to the kernel (mmap) only when
 it is over its **mmap threshold**, and it raises that threshold after the first large free (up to
-32 MiB), so every later 10-40 MB body is served from the heap and kept there after it is freed.
+32 MiB), so every later 10-32 MB body is served from the heap and kept there after it is freed.
 This unit pins the threshold at 1 MiB in the gateway's runtime image.
 
 ## Planned changes
@@ -63,3 +63,11 @@ This unit pins the threshold at 1 MiB in the gateway's runtime image.
 - **Deviations:** none.
 - **Owner-verify:** after deploy, watch the `sf-aigw` pod's restart count and memory graph; the
   ticket closes only when the OOM restarts stop.
+- **Review fixes (2026-12-01).** The pin test read only the ENV value, so two inert mutations of
+  the runtime stage still passed: an alpine (musl) base image, which ignores the variable, and an
+  `env -u MALLOC_MMAP_THRESHOLD_` entrypoint. Added `test_the_runtime_image_uses_glibc_so_the_threshold_is_honoured`
+  and `test_nothing_in_the_runtime_stage_removes_the_threshold`; each mutation now fails one test
+  (removing the ENV line fails two). The Dockerfile comment now cites this ledger's figures (265 MiB
+  idle, 485 MiB peak, OOM in wave 2, 282 MiB between waves with the cap) instead of an unrecorded
+  474 → 509 MiB run, and "10-32 MB" (glibc's dynamic threshold stops at 32 MiB on 64-bit).
+  File: 3 passed; ruff, ruff format, pyright clean.
