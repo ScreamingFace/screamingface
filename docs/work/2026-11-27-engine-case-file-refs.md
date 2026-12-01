@@ -172,7 +172,9 @@ head `cd7458d33` (no `case_file_refs` module); the behaviour fixes also fail on 
     (`9cf9c48ba`, same name and body; PR 8's re-send stays in PR 8). Pin:
     `test_an_upload_timeout_is_retryable_and_the_size_and_digest_refusals_stay_permanent[408-…]`
     red on `bc67ebebc` (`True is False`), green after, red with the 408 branch removed; the
-    411/413/422 cases are guards that pass on both.
+    411/413/422 cases are guards that pass on both. The test pins one PUT only for the permanent
+    refusals: PR 8 sends a 408 again once, so its count is PR 8's to pin (a follow-up commit,
+    found when PR 8 merged this branch).
   - **4. Malformed base64: no change, evidence for a pushback.** The connector reads every
     Case's envelope (`candidate_input._data_uri_mime`, via `_native_messages`) before it builds
     a request, flag on or off, so invalid characters, early padding and wrapped base64 all fail

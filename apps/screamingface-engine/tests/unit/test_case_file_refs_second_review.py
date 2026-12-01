@@ -323,7 +323,10 @@ async def test_an_upload_timeout_is_retryable_and_the_size_and_digest_refusals_s
 
     assert refused.value.code == code
     assert refused.value.permanent is permanent
-    assert len(gateway.uploads) == 1
+    # WHY only for a permanent refusal: it is never sent again; how often a 408 is sent again is
+    # the upload retry's rule (OME-1970 PR 8), pinned there.
+    if permanent:
+        assert len(gateway.uploads) == 1
 
 
 # --- Finding 4: malformed base64 fails typed, the flag on or off ------------------------------
