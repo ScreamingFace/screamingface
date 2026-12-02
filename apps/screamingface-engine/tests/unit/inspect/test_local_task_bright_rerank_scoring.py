@@ -84,8 +84,21 @@ def test_drops_numbers_outside_the_candidates_and_repeats():
 
 def test_drops_entries_that_are_not_whole_numbers():
     # WHY booleans are named: `True == 1` in Python, so an unguarded check reads `true` as
-    # passage 1. `rerank.py` keeps only keys of its integer map; "2" and 2.0 are not among them.
-    assert parse_ranking(_fenced('[true, "2", 2.0, null, [1], 3]'), candidates=3) == [3]
+    # passage 1. 2.0, null, a nested list and text that is not all digits name no passage.
+    reply = _fenced('[true, 2.0, null, [1], "two", "[2]", "2.0", "-1", "", 3]')
+    assert parse_ranking(reply, candidates=3) == [3]
+
+
+def test_reads_a_passage_number_written_as_a_digit_string():
+    # WHY (Named Deviation, owner decision 2026-12-02): the prompt asks for "a list of ids in
+    # a json format" and shows no example, so `["3", "1"]` is a fair reading of it. In the
+    # first 240-Case run, 35 replies were written this way and each had scored 0.
+    assert parse_ranking(_fenced('["3", "1", "2"]'), candidates=3) == [3, 1, 2]
+
+
+def test_digit_strings_obey_the_same_range_and_repeat_rules_as_numbers():
+    # "0" and "4" name no passage; "2" repeats the number 2 and the first position stands.
+    assert parse_ranking(_fenced('[2, "0", "4", "2", "1"]'), candidates=3) == [2, 1]
 
 
 def test_an_empty_list_is_a_ranking_of_nothing():
