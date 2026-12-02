@@ -18,7 +18,7 @@ from .core.blob_limits import (
     MAX_BLOB_UPLOAD_BYTES,
     SCOPE_OVERHEAD_BYTES,
     base64_length,
-    dispatch_memory_bytes,
+    smallest_blob_memory_total,
     upload_reservation_bytes,
 )
 
@@ -532,9 +532,7 @@ class Settings(BaseSettings):
         file as the store charges it = 261,002,048; the default 262,000,000 passes.
         """
         cap: int = self.blob_resolved_request_max_bytes
-        smallest: int = (
-            dispatch_memory_bytes(cap) + cap + ENTRY_OVERHEAD_BYTES + SCOPE_OVERHEAD_BYTES
-        )
+        smallest: int = smallest_blob_memory_total(cap)
         if self.blob_memory_max_bytes < smallest:
             raise ValueError(
                 f"AIGW_BLOB_MEMORY_MAX_BYTES ({self.blob_memory_max_bytes}) is below {smallest}, "
