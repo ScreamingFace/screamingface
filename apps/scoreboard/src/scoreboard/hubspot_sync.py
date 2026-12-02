@@ -5,12 +5,15 @@ few minutes: `python -m scoreboard.hubspot_sync [--dry-run]`.
 
 AIDEV-NOTE: do not run it by hand (without `--dry-run`) while the CronJob is enabled. Two runs at
 the same moment can both create a card for the same new person; the next run then sees two
-cards and stops at `ambiguous_card` until someone merges them in HubSpot.
+cards and stops at `ambiguous_card` until someone merges them in HubSpot. A run marks only the
+rows it read, with the verdicts it read, so an overlapping run cannot mark a flag it never
+wrote as sent.
 
 One run:
 1. Queue every score that has no `hubspot_sync` row yet. Ineligible ones (the team, anything that
    is not an email, private boards) are `skipped` with a reason and never looked at again. Each
-   eligible one records, once, whether it earns the SOTA flag (rule B).
+   eligible one records whether it earns the SOTA flag (rule B), or that the verdict waits on a
+   run whose calls cannot be read; waiting verdicts are decided again on every run.
 2. Group the due rows by submitter, so one person is one HubSpot update however many new scores
    they have, and write the card their eligible scores call for.
 3. Mark that person's rows `sent`, or `failed` with backoff.
@@ -115,7 +118,8 @@ class _Rollback(Exception):  # noqa: N818 - control flow, not an error
 class _Board:
     scores_by_id: dict[str, float]
     best_solo: float | None
-    unreadable: int
+    # The best score among ranked runs whose calls cannot be read; None when every run reads.
+    best_unreadable: float | None
 
 
 class _Boards:
@@ -142,14 +146,14 @@ class _Boards:
             .values("id", "url4_expression")
         }
         solo = [row.score for row in rows if shapes.get(row.source_id) == "solo"]
-        unreadable = sum(1 for row in rows if shapes.get(row.source_id) is None)
+        unreadable = [row.score for row in rows if shapes.get(row.source_id) is None]
         if unreadable:
             # INVARIANT: no email; the board id and a count say where to look.
             logger.info(
                 "hubspot sync: board %s has %d run(s) whose model calls cannot be read; "
-                "no SOTA flag is set on it",
+                "a fusion scoring at or below the best of them waits",
                 benchmark_id,
-                unreadable,
+                len(unreadable),
             )
         baselines = await (
             Baseline.filter(benchmark_id=benchmark_id).using_db(self._connection).values("score")
@@ -158,7 +162,7 @@ class _Boards:
         return _Board(
             scores_by_id={row.source_id: row.score for row in rows},
             best_solo=max(solo) if solo else None,
-            unreadable=unreadable,
+            best_unreadable=max(unreadable) if unreadable else None,
         )
 
     async def qualifies(self, score: dict[str, Any]) -> bool | None:
@@ -167,8 +171,11 @@ class _Boards:
         Solo is one model called once; anything else, one model sampled and combined included,
         is a fusion (Filip and Irina, 2026-11-26), counted from the model calls in its url4.
 
-        Returns None (undecided) when the score's own calls, or any ranked run's on its board,
-        cannot be read: `_recheck` decides it again on every later run.
+        Returns None (undecided) when the score's own calls cannot be read, or when it beats
+        every readable solo but a ranked run whose calls cannot be read scores at least as high:
+        that run could be the solo it fails to beat. `_recheck` decides it again on every run.
+        A fusion that already loses to a readable solo is decided False: an unreadable run can
+        only add a solo reference, never remove one (fourth review of #2074).
 
         INVARIANT: a board with no solo reference gives no flag, and a tie is not a win.
         INVARIANT (fail closed): an unreadable run never yields True. It could be the strongest
@@ -180,7 +187,8 @@ class _Boards:
         board = await self.get(score["benchmark_id"])
         on_board = board.scores_by_id.get(str(score["id"]))
         wins = on_board is not None and board.best_solo is not None and on_board > board.best_solo
-        return None if board.unreadable else wins
+        blocked = on_board is not None and (board.best_unreadable or float("-inf")) >= on_board
+        return None if wins and blocked else wins
 
 
 async def _recheck(connection: BaseDBAsyncClient | None, boards: _Boards) -> None:
@@ -304,12 +312,14 @@ async def _revalidate(connection: BaseDBAsyncClient | None, email: str) -> int:
     return len(hidden)
 
 
-async def _still_due(connection: BaseDBAsyncClient | None, email: str) -> bool:
-    return await (
+async def _due_rows(connection: BaseDBAsyncClient | None, email: str) -> dict[int, bool | None]:
+    """This person's due rows and the verdicts they carry, read before the write."""
+    rows = await (
         HubSpotSyncRecord.filter(status__in=DUE_STATUSES, score__submitted_by__iexact=email)
         .using_db(connection)
-        .exists()
+        .values("id", "sota_qualified")
     )
+    return {int(row["id"]): row["sota_qualified"] for row in rows}
 
 
 async def _submissions(connection: BaseDBAsyncClient | None, email: str) -> list[Submission]:
@@ -414,7 +424,8 @@ async def _apply(
     cards = await sink.sota_cards(contact.id) if contact else []
     refusal = _refusal(cards, stages)
     if refusal is not None:
-        if announce and contact is not None:
+        # WHY also in a dry run: the reviewer of a dry run must see who would be refused.
+        if contact is not None:
             logger.info("hubspot sync: contact %s left alone (%s)", contact.id, refusal)
         return refusal
     if contact is None:
@@ -441,15 +452,22 @@ async def _apply(
 
 async def _mark(
     connection: BaseDBAsyncClient | None,
-    email: str,
+    due: dict[int, bool | None],
     *,
     status: str,
     reason: str | None,
     now: datetime,
 ) -> datetime | None:
-    rows = HubSpotSyncRecord.filter(
-        status__in=DUE_STATUSES, score__submitted_by__iexact=email
-    ).using_db(connection)
+    # INVARIANT: only the rows this run read, and only while they carry the verdict it read. A
+    # row another run reopened or decided meanwhile stays due, so its flag is not marked as sent
+    # without being written (fourth review of #2074).
+    unchanged = Q()
+    for verdict in (True, False, None):
+        ids = [row_id for row_id, seen in due.items() if seen is verdict]
+        if ids:
+            same = Q(sota_qualified__isnull=True) if verdict is None else Q(sota_qualified=verdict)
+            unchanged |= Q(id__in=ids) & same
+    rows = HubSpotSyncRecord.filter(unchanged, status__in=DUE_STATUSES).using_db(connection)
     if status != STATUS_FAILED:
         await rows.update(status=status, reason=reason, next_attempt_at=None)
         return None
@@ -463,6 +481,26 @@ async def _mark(
         next_attempt_at=next_attempt,
     )
     return next_attempt
+
+
+async def _fail(
+    connection: BaseDBAsyncClient | None,
+    due_rows: dict[int, bool | None],
+    error: CrmError,
+    now: datetime,
+) -> None:
+    retry = await _mark(connection, due_rows, status=STATUS_FAILED, reason=str(error), now=now)
+    if retry is None:
+        return
+    # INVARIANT: no email in the log; the failed rows name the person in the database.
+    # WHY the cause's type: `hubspot_bad_response` can also be our own parsing bug.
+    cause = f" from {type(error.__cause__).__name__}" if error.__cause__ else ""
+    logger.info(
+        "hubspot sync: one submitter failed (%s%s), next attempt %s",
+        error,
+        cause,
+        retry.isoformat(),
+    )
 
 
 async def _process(
@@ -482,8 +520,9 @@ async def _process(
     )
     for email in sorted({str(address).lower() for address in due}):
         summary.skipped += await _revalidate(connection, email)
+        due_rows = await _due_rows(connection, email)
         submissions = await _submissions(connection, email)
-        if not submissions or not await _still_due(connection, email):
+        if not submissions or not due_rows:
             continue
         target = target_for(submissions, config.stages, config.base_url)
         try:
@@ -495,24 +534,17 @@ async def _process(
         except CrmAuthFailed:
             raise
         except CrmError as error:
-            retry = await _mark(connection, email, status=STATUS_FAILED, reason=str(error), now=now)
-            if announce and retry is not None:
-                # INVARIANT: no email in the log; the failed rows name the person in the database.
-                logger.info(
-                    "hubspot sync: one submitter failed (%s), next attempt %s",
-                    error,
-                    retry.isoformat(),
-                )
+            await _fail(connection, due_rows, error, now)
             summary.failed += 1
             continue
         if refusal == "ambiguous_card":
             # WHY failed, not skipped: once a person merges the cards, the retry succeeds.
-            await _mark(connection, email, status=STATUS_FAILED, reason=refusal, now=now)
+            await _mark(connection, due_rows, status=STATUS_FAILED, reason=refusal, now=now)
             summary.failed += 1
             continue
         # WHY `sent` for Dropped out: the rows are handled; if the team brings the card back,
         # they must still count toward the person's submissions.
-        await _mark(connection, email, status=STATUS_SENT, reason=refusal, now=now)
+        await _mark(connection, due_rows, status=STATUS_SENT, reason=refusal, now=now)
         summary.sent += 1
 
 

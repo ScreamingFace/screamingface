@@ -223,3 +223,21 @@ Written in the spec.
   url4 and score are the submitter's own, so the count stops honest mislabelling, not a
   submitter who forges a url4.
 - Prod recheck: all 668 public entries read, no board withheld, the same four people.
+
+### Fourth review round (2026-12-02): two independent Opus reviewers
+
+- No blocking issues. Fixed all nonblocking findings:
+  - The hold is narrower: only an unreadable ranked run scoring at least the fusion's own score
+    holds the verdict; a fusion that loses to a readable solo is decided False. Before, a losing
+    fusion held by any unreadable run could later be flagged once the stronger solo left.
+  - An iteration whose rows do not come from an operator is unreadable: its body runs once per
+    row, so three rows of one model read as solo.
+  - `_mark` marks only the rows this run read, with the verdicts it read (overlapping runs).
+  - The failure line names the cause's type (`hubspot_bad_response from KeyError`); refusals and
+    failures are logged in a dry run too, so its reviewer sees who would be refused.
+  - `kept_manual_value` lists both SOTA fields, which are written together; stale "decided
+    once" comments in the model, decisions and module docstring fixed; a test pins that a
+    re-check leaves a failed row's backoff alone.
+- Each new guard is covered: 7 of 7 mutants fail a test.
+- Not changed: earlier commits on the PR still carry a submitter's name in one commit message;
+  only a force-push removes that, which Filip has not asked for.

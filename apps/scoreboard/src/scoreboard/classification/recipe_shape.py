@@ -30,6 +30,7 @@ from url4 import (
     Text,
     Url,
     Url4Error,
+    VarRef,
     build,
     walk,
 )
@@ -125,7 +126,25 @@ def _operator_instructions(program: Expression) -> set[int]:
     }
 
 
-def _body_calls(node: Iteration, depth: int) -> int | None:
+def _operator_outputs(program: Expression) -> set[str]:
+    """The names bound to operator calls: a gate's open branch, a corrective loop's next round."""
+    return {
+        node.name
+        for node in walk(program)
+        if isinstance(node, Source)
+        and node.name
+        and isinstance(node.value, RelExpr)
+        and _is_operator(node.value)
+    }
+
+
+def _body_calls(node: Iteration, depth: int, operators: set[str]) -> int | None:
+    # WHY only over an operator's output: a gate or a loop yields at most one row, so the body's
+    # calls are counted once. Over any other collection the body runs once per row, and three
+    # rows of one model would read as solo (fourth review of #2074): fail closed.
+    collection = node.collection
+    if not (isinstance(collection, VarRef) and collection.name in operators):
+        return None
     # WHY wrapped as a group: url4 parses a branch or row body the same way per row.
     body = _expression(f"({node.body})!{node.intent or EMPTY_INTENT}")
     # WHY fail closed: a body is always a program; one this parser cannot read hides calls.
@@ -141,14 +160,14 @@ def _route_calls(node: RelExpr | RelUrl, path: str, depth: int) -> int | None:
     return None if nested is None else calls + nested
 
 
-def _calls_at(node: object, instructions: set[int], depth: int) -> int | None:
+def _calls_at(node: object, instructions: set[int], operators: set[str], depth: int) -> int | None:
     """Model calls made at `node` itself, or inside a program written in it; None if unplaceable."""
     found: int | None = 0
     if isinstance(node, (Url, RemoteExpr)):
         # WHY fail closed: an absolute URL or a remote url4 node could be a model or not.
         found = None
     elif isinstance(node, Iteration):
-        found = _body_calls(node, depth)
+        found = _body_calls(node, depth, operators)
     elif isinstance(node, (RelExpr, RelUrl)):
         found = _route_calls(node, _call_path(node) or "", depth)
     elif isinstance(node, Text) and id(node) in instructions:
@@ -165,9 +184,10 @@ def _model_calls(program: Expression, depth: int = 0) -> int | None:
     if depth > MAX_DEPTH:
         return None
     instructions = _operator_instructions(program)
+    operators = _operator_outputs(program)
     calls = 0
     for node in walk(program):
-        found = _calls_at(node, instructions, depth)
+        found = _calls_at(node, instructions, operators, depth)
         if found is None:
             return None
         calls += found

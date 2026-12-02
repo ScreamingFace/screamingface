@@ -103,16 +103,19 @@ For one submitter:
   call's input. Only those places are opened: a model call's prompt and any data text never
   are. A program is a group with an intent, `(...)!'...'`, or one `route(input)!'prompt'`
   call, and it makes at least one call, so a prompt or value such as `/no_think` is never a
-  call. A branch body this parser cannot read makes the run unreadable. A url4 that names
+  call. A branch body this parser cannot read makes the run unreadable, and so does any
+  iteration whose rows do not come from an operator (a gate's open branch, a loop's next
+  round), since its body runs once per row. A url4 that names
   `candidate` other than exactly once is unreadable. The
   `_sf_recipe` note and `metadata.candidate_kind` are never read: they are labels, and nothing
   ties them to what the run executes (Dmitry, #2074 review, 2026-11-30). A call counts in both
   url4 forms, `route(input)!'prompt'` and a bare `route?q=...`. A run whose url4 cannot be
   read, that makes no model call, or that calls a route the count cannot place (an absolute URL,
-  a remote url4 node) is neither a fusion nor a solo reference. **Fail closed:** while any
-  ranked run on a board is unreadable, no fusion on that board is flagged, and the job logs the
-  board id with the count; such a run could be the strongest solo, and a flag is never cleared
-  (Opus review of #2074, 2026-12-01). A routed run (a gate over two or more models) counts as a
+  a remote url4 node) is neither a fusion nor a solo reference. **Fail closed:** a fusion that beats
+  every readable solo is not flagged while a ranked run whose calls cannot be read scores at
+  least as high: that run could be the solo it fails to beat, and a flag is never cleared. A
+  fusion that already loses to a readable solo is decided False. The job logs the board id with
+  the count of unreadable runs (reviews of #2074, 2026-12-01 and -02). A routed run (a gate over two or more models) counts as a
   fusion, though each Case runs one branch.
   Checked on prod 2026-12-02: all 668 public board entries read; the same four people
   qualify as with the note; the runs where note and count differ make one model call.
@@ -130,7 +133,8 @@ For one submitter:
   verdict an unreadable run blocks is recorded as undecided and decided again on every later
   run; a sent row that then qualifies is queued again, so the flag is written (third review of
   #2074: otherwise a fusion queued while its board held an unreadable run lost its flag for
-  good).
+  good). A run marks as sent only the rows it read, and only while they still carry the verdict
+  it read, so a run that overlaps another cannot mark a flag it never wrote as sent.
   On the first qualifying submission, set `sf_sota_achieved` = true and `sf_sota_entry` to
   its public page. Set once, never cleared, never moved to a later entry. Changed 2026-11-26
   from the Client's `candidate_kind` label (Irina): it called an external submitter's two-model

@@ -248,3 +248,27 @@ def test_a_path_shaped_prompt_is_not_a_model_call(prompt: str) -> None:
     run = _stored(src(f"/openrouter/qwen/qwen3?q=($input)!'{prompt}'", name="model_1"))
 
     assert recipe_shape(run) == "solo"
+
+
+def test_an_iteration_over_anything_but_an_operator_is_unreadable() -> None:
+    # Fourth review of #2074: a body runs once per row, so three rows of one model read as solo.
+    def run(collection: str) -> str:
+        candidate = f"(s:0.0:{collection}*(/openrouter/acme/m1($input)!'p')!'$s')!'$s'"
+        return render(expr(src(text(candidate), name="candidate", weight=0.0), intent=text("")))
+
+    over_rows = run("{a: '1', b: '2', c: '3'}")
+    over_gate = render(
+        expr(
+            src(
+                text(
+                    "(gate:0.0:/ensemble/branch/v1/open($input)!'then', "
+                    "s:0.0:$gate*(/openrouter/acme/m1($input)!'p')!'$s')!'$s'"
+                ),
+                name="candidate",
+                weight=0.0,
+            ),
+            intent=text(""),
+        )
+    )
+
+    assert (recipe_shape(over_rows), recipe_shape(over_gate)) == (None, "solo")

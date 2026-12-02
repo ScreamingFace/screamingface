@@ -17,10 +17,16 @@ from pathlib import Path
 
 import pytest
 
-from scoreboard.crm.decisions import PROP_COUNT, PROP_ENTRY, CardState
-from scoreboard.crm.port import Contact, CrmError
+from scoreboard.crm.decisions import (
+    PROP_COUNT,
+    PROP_ENTRY,
+    PROP_SOTA,
+    PROP_SOTA_ENTRY,
+    CardState,
+)
+from scoreboard.crm.port import Contact, CrmBadResponse, CrmError
 from scoreboard.hubspot_sync import run_sync
-from tests.unit.test_hubspot_sync_job import CONFIG, NOW, SOLO, FakeSink, _board, _score
+from tests.unit.test_hubspot_sync_job import CONFIG, DUO, NOW, SOLO, FakeSink, _board, _score
 
 pytestmark = pytest.mark.asyncio
 
@@ -213,3 +219,67 @@ async def test_a_value_a_person_set_is_kept_and_logged(
 
     assert _lines(caplog)[0] == f"hubspot sync: card deal-9 kept_manual_value for {PROP_COUNT}"
     assert PROP_COUNT not in sink.writes[-1][2]
+
+
+class _BadBody(FakeSink):
+    async def find_contact(self, email: str) -> Contact | None:
+        try:
+            raise KeyError("id")
+        except KeyError as error:
+            raise CrmBadResponse from error
+
+
+async def test_a_failure_names_its_underlying_cause_type(
+    tortoise_db: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _board()
+    await _score("ana@uni.edu", calls=SOLO)
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        await run_sync(_BadBody(), CONFIG, now=NOW)
+
+    assert _lines(caplog) == [
+        "hubspot sync: one submitter failed (hubspot_bad_response from KeyError), "
+        "next attempt 2026-11-20T12:05:00+00:00",
+    ]
+
+
+async def test_a_dry_run_shows_who_would_be_refused_or_fail(
+    tortoise_db: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Fourth review of #2074: the dry run's reviewer saw only counts, not which contacts.
+    await _board()
+    await _score("ana@uni.edu", spec="r1", calls=SOLO)
+    await _score("bo@uni.edu", spec="r2", calls=SOLO)
+    sink = FakeSink()
+    sink.contacts["ana@uni.edu"] = Contact("c-9", "Ana", None, None)
+    sink.cards["c-9"] = [CardState("deal-9", "out", {}, frozenset())]
+    sink.fail_for["bo@uni.edu"] = CrmError(503)
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        await run_sync(sink, CONFIG, now=NOW, dry_run=True)
+
+    assert _lines(caplog) == [
+        "hubspot sync: contact c-9 left alone (dropped_out)",
+        "hubspot sync: one submitter failed (hubspot_503), next attempt 2026-11-20T12:05:00+00:00",
+    ]
+
+
+async def test_a_protected_sota_entry_keeps_both_sota_fields_and_says_so(
+    tortoise_db: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _board()
+    await _score("cy@uni.edu", spec="solo", score=0.70, calls=SOLO)
+    await _score("ana@uni.edu", spec="fusion", score=0.80, calls=DUO)
+    sink = FakeSink()
+    sink.contacts["ana@uni.edu"] = Contact("c-9", "Ana", None, date(2026, 11, 30))
+    card_values = {PROP_COUNT: "1", PROP_SOTA_ENTRY: "https://x.example/by-hand"}
+    sink.cards["c-9"] = [CardState("deal-9", "s1", card_values, frozenset({PROP_SOTA_ENTRY}))]
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        await run_sync(sink, CONFIG, now=NOW)
+
+    kept = [line for line in _lines(caplog) if line.startswith("hubspot sync: card deal-9 kept")]
+    assert kept == [
+        f"hubspot sync: card deal-9 kept_manual_value for {PROP_SOTA}, {PROP_SOTA_ENTRY}"
+    ]

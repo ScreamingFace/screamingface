@@ -57,7 +57,7 @@ class Submission:
     benchmark_id: str
     spec_id: str
     submitted_at: datetime
-    # Rule B, decided when the score was queued and never recomputed.
+    # Rule B. A verdict still waiting on an unreadable run reads as False until decided.
     sota_qualified: bool
 
 
@@ -171,13 +171,13 @@ def card_changes(card: CardState, target: Target, stages: Stages) -> dict[str, s
 def kept_manual_values(card: CardState, target: Target) -> list[str]:
     """The fields the sync would change but leaves, because a person or workflow set them last."""
     wanted = {PROP_COUNT: str(target.submission_count), PROP_ENTRY: target.entry_url}
-    if target.sota_entry_url and card.values.get(PROP_SOTA) != "true":
-        wanted |= {PROP_SOTA: "true", PROP_SOTA_ENTRY: target.sota_entry_url}
-    return sorted(
-        prop
-        for prop, value in wanted.items()
-        if prop in card.protected and card.values.get(prop) != value
-    )
+    kept = {prop for prop, value in wanted.items() if prop in card.protected}
+    kept = {prop for prop in kept if card.values.get(prop) != wanted[prop]}
+    # WHY both SOTA fields: `card_changes` writes them together or not at all.
+    sota_protected = PROP_SOTA in card.protected or PROP_SOTA_ENTRY in card.protected
+    if target.sota_entry_url and card.values.get(PROP_SOTA) != "true" and sota_protected:
+        kept |= {PROP_SOTA, PROP_SOTA_ENTRY}
+    return sorted(kept)
 
 
 def new_card_properties(target: Target, *, name: str) -> dict[str, str]:
