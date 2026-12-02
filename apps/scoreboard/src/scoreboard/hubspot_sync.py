@@ -118,8 +118,18 @@ class _Rollback(Exception):  # noqa: N818 - control flow, not an error
 class _Board:
     scores_by_id: dict[str, float]
     best_solo: float | None
-    # The best score among ranked runs whose calls cannot be read; None when every run reads.
-    best_unreadable: float | None
+    # The scores of ranked runs whose calls cannot be read; empty when every run reads.
+    unreadable: tuple[float, ...]
+
+
+def _board_verdict(board: _Board, on_board: float | None) -> bool | None:
+    """Rule B for one fusion's score on its board: True, False, or None while it could change."""
+    if on_board is None or (board.best_solo is not None and board.best_solo >= on_board):
+        return False
+    # WHY explicit comparisons, never `or`: a score of 0.0 is a real score (it can tie).
+    could_block = any(other >= on_board for other in board.unreadable)
+    could_enable = board.best_solo is None and any(other < on_board for other in board.unreadable)
+    return None if could_block or could_enable else board.best_solo is not None
 
 
 class _Boards:
@@ -162,7 +172,7 @@ class _Boards:
         return _Board(
             scores_by_id={row.source_id: row.score for row in rows},
             best_solo=max(solo) if solo else None,
-            best_unreadable=max(unreadable) if unreadable else None,
+            unreadable=tuple(unreadable),
         )
 
     async def qualifies(self, score: dict[str, Any]) -> bool | None:
@@ -171,11 +181,12 @@ class _Boards:
         Solo is one model called once; anything else, one model sampled and combined included,
         is a fusion (Filip and Irina, 2026-11-26), counted from the model calls in its url4.
 
-        Returns None (undecided) when the score's own calls cannot be read, or when it beats
-        every readable solo but a ranked run whose calls cannot be read scores at least as high:
-        that run could be the solo it fails to beat. `_recheck` decides it again on every run.
-        A fusion that already loses to a readable solo is decided False: an unreadable run can
-        only add a solo reference, never remove one (fourth review of #2074).
+        Returns None (undecided) when the score's own calls cannot be read, or when a ranked run
+        whose calls cannot be read could still change the answer: one scoring at least as high
+        could be the solo it fails to beat, and, while no readable solo exists, one scoring lower
+        could be the solo it beats. `_recheck` decides it again on every run. A fusion that loses
+        to a readable solo is decided False: an unreadable run can only add a solo reference
+        (reviews of #2074, 2026-12-02).
 
         INVARIANT: a board with no solo reference gives no flag, and a tie is not a win.
         INVARIANT (fail closed): an unreadable run never yields True. It could be the strongest
@@ -185,10 +196,28 @@ class _Boards:
         if shape != "fusion":
             return None if shape is None else False
         board = await self.get(score["benchmark_id"])
-        on_board = board.scores_by_id.get(str(score["id"]))
-        wins = on_board is not None and board.best_solo is not None and on_board > board.best_solo
-        blocked = on_board is not None and (board.best_unreadable or float("-inf")) >= on_board
-        return None if wins and blocked else wins
+        return _board_verdict(board, board.scores_by_id.get(str(score["id"])))
+
+
+async def _record_verdict(connection: BaseDBAsyncClient | None, row_id: int, verdict: bool) -> None:
+    """Store a decided verdict; a True on a row already sent queues it again.
+
+    INVARIANT: each update is one conditional statement against the row's CURRENT status and
+    verdict, not the status read earlier. Another run may mark the row sent in between; reading
+    the status first would then store True on a sent row whose flag was never written (#2074
+    review, 2026-12-02). If the status changes between the two statements, neither matches and
+    the verdict stays undecided until the next run.
+    """
+    undecided = HubSpotSyncRecord.filter(id=row_id, sota_qualified__isnull=True).using_db(
+        connection
+    )
+    if verdict:
+        await undecided.filter(status=STATUS_SENT).update(
+            sota_qualified=True, status=STATUS_PENDING, next_attempt_at=None
+        )
+        await undecided.filter(status__in=DUE_STATUSES).update(sota_qualified=True)
+        return
+    await undecided.update(sota_qualified=False)
 
 
 async def _recheck(connection: BaseDBAsyncClient | None, boards: _Boards) -> None:
@@ -225,15 +254,7 @@ async def _recheck(connection: BaseDBAsyncClient | None, boards: _Boards) -> Non
         if verdict is None:
             waiting += 1
             continue
-        reopen = verdict and row["status"] == STATUS_SENT
-        await (
-            HubSpotSyncRecord.filter(id=row["id"])
-            .using_db(connection)
-            .update(
-                sota_qualified=verdict,
-                **({"status": STATUS_PENDING, "next_attempt_at": None} if reopen else {}),
-            )
-        )
+        await _record_verdict(connection, int(row["id"]), verdict)
     if waiting:
         logger.info("hubspot sync: %d SOTA verdict(s) wait on runs that cannot be read", waiting)
 

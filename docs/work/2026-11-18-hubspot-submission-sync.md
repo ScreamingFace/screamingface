@@ -252,3 +252,15 @@ Written in the spec.
 - Fixed: a call's input is parsed as a source list and every call in it counts; `blob` routes
   are file references, not calls, in both the relative and the `url4://` form. Both recipes are
   tests; reverting either fix fails them (mutation-checked).
+
+### Three decision and retry cases (2026-12-02)
+
+- A later review reproduced three cases locally (SQLite, fake HubSpot): (1) an unreadable run at
+  0.0 read as missing (`best or -inf`), so a fusion that only tied it was flagged; (2) with no
+  readable solo, the verdict was a final False, so when the only possible solo later read, the
+  fusion that beat it never got its flag; (3) `_recheck` reopened a row based on the status it
+  had read earlier, so a row another run marked sent in between got True without its flag.
+- Fixed: `_board_verdict` compares scores explicitly and waits while an unreadable run could
+  block a win or provide the missing solo; `_record_verdict` stores the verdict with
+  conditional updates against the row's current status. Each case is a test; each fix is
+  mutation-checked.

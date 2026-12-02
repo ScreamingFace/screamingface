@@ -14,9 +14,27 @@ import pytest
 
 from scoreboard.crm.decisions import PROP_SOTA
 from scoreboard.crm.port import CrmError
-from scoreboard.hubspot_sync import STATUS_PENDING, STATUS_SENT, _due_rows, _mark, run_sync
+from scoreboard.hubspot_sync import (
+    STATUS_FAILED,
+    STATUS_PENDING,
+    STATUS_SENT,
+    _due_rows,
+    _mark,
+    _record_verdict,
+    run_sync,
+)
 from scoreboard.scores.models import HubSpotSyncRecord, Score
-from tests.unit.test_hubspot_sync_job import CONFIG, DUO, NOW, SOLO, FakeSink, _board, _rows, _score
+from tests.unit.test_hubspot_sync_job import (
+    CONFIG,
+    DUO,
+    NOW,
+    SOLO,
+    FakeSink,
+    _board,
+    _rows,
+    _score,
+    _stored,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -142,3 +160,63 @@ async def test_a_run_marks_only_the_rows_and_verdicts_it_read(tortoise_db: None)
 
     rows = await _rows()
     assert [rows[s.id].status for s in (first, second, late)] == ["sent", "pending", "pending"]
+
+
+async def test_a_zero_score_from_an_unreadable_run_still_holds_a_tying_fusion(
+    tortoise_db: None,
+) -> None:
+    # #2074 review, 2026-12-02: `best or -inf` read a 0.0 as missing, so a fusion that only tied
+    # an unreadable run at 0 was flagged.
+    await _board()
+    await _score("rival@lab.org", spec="unreadable", score=0.0)
+    await _score("cy@uni.edu", spec="solo", score=-0.5, calls=SOLO)
+    fusion = await _score("ana@uni.edu", spec="fusion", score=0.0, calls=DUO)
+
+    await run_sync(FakeSink(), CONFIG, now=NOW)
+
+    assert (await _rows())[fusion.id].sota_qualified is None
+
+
+async def test_an_unreadable_run_that_could_be_the_only_solo_holds_the_verdict(
+    tortoise_db: None,
+) -> None:
+    # #2074 review, 2026-12-02: with no readable solo the verdict was recorded False, so when the
+    # rival later read as solo (a parser upgrade), the fusion that beat it never got its flag.
+    await _board()
+    rival = await _score("rival@lab.org", spec="unreadable", score=0.7)
+    fusion = await _score("ana@uni.edu", spec="fusion", score=0.8, calls=DUO)
+    sink = FakeSink()
+    await run_sync(sink, CONFIG, now=NOW)
+    assert (await _rows())[fusion.id].sota_qualified is None
+
+    await Score.filter(id=rival.id).update(url4_expression=_stored(SOLO))
+    sink.writes.clear()
+    await run_sync(sink, CONFIG, now=NOW)
+
+    assert (await _rows())[fusion.id].sota_qualified is True
+    cards = [write[2] for write in sink.writes if write[0] in ("create_card", "update_card")]
+    assert [card.get(PROP_SOTA) for card in cards] == ["true"]
+
+
+@pytest.mark.parametrize(
+    ("status_now", "verdict", "stored"),
+    [
+        (STATUS_SENT, True, (True, STATUS_PENDING)),  # marked sent meanwhile: queued again
+        (STATUS_PENDING, True, (True, STATUS_PENDING)),
+        (STATUS_FAILED, True, (True, STATUS_FAILED)),  # backoff kept
+        (STATUS_SENT, False, (False, STATUS_SENT)),
+    ],
+)
+async def test_a_verdict_is_stored_against_the_rows_current_status(
+    tortoise_db: None, status_now: str, verdict: bool, stored: tuple[bool, str]
+) -> None:
+    # #2074 review, 2026-12-02: the re-check used the status it had read earlier; a row another
+    # run marked sent in between got True without its flag ever being written.
+    await _board()
+    score = await _score("ana@uni.edu", spec="fusion", calls=DUO)
+    row = await HubSpotSyncRecord.create(score_id=score.id, status=status_now, sota_qualified=None)
+
+    await _record_verdict(None, row.id, verdict)
+
+    after = (await _rows())[score.id]
+    assert (after.sota_qualified, after.status) == stored

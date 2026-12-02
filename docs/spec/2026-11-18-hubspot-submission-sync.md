@@ -113,10 +113,11 @@ For one submitter:
   ties them to what the run executes (Dmitry, #2074 review, 2026-11-30). A call counts in both
   url4 forms, `route(input)!'prompt'` and a bare `route?q=...`. A run whose url4 cannot be
   read, that makes no model call, or that calls a route the count cannot place (an absolute URL,
-  a remote url4 node) is neither a fusion nor a solo reference. **Fail closed:** a fusion that beats
-  every readable solo is not flagged while a ranked run whose calls cannot be read scores at
-  least as high: that run could be the solo it fails to beat, and a flag is never cleared. A
-  fusion that already loses to a readable solo is decided False. The job logs the board id with
+  a remote url4 node) is neither a fusion nor a solo reference. **Fail closed:** a verdict waits while a
+  ranked run whose calls cannot be read could still change it: one scoring at least as high
+  could be the solo the fusion fails to beat (a flag is never cleared), and, while the board has
+  no readable solo, one scoring lower could be the solo it beats. A fusion that loses to a
+  readable solo is decided False. A score of 0 is a real score. The job logs the board id with
   the count of unreadable runs (reviews of #2074, 2026-12-01 and -02). A routed run (a gate over two or more models) counts as a
   fusion, though each Case runs one branch.
   Checked on prod 2026-12-02: all 668 public board entries read; the same four people
@@ -136,7 +137,9 @@ For one submitter:
   run; a sent row that then qualifies is queued again, so the flag is written (third review of
   #2074: otherwise a fusion queued while its board held an unreadable run lost its flag for
   good). A run marks as sent only the rows it read, and only while they still carry the verdict
-  it read, so a run that overlaps another cannot mark a flag it never wrote as sent.
+  it read; a decided verdict is stored by one conditional update against the row's current
+  status. Either way, a run that overlaps another cannot leave a flag marked as sent that was
+  never written.
   On the first qualifying submission, set `sf_sota_achieved` = true and `sf_sota_entry` to
   its public page. Set once, never cleared, never moved to a later entry. Changed 2026-11-26
   from the Client's `candidate_kind` label (Irina): it called an external submitter's two-model
