@@ -438,9 +438,12 @@ class Worker:
                 {*self._active, drain_task}, return_when=asyncio.FIRST_COMPLETED
             )
         finally:
+            # INVARIANT (OME-2094): join the waiter but keep the CALLER's cancel. A suppressed
+            # await swallowed it, and after a TaskGroup's one abort the claim loop pulled forever.
             drain_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await drain_task
+            await asyncio.gather(drain_task, return_exceptions=True)
+            if not drain_task.cancelled():
+                drain_task.result()
         for task in done:
             self._active.discard(task)
         if self._pool is not None:

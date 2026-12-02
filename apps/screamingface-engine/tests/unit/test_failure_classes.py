@@ -171,5 +171,7 @@ def test_the_declared_vocabulary_is_exactly_the_agreed_set() -> None:
             "quorum_not_met",
             # missing-number code declared by E4c (OME-1291, 2026-11-12 review)
             "signal_missing",
+            # lost-Case-file code declared by OME-1970 PR 8 (decision 5)
+            "x.blob_unknown",
         }
     )

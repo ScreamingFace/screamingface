@@ -26,6 +26,7 @@ from dataclasses import dataclass, replace
 import httpx
 
 from screamingface_engine.benchmarks.failure_classes import benchmark_contract_error
+from screamingface_engine.capture_outcomes import current_capture_tally
 from screamingface_engine.operation_accounting import SignalAccounting
 from screamingface_engine.operation_calls import (
     current_operation_calls,
@@ -38,6 +39,7 @@ from screamingface_engine.router_vocabulary import RouterPolicy, strict_json
 from screamingface_engine.world.classifier_limits import ChoiceRequest, TextRequest, choice_input
 from screamingface_engine.world.gateway_transport import _headers
 from screamingface_engine.world.models.registry import decode_route_id
+from screamingface_engine.world.router_definition_set import current_declarations, require_member
 from screamingface_engine.world.router_evidence import bounded_code
 from screamingface_engine.world.router_provenance import first_run, proven_admit, remember
 from screamingface_engine.world.router_spec import (
@@ -156,6 +158,7 @@ async def admit(
             admission's own refusal, unchanged (a run refusal publishes no record).
     """
     router = step_binding(call.params, "admit")
+    require_member(router, call.intent)
     # INVARIANT: one ADMIT per occurrence and scope, claimed before the first await so a
     # parallel duplicate reads nothing; every result it returns is the recorded one later steps
     # prove their context against.
@@ -204,8 +207,9 @@ async def _checked(ports: RouterPorts, admitted: RouterSpec, question: str) -> N
     definition = admitted.definition
     scope = current_scope()
     scoring = isinstance(definition.classifier, FixedScoring | ChoiceScoring)
-    if scoring and scope.capture:
-        # WHY replay has a reader; capture stays refused until its separately reviewed writer.
+    if scoring and scope.capture and not _capture_scoring_allowed(admitted):
+        # WHY: scoring capture requires an exact live declaration and capture tally; unleased,
+        # revoked, mismatched and non-capture-tally calls refuse before any read.
         raise _Refused(ROUTER_UNSUPPORTED)
     models = _models(definition)
     if any(ref.model not in ports.models for ref in models):
@@ -217,6 +221,19 @@ async def _checked(ports: RouterPorts, admitted: RouterSpec, question: str) -> N
         await preflight(ports.client, _headers(scope), _classifier(definition, question), targets)
     except PreflightRefusal as refusal:
         raise _Refused(_PREFLIGHT_CODES[refusal.kind], permanent=refusal.permanent) from None
+
+
+def _capture_scoring_allowed(admitted: RouterSpec) -> bool:
+    """Whether scoring capture can record this exact declaration in the run's manifest."""
+    declarations = current_declarations()
+    tally = current_capture_tally()
+    declaration = None if declarations is None else declarations.by_binding.get(admitted.router)
+    return (
+        declaration is not None
+        and declaration.revision == admitted.revision
+        and tally is not None
+        and tally.mode == "capture"
+    )
 
 
 def _models(definition: Definition) -> list[ModelRef]:

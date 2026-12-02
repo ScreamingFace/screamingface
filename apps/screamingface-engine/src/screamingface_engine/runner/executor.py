@@ -59,6 +59,7 @@ from screamingface_engine.runner.summary import RunOutcome, RunSummary
 from screamingface_engine.trace_scope import bind_node_span, run_trace_scope
 from screamingface_engine.world.accounting import PRICING_VERSION, UNPRICED, accumulate
 from screamingface_engine.world.attachment_parts import BlobReader
+from screamingface_engine.world.case_file_refs import run_case_files
 from screamingface_engine.world.chat_turn import dispatch_chat_turn
 from screamingface_engine.world.connector import (
     key_refusal_as_url4_error,
@@ -66,7 +67,13 @@ from screamingface_engine.world.connector import (
     seal_frozen_copy,
 )
 from screamingface_engine.world.factory import WorldFactory, direct_mount_paths
+from screamingface_engine.world.gateway_endpoints import run_declarations
 from screamingface_engine.world.refused_key_stop import refused_key_scope
+from screamingface_engine.world.router_definition_set import (
+    DefinitionSet,
+    bind_declarations,
+)
+from screamingface_engine.world.router_replay_manifest import check_replay_manifest
 from url4.core.errors import ErrorCode, ResolutionError
 from url4.dag import refuse_remote_nodes
 from url4.dag import run as url4_run
@@ -1096,20 +1103,21 @@ class Url4Executor(Executor):
         iterator — the world is always closed via `_aclose_world`, even when the run failed
         or was cancelled.
         """
-        # INVARIANT: the world is resolved HERE, not in the composition root. Anything raised
-        # before `lifecycle.run` publishes its first frame is invisible — no NATS connection,
-        # no `ensure_stream`, so an attached client sees heartbeats forever and never a
-        # Terminated. Resolving inside `execute` puts config and connect failures inside
-        # `run`'s try, where they become Terminated(status="failed") with a real error code.
-        if self._result_sink is not None:
-            # R5: before the world, so before any model call is paid for.
-            await _check_sink(self._result_sink)
-        await self._resolve_world()
         bridge = _Bridge(self._queue_cap, memory_budget=self._memory_budget)
         state = _RunState()
         started = time.monotonic()
         try:
-            async for step in self._run_steps(url4, trace, bridge, state, started):
+            declarations = run_declarations(url4, self._run_shape)
+        except Exception as exc:
+            self._record_summary("failed", trace, started, bridge, state, error=exc)
+            raise
+        # INVARIANT: only scan failures gain a pre-sink summary; sink/world setup retains its
+        # existing no-summary configuration lifecycle.
+        if self._result_sink is not None:
+            await _check_sink(self._result_sink)
+        await self._resolve_world()
+        try:
+            async for step in self._run_steps(url4, trace, bridge, state, started, declarations):
                 yield step
         except asyncio.CancelledError:
             # The run was stopped (deadline, an external stop, the caller's cancellation).
@@ -1148,6 +1156,7 @@ class Url4Executor(Executor):
         bridge: _Bridge,
         state: _RunState,
         started: float,
+        declarations: DefinitionSet | None,
     ) -> AsyncIterator[ExecStep]:
         """Drive the engine task and yield its wire frames, ending with `Completed`.
 
@@ -1160,34 +1169,36 @@ class Url4Executor(Executor):
         """
 
         async def _drive() -> _EvalResult:
-            # FEATURE (OME-1119): the run's trace is bound HERE, inside the driving task, so the
-            # world's outbound aigateway calls carry it (`world.gateway_transport._headers`).
+            # FEATURE (OME-1119, F2): outbound Gateway calls inherit trace and caller scope
+            # from the single driving task.
             #
-            # WHY not around `execute`'s own `async for ... yield`: `execute` is an ASYNC
-            # GENERATOR, and consecutive steps of one can be driven from different contexts —
-            # `asyncio.ensure_future(gen.__anext__())` runs that step in a new Task with a COPIED
-            # context. A ContextVar token created in one and reset in another raises
-            # `ValueError: Token was created in a different Context`, which is what a cancelled
-            # run did (`test_a_cancelled_run_records_stopped`). This task is a single context for
-            # its whole life, and it is where every model call actually happens.
-            #
-            # FEATURE (F2): the request scope is bound in the SAME task and for the same reason.
-            # A producer (the child boot, or unit 3's sync layer) resolves the caller's state;
-            # binding it here is what lets the stateless connector read it and what makes every
-            # model call the run spawns inherit it (AC4).
-            #
-            # INVARIANT: `bridge.close()` is in the `finally` that ENCLOSES the factory call. A
-            # malformed scope value raising outside it would leave the consumer's `drain`
-            # waiting forever on a bridge nobody closes — a run that hangs instead of failing.
+            # WHY: `execute` is an async generator; callers may advance it from copied
+            # contexts. Bind and reset ContextVar tokens here to avoid a cross-context reset
+            # (`test_a_cancelled_run_records_stopped`).
+            # INVARIANT: the outer `finally` closes the bridge even if the scope factory
+            # raises, so the consumer never waits on an open bridge after the driver fails.
             try:
+                # FEATURE (OME-1970 PR 7): one run token and one set of uploaded Case files per
+                # run, bound here so every model call the run spawns shares them.
                 with (
                     run_trace_scope(trace),
                     self._scope_context(),
                     capture_outcomes() as tally,
+                    run_case_files() as case_files,
                 ):
                     _bind_frozen_copy_mode(tally)
                     state.capture_tally = tally
-                    return await self._evaluate_in_copy(url4, trace, bridge, tally)
+                    try:
+                        # WHY a None set binds nothing: only a direct or non-text run is unscanned.
+                        with bind_declarations(declarations, terminal=True):
+                            return await self._evaluate_in_copy(
+                                url4, trace, bridge, tally, declarations
+                            )
+                    finally:
+                        # INVARIANT (OME-1970 PR 7 review): however the run ends, it ends only
+                        # once no upload of its own is pending and no decode runs, so none
+                        # reaches the gateway after the run or races the world's client close.
+                        await case_files.aclose()
             finally:
                 bridge.close()
 
@@ -1239,7 +1250,12 @@ class Url4Executor(Executor):
                 task.exception()
 
     async def _evaluate_in_copy(
-        self, url4: str, trace: TraceContext | None, bridge: _Bridge, tally: CaptureTally
+        self,
+        url4: str,
+        trace: TraceContext | None,
+        bridge: _Bridge,
+        tally: CaptureTally,
+        scanned: DefinitionSet | None,
     ) -> _EvalResult:
         """Run the run's work, in a capture run between the opening and the sealing of its copy.
 
@@ -1248,6 +1264,8 @@ class Url4Executor(Executor):
         leaves a replayable copy; it is NEVER sealed after a cancellation — a cancelled run is
         partial and its copy stays open, which a replay refuses.
         """
+        if tally.mode == "replay":
+            await check_replay_manifest(self._node, tally.frozen_copy_id)
         if tally.mode != "capture":
             return await self._evaluate(url4, trace, bridge)
         tally.frozen_copy_id = await open_frozen_copy(self._node)
@@ -1260,7 +1278,8 @@ class Url4Executor(Executor):
             raise
         finally:
             if tally.frozen_copy_id is not None and not cancelled:
-                tally.sealed = await seal_frozen_copy(self._node, tally.frozen_copy_id)
+                # INVARIANT: the seal expects the scanned set, never a re-read of the live lease.
+                tally.sealed = await seal_frozen_copy(self._node, tally.frozen_copy_id, scanned)
 
     async def _evaluate(
         self, url4: str, trace: TraceContext | None, bridge: _Bridge

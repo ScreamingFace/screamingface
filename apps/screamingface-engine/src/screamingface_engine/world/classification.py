@@ -29,12 +29,19 @@ from urllib.parse import unquote_to_bytes
 
 import httpx
 
-from screamingface_engine.benchmarks.case_context import current_case_attempt, current_case_key
+from screamingface_engine.benchmarks.case_context import (
+    current_capture_case,
+    current_case_attempt,
+    current_case_key,
+)
 from screamingface_engine.capture_outcomes import (
+    FROZEN_COPY_HEADER,
     REPLAY_FIELD,
+    CaptureOutcome,
     call_key_for_classification,
     classification_request_digest,
     current_capture_tally,
+    record_capture_outcome,
     replay_classification_path,
 )
 from screamingface_engine.error_text import CONTROL_PLANE_TERMINAL_CODES
@@ -44,6 +51,7 @@ from screamingface_engine.world import gateway_transport
 from screamingface_engine.world.attempt_facts import AttemptObserver, observed_call
 from screamingface_engine.world.connector import AigatewayConfig
 from screamingface_engine.world.errors import RunnerRequestError
+from screamingface_engine.world.router_definition_set import require_live_binding
 
 CLASSIFY_ROUTE = "/classify"
 CLASSIFY_INTENT = "classify"
@@ -127,20 +135,17 @@ class ClassificationEndpoint:
             # WHY no Gateway call: an ID without a provider prefix or an alias can name no
             # classifier, and the Gateway's own answer for it would be a plain-text 400.
             raise _not_found()
+        capture_binding = binding if scope.capture else None
+        if capture_binding is not None:
+            require_live_binding(capture_binding)
         headers = {
             **gateway_transport._headers(scope),
             **gateway_transport.timeout_headers(self._cfg.timeout_s, self._cfg.admission_timeout_s),
         }
         try:
             with observed_call(binding) as observer:
-                # WHY the `possibly_billed` mark is dropped: it is recorded for a priced answer,
-                # and this call's cost is reported unknown whatever happened to it.
-                response, _ = await gateway_transport._post_completion(
-                    self._http_client,
-                    headers=headers,
-                    body={"model": model, "input": value},
-                    path=CLASSIFICATIONS_PATH,
-                    observer=observer,
+                response = await self._post_classification(
+                    {"model": model, "input": value}, headers, observer, capture_binding
                 )
                 try:
                     gateway_transport._raise_for_status(response)
@@ -160,13 +165,68 @@ class ClassificationEndpoint:
             # reported and the run total cannot claim a price. Every refusal above stays silent.
             gateway_transport._report_unpriced_call(provider, model)
 
+    async def _post_classification(
+        self,
+        body: dict[str, object],
+        headers: dict[str, str],
+        observer: AttemptObserver | None,
+        binding: str | None,
+    ) -> httpx.Response:
+        if binding is None or (target := gateway_transport._capture_target()) is None:
+            response, _ = await gateway_transport._post_completion(
+                self._http_client,
+                headers=headers,
+                body=body,
+                path=CLASSIFICATIONS_PATH,
+                observer=observer,
+            )
+            return response
+        tally, copy_id = target
+        attempt = current_case_attempt()
+        digest = classification_request_digest(body, binding, attempt)
+        case_id, case_key = current_capture_case()
+        occurrence = tally.next_occurrence(case_key, "classify", digest)
+        headers = {
+            **headers,
+            FROZEN_COPY_HEADER: copy_id,
+            **call_key_for_classification(case_key, occurrence, binding, attempt),
+        }
+        probe = gateway_transport._CaptureProbe()
+        try:
+            response, _ = await gateway_transport._post_completion(
+                self._http_client,
+                headers=headers,
+                body=body,
+                path=CLASSIFICATIONS_PATH,
+                probe=probe,
+                observer=observer,
+            )
+            probe.read(response)
+            return response
+        finally:
+            # INVARIANT: exactly one outcome, even on cancellation; projection runs afterwards.
+            status = (
+                probe.status(answered=probe.responded)
+                if probe.responded or probe.retried
+                else "error"
+            )
+            record_capture_outcome(
+                CaptureOutcome(
+                    "classify",
+                    status,
+                    digest,
+                    case_id,
+                    case_key,
+                    occurrence,
+                    answered=probe.responded,
+                )
+            )
+
     async def router_classify(
         self, model: str, value: str | Mapping[str, object], binding: str
     ) -> tuple[str, SignalAccounting | None]:
         """Classify a Router call live, or read its retained C9 answer during replay."""
         scope = current_scope()
-        if scope.capture:
-            raise _unsupported("a Router classification cannot capture before its writer exists")
         if scope.replay_frozen_copy is None:
             return await self.classify(model, value, binding=binding), None
         with observed_call(binding) as observer:

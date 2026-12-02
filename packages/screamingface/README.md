@@ -2119,7 +2119,13 @@ edit_log = sf.leaderboards.metadata_events(submission.id)
 # Attach open metadata about the authors (keyed by email) and the paper:
 sf.leaderboards.edit(
     submission.id,
-    authors_metadata={"alice@example.com": {"full_name": "Alice Smith", "institution": "Uni"}},
+    authors_metadata={
+        "alice@example.com": {
+            "display_name": "Alice Smith",
+            "institution": "Uni",
+            "website": "https://alice.example.com",
+        },
+    },
     paper_metadata={"title": "Our ensemble", "url": "https://arxiv.org/abs/2610.01234"},
 )
 

@@ -6,23 +6,44 @@ JSON fragment per Case. ``write_result_body`` writes the same bytes as
 INVARIANT: byte identity with ``compact_json(CandidateResult.as_payload())``, including key
 order (``inverted_grade`` and ``scores`` come after ``cases``), NaN, and ``ensure_ascii=False``.
 Do NOT use world/streamed_json.py (it sets allow_nan=False) or model_dump_json (another encoder).
+FEATURE (C15): a ``candidate-result.v2`` body (the head's ``schema``) is encoded strictly: the same
+bytes for finite values, but a non-finite number raises ValueError and a lone surrogate raises
+UnicodeEncodeError, so no stored v2 body holds either. A v1 body keeps the bytes above, NaN
+included.
 This module is a leaf (it imports only contract), so grading_endpoints imports it at module level.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from screamingface_engine.benchmarks.contract import CandidateResult
+from screamingface_engine.benchmarks.contract import CANDIDATE_RESULT_SCHEMA_V2, CandidateResult
 
 
 def compact_json(value: object) -> str:
     """Encode a deterministic endpoint result without ASCII loss or padding."""
 
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def strict_compact_json(value: object) -> str:
+    """``compact_json`` for a v2 body: the same bytes, or an error for a value v2 never stores.
+
+    Raises:
+        ValueError: ``value`` holds NaN, Infinity or -Infinity.
+        UnicodeEncodeError: ``value`` holds text that is not valid UTF-8 (a lone surrogate).
+    """
+
+    return _utf8(json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False))
+
+
+def payload_json(payload: Mapping[str, Any]) -> str:
+    """A whole Candidate result payload as text, by the encoder its ``schema`` names."""
+
+    return strict_compact_json(payload) if _is_v2(payload) else compact_json(payload)
 
 
 class ResultBody(Protocol):
@@ -47,36 +68,44 @@ class HeldResultBody:
         return self.result.model_copy(update={"cases": []}).as_payload()
 
     def case_fragments(self) -> Iterator[str]:
+        v2 = self.result.schema_version == CANDIDATE_RESULT_SCHEMA_V2
+        encode = strict_compact_json if v2 else compact_json
         for case in self.result.cases:
-            yield compact_json(case.model_dump(by_alias=True))
+            yield encode(case.model_dump(by_alias=True))
 
 
 def write_result_body(body: ResultBody, write: Callable[[str], None]) -> None:
     """Write ``body`` as compact JSON text to ``write``, one piece at a time.
 
     The pieces joined are byte-identical to ``compact_json(as_payload())``: the head keys in
-    wire order, with the Case fragments in place of ``cases``.
+    wire order, with the Case fragments in place of ``cases``. A v2 head writes every piece
+    strictly (``strict_compact_json``); a Case fragment, already text, is checked for strict UTF-8.
     """
 
+    head = body.head()
+    v2 = _is_v2(head)
+    encode = strict_compact_json if v2 else compact_json
     write("{")
-    for index, (key, value) in enumerate(body.head().items()):
+    for index, (key, value) in enumerate(head.items()):
         if index:
             write(",")
-        write(compact_json(key))
+        write(encode(key))
         write(":")
         if key == "cases":
-            _write_cases(body, write)
+            _write_cases(body, write, check=_utf8 if v2 else None)
         else:
-            write(compact_json(value))
+            write(encode(value))
     write("}")
 
 
-def _write_cases(body: ResultBody, write: Callable[[str], None]) -> None:
+def _write_cases(
+    body: ResultBody, write: Callable[[str], None], *, check: Callable[[str], str] | None
+) -> None:
     write("[")
     for index, fragment in enumerate(body.case_fragments()):
         if index:
             write(",")
-        write(fragment)
+        write(fragment if check is None else check(fragment))
     write("]")
 
 
@@ -88,10 +117,22 @@ def encode_result_body(body: ResultBody) -> str:
     return "".join(parts)
 
 
+def _is_v2(payload: Mapping[str, Any]) -> bool:
+    return payload.get("schema") == CANDIDATE_RESULT_SCHEMA_V2
+
+
+def _utf8(text: str) -> str:
+    # WHY encode: `ensure_ascii=False` keeps a lone surrogate as is; strict UTF-8 refuses it.
+    text.encode("utf-8")
+    return text
+
+
 __all__ = [
     "HeldResultBody",
     "ResultBody",
     "compact_json",
     "encode_result_body",
+    "payload_json",
+    "strict_compact_json",
     "write_result_body",
 ]

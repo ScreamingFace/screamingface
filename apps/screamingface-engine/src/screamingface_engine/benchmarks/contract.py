@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal, NamedTuple, cast
 
 from pydantic import (
@@ -41,6 +41,9 @@ CANDIDATE_INPUT_SCHEMA = "screamingface.candidate-input.v1"
 CANDIDATE_INPUT_V2_SCHEMA = "screamingface.candidate-input.v2"
 CANDIDATE_INVOCATION_SCHEMA = "screamingface.candidate-invocation.v1"
 CANDIDATE_RESULT_SCHEMA = "screamingface.candidate-result.v1"
+# FEATURE (C15): the stored contract of every Router-bearing Candidate result. v1 keeps its value
+# and its bytes: Benchmark revisions and imported fingerprints hash it.
+CANDIDATE_RESULT_SCHEMA_V2 = "screamingface.candidate-result.v2"
 CANDIDATE_MESSAGE_ROLES = frozenset({"system", "developer", "user", "assistant"})
 CaseId = StrictInt | StrictStr
 Outcome = Literal["MET", "UNMET", "PASS", "FAIL"]
@@ -179,6 +182,10 @@ DECLARED_FAILURE_CODES: frozenset[str] = frozenset(
         # that is missing (a reply with no log-probability), so it neither keeps the answer nor
         # escalates. Engine-authored fixed text naming only the gate id, permanent.
         "signal_missing",
+        # WHY declared (OME-1970 PR 8, decision 5): a call sent a Case file by reference and the
+        # gateway answered `blob_unknown` again after the Engine uploaded the file anew and
+        # repeated the call once. Engine-authored fixed text naming digest prefixes, retryable.
+        "x.blob_unknown",
     }
 )
 # WHY a pattern beside the set: the connector mints one code PER HTTP status
@@ -622,7 +629,8 @@ def _require_failed_case(case: CaseResult) -> None:
 
 
 class CandidateResult(_StrictWireModel):
-    """The `screamingface.candidate-result.v1` payload every Benchmark aggregate returns.
+    """The Candidate result payload every Benchmark aggregate returns (`candidate-result.v1`,
+    or `candidate-result.v2` when it carries Router data, C15).
 
     Mental model: this class IS the producer side of the wire contract. An aggregate
     that hand-builds the dict can silently drop a field the SDK renders from (that is
@@ -700,8 +708,11 @@ class CandidateResult(_StrictWireModel):
 
     @model_validator(mode="after")
     def _enforce_result_contract(self) -> CandidateResult:
-        if self.schema_version != CANDIDATE_RESULT_SCHEMA:
-            raise ValueError(f"CandidateResult schema must be {CANDIDATE_RESULT_SCHEMA!r}")
+        keyed, records = router_content(self.cases)
+        defined = bool(self.router_definitions)
+        check_result_partition(
+            self.schema_version, keyed=keyed or defined, data=defined or bool(records)
+        )
         if self.case_count != len(self.cases):
             raise ValueError("case_count must equal the number of retained cases")
         case_ids = [case.case_id for case in self.cases]
@@ -710,21 +721,61 @@ class CandidateResult(_StrictWireModel):
         if any(failure.case_id is not None for failure in self.failures):
             raise ValueError("a Candidate-level Failure cannot claim a case_id")
         _candidate_outcome(self)
-        # WHY each owner: a Case with Attempts keeps its operations on each Attempt only.
-        joins = (
-            operation.router
-            for case in self.cases
-            for owner in (case, *(case.attempts or ()))
-            for operation in owner.operations or ()
-        )
-        records = ((join.router, join.revision) for join in joins if join is not None)
         check_record_revisions(self.router_definitions, records)
         return self
 
     def as_payload(self) -> dict[str, Any]:
-        """The wire dict — key names, order, and values as the v1 JSON expects."""
+        """The wire dict — key names, order, and values as its `schema` expects."""
 
         return self.model_dump(by_alias=True)
+
+
+def router_content(
+    cases: Iterable[CaseResult],
+) -> tuple[bool, tuple[tuple[str, str | None], ...]]:
+    """Whether ``cases`` carry an operation ``router`` key, and each record's pair (C15).
+
+    The pair is the record's ``(router, revision)``, as ``check_record_revisions`` reads it.
+    INVARIANT: a key is present when the operation was given one, ``null`` included: an explicit
+    ``router=None`` is in ``model_fields_set`` however the operation was read or copied.
+    WHY each owner: a Case with Attempts keeps its operations on each Attempt only.
+    """
+
+    keyed = False
+    records: list[tuple[str, str | None]] = []
+    for case in cases:
+        for owner in (case, *(case.attempts or ())):
+            for operation in owner.operations or ():
+                keyed = keyed or "router" in operation.model_fields_set
+                if operation.router is not None:
+                    records.append((operation.router.router, operation.router.revision))
+    return keyed, tuple(records)
+
+
+def check_result_partition(schema: str, *, keyed: bool, data: bool) -> None:
+    """Refuse a Candidate result whose ``schema`` does not match its Router content (C15).
+
+    ``keyed``: the result carries a Router key, a top-level ``router_definitions`` or an
+    operation ``router``, ``null`` included. ``data``: it carries Router data, a non-empty
+    ``router_definitions`` or a non-null operation ``router``.
+    INVARIANT: the Client's reader gives the same verdict; only the top-level ``schema`` selects
+    the contract, and nothing here derives it.
+
+    Raises:
+        ValueError: v1 with a Router key, v2 with no Router data, or any other ``schema``.
+    """
+
+    if schema == CANDIDATE_RESULT_SCHEMA:
+        if keyed:
+            raise ValueError("a candidate-result.v1 result carries no Router key")
+    elif schema == CANDIDATE_RESULT_SCHEMA_V2:
+        if not data:
+            raise ValueError("a candidate-result.v2 result carries Router data")
+    else:
+        raise ValueError(
+            f"CandidateResult schema must be {CANDIDATE_RESULT_SCHEMA!r} "
+            f"or {CANDIDATE_RESULT_SCHEMA_V2!r}"
+        )
 
 
 def candidate_coverage(cases: Sequence[CaseResult], case_count: int) -> float:
@@ -990,6 +1041,7 @@ __all__ = [
     "CANDIDATE_INVOCATION_SCHEMA",
     "CANDIDATE_MESSAGE_ROLES",
     "CANDIDATE_RESULT_SCHEMA",
+    "CANDIDATE_RESULT_SCHEMA_V2",
     "CANDIDATE_ROUTE",
     "CandidateInvocation",
     "CandidateInvocationStatus",
@@ -1008,11 +1060,13 @@ __all__ = [
     "EvidenceProducer",
     "Failure",
     "candidate_coverage",
+    "check_result_partition",
     "decode_loop_outcome",
     "decode_candidate_invocation",
     "decode_candidate_invocation_record",
     "encode_candidate_invocation",
     "is_valid_corrective_execution",
+    "router_content",
     "validate_candidate_outcome",
     "validate_corrective_execution",
     "validate_case_id",

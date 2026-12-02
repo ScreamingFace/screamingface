@@ -68,7 +68,9 @@ order: each argument in signature order, then the cross-field rules. Messages fo
 | `Router(name=)` | As `sf.Fusion(name=)` | As `sf.Fusion(name=)` |
 
 A `str` candidate, default or synthesizer becomes `sf.Model(str)`, and `sf.Model`'s own errors
-propagate unchanged; equal inputs give equal IR.
+propagate unchanged; equal inputs give equal IR. An unnamed Router has the name `router`.
+Replacing candidate Models does not change it; it is not derived from candidate labels or routes
+(`client/router-recipes.md:138-140`). An explicit name keeps the existing Fusion name rules.
 
 Cross-field rules, all `ValueError`:
 
@@ -695,6 +697,126 @@ a framework-free port; only `runs/` may import the database stack or own new mig
   `_evaluation/url4.py`, `url4.py`, `report.py:61` and `:865-872`, `accounting.py:335`, `_ui/cards.py`
   and `_ui/branch_view.py`. Cascade tier normalization admits a Router wherever it admits `sf.Model`.
   A signal line directly after a Router is refused before submission (Router v1 publishes no signals).
+- Recipe metadata (Unit 6, root only). The compiler records a root Router in the Candidate's
+  `_sf_recipe` source as one closed node, encoded like every other node
+  (`_evaluation/topology.py:389-391`):
+
+  ```text
+  {"binding": "router_N_block", "calls": Calls, "kind": "router", "name": str}
+  Calls = {"candidates": [model_N, ...], "classifier": selector_N | null,
+           "default": model_N | null, "synthesizer": synthesis_N | null}
+  ```
+
+  Every `N` is one-based ASCII (`[1-9][0-9]*`). The node's `N` names the occurrence's C4 block;
+  the Router binding `router_N` is derived from it and not stored. `calls` holds 1-32
+  candidates (C16), repeats no binding, and equals, by value, the `Calls` of that occurrence's
+  ADMIT `router-spec.v1` envelope (C2). `name` is the Router's name (C1). The node holds no `D`,
+  revision, label, model, prompt, policy, `select`, `quorum` or `optional`; `D` stays in the
+  envelope or in `router_definitions`.
+
+  The binding patterns do not change. `TOPOLOGY_BINDING`, `FINAL_BINDING`, `OPERATION_BINDING`
+  and `GATE_BLOCK` (`_operation_bindings.py:8-29`) keep their alternatives, and
+  `router_N_block` is still not a topology binding. The SDK's
+  `test_only_a_router_join_is_an_operation_binding` (`tests/test_router_result_reader.py:115-121`)
+  and `tests/unit/test_binding_pattern_conformance.py` run unchanged. Only the root Router
+  decoder reads `router_([1-9][0-9]*)_block` (ASCII), and one block-to-JOIN helper beside
+  `gate_join` (`:32-36`) maps `gate_N_block` to `gate_N` and `router_N_block` to `router_N`;
+  `router_N`, `router_N_admit` and `router_N_decide` are never a final binding. Both decoders
+  (`url4.py:157`, `_evaluation/url4.py:369`) accept a Router node only when these hold, checked
+  in this order so that each refusal comes from its own rule:
+  1. The existing metadata rules: exactly one `_sf_recipe`, with the keys `schema` and `recipe`.
+  2. The node is the topology root. The metadata decoder takes a Router root before it calls
+     `_decode_node` (`_evaluation/topology.py:383-386`). Anywhere else the node reaches
+     `_decode_node`, whose `_binding` (`:536`) refuses `router_N_block` (`:913-917`) before the
+     closed dispatch (`:537-546`), so a Router node as a Pipeline stage, a Fusion member, a
+     corrective node or a Gate panel (decoded at `:845`, before the Fusion check) stays refused
+     until Unit 7 (C18). The node has exactly its four keys and the four `Calls` keys and carries
+     no `optional` (the Router decoder refuses it itself, since `_decode_node` would strip it
+     before dispatch, `:530-533`). `name` is non-blank text. The binding is `router_N_block`;
+     `candidates` is a list of 1-32 `model_N`; `classifier` is `selector_N` or `null`, `default`
+     `model_N` or `null`, and `synthesizer` `synthesis_N` or `null`; each is a full match, and no
+     binding repeats across the four fields.
+  3. The Candidate intent is exactly `$router_N_block` for the node's `N`, that source exists,
+     and its JOIN `router_N` is a decoded call. Both `_final_binding`s (`url4.py:304-324`,
+     `_evaluation/url4.py:537-555`) take this branch for a Router root, before their
+     `FINAL_BINDING` match.
+  4. The block holds exactly one ADMIT call: bound `router_N_admit`, on
+     `/ensemble/router/v1/admit`, with exactly the one parameter `binding=router_N` (C4) and an
+     inline intent. A prepared ADMIT is refused until C14 pins its form. The envelope passes the
+     checks the Engine's ADMIT makes (C2): at most 64 KiB (C16); strict JSON, with no repeated
+     name, `NaN` or infinity; exactly the keys `schema`, `router`, `revision`,
+     `revision_scheme`, `calls` and `definition`; `schema` `screamingface.router-spec.v1`,
+     `revision_scheme` `router-definition-v1`, `router` `router_N`, and `revision` `sha256:`
+     with 64 lowercase hexadecimal digits; `calls` equal to the node's `calls` in every value,
+     order and `null`; a `D` that passes `check_definition` (`_evaluation/router_definitions.py`)
+     and carries a `router-policy`; a `classifier` binding exactly when `D` has an LLM
+     classifier, one candidate binding per candidate, and `default` and `synthesizer` `null`
+     exactly when `D`'s are; and a revision that recomputes from `D` (C3).
+  5. The Router topology walk below yields exactly the parsed calls, with equal context
+     dependencies, and each call passes `_require_call_kind` (`url4.py:541-564`) with the gated
+     bindings below.
+  6. The Recipe rebuilt from `D` and the node's `name` recompiles to the same bytes
+     (`_require_recompiles`, `url4.py:383-400`), always, as for a Gate (`_has_gate`,
+     `url4.py:487-490`). The recompile is what proves the helper sources (classify, DECIDE, OPEN
+     and the block layout).
+
+  This closed form covers a Model synthesizer only. A `sf.Vote` synthesizer is a combine call,
+  which the walk must know before it checks the call (`_require_call_kind`). Its node extension
+  is pinned with the approved Vote panel golden (C4); until then rule 4 refuses an envelope whose
+  `D` has a `{"kind": "vote", ...}` synthesizer (C2).
+- Router topology walk. `_TopologyWalker` (`_evaluation/topology.py:196-223`) gains one Router
+  branch, so a Router never reaches the Fusion fallthrough; the branch reads only the node. Its
+  leaves, in this order and each named after the Router, are: the classifier (role `selector`),
+  each candidate in author order and then the default (role `model`), the synthesizer (role
+  `synthesis`), and the JOIN `router_N`, with a new role `router` whose operation kind and label
+  suffix are `router` (`_operation_shape`, `:134-155`), as a Gate JOIN's are `gate`.
+  - Context dependencies: none for any leaf. A Router call reads `$router_N_admit.input`, which
+    is no reference (`_references`, `url4.py:258-262`: `REFERENCE_END` rejects `router_N`
+    followed by `_admit`), and OPEN helpers. The Model synthesizer reads `$panel_N`, a
+    reference, but the panel's slots are iterations, which `_panel_dependencies`
+    (`url4.py:237-255`) skips, so it adds no dependency. If C19 or Unit 7 makes a panel slot
+    contribute its source, the synthesizer's context dependencies become the candidates, and
+    rule 5's expectation changes with it.
+  - Operation dependencies are the DAG edges: the classifier, the candidates and the default have
+    none, the synthesizer depends on the candidates in author order, and the JOIN depends on
+    every `calls` binding in leaf order.
+  - A `RegexSelector` Router has no classifier call: its KEYWORDS call is bound `keywords_N`, as
+    an E4c Gate binds it (`_evaluation/branch.py:386-387`), which is no operation binding, so
+    it is neither a parsed call nor a leaf and `Calls.classifier` is `null`. A KEYWORDS call
+    bound `selector_N` is a parsed call with no leaf and fails rule 5.
+  - Call shapes stay role-specific. Role `router` requires exactly `ensemble/router/v1/join` with
+    the one parameter `binding=router_N`; role `gate` keeps requiring `ensemble/branch/v1/join`,
+    so neither JOIN passes as the other. The classifier passes as role `selector` does today.
+    `_gated_bindings` (`url4.py:504-522`) adds a Router's candidates, default and Model
+    synthesizer, because each runs only when the Router opens it, so its call carries its
+    binding parameter first. A Model or synthesis call outside a Gate branch or a Router is
+    still refused when it carries one.
+- Router replay. `_replayed_url4` (`_evaluation/url4.py:369-415`) recovers a Router Candidate
+  as the compiler built it:
+  - The dependency closure starts at the block's JOIN: the final binding goes through the
+    block-to-JOIN helper (`:398`), and `_result_binding` (`_evaluation/topology.py:352-359`)
+    uses the same helper, so `Candidate.models` is read from `router_N`.
+  - Before `_dependency_closure` (`:558-574`), `_with_join_edges` (`:588-605`) gives each
+    Router JOIN its walk operation dependencies, as it gives a Gate JOIN its own. A Router has
+    no `_gate_selectors` entry (`:577-585`), and its JOIN's parsed context dependencies are
+    empty, so without this step the closure holds only `router_N`.
+  - The kind is `router` (`_CANDIDATE_KINDS`, `_evaluation/model.py:392-399`, as listed above).
+  - `Candidate.models` (`_models`, `:608-633`) keeps call order and leaves out the JOIN route
+    `ensemble/router/v1/join` and the Router's classifier call, by binding, so a candidate on
+    the classifier's route still counts. A Gate keeps listing its selector routes. Because
+    `required_models` is the union of `Candidate.models` (`_evaluation/compilation.py:80`), the
+    listing-based availability check (`runner.py:936-951`) does not probe a route used only by
+    the Router's `LlmSelector`. Keep that classifier's parameter assignment, including its
+    `max_tokens`, so the SDK checks its details and access through `/v1/model-parameters` before
+    registering the run (`_evaluation/model_parameters.py:45-102`). A bare HTTP 404 on this
+    check keeps the existing `engine_contract_error` diagnostic, which does not name the route.
+    Engine ADMIT still validates the classifier route independently.
+  - The fixed-seed warning (`seeded`, `:406-414`, and `_own_seed_calls`, `runner.py:912-923`)
+    leaves out the JOIN and the Router's classifier call; a candidate, default or synthesizer
+    seed still warns, and a Gate selector keeps today's treatment.
+  - The replayed operations (ids, kinds, labels and `depends_on`) and models equal the
+    compiler's. The Candidate lists the declared alternatives; the stored result attributes only
+    the calls that ran (below), as `client/router-recipes.md:395-396` distinguishes them.
 - Stored results carry the completed C5 the way they carry the E4c Gate record. The in-process
   `OperationCall` (`operation_calls.py:30`, `decision` at `:66`) gains `router: RouterDecision | None`,
   and `is_provider` (`:69-72`) is false when it is set, so the record is never counted as a provider
