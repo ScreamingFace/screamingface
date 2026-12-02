@@ -20,7 +20,7 @@ import pytest
 from scoreboard.crm.decisions import PROP_COUNT, PROP_ENTRY, CardState
 from scoreboard.crm.port import Contact, CrmError
 from scoreboard.hubspot_sync import run_sync
-from tests.unit.test_hubspot_sync_job import CONFIG, NOW, FakeSink, _board, _score
+from tests.unit.test_hubspot_sync_job import CONFIG, NOW, SOLO, FakeSink, _board, _score
 
 pytestmark = pytest.mark.asyncio
 
@@ -73,7 +73,7 @@ async def test_a_real_run_logs_each_created_contact_and_card(
     tortoise_db: None, caplog: pytest.LogCaptureFixture
 ) -> None:
     await _board()
-    await _score("ana@uni.edu")
+    await _score("ana@uni.edu", calls=SOLO)
 
     with caplog.at_level(logging.INFO, logger=LOGGER):
         await run_sync(FakeSink(), CONFIG, now=NOW)
@@ -91,8 +91,8 @@ async def test_a_real_run_logs_what_changed_on_an_existing_card(
 ) -> None:
     await _board()
     await _board("gpqa")
-    await _score("ana@uni.edu", spec="r1", day=1)
-    await _score("ana@uni.edu", benchmark="gpqa", spec="r2", day=2)
+    await _score("ana@uni.edu", spec="r1", day=1, calls=SOLO)
+    await _score("ana@uni.edu", benchmark="gpqa", spec="r2", day=2, calls=SOLO)
     sink = FakeSink()
     sink.contacts["ana@uni.edu"] = Contact("c-9", "Ana", None, None)
     sink.cards["c-9"] = [CardState("deal-9", "s1", {PROP_COUNT: "1"}, frozenset())]
@@ -111,8 +111,8 @@ async def test_refusals_and_failures_are_logged_without_an_email(
     tortoise_db: None, caplog: pytest.LogCaptureFixture
 ) -> None:
     await _board()
-    await _score("ana@uni.edu", spec="r1")
-    await _score("bo@uni.edu", spec="r2")
+    await _score("ana@uni.edu", spec="r1", calls=SOLO)
+    await _score("bo@uni.edu", spec="r2", calls=SOLO)
     sink = FakeSink()
     sink.contacts["ana@uni.edu"] = Contact("c-9", "Ana", None, None)
     sink.cards["c-9"] = [CardState("deal-9", "out", {}, frozenset())]
@@ -131,7 +131,7 @@ async def test_a_dry_run_does_not_repeat_the_sinks_own_lines(
     tortoise_db: None, caplog: pytest.LogCaptureFixture
 ) -> None:
     await _board()
-    await _score("ana@uni.edu")
+    await _score("ana@uni.edu", calls=SOLO)
 
     with caplog.at_level(logging.INFO, logger=LOGGER):
         await run_sync(FakeSink(), CONFIG, now=NOW, dry_run=True)
@@ -143,7 +143,7 @@ async def test_a_last_active_date_already_current_is_not_logged(
     tortoise_db: None, caplog: pytest.LogCaptureFixture
 ) -> None:
     await _board()
-    await _score("ana@uni.edu", day=1)
+    await _score("ana@uni.edu", day=1, calls=SOLO)
     sink = FakeSink()
     sink.contacts["ana@uni.edu"] = Contact("c-9", "Ana", None, date(2026, 11, 5))
     sink.cards["c-9"] = [CardState("deal-9", "s1", {PROP_COUNT: "1"}, frozenset())]
@@ -166,7 +166,7 @@ async def test_a_failed_last_active_write_is_logged_as_a_failure_only(
     tortoise_db: None, caplog: pytest.LogCaptureFixture
 ) -> None:
     await _board()
-    await _score("ana@uni.edu")
+    await _score("ana@uni.edu", calls=SOLO)
     sink = _LastActiveFails()
     sink.contacts["ana@uni.edu"] = Contact("c-9", "Ana", None, None)
 
@@ -176,3 +176,40 @@ async def test_a_failed_last_active_write_is_logged_as_a_failure_only(
     assert _lines(caplog) == [
         "hubspot sync: one submitter failed (hubspot_503), next attempt 2026-11-20T12:05:00+00:00",
     ]
+
+
+async def test_an_ambiguous_card_is_logged_as_left_alone(
+    tortoise_db: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _board()
+    await _score("ana@uni.edu", calls=SOLO)
+    sink = FakeSink()
+    sink.contacts["ana@uni.edu"] = Contact("c-9", "Ana", None, None)
+    sink.cards["c-9"] = [
+        CardState("deal-1", "s1", {}, frozenset()),
+        CardState("deal-2", "s1", {}, frozenset()),
+    ]
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        await run_sync(sink, CONFIG, now=NOW)
+
+    assert _lines(caplog) == ["hubspot sync: contact c-9 left alone (ambiguous_card)"]
+
+
+async def test_a_value_a_person_set_is_kept_and_logged(
+    tortoise_db: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Spec, "Matching in HubSpot" 3: a hand-typed value is left and `kept_manual_value` logged.
+    await _board()
+    await _score("ana@uni.edu", calls=SOLO)
+    sink = FakeSink()
+    sink.contacts["ana@uni.edu"] = Contact("c-9", "Ana", None, date(2026, 11, 30))
+    sink.cards["c-9"] = [
+        CardState("deal-9", "s1", {PROP_COUNT: "7"}, frozenset({PROP_COUNT})),
+    ]
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        await run_sync(sink, CONFIG, now=NOW)
+
+    assert _lines(caplog)[0] == f"hubspot sync: card deal-9 kept_manual_value for {PROP_COUNT}"
+    assert PROP_COUNT not in sink.writes[-1][2]

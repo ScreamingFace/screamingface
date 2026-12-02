@@ -57,12 +57,10 @@ A HubSpot outage delays this and never fails or slows a submission.
   `sf_submission_count` (number); 😱 SOTA achieved = `sf_sota_achieved` (bool); 😱 SOTA entry =
   `sf_sota_entry` (string, the leaderboard link). Contact field: 😱 Last Active Date =
   `sf_last_active_date` (date). Bennett confirmed the sync may write it (2026-11-19).
-- A fusion is a recipe shape, not a model count: parallel members plus a synthesizer
-  (`packages/screamingface/src/screamingface/fusion.py:41`). The Client classifies every run
-  as one `candidate_kind` (`model`, `fusion`, `pipeline`, `corrective_loop`,
-  `self_corrective`, `gate`; `_evaluation/model.py:402`) and sends it in the submission's
-  `metadata`, which the scoreboard stores as-is in `Score.metadata`. OME-1852 chose the same
-  field for its fusion marks.
+- The Client labels every run with one `candidate_kind` (`model`, `fusion`, `pipeline`,
+  `corrective_loop`, `self_corrective`, `gate`; `_evaluation/model.py:402`) in the submission's
+  `metadata`, and with a `_sf_recipe` note in its url4. Rule B reads neither (see the SOTA flag
+  below): since 2026-12-01 it counts the model calls in the run's own url4.
 
 ## Behaviour
 
@@ -101,8 +99,12 @@ For one submitter:
   The job parses the stored `url4_expression` with the `url4` package (PyPI pin) and counts
   the model calls in the Candidate: every call whose route is not a ScreamingFace operator
   (`/ensemble/...`) or grading (`/benchmarks/...`), including calls inside branch bodies and
-  inside quoted sub-programs (a corrective loop's member). Quoted text counts as a program only
-  when it parses to an expression that makes a call, so a prompt is never opened. The
+  inside sub-programs written into an operator's instruction (a corrective loop's member) or a
+  call's input. Only those places are opened: a model call's prompt and any data text never
+  are. A program is a group with an intent, `(...)!'...'`, or one `route(input)!'prompt'`
+  call, and it makes at least one call, so a prompt or value such as `/no_think` is never a
+  call. A branch body this parser cannot read makes the run unreadable. A url4 that names
+  `candidate` other than exactly once is unreadable. The
   `_sf_recipe` note and `metadata.candidate_kind` are never read: they are labels, and nothing
   ties them to what the run executes (Dmitry, #2074 review, 2026-11-30). A call counts in both
   url4 forms, `route(input)!'prompt'` and a bare `route?q=...`. A run whose url4 cannot be
@@ -112,13 +114,26 @@ For one submitter:
   board id with the count; such a run could be the strongest solo, and a flag is never cleared
   (Opus review of #2074, 2026-12-01). A routed run (a gate over two or more models) counts as a
   fusion, though each Case runs one branch.
-  Checked on prod 2026-12-01: all 658 public board entries read; the same four people
-  qualify as with the note; the 6 runs where note and count differ make one model call.
+  Checked on prod 2026-12-02: all 668 public board entries read; the same four people
+  qualify as with the note; the runs where note and count differ make one model call.
 
-  Checked once, when the job first processes the submission, and recorded in the sync row.
+  **Known limits** (third review of #2074, 2026-12-02; none reachable from a run the current
+  Client compiles): url4's fan-out reduce (a weighted group with a text intent) calls the
+  Engine's default model without a visible route, so it is not counted; `/route-answer` and
+  `/classify` count as one model call each. The url4 and the score are both the submitter's
+  own, unverified at ingest: the count stops honest mislabelling, not a submitter who writes a
+  url4 to win the flag. The scoreboard parses with url4 1.4.1 (PyPI) while the Client and
+  Engine use 2.0: a form 1.4.1 cannot read makes a run unreadable, which withholds flags until
+  the pin moves (the verdict waits, below), so move the pin when url4 2.x reaches PyPI.
+
+  Decided when the job first processes the submission, and recorded in the sync row. A
+  verdict an unreadable run blocks is recorded as undecided and decided again on every later
+  run; a sent row that then qualifies is queued again, so the flag is written (third review of
+  #2074: otherwise a fusion queued while its board held an unreadable run lost its flag for
+  good).
   On the first qualifying submission, set `sf_sota_achieved` = true and `sf_sota_entry` to
   its public page. Set once, never cleared, never moved to a later entry. Changed 2026-11-26
-  from the Client's `candidate_kind` label (Irina): it called Shuai Wu's two-model
+  from the Client's `candidate_kind` label (Irina): it called an external submitter's two-model
   gdpval-text duo `pipeline`, so the flag missed it. `Score.models` was rejected too: it
   lists each route once, so three samples of one model plus a selector look like one call.
   Rejected after Dmitry's review: using the Client's full Recipe decoder (the Client package
@@ -312,8 +327,8 @@ deleted after (Bennett's rule).
    working out which results deserve it. Bennett replaced the stage with the two fields the
    same day. Decided (Filip, 2026-11-20): rule B, a fusion that beats every solo model on its
    board (What the card shows). A fusion of one model repeated counts only if it beats that
-   model run solo, so it needs no special case. To check before going live: how many prod
-   rows carry `candidate_kind`; without it a board has no recognisable solo reference and
-   gives no flag. The CSV sent to Irina is not kept in the repo (it lists emails).
+   model run solo, so it needs no special case. (Superseded 2026-12-01: solo and fusion are
+   counted from the url4, not read from `candidate_kind`.) The CSV sent to Irina is not kept
+   in the repo (it lists emails).
 5. **Integration source check:** confirm HubSpot's property history marks writes by this
    private app distinctly from UI edits, on the dummy record.

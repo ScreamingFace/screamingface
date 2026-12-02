@@ -168,6 +168,18 @@ def card_changes(card: CardState, target: Target, stages: Stages) -> dict[str, s
     return changes
 
 
+def kept_manual_values(card: CardState, target: Target) -> list[str]:
+    """The fields the sync would change but leaves, because a person or workflow set them last."""
+    wanted = {PROP_COUNT: str(target.submission_count), PROP_ENTRY: target.entry_url}
+    if target.sota_entry_url and card.values.get(PROP_SOTA) != "true":
+        wanted |= {PROP_SOTA: "true", PROP_SOTA_ENTRY: target.sota_entry_url}
+    return sorted(
+        prop
+        for prop, value in wanted.items()
+        if prop in card.protected and card.values.get(prop) != value
+    )
+
+
 def new_card_properties(target: Target, *, name: str) -> dict[str, str]:
     """A new card's properties; the adapter adds the pipeline."""
     properties = {

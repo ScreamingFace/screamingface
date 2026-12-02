@@ -154,18 +154,19 @@ Written in the spec.
   `"__main__"` under `python -m`, outside the configured `scoreboard` tree. Fixed name; a real
   run now logs each contact and card write, refusals and failures, with HubSpot ids and no
   email. A subprocess test runs the module the way the CronJob does.
-- Irina (2026-11-26): Shuai Wu reached SOTA on gdpval-text but the dry run missed him. Rule B
-  read the Client's `candidate_kind`, which labels his two-model runs `pipeline`. Decision
+- Irina (2026-11-26): an external submitter reached SOTA on gdpval-text but the dry run
+  missed it. Rule B read the Client's `candidate_kind`, which labels their two-model runs
+  `pipeline`. Decision
   (Filip, with Irina's "self fusion"): solo is a Recipe of one model node, anything else is a
   fusion, one model sampled and combined included. Read from the `_sf_recipe` JSON in the
   stored `url4_expression`, parsed with `url4` (PyPI pin `>=1.4.1,<2`, no Dockerfile change).
-  `Score.models` was tried first and dropped: it lists each route once, so Akshat Gupta's
-  argon x3 plus a selector looked like one call.
+  `Score.models` was tried first and dropped: it lists each route once, so one model
+  sampled 3 times plus a selector looked like one call.
 - The existing SOTA tests were rewritten to build real url4 expressions instead of setting the
   label (Filip approved editing prior tests; gate run with `--skip-append-only`).
 - Checked read-only against the public prod boards: all 432 entries on the 49 boards our
-  submitters touch have a readable Recipe. SOTA: Ahsan Bilal and Akshat Gupta stay, Shuai Wu
-  and Justice Owusu Agyemang added; the other 15 unchanged.
+  submitters touch have a readable Recipe. SOTA: the two people flagged before stay, two more
+  are added; the other 15 are unchanged.
 - Known and accepted: a self-corrective run (one model revising its own answer) counts as a
   fusion; the first real run loads every unqueued score's expression at once (tens of MB at
   most).
@@ -185,7 +186,7 @@ Written in the spec.
   calls do not count; branch bodies and quoted sub-programs (corrective members) are opened;
   quoted text counts as a program only if it makes a call (url4 1.4.1 reads plain prose as a
   one-item expression). Read-only prod check: all 658 public entries read, the same four
-  people qualify; Justice's first qualifying run is now his self-corrective ifeval run.
+  people qualify; one of them now first qualifies with a self-corrective ifeval run.
 - Review points: approval manifest `.claude/test-change-approvals/OME-1991.json`; `main`
   merged in (merge commit, no force-push); `set_last_active` logged after HubSpot accepts it;
   seven real prod runs saved as fixtures under `tests/unit/data/recipe_shape/`. url4 2.0 is
@@ -199,3 +200,26 @@ Written in the spec.
   no fusion there is flagged and the job logs the board and count. Prod recheck: all 658 runs
   still read, no board withheld, same four people. Spec now states that a routed run counts as
   a fusion.
+
+### Third review round (2026-12-02): three independent Opus reviewers
+
+- No blocking issues from any of the three (classifier adversarial, sync job, tests and process).
+- Fixed: a fail-closed verdict is no longer final. `sota_qualified` is None (undecided) when the
+  score's own calls or any ranked run on its board cannot be read, and every run decides those
+  rows again (`_recheck`); a sent row that now qualifies is queued again.
+- Fixed: only operator (`/ensemble`) instructions, call inputs and branch bodies are opened as
+  programs; a program needs an intent or must be one `route(input)!'prompt'` call, so a data
+  value or prompt such as `/no_think` is never a call; an unparsable branch body fails closed;
+  a url4 naming `candidate` twice is unreadable.
+- Fixed: every HubSpot adapter failure reaches the job as a `CrmError` (`hubspot_bad_response`
+  for a body it cannot read), so one person's odd record no longer stops the whole run;
+  `kept_manual_value` is logged as the spec promised; an empty update is no longer logged;
+  the parser-failure warning names the exception type only.
+- Names of external submitters removed from tests, fixtures (recipe note names), spec and this
+  ledger: the repo is public. Commit messages already pushed on the branch still carry two
+  names; the squash commit message is written by hand at merge.
+- Recorded as known limits in the spec: url4's fan-out reduce calls the Engine's default model
+  without a visible route; `/route-answer` and `/classify` are counted as one call each; the
+  url4 and score are the submitter's own, so the count stops honest mislabelling, not a
+  submitter who forges a url4.
+- Prod recheck: all 668 public entries read, no board withheld, the same four people.

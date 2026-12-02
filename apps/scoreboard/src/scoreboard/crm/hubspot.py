@@ -6,8 +6,10 @@ FEATURE: OME-1504. Authenticated with the "ScreamingFace Leaderboard sync" priva
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
+from functools import wraps
+from types import CoroutineType
 from typing import Any
 from urllib.parse import quote
 
@@ -23,7 +25,7 @@ from .decisions import (
     UNKNOWN_NAME,
     CardState,
 )
-from .port import Contact, CrmAuthFailed, CrmError, CrmRateLimited
+from .port import Contact, CrmAuthFailed, CrmBadResponse, CrmError, CrmRateLimited
 
 API_BASE_URL = "https://api.hubapi.com"
 
@@ -96,6 +98,28 @@ def _protected(
     return frozenset(protected)
 
 
+def _crm_errors[**P, R](
+    call: Callable[P, CoroutineType[Any, Any, R]],
+) -> Callable[P, CoroutineType[Any, Any, R]]:
+    """Every failure of a sink call reaches the job as a `CrmError`.
+
+    WHY: the job handles `CrmError` per submitter (backoff, next person). A body that is not the
+    JSON we expect, or an httpx error that is not a transport error, otherwise escaped and
+    stopped the whole run at the same person every time (third review of #2074).
+    """
+
+    @wraps(call)
+    async def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return await call(*args, **kwargs)
+        except CrmError:
+            raise
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise CrmBadResponse from exc
+
+    return wrapped
+
+
 class HubSpotSink:
     """`CrmSink` over HubSpot's API, limited to one deal pipeline (😱 SOTA)."""
 
@@ -128,6 +152,7 @@ class HubSpotSink:
             raise CrmAuthFailed(response.status_code)
         raise CrmError(response.status_code)
 
+    @_crm_errors
     async def find_contact(self, email: str) -> Contact | None:
         response = await self._request(
             "GET",
@@ -139,6 +164,7 @@ class HubSpotSink:
             return None
         return _contact(response.json())
 
+    @_crm_errors
     async def create_contact(self, email: str) -> Contact:
         response = await self._request(
             "POST",
@@ -155,6 +181,7 @@ class HubSpotSink:
             return existing
         return _contact(response.json())
 
+    @_crm_errors
     async def set_last_active(self, contact_id: str, day: date) -> None:
         await self._request(
             "PATCH",
@@ -178,6 +205,7 @@ class HubSpotSink:
             if not after:
                 return ids
 
+    @_crm_errors
     async def sota_cards(self, contact_id: str) -> list[CardState]:
         ids = await self._deal_ids(contact_id)
         cards: list[CardState] = []
@@ -209,6 +237,7 @@ class HubSpotSink:
                 )
         return cards
 
+    @_crm_errors
     async def create_card(self, contact_id: str, properties: Mapping[str, str]) -> str:
         response = await self._request(
             "POST",
@@ -230,6 +259,7 @@ class HubSpotSink:
         )
         return str(response.json()["id"])
 
+    @_crm_errors
     async def update_card(self, card_id: str, properties: Mapping[str, str]) -> None:
         if not properties:
             return

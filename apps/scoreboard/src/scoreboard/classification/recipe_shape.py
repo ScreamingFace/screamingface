@@ -20,6 +20,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from url4 import (
+    Binding,
     Expression,
     Iteration,
     RelExpr,
@@ -34,7 +35,7 @@ from url4 import (
 )
 
 CANDIDATE_SOURCE = "candidate"
-RECIPE_NOTE_SOURCE = "_sf_recipe"
+OPERATOR_NAMESPACE = "ensemble"
 # WHY these two namespaces: a run's other calls are ScreamingFace operators (`/ensemble/...`:
 # combine, select, branch) and grading (`/benchmarks/...`); every other route is a model behind
 # the gateway (`/openrouter/...`, endpoint routes). On prod, 2026-12-01, these were the only
@@ -54,66 +55,46 @@ def _expression(value: str) -> Expression | None:
         node = build(value)
     except (Url4Error, ValueError, RecursionError):
         return None
-    except Exception:  # noqa: BLE001 - fail closed, never crash the sync run
+    except Exception as error:  # noqa: BLE001 - fail closed, never crash the sync run
         # WHY: a stored url4 is user input; any other parser failure makes the run unreadable,
         # which withholds the flag on its board, instead of failing the whole CronJob run.
-        logger.warning("recipe shape: url4 parser raised unexpectedly", exc_info=True)
+        # WHY the type only: a traceback could quote the stored url4, a researcher's prompt.
+        logger.warning("recipe shape: url4 parser raised %s", type(error).__name__)
         return None
     return node if isinstance(node, Expression) else None
 
 
-def _program(value: str) -> Expression | None:
-    """`value` parsed as a url4 program: an expression that makes at least one call.
+def _single_call(node: Expression) -> bool:
+    """`route(input)!'prompt'` on its own: url4 reads it as an intent-less one-source expression."""
+    if len(node.sources) != 1:
+        return False
+    only = node.sources[0]
+    return isinstance(only.value if isinstance(only, Source) else only, RelExpr)
 
-    WHY "makes a call": the grammar also reads plain prose (a prompt) as a one-item expression;
-    only an expression with a call or a row body in it is a program.
+
+def _program(value: str) -> Expression | None:
+    """`value` parsed as a url4 program, or None.
+
+    A program is a group with an intent, `(...)!'...'`, or one call, `route(input)!'prompt'`,
+    and it makes at least one call. WHY: url4 also reads prose, a reference such as `$input`,
+    and a lone path such as Qwen's `/no_think` as an intent-less one-source expression; none
+    of those is a program (second and third reviews of #2074).
     """
     node = _expression(value)
-    if node is None:
+    if node is None or (node.intent is None and not _single_call(node)):
         return None
     makes_calls = any(isinstance(inner, (RelExpr, RelUrl, Iteration)) for inner in walk(node))
     return node if makes_calls else None
 
 
-def _nested(node: object) -> Expression | None:
-    """A program written inside `node`: a branch or row body, or quoted text that is a program.
-
-    WHY any quoted text: the Client writes sub-programs into a source's text (a Candidate), and
-    into an operator call's instruction (a corrective loop's member and coach calls). A prompt or
-    other data text does not parse as a url4 program and is skipped.
-    """
-    if isinstance(node, Iteration):
-        # WHY wrapped as a group: url4 parses an iteration body the same way per row.
-        return _program(f"({node.body})!{node.intent or EMPTY_INTENT}")
-    if isinstance(node, Text):
-        return _program(node.value)
-    return None
-
-
-def _recipe_notes(program: Expression) -> set[int]:
-    """The ids of texts that are never a program: the `_sf_recipe` note, and every model call's
-    prompt.
-
-    WHY prompts: a prompt that is one path-shaped token, such as Qwen's `/no_think`, parses as a
-    bare route and would count as a second model call (second Opus review of #2074). Only an
-    operator's instruction (`/ensemble/...`) or a source's text carries a sub-program.
-    """
-    notes = {
-        id(node.value)
-        for node in walk(program)
-        if isinstance(node, Source) and node.name == RECIPE_NOTE_SOURCE
-    }
-    prompts = {
-        id(node.intent)
-        for node in walk(program)
-        if isinstance(node, RelExpr) and _is_model_route(node.path)
-    }
-    return notes | prompts
-
-
 def _is_model_route(path: str) -> bool:
     segments = [segment for segment in path.split("/") if segment]
     return bool(segments) and segments[0] not in NON_MODEL_NAMESPACES
+
+
+def _is_operator(node: RelExpr) -> bool:
+    segments = [segment for segment in node.path.split("/") if segment]
+    return bool(segments) and segments[0] == OPERATOR_NAMESPACE
 
 
 def _call_path(node: object) -> str | None:
@@ -129,16 +110,51 @@ def _call_path(node: object) -> str | None:
     return None
 
 
-def _calls_at(node: object, notes: set[int], depth: int) -> int | None:
+def _operator_instructions(program: Expression) -> set[int]:
+    """The ids of the texts that may hold a sub-program: the instructions of operator calls.
+
+    WHY only these: the Client writes sub-programs into an operator's instruction (a corrective
+    loop's member and coach calls). A model call's prompt, the `_sf_recipe` note and any data
+    text are never opened: a prompt or a value that is one path, such as `/no_think`, parses as
+    a bare route and would count as a model call (second and third reviews of #2074).
+    """
+    return {
+        id(node.intent)
+        for node in walk(program)
+        if isinstance(node, RelExpr) and _is_operator(node)
+    }
+
+
+def _body_calls(node: Iteration, depth: int) -> int | None:
+    # WHY wrapped as a group: url4 parses a branch or row body the same way per row.
+    body = _expression(f"({node.body})!{node.intent or EMPTY_INTENT}")
+    # WHY fail closed: a body is always a program; one this parser cannot read hides calls.
+    return None if body is None else _model_calls(body, depth + 1)
+
+
+def _route_calls(node: RelExpr | RelUrl, path: str, depth: int) -> int | None:
+    calls = int(_is_model_route(path))
+    # WHY the input too: a call written inside another call's parentheses runs first.
+    context = node.context if isinstance(node, RelExpr) else None
+    inner = _program(context) if context else None
+    nested = 0 if inner is None else _model_calls(inner, depth + 1)
+    return None if nested is None else calls + nested
+
+
+def _calls_at(node: object, instructions: set[int], depth: int) -> int | None:
     """Model calls made at `node` itself, or inside a program written in it; None if unplaceable."""
+    found: int | None = 0
     if isinstance(node, (Url, RemoteExpr)):
         # WHY fail closed: an absolute URL or a remote url4 node could be a model or not.
-        return None
-    path = _call_path(node)
-    if path is not None:
-        return int(_is_model_route(path))
-    inner = None if id(node) in notes else _nested(node)
-    return 0 if inner is None else _model_calls(inner, depth + 1)
+        found = None
+    elif isinstance(node, Iteration):
+        found = _body_calls(node, depth)
+    elif isinstance(node, (RelExpr, RelUrl)):
+        found = _route_calls(node, _call_path(node) or "", depth)
+    elif isinstance(node, Text) and id(node) in instructions:
+        inner = _program(node.value)
+        found = 0 if inner is None else _model_calls(inner, depth + 1)
+    return found
 
 
 def _model_calls(program: Expression, depth: int = 0) -> int | None:
@@ -148,14 +164,28 @@ def _model_calls(program: Expression, depth: int = 0) -> int | None:
     """
     if depth > MAX_DEPTH:
         return None
-    notes = _recipe_notes(program)
+    instructions = _operator_instructions(program)
     calls = 0
     for node in walk(program):
-        found = _calls_at(node, notes, depth)
+        found = _calls_at(node, instructions, depth)
         if found is None:
             return None
         calls += found
     return calls
+
+
+def _candidate(root: Expression) -> Expression | None:
+    """The one Candidate program; None if the url4 names `candidate` other than exactly once.
+
+    WHY exactly once: with two, url4 runs the last binding whatever its form, and a guess could
+    classify a program that never ran (third review of #2074).
+    """
+    named = [node for node in root.sources if isinstance(node, (Source, Binding))]
+    candidates = [node for node in named if node.name == CANDIDATE_SOURCE]
+    if len(candidates) != 1 or not isinstance(candidates[0], Source):
+        return None
+    value = candidates[0].value
+    return _program(value.value) if isinstance(value, Text) else None
 
 
 def recipe_shape(url4_expression: str | None) -> RecipeShape | None:
@@ -168,11 +198,7 @@ def recipe_shape(url4_expression: str | None) -> RecipeShape | None:
     if not url4_expression:
         return None
     root = _expression(url4_expression)
-    candidate = None
-    if root is not None:
-        for source in root.sources:
-            if isinstance(source, Source) and source.name == CANDIDATE_SOURCE:
-                candidate = _nested(source.value)
+    candidate = None if root is None else _candidate(root)
     calls = _model_calls(candidate) if candidate is not None else None
     if not calls:
         return None

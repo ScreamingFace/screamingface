@@ -8,12 +8,15 @@ url4 cannot be read is neither.
 from __future__ import annotations
 
 import json
+import logging
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from url4 import Node, expr, render, src, text
+from url4 import Expression, Node, RelExpr, Text, build, expr, render, src, text
 
-from scoreboard.classification.recipe_shape import recipe_shape
+from scoreboard.classification import recipe_shape as recipe_shape_module
+from scoreboard.classification.recipe_shape import MAX_DEPTH, recipe_shape
 
 DATA = Path(__file__).parent / "data" / "recipe_shape"
 
@@ -23,8 +26,8 @@ DATA = Path(__file__).parent / "data" / "recipe_shape"
     [
         ("single_model", "solo"),
         ("pipeline_one_call", "solo"),  # labelled `pipeline`, one model call plus operators
-        ("fusion_two_models", "fusion"),  # labelled `pipeline`: Shuai Wu's gdpval-text duo
-        ("fusion_one_model_sampled", "fusion"),  # Akshat Gupta's argon x3 with a selector
+        ("fusion_two_models", "fusion"),  # labelled `pipeline`: a two-model gdpval-text duo
+        ("fusion_one_model_sampled", "fusion"),  # one model sampled 3 times, plus a selector
         ("gate_branches", "fusion"),  # model calls inside the branch bodies
         ("self_corrective", "fusion"),  # model calls inside an operator's instruction
         ("corrective_loop", "fusion"),
@@ -70,11 +73,113 @@ def test_operator_and_grading_calls_are_not_model_calls() -> None:
     assert recipe_shape(run) == "solo"
 
 
-def test_a_prompt_that_reads_like_prose_is_not_opened_as_a_program() -> None:
-    prompt = "Answer the request (carefully), then check it: a, b and c."
+def test_a_prompt_that_is_a_program_is_never_opened() -> None:
+    # A model call's prompt is data the model reads, even when it is written like a url4 call.
+    prompt = "(other:0.0:/openrouter/other/m2($input)!\\'Draft.\\')!\\'$other\\'"
     run = _stored(src(f"/openrouter/acme/m1($input)!'{prompt}'", name="model_1"))
 
     assert recipe_shape(run) == "solo"
+
+
+def test_the_recipe_note_is_never_opened_even_when_it_is_a_program() -> None:
+    note = "(m:0.0:/openrouter/other/m2($input)!\\'Draft.\\')!\\'$m\\'"
+    run = render(
+        expr(
+            src(
+                text(
+                    render(
+                        expr(
+                            _call("/openrouter/acme/m1", "model_1"),
+                            src(text(note), name="_sf_recipe", weight=0.0),
+                            intent=text("$model_1"),
+                        )
+                    )
+                ),
+                name="candidate",
+                weight=0.0,
+            ),
+            intent=text(""),
+        )
+    )
+
+    assert recipe_shape(run) == "solo"
+
+
+@pytest.mark.parametrize("value", ["/no_think", "/openrouter/other/m2?q=hello", "$input"])
+def test_a_data_value_or_operator_instruction_that_is_one_token_is_not_a_call(value: str) -> None:
+    # Third review of #2074: a quoted value that is one path parsed as a bare route.
+    as_data = _stored(_call("/openrouter/acme/m1", "model_1"), src(text(value), name="sys"))
+    as_instruction = _stored(
+        _call("/openrouter/acme/m1", "model_1"),
+        src(f"/ensemble/combine/v1($model_1)!'{value}'", name="combine_1"),
+    )
+
+    assert (recipe_shape(as_data), recipe_shape(as_instruction)) == ("solo", "solo")
+
+
+def test_a_call_inside_another_calls_input_counts() -> None:
+    # Third review of #2074: url4 runs a call written inside another call's parentheses first.
+    run = _stored(
+        src("/openrouter/acme/m1(/openrouter/other/m2($input)!'Draft.')!'Refine.'", name="m")
+    )
+
+    assert recipe_shape(run) == "fusion"
+
+
+def test_a_sub_program_in_an_operator_instruction_counts() -> None:
+    member = "(model_2:0.0:/openrouter/other/m2($input)!\\'Draft.\\')!\\'$model_2\\'"
+    run = _stored(
+        _call("/openrouter/acme/m1", "model_1"),
+        src(f"/ensemble/corrective/v1/member($input)!'{member}'", name="member_1"),
+    )
+
+    assert recipe_shape(run) == "fusion"
+
+
+def test_a_url4_that_names_its_candidate_twice_is_unreadable() -> None:
+    once = _stored(_call("/openrouter/acme/m1", "model_1"))
+    root = build(once)
+    assert isinstance(root, Expression)
+    twice = render(replace(root, sources=(*root.sources, root.sources[0])))
+
+    assert (recipe_shape(once), recipe_shape(twice)) == ("solo", None)
+
+
+def _member(program: str) -> RelExpr:
+    """An operator call whose instruction is `program`, as a corrective loop writes it."""
+    return RelExpr(
+        path="/ensemble/corrective/v1/member", context="$input", intent=Text(program), params=()
+    )
+
+
+def test_nesting_past_the_bound_is_unreadable() -> None:
+    def nested(levels: int) -> Node:
+        program = render(expr(_call("/openrouter/acme/m1", "m"), intent=text("$m")))
+        for _ in range(levels):
+            program = render(expr(src(_member(program), name="op"), intent=text("$op")))
+        return src(_member(program), name="x")
+
+    within = _stored(_call("/openrouter/acme/m1", "model_1"), nested(1))
+    past = _stored(_call("/openrouter/acme/m1", "model_1"), nested(MAX_DEPTH + 1))
+
+    assert (recipe_shape(within), recipe_shape(past)) == ("fusion", None)
+
+
+def test_an_unexpected_parser_failure_reads_as_unreadable_and_is_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(_value: str) -> object:
+        raise TypeError("boom")
+
+    monkeypatch.setattr(recipe_shape_module, "build", broken)
+
+    with caplog.at_level(logging.WARNING, logger="scoreboard.recipe_shape"):
+        shape = recipe_shape(_stored(_call("/openrouter/acme/m1", "model_1")))
+
+    assert shape is None
+    assert [r.getMessage() for r in caplog.records] == [
+        "recipe shape: url4 parser raised TypeError"
+    ]
 
 
 @pytest.mark.parametrize(

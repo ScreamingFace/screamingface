@@ -434,7 +434,7 @@ async def test_a_solo_model_never_qualifies_even_alone_at_the_top(tortoise_db: N
 
 
 async def test_two_model_calls_are_a_fusion_whatever_the_label(tortoise_db: None) -> None:
-    # Shuai Wu's gdpval-text duo, labelled `pipeline`: the calls decide, not the label.
+    # A two-model gdpval-text duo labelled `pipeline`: the calls decide, not the label.
     await _board()
     await _score("rival@lab.org", spec="solo", score=0.79, calls=SOLO, note="fusion")
     duo = await _score("ana@uni.edu", spec="duo", score=0.81, calls=DUO, note="pipeline")
@@ -445,7 +445,7 @@ async def test_two_model_calls_are_a_fusion_whatever_the_label(tortoise_db: None
 
 
 async def test_one_model_sampled_and_combined_is_a_fusion(tortoise_db: None) -> None:
-    # Akshat Gupta's argon x3 with a selector: one model called four times ("self fusion").
+    # One model sampled 3 times plus a selector: four calls ("self fusion").
     await _board()
     await _score("rival@lab.org", spec="solo", score=0.69, calls=SOLO)
     sampled = await _score("ana@uni.edu", spec="argon-x3", score=0.70, calls=SOLO * 4)
@@ -467,9 +467,9 @@ async def test_a_run_without_a_readable_url4_is_neither_fusion_nor_solo(
     await run_sync(FakeSink(), CONFIG, now=NOW)
 
     rows = await _rows()
-    # The unreadable runs are never flagged, and while they rank on the board nothing is: one of
-    # them could be the strongest solo (fail closed, Opus review of #2074).
-    assert (rows[fusion.id].sota_qualified, rows[old_fusion.id].sota_qualified) == (False, False)
+    # Nothing is flagged while an unreadable run ranks: it could be the strongest solo. Both
+    # verdicts wait (None) and are decided again on later runs (reviews of #2074).
+    assert (rows[fusion.id].sota_qualified, rows[old_fusion.id].sota_qualified) == (None, None)
 
 
 # --- deleting scores still works with sync rows ----------------------------------------------

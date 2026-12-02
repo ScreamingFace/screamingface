@@ -46,6 +46,7 @@ from .crm.decisions import (
     card_changes,
     card_name,
     ineligible_reason,
+    kept_manual_values,
     last_active_to_write,
     new_card_properties,
     target_for,
@@ -92,7 +93,8 @@ class SyncSummary:
     rate_limited: bool = False
 
     def line(self) -> str:
-        # INVARIANT: counts only; no email, contact or card id reaches the CronJob's log.
+        # INVARIANT: this summary line carries counts only. The per-write lines of a real run
+        # carry HubSpot contact and card ids; no line carries an email or a name.
         return (
             f"hubspot sync: queued={self.queued} skipped={self.skipped} sent={self.sent} "
             f"failed={self.failed} waiting={self.waiting} rate_limited={self.rate_limited}"
@@ -159,30 +161,80 @@ class _Boards:
             unreadable=unreadable,
         )
 
-    async def qualifies(self, score: dict[str, Any]) -> bool:
+    async def qualifies(self, score: dict[str, Any]) -> bool | None:
         """Rule B (Filip, 2026-11-20): a fusion that beats every solo reference on its board.
 
         Solo is one model called once; anything else, one model sampled and combined included,
         is a fusion (Filip and Irina, 2026-11-26), counted from the model calls in its url4.
 
+        Returns None (undecided) when the score's own calls, or any ranked run's on its board,
+        cannot be read: `_recheck` decides it again on every later run.
+
         INVARIANT: a board with no solo reference gives no flag, and a tie is not a win.
-        INVARIANT (fail closed): a board with any ranked run whose calls cannot be read gives no
-        flag. That run could be the strongest solo, and the flag is never cleared once set.
+        INVARIANT (fail closed): an unreadable run never yields True. It could be the strongest
+        solo, and a flag is never cleared once set.
         """
-        if recipe_shape(score["url4_expression"]) != "fusion":
-            return False
+        shape = recipe_shape(score["url4_expression"])
+        if shape != "fusion":
+            return None if shape is None else False
         board = await self.get(score["benchmark_id"])
         on_board = board.scores_by_id.get(str(score["id"]))
-        return (
-            board.unreadable == 0
-            and on_board is not None
-            and board.best_solo is not None
-            and on_board > board.best_solo
+        wins = on_board is not None and board.best_solo is not None and on_board > board.best_solo
+        return None if board.unreadable else wins
+
+
+async def _recheck(connection: BaseDBAsyncClient | None, boards: _Boards) -> None:
+    """Decide again every SOTA verdict left undecided by an unreadable run.
+
+    WHY: the verdict is otherwise fixed when a score is queued; a fusion queued while its board
+    held an unreadable run (or before the parser could read its own url4) would lose its flag
+    for good (third review of #2074). A sent row that now qualifies is queued again, so the next
+    write sets the flag.
+    """
+    undecided = await (
+        HubSpotSyncRecord.filter(
+            sota_qualified__isnull=True,
+            status__in=(STATUS_PENDING, STATUS_FAILED, STATUS_SENT),
         )
+        .using_db(connection)
+        .values(
+            "id",
+            "status",
+            "score_id",
+            "score__benchmark_id",
+            "score__url4_expression",
+        )
+    )
+    waiting = 0
+    for row in undecided:
+        verdict = await boards.qualifies(
+            {
+                "id": row["score_id"],
+                "benchmark_id": row["score__benchmark_id"],
+                "url4_expression": row["score__url4_expression"],
+            }
+        )
+        if verdict is None:
+            waiting += 1
+            continue
+        reopen = verdict and row["status"] == STATUS_SENT
+        await (
+            HubSpotSyncRecord.filter(id=row["id"])
+            .using_db(connection)
+            .update(
+                sota_qualified=verdict,
+                **({"status": STATUS_PENDING, "next_attempt_at": None} if reopen else {}),
+            )
+        )
+    if waiting:
+        logger.info("hubspot sync: %d SOTA verdict(s) wait on runs that cannot be read", waiting)
 
 
 async def _queue(
-    connection: BaseDBAsyncClient | None, config: SyncConfig, summary: SyncSummary
+    connection: BaseDBAsyncClient | None,
+    config: SyncConfig,
+    summary: SyncSummary,
+    boards: _Boards,
 ) -> None:
     unseen = await (
         Score.filter(~Q(id__in=Subquery(HubSpotSyncRecord.all().values("score_id"))))
@@ -196,7 +248,6 @@ async def _queue(
             "benchmark__visibility",
         )
     )
-    boards = _Boards(connection)
     records: list[HubSpotSyncRecord] = []
     for score in unseen:
         reason = ineligible_reason(score["submitted_by"], internal_emails=config.internal_emails)
@@ -316,7 +367,8 @@ async def _write_card(
     """Update the person's card with `properties`, or create it when `card` is None."""
     if card is not None:
         await sink.update_card(card.id, properties)
-        if announce:
+        # WHY only when something was sent: an empty update makes no HubSpot call.
+        if announce and properties:
             logger.info(
                 "hubspot sync: card %s for contact %s: %s",
                 card.id,
@@ -372,6 +424,12 @@ async def _apply(
     await _write_last_active(sink, contact, target, announce=announce)
     if cards:
         properties = card_changes(cards[0], target, stages) or {}
+        kept = kept_manual_values(cards[0], target)
+        if announce and kept:
+            # Spec, "Matching in HubSpot" 3: a value a person or workflow set is left alone.
+            logger.info(
+                "hubspot sync: card %s kept_manual_value for %s", cards[0].id, ", ".join(kept)
+            )
     else:
         name = card_name(contact.first_name, contact.last_name, email)
         properties = new_card_properties(target, name=name)
@@ -482,13 +540,18 @@ async def run_sync(
         summary.waiting = await _waiting(now)
         return summary
     if not dry_run:
-        await _queue(None, config, summary)
+        # WHY one board view per run: each board is read, and its unreadable runs logged, once.
+        boards = _Boards(None)
+        await _queue(None, config, summary, boards)
+        await _recheck(None, boards)
         await _process(sink, None, config, now, summary, announce=True)
         summary.waiting = await _waiting(now)
         return summary
     try:
         async with in_transaction(DEFAULT_CONNECTION) as connection:
-            await _queue(connection, config, summary)
+            boards = _Boards(connection)
+            await _queue(connection, config, summary, boards)
+            await _recheck(connection, boards)
             await _process(DryRunSink(sink), connection, config, now, summary)
             raise _Rollback(summary)
     except _Rollback as rollback:

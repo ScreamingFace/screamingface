@@ -8,7 +8,7 @@
   "files": {
     "apps/scoreboard/tests/unit/test_hubspot_sync_job.py": {
       "base_blob": "966259b6085c4fa83dca0538bac524e3c40e7b82",
-      "approved_blob": "a98a6e98c689d8e2f570aa97998f46d30cb9d56c"
+      "approved_blob": "96128b96f96f0bc413e4874b85b2b75459af3cb1"
     }
   }
 }
