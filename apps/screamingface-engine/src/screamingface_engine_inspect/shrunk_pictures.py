@@ -5,8 +5,9 @@
 
 FEATURE: Task replay serves each picture exactly as the eval hands it over. A few are bigger
 than some hosts accept. Think of it as a photocopier set to "fit to page", used on one named
-page of the exam: the listed Sample's pictures whose long side is over 8000 px are scaled down
-to 8000 px, aspect kept, and every other Sample goes through untouched.
+page of the exam: the listed Sample's pictures whose long side is over 8000 px, or whose base64
+is over 5,242,880 bytes (OME-1978), are scaled down until they fit both, aspect kept, and every
+other Sample goes through untouched.
 
 Stages of :func:`with_shrunk_pictures`, in execution order:
 
