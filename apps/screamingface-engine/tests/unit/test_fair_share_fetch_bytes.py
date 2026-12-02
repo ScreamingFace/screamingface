@@ -106,6 +106,10 @@ def _declared() -> WorldConfig:
             base_url="http://gateway.test",
             default_model=MODEL,
             models=(ModelSpec(id=MODEL),),
+            # WHY explicit (OME-1970, follow-up to PR 9): references are on by default now; this
+            # stub answers every request but /v1/models like a chat call (an upload too), so it
+            # pins the inline path.
+            blob_refs=False,
         )
     )
 

@@ -67,6 +67,10 @@ def _config() -> WorldConfig:
             base_url="http://aigateway.test",
             default_model=MODEL,
             models=(ModelSpec(id=MODEL, web_search=False),),
+            # WHY explicit (OME-1970, follow-up to PR 9): references are on by default now, and a
+            # reference world adds the run's X-AIGW-Run-Token to every call. The golden pins the
+            # pre-refactor inline wire, so it keeps the inline path.
+            blob_refs=False,
         )
     )
 

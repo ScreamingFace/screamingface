@@ -207,7 +207,15 @@ class AigatewaySection:
     queue_timeout_s: float | None = None
     web_tool_max_iterations: int = DEFAULT_WEB_TOOL_MAX_ITERATIONS
     # FEATURE (OME-1970 PR 7): send Case files by blob reference (`world/case_file_refs.py`).
-    blob_refs: bool = False
+    # WHY on by default (owner, 2 Dec 2026): the Engine chart has rendered
+    # `AIGATEWAY_BLOB_REFS=true` since PR 9 (#2212), so every pod already sends references; a run
+    # with no env var and no `blob_refs` key (`serve --local`, the local stack, a notebook) now does
+    # too, instead of refusing a Case over the inline cap (12,320,768 bytes) at run admission.
+    # Safe for an older gateway: if a run's first upload finds no upload route, that run sends
+    # inline (`world/case_file_refs.py`). A reference request keeps today's cache key (OME-1970
+    # decision 2), so no cached answer or pinned copy is lost. `blob_refs = false` (or
+    # `AIGATEWAY_BLOB_REFS=false`) still sends today's inline bytes.
+    blob_refs: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -564,7 +572,8 @@ def _parse_aigateway(
             "web_tool_max_iterations",
             DEFAULT_WEB_TOOL_MAX_ITERATIONS,
         ),
-        blob_refs=_bool(table, "blob_refs", default=False),
+        # WHY default True: the section default above, so a file without the key matches it.
+        blob_refs=_bool(table, "blob_refs", default=True),
     )
     section = _apply_env(section, env)
     if include_extra_models:
