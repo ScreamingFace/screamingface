@@ -5,3 +5,5 @@
 3. Add the date-only formatting option, apply it to Added cells, prevent wrapping and preserve full hover timestamps.
 4. Run existing gates and CodeGraph review. Inspect desktop/mobile in both themes with mixed local fixture data; verify sorting and detail timestamps.
 5. Commit and open a draft PR linked to OME-2084.
+
+6. Review follow-up: replace native titles with a shared date tooltip, then repeat browser interaction checks and gates before updating the draft PR.

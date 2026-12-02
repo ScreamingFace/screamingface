@@ -42,3 +42,11 @@ Verification:
 The preview used illustrative mixed data served locally. Screenshots and temporary browser checks stay outside version control. The first browser run stopped on an exact accessible-name locator after sorting changed the header label; the corrected structural locator passed without a production-code change.
 
 Implementation complete; ticket remains open for PR review and merge.
+
+## Review follow-up
+
+Filip reported that the local preview did not visibly show the hover timestamp. Review confirmed the initial implementation relied entirely on the browser's native title tooltip; the prior browser check verified the title attribute, not visible tooltip rendering. Replace that with a page-rendered tooltip on the date itself, available on hover, keyboard focus and tap. Keep it outside the scrolling table to avoid clipping. Verify visibility, dismissal, viewport bounds, external-history interaction and both themes before updating the draft PR.
+
+Follow-up outcome: native title reliance replaced with one shared page tooltip and focusable semantic time elements. The date's dotted underline signals the extra information. Tooltip text uses textContent, stays within viewport bounds, remains hoverable, and closes with Escape, blur, outside pointer input, scrolling or resize. Imported history links keep their independent behavior. Missing or invalid dates remain non-interactive dashes.
+
+Follow-up verification: focused existing suites 32/32 passed; full scoreboard gates passed against merge base 8717711eb (origin/main advanced independently during this review). Browser checks passed at desktop/mobile in light/dark, including actual tooltip visibility and exact text, hoverability, keyboard focus/Tab/Escape, touch tap and outside dismissal, viewport bounds, imported history, timestamp sorting and unchanged detail times. Visually inspected all four tooltip screenshots. CodeGraph and direct source inspection traced the new helper and its two callers; no remaining review findings. The browser check settles its initial auto-scroll before hovering, because scrolling intentionally dismisses the tooltip.
