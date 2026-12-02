@@ -36,6 +36,7 @@ pytest.importorskip("PIL")
 from pypdf import PdfReader, PdfWriter  # noqa: E402
 from pypdf.generic import (  # noqa: E402
     ArrayObject,
+    BooleanObject,
     ByteStringObject,
     DecodedStreamObject,
     DictionaryObject,
@@ -256,6 +257,37 @@ def test_a_pdf_no_ladder_step_can_fit_raises_the_named_error() -> None:
 
     with pytest.raises(PdfShrinkError, match="100 dpi"):
         shrink_pdf_to_floor(original, max_base64_bytes=1_000)
+
+
+def test_a_jbig2_mask_is_never_decoded_so_no_machine_needs_jbig2dec() -> None:
+    """pypdf decodes JBIG2 only by running the external ``jbig2dec`` binary, which a Mac with
+    Homebrew has and the Engine image does not; GDP.pdf ``cbbbf202`` (a JPEG 2000 picture with a
+    JBIG2 stencil mask) shrank on macOS and failed in the image. INVARIANT: the shrink never
+    decodes JBIG2, so it gives the same bytes with or without the binary.
+
+    Stand-in: the mask's bytes are not valid JBIG2, so any attempt to decode them fails loudly.
+    """
+
+    stencil: DecodedStreamObject = DecodedStreamObject()
+    stencil.update(
+        {
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Image"),
+            NameObject("/Width"): NumberObject(1200),
+            NameObject("/Height"): NumberObject(600),
+            NameObject("/ImageMask"): BooleanObject(True),
+            NameObject("/Filter"): NameObject("/JBIG2Decode"),
+        }
+    )
+    stencil.set_data(b"not JBIG2 - decoding this must never be attempted")
+    photo: StreamObject = _image(1200, 600, _noise_rgb(1200, 600, seed=5), NameObject("/DeviceRGB"))
+    original: bytes = _pdf([(photo, 2.0, 1.0), (stencil, 2.0, 1.0)])
+
+    result: ShrunkPdf = shrink_pdf_to_floor(original, max_base64_bytes=_b64_len(original) // 4)
+
+    assert _b64_len(result.data) <= _b64_len(original) // 4
+    mask_after: Any = _images(result.data)[1]
+    assert mask_after._data == b"not JBIG2 - decoding this must never be attempted"
 
 
 def test_a_pictures_dpi_is_measured_from_where_the_page_draws_it() -> None:
