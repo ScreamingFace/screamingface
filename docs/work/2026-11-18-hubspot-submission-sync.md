@@ -315,3 +315,24 @@ Written in the spec.
   Python AST as its previously approved version, then refreshed its exact blob pin.
 - Main's newly merged #2060 was brought into the branch without conflicts before the final
   Scoreboard gates. No live HubSpot or production writes were performed.
+
+### Persist retry evidence and isolate ambiguous timestamps (2026-12-02)
+
+- Review findings: a waiting SOTA snapshot forgets rivals classified during an earlier retry;
+  a timezone-free HubSpot history timestamp can raise TypeError against a UTC timestamp and
+  stop the entire batch.
+- Plan: fold learned solo/fusion classifications into the existing snapshot, including the
+  candidate's own shape, and refresh each row under a database lock so overlapping retries
+  cannot overwrite progress. Reject timezone-free timestamps as CrmBadResponse for that
+  contact. No schema or public API changes.
+- Tests: reproduce a three-run decision with an intervening deletion; retain learned solo
+  evidence too; exercise mixed timestamp histories through the real adapter and a two-contact
+  sync. Run related regressions, CodeGraph caller/data-path review, and full repository gates.
+- Outcome: both findings reproduced before the fix (seven failing cases, one valid-offset
+  control passing). Added nine cases in two new files without editing prior tests. All 121
+  related tests pass on SQLite; 77 database-focused tests pass on a temporary PostgreSQL
+  server, including snapshot progress and dry-run rollback. The temporary server was stopped.
+- Full Scoreboard and repository gates passed. Review pass one traced callers and data paths
+  with CodeGraph; pass two checked historical evidence, deletion, transaction boundaries,
+  backward-compatible snapshots, dry-run rollback, and per-contact error isolation against
+  the actual diff and tests. No schema or public API changes; no live HubSpot writes.

@@ -29,6 +29,7 @@ import argparse
 import asyncio
 import logging
 from collections.abc import Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -206,7 +207,7 @@ class _Boards:
         if own is None:
             return False, None
         unknown = {key: value for key, value in board.unreadable.items() if key != str(score["id"])}
-        snapshot = {"own": own, "best_solo": board.best_solo, "unknown": unknown}
+        snapshot = {"own": own, "best_solo": board.best_solo, "unknown": unknown, "shape": shape}
         # WHY a run whose own calls cannot be read always waits here: `_recheck`, which runs
         # right after the queue in the same sync run, decides it False when it could not win
         # even as a fusion (#2074 review, 2026-12-02).
@@ -239,6 +240,21 @@ async def _record_verdict(connection: BaseDBAsyncClient | None, row_id: int, ver
     await undecided.update(sota_qualified=False, sota_snapshot=None)
 
 
+async def _snapshot_shapes(
+    connection: BaseDBAsyncClient | None,
+    unknown: dict[str, float],
+    shapes: dict[str, RecipeShape | None],
+) -> dict[str, RecipeShape | None]:
+    """Read unresolved rivals, sharing each classification across this sync run's snapshots."""
+    missing = [key for key in unknown if key not in shapes]
+    if missing:
+        for row in (
+            await Score.filter(id__in=missing).using_db(connection).values("id", "url4_expression")
+        ):
+            shapes[str(row["id"])] = recipe_shape(row["url4_expression"])
+    return {key: shapes[key] for key in unknown if key in shapes}
+
+
 async def _snapshot_verdict(
     connection: BaseDBAsyncClient | None,
     url4_expression: str | None,
@@ -247,19 +263,14 @@ async def _snapshot_verdict(
 ) -> bool | None:
     """Decide a waiting verdict against the board it was queued against, with today's parser.
 
-    `shapes` caches each re-read run's shape for the rest of this sync run.
+    `shapes` caches each re-read run's shape for the rest of this sync run. The snapshot folds
+    in learned classifications so the caller can persist progress even when the verdict waits.
     """
-    shape = recipe_shape(url4_expression)
+    shape = snapshot.get("shape") or recipe_shape(url4_expression)
     if shape == "solo":
         return False
     unknown: dict[str, float] = snapshot.get("unknown") or {}
-    missing = [key for key in unknown if key not in shapes]
-    if missing:
-        for row in (
-            await Score.filter(id__in=missing).using_db(connection).values("id", "url4_expression")
-        ):
-            shapes[str(row["id"])] = recipe_shape(row["url4_expression"])
-    current = {key: shapes[key] for key in unknown if key in shapes}
+    current = await _snapshot_shapes(connection, unknown, shapes)
     solos = [float(value) for key, value in unknown.items() if current.get(key) == "solo"]
     best = snapshot.get("best_solo")
     if best is not None:
@@ -271,8 +282,54 @@ async def _snapshot_verdict(
         [value for key, value in unknown.items() if key in current and current[key] is None],
         [value for key, value in unknown.items() if key not in current],
     )
+    # INVARIANT: once read, a rival never becomes unknown again after deletion or parser drift.
+    # Its original score is folded into best_solo, or it is excluded as a known fusion.
+    snapshot.update(
+        shape=shape,
+        best_solo=best_solo,
+        unknown={key: value for key, value in unknown.items() if current.get(key) is None},
+    )
     # WHY: a run whose own calls still cannot be read waits unless it cannot win even as a fusion.
     return None if shape is None and verdict is not False else verdict
+
+
+async def _recheck_one(
+    connection: BaseDBAsyncClient | None, row_id: int, shapes: dict[str, RecipeShape | None]
+) -> bool:
+    """Refresh one locked snapshot and persist its progress; return whether it still waits."""
+    # WHY re-read under a lock: a later retry must build on another retry's committed evidence,
+    # never replace it with an older snapshot. Dry runs already own a rollback transaction.
+    transaction = (
+        in_transaction(DEFAULT_CONNECTION) if connection is None else nullcontext(connection)
+    )
+    async with transaction as active:
+        row = await (
+            HubSpotSyncRecord.filter(
+                id=row_id,
+                sota_qualified__isnull=True,
+                sota_snapshot__isnull=False,
+                status__in=(STATUS_PENDING, STATUS_FAILED, STATUS_SENT),
+            )
+            .using_db(active)
+            .select_for_update()
+            .first()
+        )
+        if row is None:
+            return False
+        [source] = await (
+            HubSpotSyncRecord.filter(id=row.id).using_db(active).values("score__url4_expression")
+        )
+        snapshot = row.sota_snapshot
+        verdict = await _snapshot_verdict(
+            active, source["score__url4_expression"], snapshot, shapes
+        )
+        if verdict is None:
+            await (
+                HubSpotSyncRecord.filter(id=row.id).using_db(active).update(sota_snapshot=snapshot)
+            )
+        else:
+            await _record_verdict(active, row.id, verdict)
+        return verdict is None
 
 
 async def _recheck(connection: BaseDBAsyncClient | None) -> None:
@@ -290,18 +347,13 @@ async def _recheck(connection: BaseDBAsyncClient | None) -> None:
             status__in=(STATUS_PENDING, STATUS_FAILED, STATUS_SENT),
         )
         .using_db(connection)
-        .values("id", "sota_snapshot", "score__url4_expression")
+        .order_by("id")
+        .values("id")
     )
     waiting = 0
     shapes: dict[str, RecipeShape | None] = {}
     for row in undecided:
-        verdict = await _snapshot_verdict(
-            connection, row["score__url4_expression"], row["sota_snapshot"], shapes
-        )
-        if verdict is None:
-            waiting += 1
-            continue
-        await _record_verdict(connection, int(row["id"]), verdict)
+        waiting += int(await _recheck_one(connection, int(row["id"]), shapes))
     if waiting:
         logger.info("hubspot sync: %d SOTA verdict(s) wait on runs that cannot be read", waiting)
     stranded = await (

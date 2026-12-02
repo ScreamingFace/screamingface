@@ -142,7 +142,13 @@ For one submitter:
   its score). Every later run decides it again against that snapshot, reading only those runs'
   calls with the current parser, never the board as it is by then: a run submitted afterwards
   can neither award nor take back the flag. A run deleted before it could be read, scoring at
-  least as high, closes the verdict as False. A sent row that then qualifies is queued again,
+  least as high, closes the verdict as False. Each retry saves its learned classifications even
+  while the verdict waits: learned solo scores join the best solo reference, known fusions
+  leave the unreadable set, and the candidate's known shape is retained. Deleting a classified
+  rival later cannot erase that evidence. Each refresh reads and locks the current sync row,
+  then saves either its progress or its final verdict in the same transaction, so overlapping
+  retries cannot replace newer evidence with an older snapshot.
+  A sent row that then qualifies is queued again,
   so the flag is written (reviews of #2074, 2026-12-02). A waiting row with no snapshot (only
   an earlier build of #2074 run for real could leave one) is logged as a warning and decided by
   hand. Rejected: deciding every such case False at once and letting an operator reset rows by
@@ -185,6 +191,8 @@ For one submitter:
    only when the property is empty or its latest value came from this integration (its
    history entry's source is this app's integration). Otherwise leave it and log
    `kept_manual_value`.
+   A parsed history timestamp without a timezone cannot establish the latest write: fail that
+   contact with `hubspot_bad_response` and backoff, then continue with the next contact.
 4. The job writes only: on the card, the stage, 😱 Leaderboard entry, 😱 Submissions, and
    (once the rule exists) 😱 SOTA achieved and 😱 SOTA entry; on the contact, 😱 Last Active
    Date and, on create only, the name. Pipeline and stages are configured by HubSpot id,

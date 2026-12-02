@@ -111,11 +111,16 @@ def _contact(payload: Mapping[str, Any]) -> Contact:
 
 
 def _timestamp(entry: Mapping[str, Any]) -> datetime:
+    """Read an ordered history instant; a timezone-free value cannot establish write ownership."""
     raw = str(entry.get("timestamp") or "")
     try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
         return datetime.min.replace(tzinfo=UTC)
+    # WHY no assumed timezone: a wrong order could let this sync overwrite a person's value.
+    if value.utcoffset() is None:
+        raise CrmBadResponse
+    return value
 
 
 def _history(value: object) -> dict[str, list[dict[str, Any]]]:

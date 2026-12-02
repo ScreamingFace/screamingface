@@ -68,6 +68,13 @@ a conditional update affecting zero rows as no scheduled retry. Both HubSpot err
 ambiguous-card refusals count a failure only when rows were marked. Add local database tests
 for takeover before each database operation and partial takeover, then run the full gates.
 
+### #2074 remaining review blockers (2026-12-02)
+
+Persist every classification learned while a snapshot waits; keep the best learned solo and
+remove resolved rivals from the unreadable set. Re-read and lock the sync row before deciding
+or saving progress. Treat timezone-free property-history timestamps as a bad response for
+that contact. Prove both with multi-run and two-contact regressions before running the gates.
+
 ## After the scoreboard PR
 
 - Infra PR: ExternalSecret `scoreboard-hubspot` → `sf-scoreboard-prod-hubspot-token`, egress
