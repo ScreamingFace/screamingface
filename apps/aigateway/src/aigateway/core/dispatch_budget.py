@@ -21,6 +21,10 @@ FEATURE (review of #2164): given the gateway's one memory total (`core/blob_memo
 also needs room there for 7.7 x its resolved size (`dispatch_memory_bytes`), the file store gives
 way to it (drops old files it does not name), and while it waits at the head of the line, uploads
 wait behind it. Without the total (``memory=None``) only ``max_bytes`` bounds it, as before.
+FEATURE (OME-2004, PR 4): given the real-memory guard (`core/container_usage.py`), a call also
+needs the pod's real memory plus its 7.7 x charge to stay under the guard's high-water mark. Short
+of it, the call waits in the same FIFO line (uploads behind it) and is re-checked on every
+give-back and on the guard's poll. Without the guard (``guard=None``) nothing changes.
 """
 
 from __future__ import annotations
@@ -33,12 +37,14 @@ from dataclasses import dataclass
 
 from .blob_limits import DISPATCH_MEMORY_FACTOR, dispatch_memory_bytes
 from .blob_memory import BlobMemoryBudget
+from .container_usage import RealMemoryGuard
 
 __all__ = ["DispatchByteBudget", "DispatchHold"]
 
 # What a call that does not fit is short of (`DispatchByteBudget._try_take`).
 _SHORT_OF_BYTES: str = "max_bytes"
 _SHORT_OF_MEMORY: str = "memory"
+_SHORT_OF_REAL_MEMORY: str = "real memory"
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,10 +85,17 @@ class DispatchByteBudget:
     Args:
         max_bytes: the most resolved bytes held at once, across every resolved call.
         memory: the gateway's one memory total for Case files; ``None`` keeps only ``max_bytes``.
+        guard: the pod's real-memory guard; ``None`` admits on the estimates alone.
     """
 
-    def __init__(self, *, max_bytes: int, memory: BlobMemoryBudget | None = None) -> None:
-        """An empty budget of ``max_bytes``, drawing from ``memory`` too when given."""
+    def __init__(
+        self,
+        *,
+        max_bytes: int,
+        memory: BlobMemoryBudget | None = None,
+        guard: RealMemoryGuard | None = None,
+    ) -> None:
+        """An empty budget of ``max_bytes``, drawing from ``memory`` and checking ``guard`` too."""
         if max_bytes <= 0:
             raise ValueError("the dispatch byte budget must be positive")
         self._max_bytes: int = max_bytes
@@ -93,6 +106,9 @@ class DispatchByteBudget:
         self._waiters: deque[tuple[int, frozenset[Hashable], asyncio.Future[None]]] = deque()
         if memory is not None:
             memory.on_room(self._grant)
+        self._guard: RealMemoryGuard | None = guard
+        if guard is not None:
+            guard.on_poll(self._grant)
 
     @property
     def held_bytes(self) -> int:
@@ -178,7 +194,7 @@ class DispatchByteBudget:
             if short is None:
                 return
             # This call now heads the line; uploads wait behind it if memory is what it lacks.
-            self._note_head_waiting(short == _SHORT_OF_MEMORY)
+            self._note_head_waiting(short != _SHORT_OF_BYTES)
         turn: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         entry: tuple[int, frozenset[Hashable], asyncio.Future[None]] = (nbytes, keep, turn)
         self._waiters.append(entry)
@@ -197,17 +213,26 @@ class DispatchByteBudget:
             raise
 
     def _try_take(self, nbytes: int, keep: frozenset[Hashable]) -> str | None:
-        """Take ``nbytes`` (and their memory) if they fit both: ``None``; else take nothing.
+        """Take ``nbytes`` (and their memory) if they fit all three: ``None``; else take nothing.
 
-        Returns what the call is short of when it does not fit: ``max_bytes``, or the memory
-        total (only then do uploads wait behind it, `BlobMemoryBudget.call_waiting`).
+        Returns what the call is short of when it does not fit: ``max_bytes``, the pod's real
+        memory, or the memory total (only for the last two do uploads wait behind it,
+        `BlobMemoryBudget.call_waiting`).
+        WHY the guard before the total: the total may make the store drop files for this call,
+        which must not happen for a call that then waits anyway.
         """
         if self._held + nbytes > self._max_bytes:
             return _SHORT_OF_BYTES
+        charge: int = dispatch_memory_bytes(nbytes)
+        guard: RealMemoryGuard | None = self._guard
+        if guard is not None and not guard.admits(charge):
+            return _SHORT_OF_REAL_MEMORY
         memory: BlobMemoryBudget | None = self._memory
-        if memory is not None and not memory.take_giving_way(dispatch_memory_bytes(nbytes), keep):
+        if memory is not None and not memory.take_giving_way(charge, keep):
             return _SHORT_OF_MEMORY
         self._held += nbytes
+        if guard is not None:
+            guard.call_admitted(charge)
         return None
 
     def _note_head_waiting(self, short_of_memory: bool) -> None:
@@ -218,6 +243,8 @@ class DispatchByteBudget:
     def _release(self, nbytes: int) -> None:
         """Give ``nbytes`` (and their memory) back, then let in whoever heads the line and fits."""
         self._held -= nbytes
+        if self._guard is not None:
+            self._guard.call_ended(dispatch_memory_bytes(nbytes))
         if self._memory is not None:
             self._memory.give(dispatch_memory_bytes(nbytes))
         self._grant()
@@ -241,4 +268,4 @@ class DispatchByteBudget:
                 break
             self._waiters.popleft()
             turn.set_result(None)
-        self._note_head_waiting(short == _SHORT_OF_MEMORY)
+        self._note_head_waiting(short is not None and short != _SHORT_OF_BYTES)

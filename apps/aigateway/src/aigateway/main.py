@@ -28,6 +28,7 @@ from .core.auth.log_filter import (
 )
 from .core.blob_limits import UPLOAD_GATE_WAIT_SECONDS
 from .core.blob_memory import BlobMemoryBudget
+from .core.container_usage import RealMemoryGuard
 from .core.credential_blob.store import ORMStore
 from .core.credits.service import CreditService
 from .core.discovery_runtime import DiscoveryRuntime
@@ -490,6 +491,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # FEATURE (OME-1970, PR 6, review of #2164): the one memory total the store, the uploads and
     # the resolved calls below all draw from, each within its own cap too.
     app.state.blob_memory = BlobMemoryBudget(max_bytes=settings.blob_memory_max_bytes)
+    # FEATURE (OME-2004, PR 4): the guard on the pod's real memory (its cgroup v2 files), which
+    # the uploads and the resolved calls below also check; off where no limit is readable.
+    app.state.real_memory_guard = RealMemoryGuard()
     # FEATURE (OME-1970): uploaded Case files, in memory only and per process — a restart or a
     # second pod starts empty, and the Engine uploads again (PR 8).
     app.state.media_store = MediaStore(
@@ -503,11 +507,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_bytes=settings.blob_upload_inflight_max_bytes,
         wait_seconds=UPLOAD_GATE_WAIT_SECONDS,
         memory=app.state.blob_memory,
+        guard=app.state.real_memory_guard,
     )
     # FEATURE (OME-1970, PR 6): the byte budget every chat call with Case files by reference holds
     # its resolved size in, from before its upstream slot to the end of its dispatch.
     app.state.blob_dispatch_budget = DispatchByteBudget(
-        max_bytes=settings.blob_dispatch_inflight_max_bytes, memory=app.state.blob_memory
+        max_bytes=settings.blob_dispatch_inflight_max_bytes,
+        memory=app.state.blob_memory,
+        guard=app.state.real_memory_guard,
     )
     # OME-1044: the Tavily retrieval lane takes no availability gate — it is unconditional
     # (owner decision), so unlike the response cache above there is nothing to configure.

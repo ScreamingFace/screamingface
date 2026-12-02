@@ -17,6 +17,10 @@ FEATURE (OME-1970, PR 6, review of #2164): given the gateway's one memory total
 (`core/blob_memory.py`), a reservation also takes its bytes there, and waits while the total has
 no room or a resolved call heads its line waiting for room; the same bounded wait, then the same
 503. Without the total (``memory=None``) the gate behaves as before.
+FEATURE (OME-2004, PR 4): given the real-memory guard (`core/container_usage.py`), an upload also
+waits while the pod's real memory plus its reservation would pass the guard's high-water mark,
+re-checked on the guard's poll; the same bounded wait, then the same 503. Without the guard
+(``guard=None``) nothing changes.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from .blob_memory import BlobMemoryBudget
+from .container_usage import RealMemoryGuard
 from .errors import AigwError
 
 
@@ -74,12 +79,18 @@ class UploadByteGate:
         max_bytes: the most bytes reserved at once, across every upload.
         wait_seconds: how long one upload waits for room before ``UploadGateBusy``.
         memory: the gateway's one memory total for Case files; ``None`` keeps only ``max_bytes``.
+        guard: the pod's real-memory guard; ``None`` admits on the estimates alone.
     """
 
     def __init__(
-        self, *, max_bytes: int, wait_seconds: float, memory: BlobMemoryBudget | None = None
+        self,
+        *,
+        max_bytes: int,
+        wait_seconds: float,
+        memory: BlobMemoryBudget | None = None,
+        guard: RealMemoryGuard | None = None,
     ) -> None:
-        """An empty gate of ``max_bytes``, drawing from ``memory`` too when given."""
+        """An empty gate of ``max_bytes``, drawing from ``memory`` and checking ``guard`` too."""
         if max_bytes <= 0:
             raise ValueError("the upload gate's byte budget must be positive")
         if wait_seconds < 0:
@@ -92,6 +103,9 @@ class UploadByteGate:
         self._memory: BlobMemoryBudget | None = memory
         if memory is not None:
             memory.on_room(self._wake_waiters)
+        self._guard: RealMemoryGuard | None = guard
+        if guard is not None:
+            guard.on_poll(self._wake_waiters)
 
     @property
     def held_bytes(self) -> int:
@@ -130,16 +144,20 @@ class UploadByteGate:
     def _release(self, nbytes: int) -> None:
         """Give ``nbytes`` back to this gate and the memory total, and wake the waiting uploads."""
         self._held -= nbytes
+        if self._guard is not None:
+            self._guard.upload_ended(nbytes)
         if self._memory is not None:
             self._memory.give(nbytes)
         self._wake_waiters()
 
     def _fits(self, nbytes: int) -> bool:
-        """Whether ``nbytes`` fit this gate and, with a total, the total behind any waiting call."""
+        """Whether ``nbytes`` fit this gate, the total behind any waiting call, and real memory."""
         if self._held + nbytes > self._max_bytes:
             return False
         memory: BlobMemoryBudget | None = self._memory
-        return memory is None or (not memory.call_waiting and memory.fits(nbytes))
+        if memory is not None and (memory.call_waiting or not memory.fits(nbytes)):
+            return False
+        return self._guard is None or self._guard.admits(nbytes)
 
     async def _acquire(self, nbytes: int) -> None:
         """Wait until ``nbytes`` fit, then hold them; refuse once the wait runs out."""
@@ -161,6 +179,8 @@ class UploadByteGate:
         self._held += nbytes
         if self._memory is not None:
             self._memory.take(nbytes)
+        if self._guard is not None:
+            self._guard.upload_admitted(nbytes)
 
     def _wake_waiters(self) -> None:
         """Wake every waiting upload to re-check the budget."""
