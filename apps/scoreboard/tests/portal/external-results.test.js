@@ -188,7 +188,7 @@ test("external-only board uses normal ranked table cells and source instead of c
   assert.equal(cell(first, 2).children[1].textContent, "External result; not reproducible.");
   assert.equal(cell(first, 2).title, "External result; not reproducible. " + BASELINE.metadata.comparison_note);
   assert.equal(cell(first, 7).children[0].textContent, page.context.ScorePortal.formatDate(BASELINE.imported_at, true));
-  assert.equal(cell(first, 7).children[0].attrs["data-timestamp"], "Imported on " + BASELINE.imported_at);
+  assert.equal(cell(first, 7).children[0].attrs["data-timestamp"], "Imported on " + page.context.ScorePortal.formatTimestamp(BASELINE.imported_at));
   for (const index of [3, 4, 6]) assert.equal(cell(first, index).textContent, "—");
   const link = cell(first, 8).children[0];
   assert.equal(link.tag, "a");

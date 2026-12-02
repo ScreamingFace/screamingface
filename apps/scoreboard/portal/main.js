@@ -216,6 +216,15 @@ window.ScorePortal = (function () {
     }
     return d.toLocaleString(PORTAL_LOCALE, options);
   }
+  function formatTimestamp(value) {
+    if (!value) return EM_DASH;
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return EM_DASH;
+    return d.toLocaleString(PORTAL_LOCALE, {
+      year: "numeric", month: "short", day: "numeric",
+      hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset",
+    });
+  }
   // One page-level tooltip avoids clipping inside the horizontally scrolling table.
   var dateTooltip = null;
   var dateTooltipTarget = null;
@@ -254,7 +263,7 @@ window.ScorePortal = (function () {
     var top = rect.top >= height + 8 ? rect.top - height + 1 : rect.bottom - 1;
     dateTooltip.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + "px";
   }
-  function createAddedDateCell(value, timestamp) {
+  function createAddedDateCell(value, prefix) {
     var label = formatDate(value, true);
     var cell = el("td", "added-date");
     if (label === EM_DASH) {
@@ -263,7 +272,7 @@ window.ScorePortal = (function () {
     }
     var date = el("time", "added-date__value", label);
     date.setAttribute("datetime", new Date(value).toISOString());
-    date.setAttribute("data-timestamp", timestamp || formatDate(value));
+    date.setAttribute("data-timestamp", (prefix || "") + formatTimestamp(value));
     date.tabIndex = 0;
     date.addEventListener("pointerenter", function () { showDateTooltip(date); });
     date.addEventListener("focus", function () { showDateTooltip(date); });
@@ -577,6 +586,7 @@ window.ScorePortal = (function () {
     formatScore: formatScore,
     formatQuestions: formatQuestions,
     formatDate: formatDate,
+    formatTimestamp: formatTimestamp,
     createAddedDateCell: createAddedDateCell,
     formatProviders: formatProviders,
     formatSubmitter: formatSubmitter,
