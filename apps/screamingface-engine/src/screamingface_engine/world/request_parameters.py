@@ -12,6 +12,7 @@ WHY it is stripped here: the connector records the request params as they were w
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from collections.abc import Mapping
@@ -169,8 +170,21 @@ def attempt_egress(
     return AttemptEgress(answer_seed=answer_seed, cache_attempt=attempt)
 
 
+RESPONSE_FORMAT_B64_PARAM = "response_format_b64"
+"""The wire name of a structured-output request: OpenAI's ``response_format`` object as base64url
+JSON, no padding (OME-1875). WHY encoded: url4's ``param-value`` admits only ALPHA / DIGIT /
+``.-_,:/``, so a JSON object cannot cross as itself; base64url uses only those characters."""
+
+RESPONSE_FORMAT_FIELD = "response_format"
+"""The chat body field the decoded object lands in, a standard aigateway parameter (OME-584)."""
+
+
 def model_params(params: Mapping[str, str]) -> dict[str, object]:
-    """Project URL4 parameters into the model request without Runner-owned fields."""
+    """Project URL4 parameters into the model request without Runner-owned fields.
+
+    ``response_format_b64`` is the one param whose value is re-spelled on the way: it becomes the
+    body's ``response_format`` object, in its place (:func:`_response_format`).
+    """
     selected = {key: value for key, value in params.items() if key not in _INTERPRETED_PARAMS}
     owned = sorted(set(selected) & _RUNNER_OWNED_FIELDS)
     if owned:
@@ -179,7 +193,49 @@ def model_params(params: Mapping[str, str]) -> dict[str, object]:
             code="model_parameter_invalid",
             permanent=True,
         )
-    return {key: _coerce_param(value) for key, value in selected.items()}
+    if RESPONSE_FORMAT_B64_PARAM in selected and RESPONSE_FORMAT_FIELD in selected:
+        raise RunnerRequestError(
+            f"expression sets both {RESPONSE_FORMAT_B64_PARAM} and {RESPONSE_FORMAT_FIELD} — "
+            "they are one setting; send one",
+            code="model_parameter_invalid",
+            permanent=True,
+        )
+    return {
+        (RESPONSE_FORMAT_FIELD if key == RESPONSE_FORMAT_B64_PARAM else key): (
+            _response_format(value) if key == RESPONSE_FORMAT_B64_PARAM else _coerce_param(value)
+        )
+        for key, value in selected.items()
+    }
+
+
+def _response_format(encoded: str) -> dict[str, object]:
+    """Decode one ``response_format_b64`` value back into the ``response_format`` object.
+
+    Worked example: ``eyJ0eXBlIjoianNvbl9vYmplY3QifQ`` (22 bytes of JSON, no ``=`` padding) →
+    ``{"type": "json_object"}``. The gateway validates the object's shape; this only refuses a
+    value that is not base64url JSON for an object, by name, before any gateway call.
+    """
+
+    # WHY re-pad: the encoder drops `=`, which url4's param-value does not admit.
+    padded: str = encoded + "=" * (-len(encoded) % 4)
+    try:
+        # WHY validate: the lenient decoder skips characters outside the alphabet, so a garbled
+        # value could decode to some other JSON instead of being refused.
+        raw: bytes = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
+        decoded: object = json.loads(raw)
+    except (ValueError, UnicodeError) as exc:
+        raise RunnerRequestError(
+            f"{RESPONSE_FORMAT_B64_PARAM} must be base64url-encoded JSON",
+            code="model_parameter_invalid",
+            permanent=True,
+        ) from exc
+    if not isinstance(decoded, dict):
+        raise RunnerRequestError(
+            f"{RESPONSE_FORMAT_B64_PARAM} must encode a JSON object",
+            code="model_parameter_invalid",
+            permanent=True,
+        )
+    return decoded
 
 
 def _coerce_param(value: str) -> object:

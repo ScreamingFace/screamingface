@@ -19,9 +19,12 @@ Stages, in execution order (see :meth:`_GatewayJudgeModelAPI.generate`):
               loudly, a judge call may NEVER leave the engine except through the
               node's model route; a tool-bearing call refuses (plain chat only);
               and any config field outside the transport allowlist refuses by
-              name — the wire carries only the row's pinned params. One
-              exception, on a row that declares judge passes: ``seed`` is read
-              as the pass number and sent as the pass's seed (OME-1527 R12).
+              name — the wire carries only the row's pinned params. Two
+              exceptions: on a row that declares judge passes, ``seed`` is read
+              as the pass number and sent as the pass's seed (OME-1527 R12); and
+              ``response_schema`` (structured output) is sent as OpenAI's
+              ``response_format``, spelled the way inspect's own OpenAI provider
+              spells it (OME-1875, :func:`_params_with_response_format`).
     Stage 2 — fold the judge's chat messages into the candidate input envelope
               (``screamingface.candidate-input.v1``), the exact shape the
               connector's ``_messages`` decoder reads. Tool messages refuse —
@@ -45,6 +48,7 @@ metering, identity headers) is the connector's one implementation.
 
 from __future__ import annotations
 
+import base64
 import contextvars
 import hashlib
 import json
@@ -58,6 +62,7 @@ from inspect_ai.model import (
     GenerateConfig,
     ModelAPI,
     ModelOutput,
+    ResponseSchema,
     get_model,
     model_roles,
     modelapi,
@@ -72,7 +77,11 @@ from screamingface_engine.benchmarks.contract import CANDIDATE_INPUT_SCHEMA
 from screamingface_engine.request_scope import RequestScope, current_scope, request_scope
 from screamingface_engine.world.fresh_judge_retry import without_gateway_cache
 from screamingface_engine.world.reply_origin import ReplyOrigin, watch_reply_origin
-from screamingface_engine.world.request_parameters import ANSWER_SEED_PARAM, model_params
+from screamingface_engine.world.request_parameters import (
+    ANSWER_SEED_PARAM,
+    RESPONSE_FORMAT_B64_PARAM,
+    model_params,
+)
 from url4.wire.subrequest import encode_subrequest
 
 #: One in-process node fetch: a relative sub-request URL in, the completion text out.
@@ -303,12 +312,14 @@ class _GatewayJudgeModelAPI(ModelAPI):
         # A row that declares judge passes admits GenerateConfig.seed as the pass number;
         # every other row refuses it with the rest.
         allowed: frozenset[str] = (
-            _TRANSPORT_CONFIG_FIELDS | {"seed"}
+            _TRANSPORT_CONFIG_FIELDS | _CARRIED_CONFIG_FIELDS | {"seed"}
             if transport.seed_per_pass
-            else _TRANSPORT_CONFIG_FIELDS
+            else _TRANSPORT_CONFIG_FIELDS | _CARRIED_CONFIG_FIELDS
         )
         _refuse_config_overrides(config, allowed, transport.params)
-        params: tuple[tuple[str, str], ...] = _params_with_pass_seed(transport, config.seed)
+        params: tuple[tuple[str, str], ...] = _params_with_response_format(
+            _params_with_pass_seed(transport, config.seed), config.response_schema
+        )
         # Stage 2-3 — envelope the messages, call the route.
         context: str = json.dumps(
             {
@@ -369,6 +380,14 @@ _TRANSPORT_CONFIG_FIELDS = frozenset(
         "cache",
     }
 )
+
+
+#: GenerateConfig fields that DO change the grade but that the wire now carries as the scorer set
+#: them, so they are not refused: ``response_schema`` goes out as ``response_format_b64``
+#: (:func:`_params_with_response_format`). WHY admitted for every row: the guard refuses what the
+#: wire would DROP; a setting it carries is the eval's own exam, sent as written (OME-1875). No
+#: row before GDP.pdf sent one (each would have been refused), so no other row's bytes move.
+_CARRIED_CONFIG_FIELDS = frozenset({"response_schema"})
 
 
 def _refuse_config_overrides(
@@ -442,6 +461,68 @@ def _params_with_pass_seed(
             "pass number becomes the pinned seed (OME-1527 R12)"
         )
     return (*transport.params, (ANSWER_SEED_PARAM, str(judge_pass)))
+
+
+def _params_with_response_format(
+    params: tuple[tuple[str, str], ...], schema: ResponseSchema | None
+) -> tuple[tuple[str, str], ...]:
+    """The call's wire params with its structured-output request appended, when it made one.
+
+    Stages, in execution order:
+
+    1. No ``response_schema`` → ``params`` unchanged, the very tuple: a judge that asks for no
+       structure sends byte-identical requests to before, so its gateway cache entries and pinned
+       replays still match.
+    2. Spell the schema as OpenAI's ``response_format`` (:func:`_response_format`).
+    3. Encode it as compact JSON in base64url without padding, and append it last as
+       ``response_format_b64``. WHY encoded: url4's ``param-value`` admits only ALPHA / DIGIT /
+       ``.-_,:/``; the connector's param projection decodes it back
+       (``world/request_parameters.py``).
+
+    Worked example, Surge's GDP.pdf judge: pins ``(("temperature", "0"),)`` and the
+    ``individual_criteria_score`` schema → ``(("temperature", "0"), ("response_format_b64",
+    "eyJ0eXBlIjoianNvbl9zY2hlbWEi..."))``, which the gateway receives as
+    ``"response_format": {"type": "json_schema", "json_schema": {"name":
+    "individual_criteria_score", "schema": {...}, "description": null, "strict": null}}``.
+
+    DECLARED DEVIATION from Surge's call (OME-1875 decision 11): Surge calls Gemini through
+    inspect's Google provider; ours goes through OpenRouter, where the gateway forces
+    ``provider.require_parameters = true`` on every chat call (OME-651, the OpenRouter plugin's
+    ``build_provider_policy``). WHY that matters here: OpenRouter then routes the call only to a
+    host that honours ``response_format``, never to one that would drop it and answer free text.
+    That flag is routing, not what the judge is asked, and it needs no code on this side.
+    """
+
+    # Stage 1 — no structure asked for: today's bytes.
+    if schema is None:
+        return params
+    # Stage 2-3 — OpenAI's spelling, made url4-safe.
+    text: str = json.dumps(_response_format(schema), separators=(",", ":"))
+    encoded: str = base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii").rstrip("=")
+    return (*params, (RESPONSE_FORMAT_B64_PARAM, encoded))
+
+
+def _response_format(schema: ResponseSchema) -> dict[str, Any]:
+    """inspect's ``ResponseSchema`` as OpenAI's ``response_format`` object, as inspect writes it.
+
+    A copy of ``openai_completion_params`` (``inspect_ai/model/_openai.py`` L415-L426 at
+    inspect-ai 0.3.263), the mapping inspect's OpenAI chat-completions provider sends
+    (``openai_completions.py`` L150 calls it with no ``schema_exclude``, so the schema is
+    ``model_dump(exclude_none=True)``, the same as ``json_schema_dump`` with no exclusions).
+    ``description`` and ``strict`` stay in even when ``None``: the OpenAI SDK sends them as
+    ``null``, so this is the body inspect would send. A test compares this with inspect's own
+    function, so an inspect upgrade that changes the mapping fails loudly.
+    """
+
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": schema.name,
+            "schema": schema.json_schema.model_dump(exclude_none=True),
+            "description": schema.description,
+            "strict": schema.strict,
+        },
+    }
 
 
 def _repeat_key(target: str) -> tuple[int | str | None, str]:
