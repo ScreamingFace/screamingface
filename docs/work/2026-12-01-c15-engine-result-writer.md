@@ -1,9 +1,9 @@
 ---
 ticket: OME-2101
 stack: screamingface-engine
-status: in_progress
+status: done
 started: 2026-12-01
-finished:
+finished: 2026-12-02
 ---
 
 # c15-engine-result-writer — the dormant Engine writer of `candidate-result.v2` (C15, result writer)
@@ -118,6 +118,10 @@ RED first, each on Python 3.13 and 3.12:
 - **Gates:** the Engine checks passed on Python 3.13.11 and 3.12.9 (Ruff, Pyright, layering,
   and the full pytest suite with at least 80% coverage). The repository gates also passed.
   The branch-bound append-only check verifies the exact approved prior-test transition.
+- **Delivery:** [#2210](https://github.com/ScreamingFace/screamingface/pull/2210) squash-merged on
+  2026-12-02 as `5be8626dc`. The landed tree equals the independently approved 14-path revision.
+  Engine checks on Python 3.12 and 3.13, EventStream conformance, Helm render, image builds, Client
+  SDK checks on Python 3.12 and 3.13, E2E replay, CodeQL and mirror status passed.
 - **Deviations:**
   - v2 means Router data, not any Router key: a `null` key alone is refused under both contracts,
     which is the SDK reader's verdict on every row of the shared corpus.
