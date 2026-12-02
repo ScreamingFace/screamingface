@@ -8774,33 +8774,32 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
     ),
     BenchmarkSpec(
         key="bright_rerank",
-        published_revision="3dafd65f977c7d99",
+        published_revision="9fec35465a58ec5b",
         title="BRIGHT (reranking)",
         description=(
             "1,384 questions from BRIGHT, a retrieval benchmark whose questions need reasoning "
             "to match to their documents, over 12 subjects (StackExchange topics, coding and "
             "maths). The Engine runs no retriever, so this is BRIGHT's reranking experiment: "
             "the paper's BM25 picked each question's documents once, offline, and the Candidate "
-            "sees the question and the first 30 of them, numbered, with their full text. Using "
+            "sees the question and all 100 of them, numbered, with their full text. Using "
             "the prompt of the paper's rerank.py, it reasons and then returns the ten most "
             "relevant numbers, best first, as a JSON list. Grading is deterministic, with no "
             "Judge and no grading tokens: each Case scores nDCG@10 with binary gain against the "
             "question's gold documents, equal to pytrec_eval's ndcg_cut_10, the paper's "
             "scorer. The Headline Score is the paper's: the mean over the 12 subjects of each "
             "subject's mean, in [0, 1] where the paper prints x100. A gold document BM25 did "
-            "not rank in the first 30 still counts in the best possible score, so many Cases "
-            "cannot reach 1; for 716 of the 1,384 questions no gold document is shown and "
+            "not rank in the first 100 still counts in the best possible score, so many Cases "
+            "cannot reach 1; for 543 of the 1,384 questions no gold document is shown and "
             "every reranker scores 0. BM25's own order scores 0.146 on this headline. Named "
-            "Deviations: the paper reranks BM25's top 10 or top 100, this shows the top 30, so "
-            "scores are not on the paper's scale; a reply with no readable JSON list scores 0, "
-            "where rerank.py keeps BM25's order; the reply reader takes the last fenced "
+            "Deviations: a reply with no readable JSON list scores 0, where rerank.py keeps "
+            "BM25's order; the reply reader takes the last fenced "
             "JSON list, where rerank.py's pattern fails on a reply with two fenced blocks; "
             'and it reads a number written as a digit string ("3") as that number, where '
             "rerank.py drops it. "
             "The Candidate's sampling settings are the Engine's, not rerank.py's. A failed "
-            "Case leaves its subject's mean. Prompts are long: about 44,000 characters at the "
-            "median and 376,000 at the largest. BRIGHT's questions and documents are public "
-            "and may be in a model's training data."
+            "Case leaves its subject's mean. Prompts are long: about 145,000 characters at the "
+            "median and 778,000 at the largest, more than some models' context windows hold. "
+            "BRIGHT's questions and documents are public and may be in a model's training data."
         ),
         focus="Reranking: order BM25's candidate documents for a reasoning-heavy question",
         dataset_url=(
@@ -8844,13 +8843,15 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             "CC-BY-4.0: BM25's top 100 documents per question, sha256-checked at every build."
         ),
         human_baseline=NotPublished(reason="The paper reports no human reranking score."),
-        # The paper's reranking table uses BM25's top 10 and top 100; no published score
-        # reranks the top 30, so none sits on this Benchmark's scale.
-        frontier_score=NotPublished(
-            reason=(
-                "No published score uses this setting: the paper reranks BM25's top 10 or "
-                "top 100, and this Benchmark shows the top 30."
-            )
+        # The paper's Table 3 (arXiv v4): BM25 alone 14.3, GPT-4 reranking BM25's top 100
+        # 17.0, the same setting as this Benchmark. WHY a reference and not a like-for-like
+        # score: the Named Deviations above apply, and the gold labels were corrected after
+        # the paper (BM25 alone scores 14.6 on the pinned data).
+        frontier_score=FrontierScore(
+            score=0.170,
+            model="GPT-4",
+            source_url="https://arxiv.org/abs/2407.12883",
+            as_of="2024-07",
         ),
         notebook="24_bright_rerank",
         scorer="screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_ndcg10",

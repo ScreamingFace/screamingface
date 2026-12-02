@@ -136,10 +136,11 @@ def test_a_repeated_question_is_refused() -> None:
 
 
 # ── how many candidates the Candidate sees ──────────────────────────────────────────────────
-def test_thirty_candidates_are_shown_out_of_the_hundred_published() -> None:
+def test_all_hundred_published_candidates_are_shown() -> None:
     # WHY pinned: this number is in every prompt, so changing it is a new Benchmark whose
-    # scores do not sit beside the old ones. 100 is the paper's larger setting (spec D4).
-    assert CANDIDATES_SHOWN == 30
+    # scores do not sit beside the old ones. 100 is the paper's larger setting (spec D4,
+    # raised from 30 by the requester on 2026-12-02, before first publication).
+    assert CANDIDATES_SHOWN == 100
 
 
 def test_only_the_first_shown_candidates_reach_the_prompt_and_the_id_map() -> None:

@@ -2250,7 +2250,7 @@ inspect_evals boards alongside ours, and opens JupyterLab against it.
   forecasting questions scored two ways (the FutureX authors' rules with a Judge, and a study's
   exact-match rules), with the study's 100 questions as a `cases=` rerun.
 - [`examples/24_bright_rerank.ipynb`](examples/24_bright_rerank.ipynb): BRIGHT reranking, where
-  the model reorders BM25's 30 candidate documents per question and is scored by nDCG@10.
+  the model reorders BM25's 100 candidate documents per question and is scored by nDCG@10.
 
 All notebooks are deterministic outputs of `scripts/build_notebooks.py`.
 

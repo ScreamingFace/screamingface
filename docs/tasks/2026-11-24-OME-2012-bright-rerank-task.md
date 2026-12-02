@@ -14,7 +14,7 @@ closed:
 
 BRIGHT's reranking experiment as the Benchmark `bright_rerank`: the paper's BM25 picks each
 question's documents once, offline (published as `shubham3121/bright-bm25-top100`); the
-Candidate reorders the first 30; a deterministic scorer computes nDCG@10, and the Headline
+Candidate reorders all 100; a deterministic scorer computes nDCG@10, and the Headline
 Score is the mean of the 12 subject means.
 
 - Spec and plan: `docs/spec/2026-11-20-bright-rerank-task.md` and
