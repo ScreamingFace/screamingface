@@ -1,5 +1,5 @@
 ---
-ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2104
 stack: repo       # public-docs (Vue 3 + TS); no sdlc.local.md stack maps to it
 status: in_progress
 started: 2026-12-02
