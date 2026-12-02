@@ -270,15 +270,18 @@ class BenchmarkSpec:
     #: INVARIANT: never enters the fingerprint or ``published_revision`` — it lists history, it
     #: changes nothing a score depends on (like ``description``).
     regradable_from: tuple[tuple[str, str], ...] = ()
-    #: Every earlier id of this Benchmark exactly as the live leaderboard lists it, oldest first
-    #: (OME-2001). Copied from the board, never from code comments: an id moved before anyone
-    #: ran it never reached the board and is left out. ``test_previous_revisions_match_board.py``
-    #: pins it to the board snapshot. AIDEV-NOTE: when you move ``published_revision``, add the
-    #: old id here in the same change. NOT part of the revision.
+    #: Every earlier id of this Benchmark exactly as the live leaderboard lists it, in no
+    #: meaningful order (OME-2001). Copied from the board, never from code comments: an id moved
+    #: before anyone ran it never reached the board and is left out.
+    #: ``test_previous_revisions_match_board.py`` pins it to the newest board snapshot, which
+    #: ``scripts/board_revisions_snapshot.py`` writes. AIDEV-NOTE: when you move
+    #: ``published_revision``, add the old id here and a note on the new id in the same change.
+    #: NOT part of the revision.
     previous_revisions: tuple[str, ...] = ()
     #: One short line per revision saying what changed in it, keyed by the current id or a
-    #: previous one, at most 120 characters (OME-2001). Optional; ``Benchmark`` refuses a note on
-    #: any other id. Served in the catalogue for the leaderboard. NOT part of the revision.
+    #: previous one, at most 120 characters (OME-2001); ``Benchmark`` refuses a note on any other
+    #: id. Required on the current id once a Benchmark has a previous revision (owner decision,
+    #: 2026-12-02), optional otherwise. Served in the catalogue. NOT part of the revision.
     revision_notes: tuple[tuple[str, str], ...] = ()
 
 

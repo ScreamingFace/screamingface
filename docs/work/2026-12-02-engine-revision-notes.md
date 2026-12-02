@@ -75,3 +75,13 @@ catalogue serves the notes. No published revision moves. The scoreboard (PR 2) a
   snapshot test names them as renamed, not as history of the new ids. (3) MedXpertQA's
   `952ea002b0f5e3b0` never reached the board, so the note on its current id covers both OME-1980
   and OME-2018.
+- **Review round (2026-12-02, one commit):** a reviewer found what the tests did not hold. Fixed:
+  a note is now required on the current id of any Benchmark with a previous revision (owner
+  decision; a deleted FrontierScience note now fails); the "oldest first" claim is dropped
+  (nothing reads the order); the test that could not fail (`test_neither_field_moves_the_revision`)
+  is deleted, the real pins being the pinned-revision and fingerprint tests; a trailing-space note
+  and a 17-character previous id are now refused by test (both mutants caught); MedXpertQA's
+  two notes say scores do not compare; `scripts/board_revisions_snapshot.py` commits the refresh,
+  and the snapshot test reads the newest dated fixture. The script's live re-read on 2 Dec matched
+  the committed fixture id for id; the file was replaced by its output, which orders `draco`
+  before `draco-3pass`. Relevant tests after the round: 178 + 389 passed.

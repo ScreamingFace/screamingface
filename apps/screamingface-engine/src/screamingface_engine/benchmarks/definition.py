@@ -343,8 +343,8 @@ class Benchmark:
     # nothing a score depends on. WHY a default: only imported rows declare it.
     regradable_from: tuple[str, ...] = ()
     # FEATURE: revision notes (OME-2001). `previous_revisions` is every earlier id of this
-    # Benchmark exactly as the live leaderboard lists it (oldest first), and `revision_notes`
-    # pairs an id with one short line saying what changed in it, e.g.
+    # Benchmark exactly as the live leaderboard lists it, in no meaningful order, and
+    # `revision_notes` pairs an id with one short line saying what changed in it, e.g.
     # ("4efebd6cc74c2dca", "Wrapped answer letters such as ANSWER: $B$ now read as B. …").
     # INVARIANT: a note's id is the current `revision` or one of `previous_revisions`, refused
     # here otherwise, so a note can never attach to an id this Benchmark never published.

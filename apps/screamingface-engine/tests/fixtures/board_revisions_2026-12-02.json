@@ -27,15 +27,15 @@
       "current": "890889e5b2863be4",
       "previous": []
     },
+    "draco": {
+      "current": "c6fb6f500dc58622",
+      "previous": []
+    },
     "draco-3pass": {
       "current": "e8c3ad925dcd4d4a",
       "previous": [
         "2634cec91fd0f19a"
       ]
-    },
-    "draco": {
-      "current": "c6fb6f500dc58622",
-      "previous": []
     },
     "enigmaeval": {
       "current": "863b8c98762520a2",

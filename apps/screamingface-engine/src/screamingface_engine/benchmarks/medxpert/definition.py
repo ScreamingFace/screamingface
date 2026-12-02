@@ -324,21 +324,22 @@ MEDXPERT = Benchmark(
     install=install_medxpert,
     focus="Expert medical multiple choice",
     dataset_url=DATASET_URL,
-    # FEATURE: revision notes (OME-2001). The ids the live leaderboard lists before REVISION,
-    # oldest first; 952ea002b0f5e3b0 (OME-1980) never reached the board, so the note on
-    # REVISION covers both OME-1980 and OME-2018.
+    # FEATURE: revision notes (OME-2001). The ids the live leaderboard lists besides REVISION.
+    # 952ea002b0f5e3b0 (OME-1980) never reached the board, so the note on REVISION covers both
+    # OME-1980 and OME-2018.
     previous_revisions=("1e5a3b8a461a52f7", "490235dc9a53b7d9"),
     revision_notes=(
         # OME-1786.
         (
             "490235dc9a53b7d9",
-            "Turn 2 now sends only the text of the turn-1 answer, so a rerun hits the request "
-            "cache.",
+            "Turn 2 now sends only the turn-1 answer text, so a rerun hits the cache. "
+            "Not comparable with earlier results.",
         ),
         # OME-1980 and OME-2018.
         (
             REVISION,
-            "Turn 2 now continues the model's own chat and asks for the option letter only.",
+            "Turn 2 now continues the model's own chat and asks for the letter only. "
+            "Not comparable with earlier results.",
         ),
     ),
     declaration=BenchmarkDeclaration(

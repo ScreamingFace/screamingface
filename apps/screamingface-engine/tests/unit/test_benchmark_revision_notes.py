@@ -124,6 +124,7 @@ def test_two_notes_on_the_same_id_are_refused() -> None:
         pytest.param("Grading changed.\nNot comparable.", id="two lines"),
         pytest.param("Grading changed.\tNot comparable.", id="a tab"),
         pytest.param(" Grading changed.", id="leading space"),
+        pytest.param("Grading changed. ", id="trailing space"),
         pytest.param(None, id="not text"),
     ],
 )
@@ -153,6 +154,7 @@ def test_a_note_of_120_characters_is_kept_and_121_is_refused() -> None:
         pytest.param((_CURRENT,), "the current revision", id="the current id listed as previous"),
         pytest.param((_PREVIOUS, _PREVIOUS), "more than once", id="a duplicate"),
         pytest.param(("145edec84bfc232",), "16 lowercase hex", id="15 characters"),
+        pytest.param(("145edec84bfc23245",), "16 lowercase hex", id="17 characters"),
         pytest.param(("145EDEC84BFC2324",), "16 lowercase hex", id="capitals"),
         pytest.param(("145edec84bfc232g",), "16 lowercase hex", id="not hex"),
     ],
@@ -165,15 +167,3 @@ def test_a_malformed_previous_revisions_list_is_refused(
 
     with pytest.raises(ValueError, match=match):
         _benchmark(previous_revisions=previous)
-
-
-def test_neither_field_moves_the_revision() -> None:
-    """INVARIANT: both fields are prose and history about the id; the id itself is set by hand
-    and never computed from them, so adding a note can never move a published revision."""
-
-    plain: Benchmark = _benchmark()
-    noted: Benchmark = _benchmark(
-        previous_revisions=(_PREVIOUS,), revision_notes=((_CURRENT, _NOTE),)
-    )
-
-    assert noted.revision == plain.revision == _CURRENT

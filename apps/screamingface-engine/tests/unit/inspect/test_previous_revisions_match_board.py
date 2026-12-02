@@ -9,13 +9,15 @@ or non-existent id" impossible. The owner's rule (2026-12-02): take them from th
 not from code comments, because comments also name ids that were moved before anyone ran them
 and never reached the board (GSM8K's 075954bfd63059e0, MuSiQue's 1ae798e073477a54).
 
-The source of truth is `tests/fixtures/board_revisions_2026-12-02.json`: one read-only GET per
-Benchmark on https://leaderboard.screamingface.ai, taken 2 Dec 2026. CI never calls production,
-so this proves the code matches that copy, not today's board.
+The source of truth is the newest `tests/fixtures/board_revisions_<date>.json`, written by
+`scripts/board_revisions_snapshot.py` (one read-only GET per Benchmark on
+https://leaderboard.screamingface.ai; the first was taken 2 Dec 2026). CI never calls
+production, so this proves the code matches that copy, not today's board.
 
 INVARIANT: for every Benchmark, `previous_revisions` == the snapshot's ids minus the current
 `revision`. That still holds after ONE later move (the old current id is already in the
-snapshot and must join `previous_revisions`); a second move needs a fresh snapshot.
+snapshot and must join `previous_revisions`); a second move, or a move of a Benchmark newer
+than the snapshot, needs a fresh snapshot.
 
 Runs only with the `inspect` extra installed.
 """
@@ -35,7 +37,11 @@ from screamingface_engine.benchmarks import Benchmark  # noqa: E402
 from screamingface_engine.benchmarks.medxpert.definition import MEDXPERT  # noqa: E402
 from screamingface_engine_inspect.benchmarks import BENCHMARKS, imported_benchmark  # noqa: E402
 
-_SNAPSHOT: Path = Path(__file__).parents[2] / "fixtures" / "board_revisions_2026-12-02.json"
+#: The newest board snapshot: ``scripts/board_revisions_snapshot.py`` writes a new dated file
+#: beside the old ones, and the ISO date in the name sorts newest last.
+_SNAPSHOT: Path = sorted((Path(__file__).parents[2] / "fixtures").glob("board_revisions_*.json"))[
+    -1
+]
 #: Board ids the Engine no longer registers, each → the id that replaced it. Both became local
 #: Tasks with a new catalogue id (see their local_tasks READMEs); the board keeps the old row
 #: and its results, which belong to a different Benchmark id, so they are not previous
@@ -86,6 +92,24 @@ def test_previous_revisions_equal_the_boards_ids_minus_the_current_one() -> None
             wrong[benchmark_id] = (sorted(benchmark.previous_revisions), sorted(expected))
 
     assert not wrong, f"previous_revisions (code, board) disagree: {wrong}"
+
+
+def test_every_benchmark_with_a_previous_revision_notes_its_current_one() -> None:
+    """A moved revision says why it moved (owner decision, 2026-12-02, on review of #2218).
+
+    WHY: notes stay optional on a Benchmark that never moved, but a reader who sees a Previous
+    entry in the dropdown must be able to read what changed. Forgetting the note on a move is
+    the mistake this catches, e.g. FrontierScience's 826050de44778515 without its line.
+    """
+
+    unnoted: list[str] = sorted(
+        benchmark_id
+        for benchmark_id, benchmark in _engine().items()
+        if benchmark.previous_revisions
+        and benchmark.revision not in {revision for revision, _note in benchmark.revision_notes}
+    )
+
+    assert not unnoted, f"moved Benchmarks with no note on their current revision: {unnoted}"
 
 
 def test_mmlu_pro_lists_its_one_previous_revision_and_notes_its_current_one() -> None:
