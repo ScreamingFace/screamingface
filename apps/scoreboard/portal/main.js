@@ -126,14 +126,24 @@ window.ScorePortal = (function () {
   // or vbscript: URL can never be made clickable. Our own links are relative
   // (…html?…, "/") and do not use this — only externally-sourced absolute
   // URLs do.
+  //
+  // The value must already be an ABSOLUTE http(s) URL — no base is passed to `new URL`.
+  // Resolving against `window.location.href` turned a bare domain ("alice.example") or even a
+  // bare number (42) into a working-looking link on our own origin instead of null. A stored row
+  // can hold exactly that kind of junk. Userinfo (`https://trusted.example@evil.test/`) is
+  // rejected too: unparsed, that reads as a link to `trusted.example` but navigates to
+  // `evil.test`.
   function httpUrlOrNull(value) {
-    if (!value) return null;
+    if (typeof value !== "string" || value === "") return null;
+    var u;
     try {
-      var u = new URL(String(value), window.location.href);
-      return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+      u = new URL(value);
     } catch (e) {
       return null;
     }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    if (u.username !== "" || u.password !== "") return null;
+    return u.href;
   }
 
   // The link to the paper behind a score, or null when there is nothing safe

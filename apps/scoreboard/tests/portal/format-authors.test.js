@@ -126,6 +126,42 @@ test("an unsafe website scheme never becomes an anchor", () => {
   }
 });
 
+// OME-2015 review: `httpUrlOrNull` used to resolve its input AGAINST `window.location.href`,
+// which turned a bare domain, or even a non-string value, into a working-looking link on our own
+// origin instead of null. `website` had no server-side validation before this PR, so an old
+// stored row can hold exactly this kind of junk.
+test("a bare domain with no scheme never becomes an anchor", () => {
+  const portal = load();
+
+  const children = render(portal, ["alice"], { alice: { website: "alice.example" } });
+
+  assert.deepEqual(children.map((c) => c.tag), ["#text"]);
+  assert.equal(children[0].textContent, "alice");
+});
+
+test("a numeric website value never becomes an anchor", () => {
+  const portal = load();
+
+  const children = render(portal, ["alice"], { alice: { website: 42 } });
+
+  assert.deepEqual(children.map((c) => c.tag), ["#text"]);
+  assert.equal(children[0].textContent, "alice");
+});
+
+// A userinfo-smuggled URL reads as a link to `trusted.example` but would navigate to
+// `evil.test` — the browser treats everything before the last `@` in the authority as
+// credentials for the host after it.
+test("a userinfo-smuggled URL never becomes an anchor", () => {
+  const portal = load();
+
+  const children = render(portal, ["alice"], {
+    alice: { website: "https://trusted.example@evil.test/" },
+  });
+
+  assert.deepEqual(children.map((c) => c.tag), ["#text"]);
+  assert.equal(children[0].textContent, "alice");
+});
+
 test("only the authors with a website link; the rest of the row stays plain text", () => {
   const portal = load();
 

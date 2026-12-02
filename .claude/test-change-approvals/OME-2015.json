@@ -12,6 +12,10 @@
     "apps/scoreboard/tests/unit/test_credit_metadata_review_round2.py": {
       "base_blob": "7b650bcebe7147f95aeb17d5f4068c0ed7866e63",
       "approved_blob": "9c8764b9464fab3c455b5206693af1c825123aa8"
+    },
+    "apps/scoreboard/tests/portal/format-authors.test.js": {
+      "base_blob": "056d21b2325065925ac4bbb36e38d3161c4c1eb4",
+      "approved_blob": "c6b470e37bad923fcc956b544a45c618972a22ec"
     }
   }
 }
