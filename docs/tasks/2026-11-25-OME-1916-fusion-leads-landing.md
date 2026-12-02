@@ -1,12 +1,12 @@
 ---
 id: OME-1916
 linear_url: https://linear.app/openmined/issue/OME-1916/show-leaderboards-where-fusions-outperform-solo-models-first
-status: in_review
+status: done
 type: feature
 priority: 2
 labels: [scoreboard, agentic, autonomous]
 created: 2026-11-25
-closed:
+closed: 2026-12-02
 ---
 
 # Show leaderboards where fusions outperform solo models first
