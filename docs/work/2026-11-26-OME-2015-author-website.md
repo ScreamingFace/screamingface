@@ -131,7 +131,7 @@ which scans every asset the app serves (`main.js` is public) for internal marker
 (`OME-`, `INVARIANT`, `AIDEV-NOTE`, `FEATURE:`, internal paths). Reworded with no ticket
 reference and no reserved marker word; that test is green again.
 
-### STOP — append-only gate false positive on a pure JS addition, not resolved
+### STOP — append-only gate false positive on a pure JS addition — resolved
 
 `uv run .claude/scripts/run_gates.py scoreboard` fails at the append-only check:
 
@@ -176,8 +176,15 @@ already fully verified (both directions: GREEN today, RED when I hand-patched th
 masking bypass for Fix 1; the new JS cases pass against the fixed `httpUrlOrNull` and
 would fail against the pre-fix version).
 
-Fixes 1 and 2 are fully implemented and individually verified GREEN in the working
-tree, held UNCOMMITTED pending this decision.
+**Resolved (2026-12-02):** Filip added the `format-authors.test.js` entry himself
+directly to the existing `.claude/test-change-approvals/OME-2015.json` manifest (base
+blob `056d21b2`, approved blob `c6b470e3`) rather than a separate `-pr2.json` file —
+functionally the same mechanism as option (a), just appended to the existing record
+instead of a new one. `uv run .claude/scripts/run_gates.py scoreboard` is green,
+including the append-only check. Fix 1 committed as `1ef06eee3`, Fix 2 as `4abae49e8`;
+both pushed to `OME-2015-author-website`. An independent follow-up review
+mutation-tested both fixes (flipping the masking serializers back to raw, and reverting
+`httpUrlOrNull`) and confirmed each makes its new test fail as expected.
 
 ## Outcome (fill at the end — required before COMMIT)
 
