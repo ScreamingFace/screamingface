@@ -1,6 +1,7 @@
 name: screamingface-engine-tests
 on:
   push:
+    branches: [main]
     paths:
       - "docs/spec/2026-11-11-provider-credit/credit-contract.json"
       - "apps/screamingface-engine/**"

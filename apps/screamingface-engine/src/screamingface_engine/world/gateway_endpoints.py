@@ -24,7 +24,13 @@ from __future__ import annotations
 
 import weakref
 from collections.abc import Awaitable, Callable, Mapping
+from typing import cast
 
+from screamingface_engine.benchmarks.contract import CANDIDATE_ROUTE
+from screamingface_engine.benchmarks.ensemble.policy import (
+    MEMBER_ROUTE as CORRECTIVE_MEMBER_ROUTE,
+)
+from screamingface_engine.benchmarks.ensemble.policy import ROLE_ROUTE as CORRECTIVE_ROLE_ROUTE
 from screamingface_engine.error_text import CONTROL_PLANE_TERMINAL_CODES
 from screamingface_engine.world import (
     router_admit,
@@ -36,6 +42,7 @@ from screamingface_engine.world import (
 from screamingface_engine.world.classification import CLASSIFY_ROUTE, ClassificationEndpoint
 from screamingface_engine.world.config import WorldConfigError, routes_for
 from screamingface_engine.world.connector import AigatewayConfig, AigatewayWorld, admit_run_files
+from screamingface_engine.world.corrective import CORRECTIVE_RECIPE_INPUT
 from screamingface_engine.world.errors import RunnerRequestError
 from screamingface_engine.world.gateway_transport import _GatewayRefusal
 from screamingface_engine.world.router_admit import (
@@ -43,6 +50,12 @@ from screamingface_engine.world.router_admit import (
     ClassifyFailure,
     RouterPorts,
     canonical_models,
+)
+from screamingface_engine.world.router_definition_set import (
+    CallObservation,
+    DefinitionSet,
+    DispatchKind,
+    freeze_declarations,
 )
 from screamingface_engine.world.router_steps import (
     ROUTER_ADMIT_ROUTE,
@@ -57,6 +70,7 @@ from screamingface_engine.world.router_steps import (
 from screamingface_engine.world.routing import ROUTE_ANSWER_ROUTE, RoutedAnswerEndpoint, not_found
 from screamingface_engine.world.routing_config import RoutingBranch, RoutingProfile
 from url4.core.errors import ErrorCode, ResolutionError
+from url4.dag.execution_carriers import DynamicCall, StaticCall, inspect_execution_carriers
 from url4.peer.server import Request, Url4Node
 from url4.wire.subrequest import encode_subrequest
 
@@ -69,6 +83,62 @@ _RAISED_AT: weakref.WeakKeyDictionary[ResolutionError, str] = weakref.WeakKeyDic
 WHY identity and not a subclass: the error keeps its exact type and wire form, and a weak key
 lets each entry end with its error.
 """
+
+_DECLARATION_EVALUATORS = {
+    CANDIDATE_ROUTE: ("input",),
+    CORRECTIVE_MEMBER_ROUTE: (CORRECTIVE_RECIPE_INPUT,),
+    CORRECTIVE_ROLE_ROUTE: (CORRECTIVE_RECIPE_INPUT,),
+    ROUTER_ANSWER_ROUTE: ("input",),
+}
+
+
+def inspect_router_declarations(expression: str, *, chat: bool) -> DefinitionSet:
+    """Inspect one exact Run root without executing a URL4 resolver or I/O."""
+
+    report = inspect_execution_carriers(
+        expression,
+        evaluator_routes=_DECLARATION_EVALUATORS,
+        dynamic_env=("input",) if chat else (),
+        include_authored_sites=True,
+    )
+    observations = []
+    for entry in report.entries:
+        if isinstance(entry, StaticCall):
+            observations.append(
+                CallObservation(
+                    entry.authored_site,
+                    entry.path,
+                    entry.params,
+                    entry.final_intent,
+                    entry.raw_intent,
+                    entry.has_raw_dollar,
+                    cast(DispatchKind | None, entry.dispatch_kind),
+                    False,
+                )
+            )
+        elif isinstance(entry, DynamicCall):
+            observations.append(
+                CallObservation(
+                    entry.authored_site,
+                    entry.path,
+                    entry.params,
+                    None,
+                    None,
+                    False,
+                    cast(DispatchKind | None, entry.dispatch_kind),
+                    True,
+                )
+            )
+    return freeze_declarations(observations, root_malformed=report.root_malformed)
+
+
+def run_declarations(url4: object, shape: str) -> DefinitionSet | None:
+    if shape == "direct" or not isinstance(url4, str):
+        return None
+    try:
+        return inspect_router_declarations(url4, chat=shape == "chat")
+    except RunnerRequestError as exc:
+        raise ResolutionError(str(exc), code=exc.code, permanent=exc.permanent) from None
 
 
 def install_gateway_endpoints(
@@ -321,4 +391,4 @@ def _register(
     node.endpoint(route)(handle)
 
 
-__all__ = ["install_gateway_endpoints", "install_router_runtime"]
+__all__ = ["inspect_router_declarations", "install_gateway_endpoints", "install_router_runtime"]

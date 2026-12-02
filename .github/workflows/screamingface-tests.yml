@@ -2,6 +2,7 @@ name: ScreamingFace Tests
 
 on:
   push:
+    branches: [main]
     paths:
       - "docs/spec/2026-11-11-provider-credit/credit-contract.json"
       - "docs/spec/fixtures/ome_400/**"
@@ -91,6 +92,12 @@ permissions:
 # INVARIANT: test and preparation commands never enroll runners in SDK analytics.
 env:
   DO_NOT_TRACK: "1"
+
+# A newer head of one pull request cancels that pull request's older run; every other run
+# (main push, dispatch, schedule) gets a group of its own and is never cancelled or queued.
+concurrency:
+  group: screamingface-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:

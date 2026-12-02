@@ -100,6 +100,7 @@ REPLAY_EXPIRED_TEXT = (
     "the frozen copy expired: no leaderboard score used it in its retention period, "
     "and the gateway deleted its answers"
 )
+REPLAY_MANIFEST_TEXT = "the frozen copy was captured with different Router definitions"
 _REFUSAL_CODES: dict[int, frozenset[str]] = {
     404: frozenset({REPLAY_MISS, REPLAY_UNAVAILABLE}),
     410: frozenset({REPLAY_EXPIRED}),
@@ -122,7 +123,7 @@ def replay_refusal_code(status: int, payload: object) -> str | None:
     if status == 404 and detail == "Not Found":
         return REPLAY_UNAVAILABLE
     code = detail.get("code") if isinstance(detail, dict) else None
-    return code if code in accepted else None
+    return code if isinstance(code, str) and code in accepted else None
 
 
 def request_digest(payload: Mapping[str, object]) -> str:
@@ -298,6 +299,7 @@ class CaptureTally:
         # can score.
         return (
             outcome.status != "ambiguous"
+            and outcome.lane != "classify"
             and not outcome.answered
             and outcome.case_id is not None
             and outcome.occurrence is not None
@@ -378,6 +380,7 @@ __all__ = [
     "REPLAY_EXPIRED",
     "REPLAY_EXPIRED_TEXT",
     "REPLAY_FIELD",
+    "REPLAY_MANIFEST_TEXT",
     "REPLAY_MISS",
     "REPLAY_UNAVAILABLE",
     "CaptureOutcome",
