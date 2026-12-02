@@ -2,7 +2,7 @@
 
 FEATURE: with ``[aigateway] blob_refs`` on, the Engine uploads each Case file once per run
 (``PUT /v1/blobs/sha256/{digest}``) and every chat call carries ``blob:sha256/<hex>`` plus the
-run's token in ``X-AIGW-Run-Token``. Off (the default), every request is today's, byte for byte.
+run's token in ``X-AIGW-Run-Token``. Off, every request is today's, byte for byte.
 On the inline path, a Case too big for the gateway's body cap is refused when the Cases are
 served, before any model call (decision 8).
 
@@ -239,22 +239,23 @@ async def test_the_inline_cap_is_the_gateways_default_body_cap_less_the_request_
     assert picture_admission.INLINE_CASE_LIMIT_BYTES == 12 * 1024 * 1024 - 256 * 1024
 
 
-async def test_the_flag_is_off_unless_url4_toml_or_the_chart_turns_it_on() -> None:
-    # INVARIANT: off by default; the chart's AIGATEWAY_BLOB_REFS beats the file, as every
-    # deploy-time aigateway value does (`config._apply_env`); a typo fails at startup.
+async def test_the_flag_is_on_unless_url4_toml_or_the_chart_turns_it_off() -> None:
+    # INVARIANT: on by default (owner, 2 Dec 2026, as the chart since PR 9); the chart's
+    # AIGATEWAY_BLOB_REFS beats the file, as every deploy-time aigateway value does
+    # (`config._apply_env`); a typo fails at startup.
     table: dict[str, object] = {"default_route": f"/{MODEL}"}
     default: WorldConfig = parse_config({"aigateway": table}, {})
-    assert default.aigateway is not None and default.aigateway.blob_refs is False
-    assert _aigateway_config(default.aigateway).blob_refs is False
-    on: WorldConfig = parse_config({"aigateway": {**table, "blob_refs": True}}, {})
-    assert on.aigateway is not None and on.aigateway.blob_refs is True
-    assert _aigateway_config(on.aigateway).blob_refs is True
+    assert default.aigateway is not None and default.aigateway.blob_refs is True
+    assert _aigateway_config(default.aigateway).blob_refs is True
+    off: WorldConfig = parse_config({"aigateway": {**table, "blob_refs": False}}, {})
+    assert off.aigateway is not None and off.aigateway.blob_refs is False
+    assert _aigateway_config(off.aigateway).blob_refs is False
     chart_off: WorldConfig = parse_config(
-        {"aigateway": {**table, "blob_refs": True}}, {job_env.AIGATEWAY_BLOB_REFS: "false"}
+        {"aigateway": table}, {job_env.AIGATEWAY_BLOB_REFS: "false"}
     )
     assert chart_off.aigateway is not None and chart_off.aigateway.blob_refs is False
     chart_on: WorldConfig = parse_config(
-        {"aigateway": table}, {job_env.AIGATEWAY_BLOB_REFS: "true"}
+        {"aigateway": {**table, "blob_refs": False}}, {job_env.AIGATEWAY_BLOB_REFS: "true"}
     )
     assert chart_on.aigateway is not None and chart_on.aigateway.blob_refs is True
     with pytest.raises(WorldConfigError, match="AIGATEWAY_BLOB_REFS"):
