@@ -233,6 +233,19 @@ window.ScorePortal = (function () {
     if (dateTooltipTarget) dateTooltipTarget.removeAttribute("aria-describedby");
     dateTooltipTarget = null;
   }
+  function positionDateTooltip() {
+    var rect = dateTooltipTarget.getBoundingClientRect();
+    var width = dateTooltip.offsetWidth, height = dateTooltip.offsetHeight;
+    dateTooltip.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
+    // Touch the trigger so the pointer can move onto the tooltip without crossing a gap.
+    var top = rect.top >= height + 8 ? rect.top - height + 1 : rect.bottom - 1;
+    dateTooltip.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + "px";
+  }
+  function handleDateTooltipScroll() {
+    // Tab can scroll the date into view after focus has already opened its tooltip.
+    if (dateTooltipTarget && dateTooltipTarget === document.activeElement) positionDateTooltip();
+    else hideDateTooltip();
+  }
   function showDateTooltip(target) {
     if (!dateTooltip) {
       dateTooltip = el("div", "added-date-tooltip");
@@ -248,7 +261,7 @@ window.ScorePortal = (function () {
       document.addEventListener("pointerdown", function (event) {
         if (dateTooltipTarget && !dateTooltipTarget.contains(event.target) && !dateTooltip.contains(event.target)) hideDateTooltip();
       });
-      window.addEventListener("scroll", hideDateTooltip, true);
+      window.addEventListener("scroll", handleDateTooltipScroll, true);
       window.addEventListener("resize", hideDateTooltip);
     }
     hideDateTooltip();
@@ -256,12 +269,7 @@ window.ScorePortal = (function () {
     dateTooltip.textContent = target.getAttribute("data-timestamp");
     dateTooltip.hidden = false;
     target.setAttribute("aria-describedby", dateTooltip.id);
-    var rect = target.getBoundingClientRect();
-    var width = dateTooltip.offsetWidth, height = dateTooltip.offsetHeight;
-    dateTooltip.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
-    // Touch the trigger so the pointer can move onto the tooltip without crossing a gap.
-    var top = rect.top >= height + 8 ? rect.top - height + 1 : rect.bottom - 1;
-    dateTooltip.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + "px";
+    positionDateTooltip();
   }
   function createAddedDateCell(value, prefix) {
     var label = formatDate(value, true);

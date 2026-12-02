@@ -9,3 +9,5 @@
 6. Review follow-up: replace native titles with a shared date tooltip, then repeat browser interaction checks and gates before updating the draft PR.
 
 7. Use one timestamp-with-offset formatter for both tooltip types and verify timezone/date boundaries before updating the draft.
+
+8. Fix focus-triggered scroll dismissal by sharing positioning logic, verify the reproduced keyboard flow and dismissal behavior, then run gates and update the draft PR.
