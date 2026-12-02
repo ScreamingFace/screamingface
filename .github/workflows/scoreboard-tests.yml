@@ -85,7 +85,7 @@ jobs:
             -v
 
       - name: Initial page data regressions
-        run: node --test tests/portal/initial-data.test.js
+        run: node --test tests/portal/initial-data.test.js tests/portal/initial-revision.test.js
       - name: Run benchmark picker keyboard tests
         run: node --test tests/portal/benchmark-picker-keyboard.test.js
       - name: Catalog summary UI regressions

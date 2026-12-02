@@ -53,3 +53,26 @@ expectations were corrected for the existing generic private heading; prior test
 Commit: `feat(scoreboard): render readable initial leaderboard pages`.
 Implementation complete; draft PR and remote CI/review remain. Keep issue and mirror in progress
 until the change is reviewed and merged.
+
+## Independent-review fixes (2026-12-02)
+
+User authorized fixing the two revision regressions and the initial-data URL mismatch,
+then repeating fresh independent reviews until verifiable issues within this scope are resolved.
+
+Plan: add failing regression cases before code changes. Reconcile the embedded table's
+revision with the separately fetched revision list; pin the initial frontier to the table's
+revision, and refetch only when Latest changed. Preserve readable HTML for empty/unknown
+revision query values. Match JavaScript's encoding for embedded API keys. Run full gates,
+local desktop/mobile light/dark checks, and a fresh independent review before updating #2235.
+
+Review-fix outcome: all original findings resolved, plus the two verified follow-up
+findings (unversioned frontier scope and author full names without websites). Browser
+checks also verified the registered-board overlong-query path after adding explicit
+API-bound validation before ORM access. Seven new real-script revision tests and six new
+HTTP cases cover the fixes. No prior tests changed.
+
+Two fresh independent reviewers ran after the original report; the final reviewer found
+no remaining verifiable in-scope issues. Final full scoreboard gates passed, and the
+actual-browser revision-bump/recovery checks passed with desktop/mobile light/dark
+inspection. Changes stay within OME-2074; the PR remains draft and the issue In Progress.
+Follow-up commit: `fix(scoreboard): reconcile initial page revisions and recover invalid links`.

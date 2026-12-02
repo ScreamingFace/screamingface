@@ -39,7 +39,7 @@ def _authors(row: dict[str, Any]) -> str:
         details = metadata.get(author) or {}
         url = safe_url(details.get("website"))
         label = details.get("full_name") or author
-        result.append(_link(url, label) if url else text(author))
+        result.append(_link(url, label) if url else text(label))
     return ", ".join(result) or "—"
 
 
@@ -178,7 +178,9 @@ def leaderboard_page(markup: str, response: LeaderboardResponse, revision: str |
     markup = fill(markup, "revision-static", text(board["revision"] or "All revisions"))
     notes = _comparison_notes(rows)
     markup = fill(markup, "external-comparison", notes, hidden=not bool(notes))
-    path = f"/v1/leaderboard/{quote(board['id'], safe='')}?top=50"
+    # WHY: exact-key reuse must match encodeURIComponent, including its punctuation.
+    ident = quote(board["id"], safe="~()*!.'")
+    path = f"/v1/leaderboard/{ident}?top=50"
     if revision:
         path += "&revision=" + quote(revision, safe="~()*!.'")
     return embed(markup, path, data)

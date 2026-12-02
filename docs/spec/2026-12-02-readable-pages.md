@@ -19,3 +19,16 @@ All HTML data is escaped and external URLs allow only HTTP(S). Data-bearing resp
 ## Verification
 
 Structural HTML and JSON tests cover populated/empty/private/unknown/revision pages, imports, escaping and freshness. Client tests verify one-use exact-path initial data and network fallback. Browser tests disable JavaScript, exercise enhancement and count initial requests; desktop/mobile previews cover both themes. Compare before/after with fixed data and controlled request latency, reporting the initial-response tradeoff honestly.
+
+## Review clarifications
+
+If Latest changes between HTML generation and script startup, the selector, table and
+frontier must remain in the same revision. Pin initial frontier reads to the embedded
+revision and reconcile against the revision list, fetching the newly selected revision
+when necessary. Normal loads still avoid a duplicate table request. Explicit revision
+links remain pinned.
+
+An empty revision query means Latest. An unlisted revision, including an overlong value,
+still gets HTML with a latest-results link and the existing JavaScript recovery. Read the
+first revision query value, consistently with URLSearchParams. Embedded API keys use the
+same encoding as encodeURIComponent for both the benchmark id and revision.

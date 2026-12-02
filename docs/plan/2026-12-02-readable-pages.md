@@ -5,3 +5,12 @@
 3. Embed serialized initial responses; consume them through ScorePortal.fetchJson with exact path matching and network fallback. Keep first HTML content visible during enhancement.
 4. Run targeted tests, full scoreboard gates and CodeGraph review. Exercise no-JavaScript and enhanced local previews with representative fixtures, both themes and viewport sizes, and controlled-latency before/after measurements.
 5. Record evidence, commit and open an independent draft PR for OME-2074. Do not merge or publish ready without review.
+
+## Review-fix iteration
+
+1. Add HTTP and real-script regression tests for initial-revision drift, blank/long query
+   values and punctuation in embedded keys; demonstrate failures on the reviewed head.
+2. Implement normalization/encoding and revision reconciliation without caching or a normal
+   duplicate data fetch. Exercise request order, failed list reads and explicit revisions.
+3. Run gates, inspect local previews, request a fresh independent review without author
+   context; repeat for substantiated in-scope findings, then commit/push the green change.

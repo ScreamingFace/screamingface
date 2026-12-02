@@ -29,6 +29,7 @@ from xml.sax.saxutils import escape as xml_escape
 from asyncpg import CannotConnectNowError, PostgresConnectionError, TooManyConnectionsError
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from pydantic import TypeAdapter, ValidationError
 from tortoise.exceptions import OperationalError
 
 from .board_content import leaderboard_page
@@ -73,6 +74,7 @@ def _meta(key: str) -> re.Pattern[str]:
 
 
 _META = {key: _meta(key) for key in _META_KEYS}
+_REVISION_INPUT = TypeAdapter(RevisionParam)
 
 
 def _put(pattern: re.Pattern[str], value: str, markup: str) -> str:
@@ -189,9 +191,16 @@ def register_board_pages(app: FastAPI, portal_dir: Path) -> None:
 
 def _register_board_routes(app: FastAPI, shell: BoardShell) -> None:
     @app.api_route("/benchmarks/{benchmark_id}/", methods=["GET", "HEAD"], include_in_schema=False)
-    async def board_page(
-        benchmark_id: str, request: Request, revision: RevisionParam = None
-    ) -> HTMLResponse:
+    async def board_page(benchmark_id: str, request: Request) -> HTMLResponse:
+        # WHY: page links follow URLSearchParams, not the stricter JSON API validation.
+        # Empty means Latest; unknown values retain HTML and the client's recovery path.
+        revision = (
+            next(
+                (value for key, value in request.query_params.multi_items() if key == "revision"),
+                None,
+            )
+            or None
+        )
         boards = await _public_boards()
         board = next((item for item in boards if item.id == benchmark_id), None)
         if board is not None:
@@ -210,10 +219,20 @@ def _register_board_routes(app: FastAPI, shell: BoardShell) -> None:
         return RedirectResponse(target, status_code=301)
 
 
+def _page_revision(revision: str | None) -> str | None:
+    # WHY: use the API's bounds before an ORM lookup, but recover with HTML rather than
+    # replacing the page with validation JSON. Tortoise validates filter values too.
+    try:
+        return _REVISION_INPUT.validate_python(revision)
+    except ValidationError as exc:
+        raise HTTPException(status_code=404, detail="Unknown revision") from exc
+
+
 async def _populated_board(
     shell: BoardShell, board: BenchmarkSummary, request: Request, revision: str | None
 ) -> HTMLResponse:
     try:
+        revision = _page_revision(revision)
         with _available_store():
             result = await get_leaderboard(board.id, request, Response(), None, revision=revision)
     except HTTPException as exc:

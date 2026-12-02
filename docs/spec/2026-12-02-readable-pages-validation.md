@@ -61,3 +61,33 @@ Initial HTML sizes grew from 9,595 → 19,043 bytes (homepage) and 11,035 → 16
 The server now performs the data read before sending HTML; production database
 latency and larger real payloads can increase TTFB. No server or client data cache
 was added. The board's existing metadata catalogue query is retained.
+
+## Independent review loop and fixes
+
+The initial separate reviewer reproduced a revision change between HTML generation and
+script startup, validation JSON replacing recoverable revision pages, and a mismatch
+between Python/JavaScript encoding of punctuation in initial-response keys.
+
+The first fix round added reconciliation with the revision list, scoped initial frontier
+reads, HTML query recovery, and matching URL encoding. A fresh reviewer then found that
+unversioned initial rows could still read a newly registered frontier, and that author
+full names without website metadata differed between initial HTML and JavaScript. Both
+were reproduced, tested and fixed. Initial unversioned data now makes no frontier read;
+a confirmed registration triggers a scoped refresh.
+
+Real-browser verification caught the remaining overlong-query case on a registered
+board: Tortoise validates filter lengths too. Page queries now reuse the JSON API's
+revision validator before ORM access, returning HTML recovery for invalid input. A
+registered-board regression covers this, alongside the unversioned case.
+
+The final fresh reviewer found no remaining verifiable in-scope issues. Their checks
+included CodeGraph traces, 46 focused Python tests, 10 initial-data/revision JavaScript
+tests, and browser checks for reuse, switching, invalid links and no-script browsing.
+The parent also ran the full scoreboard gates successfully and inspected desktop/mobile
+light/dark previews. A real-browser simulated old HTML snapshot followed by current API
+responses now selects rev-new and displays its 0.95 score; both empty and 65-character
+revision links recover with HTTP 200 and the current score. No browser page errors.
+
+The PR now adds 24 Python cases and 10 JavaScript cases across its new test files.
+Previous tests remain unchanged. Review validation uses local fixtures/SQLite; remote
+CI remains responsible for PostgreSQL regressions. No scope expansion or caching.
