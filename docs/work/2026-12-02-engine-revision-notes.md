@@ -1,9 +1,9 @@
 ---
 ticket: OME-2001
 stack: screamingface-engine
-status: in_progress   # planned | in_progress | done | blocked
+status: done   # planned | in_progress | done | blocked
 started: 2026-12-02
-finished:
+finished: 2026-12-02
 ---
 
 # engine-revision-notes — each Benchmark lists its past revisions and a short note per revision
@@ -58,7 +58,20 @@ catalogue serves the notes. No published revision moves. The scoreboard (PR 2) a
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:**
-- **Commits:**
-- **Gates:**
-- **Deviations:**
+- **Actual files:** as planned, plus `.claude/test-change-approvals/OME-2001.json` (the approved
+  edit to `test_benchmark_foundation.py`). The snapshot fixture lives at
+  `apps/screamingface-engine/tests/fixtures/board_revisions_2026-12-02.json`.
+- **Commits:** `f9d55bbf7` feat(screamingface-engine): list each Benchmark's previous revisions
+  and a short note per revision; draft PR https://github.com/ScreamingFace/screamingface/pull/2218.
+- **Gates:** relevant tests only, per the owner's rule: 177 passed in 8 extra-less files, 388
+  passed in 10 inspect-lane files; ruff and pyright clean on the touched files. The new tests
+  fail on `main` (20 of 20 construction tests; 2 of 3 snapshot tests, the third is a guard that
+  holds on `main` too). 7 of 7 hand-made mutants of the checks caught (no mutation tool is set
+  up in the Engine). The repo's pre-push gates passed on `f9d55bbf7`.
+- **Deviations:** (1) the rule "re-gradable ids must be previous ids" was dropped: WMDP Bio, Chem
+  and Cyber are unlisted, the board has no history for them, and their re-gradable ids would
+  fail it (owner decision, 2026-12-02). (2) The board still lists `inspect-stereoset` and
+  `inspect-worldsense`, the ids those Benchmarks had before they became local Tasks; the
+  snapshot test names them as renamed, not as history of the new ids. (3) MedXpertQA's
+  `952ea002b0f5e3b0` never reached the board, so the note on its current id covers both OME-1980
+  and OME-2018.
