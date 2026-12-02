@@ -84,15 +84,18 @@ async def test_a_withheld_verdict_is_decided_once_the_unreadable_run_is_gone(
     await run_sync(sink, CONFIG, now=NOW)
     assert (await _rows())[fusion.id].status == "sent"
 
-    await Score.filter(id=blocker.id).delete()
+    # The parser learns to read the blocker: it was another fusion, so not a solo to beat.
+    await Score.filter(id=blocker.id).update(url4_expression=_stored(DUO))
     sink.writes.clear()
     await run_sync(sink, CONFIG, now=NOW)
 
-    row = (await _rows())[fusion.id]
+    rows = await _rows()
+    row = rows[fusion.id]
     assert (row.sota_qualified, row.status) == (True, "sent")
-    # Only the reopened person is written again, and their card now carries the flag.
+    # The blocker read as a fusion beats the solo too: both reopened people get the flag.
+    assert rows[blocker.id].sota_qualified is True
     cards = [write[2] for write in sink.writes if write[0] in ("create_card", "update_card")]
-    assert [card.get(PROP_SOTA) for card in cards] == ["true"]
+    assert [card.get(PROP_SOTA) for card in cards] == ["true", "true"]
 
 
 @pytest.mark.parametrize(
@@ -130,7 +133,7 @@ async def test_a_recheck_leaves_a_failed_rows_backoff_alone(tortoise_db: None) -
     failed = (await _rows())[fusion.id]
     assert (failed.status, failed.sota_qualified) == ("failed", None)
 
-    await Score.filter(id=blocker.id).delete()
+    await Score.filter(id=blocker.id).update(url4_expression=_stored(DUO))
     sink.writes.clear()
     await run_sync(sink, CONFIG, now=NOW)  # still inside the backoff window
 
@@ -140,7 +143,14 @@ async def test_a_recheck_leaves_a_failed_rows_backoff_alone(tortoise_db: None) -
         "failed",
         failed.next_attempt_at,
     )
-    assert sink.writes == []  # nobody is due: the failed row waits out its backoff
+    # The failed person waits out the backoff: nothing is written for them yet.
+    for_ana = [
+        write
+        for write in sink.writes
+        if write[2] == "ana@uni.edu"
+        or (isinstance(write[2], dict) and write[2].get("dealname") == "ana@uni.edu")
+    ]
+    assert for_ana == []
 
 
 async def test_a_run_marks_only_the_rows_and_verdicts_it_read(tortoise_db: None) -> None:
@@ -220,3 +230,55 @@ async def test_a_verdict_is_stored_against_the_rows_current_status(
 
     after = (await _rows())[score.id]
     assert (after.sota_qualified, after.status) == stored
+
+
+async def test_a_blocker_deleted_before_it_could_be_read_closes_the_verdict(
+    tortoise_db: None,
+) -> None:
+    # Whether the fusion beat it when it was queued can never be known: no flag (fail closed).
+    await _board()
+    blocker = await _score("rival@lab.org", spec="unreadable", score=0.95)
+    await _score("cy@uni.edu", spec="solo", score=0.70, calls=SOLO)
+    fusion = await _score("ana@uni.edu", spec="fusion", score=0.80, calls=DUO)
+    await run_sync(FakeSink(), CONFIG, now=NOW)
+
+    await Score.filter(id=blocker.id).delete()
+    await run_sync(FakeSink(), CONFIG, now=NOW)
+
+    assert (await _rows())[fusion.id].sota_qualified is False
+
+
+async def test_a_waiting_verdict_is_decided_against_the_board_it_was_queued_on(
+    tortoise_db: None,
+) -> None:
+    # #2074 review, 2026-12-02: a fusion at 0.8 whose only rival (0.9) could not be read did not
+    # qualify either way. A solo at 0.5 submitted later, then the rival read as a fusion, made
+    # the re-check award the old entry a lasting flag.
+    await _board()
+    rival = await _score("rival@lab.org", spec="unreadable", score=0.9)
+    fusion = await _score("ana@uni.edu", spec="fusion", score=0.8, calls=DUO)
+    await run_sync(FakeSink(), CONFIG, now=NOW)
+    assert (await _rows())[fusion.id].sota_qualified is False  # either way it did not qualify
+
+    later = await _score("late@lab.org", spec="late-solo", score=0.5, calls=SOLO)
+    await Score.filter(id=rival.id).update(url4_expression=_stored(DUO))
+    await run_sync(FakeSink(), CONFIG, now=NOW)
+
+    rows = await _rows()
+    assert (rows[fusion.id].sota_qualified, rows[later.id].sota_qualified) == (False, False)
+
+
+async def test_a_later_solo_cannot_take_back_a_waiting_win(tortoise_db: None) -> None:
+    # The mirror case: the only rival (0.7) could not be read; once it reads as a solo, the fusion
+    # (0.8) beat it when queued. A stronger solo submitted afterwards must not change that.
+    await _board()
+    rival = await _score("rival@lab.org", spec="unreadable", score=0.7)
+    fusion = await _score("ana@uni.edu", spec="fusion", score=0.8, calls=DUO)
+    await run_sync(FakeSink(), CONFIG, now=NOW)
+    assert (await _rows())[fusion.id].sota_qualified is None
+
+    await _score("late@lab.org", spec="late-solo", score=0.85, calls=SOLO)
+    await Score.filter(id=rival.id).update(url4_expression=_stored(SOLO))
+    await run_sync(FakeSink(), CONFIG, now=NOW)
+
+    assert (await _rows())[fusion.id].sota_qualified is True

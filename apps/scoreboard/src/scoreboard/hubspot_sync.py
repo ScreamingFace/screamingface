@@ -118,18 +118,29 @@ class _Rollback(Exception):  # noqa: N818 - control flow, not an error
 class _Board:
     scores_by_id: dict[str, float]
     best_solo: float | None
-    # The scores of ranked runs whose calls cannot be read; empty when every run reads.
-    unreadable: tuple[float, ...]
+    # Ranked runs whose calls cannot be read, by score id, with their scores.
+    unreadable: dict[str, float]
 
 
-def _board_verdict(board: _Board, on_board: float | None) -> bool | None:
-    """Rule B for one fusion's score on its board: True, False, or None while it could change."""
-    if on_board is None or (board.best_solo is not None and board.best_solo >= on_board):
+def _rule_b(
+    own: float, best_solo: float | None, unknown: list[float], gone: list[float]
+) -> bool | None:
+    """Rule B for a fusion scoring `own`: True, False, or None while it could still change.
+
+    `best_solo` is the best known solo reference; `unknown` the scores of runs whose shape is not
+    known yet; `gone` the scores of such runs deleted since, whose shape can never be known.
+
+    A fusion that loses to a known solo is decided False. A run that could be a solo scoring at
+    least as high holds the win (fail closed: a flag is never cleared); one deleted before it
+    could be read means the win can never be shown, so False. With no known solo, only a run
+    that scored lower could become the solo the fusion beats; if none did, False (#2074 reviews,
+    2026-12-02). WHY explicit comparisons, never `or`: a score of 0.0 is a real score.
+    """
+    if (best_solo is not None and best_solo >= own) or any(score >= own for score in gone):
         return False
-    # WHY explicit comparisons, never `or`: a score of 0.0 is a real score (it can tie).
-    could_block = any(other >= on_board for other in board.unreadable)
-    could_enable = board.best_solo is None and any(other < on_board for other in board.unreadable)
-    return None if could_block or could_enable else board.best_solo is not None
+    if best_solo is None:
+        return None if any(score < own for score in unknown) else False
+    return None if any(score >= own for score in unknown) else True
 
 
 class _Boards:
@@ -156,7 +167,7 @@ class _Boards:
             .values("id", "url4_expression")
         }
         solo = [row.score for row in rows if shapes.get(row.source_id) == "solo"]
-        unreadable = [row.score for row in rows if shapes.get(row.source_id) is None]
+        unreadable = {row.source_id: row.score for row in rows if shapes.get(row.source_id) is None}
         if unreadable:
             # INVARIANT: no email; the board id and a count say where to look.
             logger.info(
@@ -172,31 +183,34 @@ class _Boards:
         return _Board(
             scores_by_id={row.source_id: row.score for row in rows},
             best_solo=max(solo) if solo else None,
-            unreadable=tuple(unreadable),
+            unreadable=unreadable,
         )
 
-    async def qualifies(self, score: dict[str, Any]) -> bool | None:
+    async def qualifies(self, score: dict[str, Any]) -> tuple[bool | None, dict[str, Any] | None]:
         """Rule B (Filip, 2026-11-20): a fusion that beats every solo reference on its board.
 
         Solo is one model called once; anything else, one model sampled and combined included,
         is a fusion (Filip and Irina, 2026-11-26), counted from the model calls in its url4.
 
-        Returns None (undecided) when the score's own calls cannot be read, or when a ranked run
-        whose calls cannot be read could still change the answer: one scoring at least as high
-        could be the solo it fails to beat, and, while no readable solo exists, one scoring lower
-        could be the solo it beats. `_recheck` decides it again on every run. A fusion that loses
-        to a readable solo is decided False: an unreadable run can only add a solo reference
-        (reviews of #2074, 2026-12-02).
+        Returns the verdict and, when it must wait (None), the snapshot `_recheck` decides it
+        against: this board as it is now, with the runs whose calls cannot be read left open.
 
         INVARIANT: a board with no solo reference gives no flag, and a tie is not a win.
-        INVARIANT (fail closed): an unreadable run never yields True. It could be the strongest
-        solo, and a flag is never cleared once set.
+        INVARIANT (fail closed): an unreadable run never yields True.
         """
         shape = recipe_shape(score["url4_expression"])
-        if shape != "fusion":
-            return None if shape is None else False
+        if shape == "solo":
+            return False, None
         board = await self.get(score["benchmark_id"])
-        return _board_verdict(board, board.scores_by_id.get(str(score["id"])))
+        own = board.scores_by_id.get(str(score["id"]))
+        if own is None:
+            return False, None
+        unknown = {key: value for key, value in board.unreadable.items() if key != str(score["id"])}
+        snapshot = {"own": own, "best_solo": board.best_solo, "unknown": unknown}
+        verdict = (
+            None if shape is None else _rule_b(own, board.best_solo, list(unknown.values()), [])
+        )
+        return verdict, (snapshot if verdict is None else None)
 
 
 async def _record_verdict(connection: BaseDBAsyncClient | None, row_id: int, verdict: bool) -> None:
@@ -213,43 +227,63 @@ async def _record_verdict(connection: BaseDBAsyncClient | None, row_id: int, ver
     )
     if verdict:
         await undecided.filter(status=STATUS_SENT).update(
-            sota_qualified=True, status=STATUS_PENDING, next_attempt_at=None
+            sota_qualified=True, sota_snapshot=None, status=STATUS_PENDING, next_attempt_at=None
         )
-        await undecided.filter(status__in=DUE_STATUSES).update(sota_qualified=True)
+        await undecided.filter(status__in=DUE_STATUSES).update(
+            sota_qualified=True, sota_snapshot=None
+        )
         return
-    await undecided.update(sota_qualified=False)
+    await undecided.update(sota_qualified=False, sota_snapshot=None)
 
 
-async def _recheck(connection: BaseDBAsyncClient | None, boards: _Boards) -> None:
-    """Decide again every SOTA verdict left undecided by an unreadable run.
+async def _snapshot_verdict(
+    connection: BaseDBAsyncClient | None, url4_expression: str | None, snapshot: dict[str, Any]
+) -> bool | None:
+    """Decide a waiting verdict against the board it was queued against, with today's parser."""
+    shape = recipe_shape(url4_expression)
+    if shape != "fusion":
+        return None if shape is None else False
+    unknown: dict[str, float] = snapshot.get("unknown") or {}
+    current = {
+        str(row["id"]): recipe_shape(row["url4_expression"])
+        for row in await Score.filter(id__in=list(unknown))
+        .using_db(connection)
+        .values("id", "url4_expression")
+    }
+    solos = [float(value) for key, value in unknown.items() if current.get(key) == "solo"]
+    best = snapshot.get("best_solo")
+    if best is not None:
+        solos.append(float(best))
+    best_solo = max(solos) if solos else None
+    return _rule_b(
+        float(snapshot["own"]),
+        best_solo,
+        [value for key, value in unknown.items() if key in current and current[key] is None],
+        [value for key, value in unknown.items() if key not in current],
+    )
 
-    WHY: the verdict is otherwise fixed when a score is queued; a fusion queued while its board
-    held an unreadable run (or before the parser could read its own url4) would lose its flag
-    for good (third review of #2074). A sent row that now qualifies is queued again, so the next
-    write sets the flag.
+
+async def _recheck(connection: BaseDBAsyncClient | None) -> None:
+    """Decide again every SOTA verdict that waits on a run whose calls could not be read.
+
+    WHY: a fusion queued while a run on its board could not be read (or before the parser could
+    read its own url4) would otherwise lose its flag for good (third review of #2074). It is
+    decided against the snapshot taken when it was queued, never the board as it is now
+    (#2074 review, 2026-12-02). A sent row that now qualifies is queued again.
     """
     undecided = await (
         HubSpotSyncRecord.filter(
             sota_qualified__isnull=True,
+            sota_snapshot__isnull=False,
             status__in=(STATUS_PENDING, STATUS_FAILED, STATUS_SENT),
         )
         .using_db(connection)
-        .values(
-            "id",
-            "status",
-            "score_id",
-            "score__benchmark_id",
-            "score__url4_expression",
-        )
+        .values("id", "sota_snapshot", "score__url4_expression")
     )
     waiting = 0
     for row in undecided:
-        verdict = await boards.qualifies(
-            {
-                "id": row["score_id"],
-                "benchmark_id": row["score__benchmark_id"],
-                "url4_expression": row["score__url4_expression"],
-            }
+        verdict = await _snapshot_verdict(
+            connection, row["score__url4_expression"], row["sota_snapshot"]
         )
         if verdict is None:
             waiting += 1
@@ -294,11 +328,13 @@ async def _queue(
             )
             summary.skipped += 1
             continue
+        verdict, snapshot = await boards.qualifies(score)
         records.append(
             HubSpotSyncRecord(
                 score_id=score["id"],
                 status=STATUS_PENDING,
-                sota_qualified=await boards.qualifies(score),
+                sota_qualified=verdict,
+                sota_snapshot=snapshot,
             )
         )
         summary.queued += 1
@@ -596,7 +632,7 @@ async def run_sync(
         # WHY one board view per run: each board is read, and its unreadable runs logged, once.
         boards = _Boards(None)
         await _queue(None, config, summary, boards)
-        await _recheck(None, boards)
+        await _recheck(None)
         await _process(sink, None, config, now, summary, announce=True)
         summary.waiting = await _waiting(now)
         return summary
@@ -604,7 +640,7 @@ async def run_sync(
         async with in_transaction(DEFAULT_CONNECTION) as connection:
             boards = _Boards(connection)
             await _queue(connection, config, summary, boards)
-            await _recheck(connection, boards)
+            await _recheck(connection)
             await _process(DryRunSink(sink), connection, config, now, summary)
             raise _Rollback(summary)
     except _Rollback as rollback:

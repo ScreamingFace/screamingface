@@ -39,6 +39,11 @@ class BaseHubSpotSyncRecord(BaseScoreboardModel):
     # `skipped` row (never sent) or, on a pending, failed or sent row, a verdict that waits on a
     # run whose calls cannot be read; every sync run decides those again (`_recheck`).
     sota_qualified = fields.BooleanField(null=True)
+    # What rule B saw when the verdict had to wait: the score's own value, the best readable solo
+    # reference, and each run whose calls could not be read, with its score. `_recheck` decides
+    # against this snapshot, never the board as it is later, so a run submitted afterwards can
+    # neither award nor take away the flag (#2074 review, 2026-12-02). NULL once decided.
+    sota_snapshot = fields.JSONField(null=True)
     attempts = fields.IntField(default=0)
     next_attempt_at = fields.DatetimeField(null=True)
     created_at = fields.DatetimeField(auto_now_add=True)

@@ -264,3 +264,16 @@ Written in the spec.
   block a win or provide the missing solo; `_record_verdict` stores the verdict with
   conditional updates against the row's current status. Each case is a test; each fix is
   mutation-checked.
+
+### Waiting verdicts decided against a snapshot (2026-12-02)
+
+- A later review reproduced a retroactive flag: a fusion at 0.8 whose only rival (0.9) could
+  not be read did not qualify either way, yet the verdict waited; a solo at 0.5 submitted later,
+  then the rival read as a fusion, awarded the old entry the flag. The mirror case: a stronger
+  solo submitted later took back a win the fusion had when queued.
+- Fixed for both: a waiting verdict stores a snapshot (`HubSpotSyncRecord.sota_snapshot`,
+  migration 0027, nullable JSON) of the fusion's score, the best readable solo and each
+  unreadable run with its score; `_recheck` decides against it, re-reading only those runs.
+  With no readable solo, the verdict waits only if an unreadable run scored lower. A blocker
+  deleted before it could be read closes the verdict as False. Tests for each case, each rule
+  mutation-checked.
