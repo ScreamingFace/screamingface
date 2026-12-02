@@ -208,7 +208,7 @@ client.close()`
             so a score can be <RouterLink to="/learn/caching">replayed</RouterLink> later. A replay
             never captures. With <code>use_cache=False</code> every model call is made fresh instead
             of being answered from the request cache. With <code>detach=True</code> it returns a
-            <RouterLink to="/sf-client/api/runs">Run</RouterLink> instead, and the engine keeps running
+            <RouterLink to="/sf-client/api/runs">run</RouterLink> instead, and the engine keeps running
             it after your notebook closes, up to <code>deadline</code> (step 9).
           </td>
         </tr>
@@ -383,7 +383,7 @@ client.close()`
 
     <p>
       <code>sf.reports</code> reopens results on <em>this</em> machine, while
-      <code>sf.runs.get(run_id).report()</code> rebuilds the Report from the engine on any machine. To
+      <code>sf.runs.get(run_id).report()</code> rebuilds the report from the engine on any machine. To
       find, follow or cancel the run itself (from any notebook signed in as you, for 30 days), use its
       <code>report.run_id</code> and the
       <RouterLink to="/sf-client/guides/managing-experiments">Managing experiments</RouterLink> guide.
@@ -483,11 +483,11 @@ client.close()`
 
     <p>
       <code>detach=True</code> sends the evaluation to the engine and returns a
-      <RouterLink to="/sf-client/api/runs">Run</RouterLink> at once, instead of blocking for the
-      Report. The engine runs it after your notebook closes, up to a <code>deadline</code> (48 h by
-      default, 7 days at most), and <code>sf.runs.get(run_id).wait()</code> gives you the Report from
+      <RouterLink to="/sf-client/api/runs">run</RouterLink> at once, instead of blocking for the
+      report. The engine runs it after your notebook closes, up to a <code>deadline</code> (48 h by
+      default, 7 days at most), and <code>sf.runs.get(run_id).wait()</code> gives you the report from
       this machine or any other. A detached run takes no <code>on_event</code> or
-      <code>progress</code>, and a replay cannot be detached. The
+      <code>progress</code>, and you cannot detach a replay. The
       <RouterLink to="/sf-client/guides/managing-experiments">Managing experiments</RouterLink> guide
       covers the whole workflow.
     </p>
