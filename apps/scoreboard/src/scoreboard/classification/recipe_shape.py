@@ -227,6 +227,20 @@ def _candidate(root: Expression) -> Expression | None:
     return _program(value.value) if isinstance(value, Text) else None
 
 
+def _count(url4_expression: str) -> int | None:
+    """The run's model calls, or None when it cannot be read."""
+    try:
+        root = _expression(url4_expression)
+        candidate = None if root is None else _candidate(root)
+        return _model_calls(candidate) if candidate is not None else None
+    except Exception as error:  # noqa: BLE001 - fail closed, never crash the sync run
+        # WHY the whole count, not only the parse: a stored url4 is user input, and the walk can
+        # raise too (`urlsplit` on `https://[abc/x`: "Invalid IPv6 URL"). Uncaught, one such
+        # score crashed every sync run at the same place (#2074 review, 2026-12-02).
+        logger.warning("recipe shape: reading a url4 raised %s", type(error).__name__)
+        return None
+
+
 def recipe_shape(url4_expression: str | None) -> RecipeShape | None:
     """`solo` for one model call, `fusion` for more, None when the run cannot be read.
 
@@ -234,11 +248,7 @@ def recipe_shape(url4_expression: str | None) -> RecipeShape | None:
     call at all, or nesting past the bound. The SOTA rule then neither flags the run nor counts
     it as a solo reference.
     """
-    if not url4_expression:
-        return None
-    root = _expression(url4_expression)
-    candidate = None if root is None else _candidate(root)
-    calls = _model_calls(candidate) if candidate is not None else None
+    calls = _count(url4_expression) if url4_expression else None
     if not calls:
         return None
     return "solo" if calls == 1 else "fusion"

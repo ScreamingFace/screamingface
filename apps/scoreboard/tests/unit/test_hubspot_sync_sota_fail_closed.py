@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 
 import pytest
+from url4 import expr, render, src, text
 
 from scoreboard.crm.decisions import PROP_SOTA
 from scoreboard.crm.port import CrmError
@@ -56,7 +57,7 @@ async def test_an_unreadable_top_run_withholds_the_flag(
     lines = [r.getMessage() for r in caplog.records if r.name == LOGGER]
     assert lines[:2] == [
         "hubspot sync: board mmlu has 1 run(s) whose model calls cannot be read; "
-        "a fusion scoring at or below the best of them waits",
+        "a fusion's verdict waits while one of them could decide it",
         # The fusion waits on its board, the unreadable run on itself.
         "hubspot sync: 2 SOTA verdict(s) wait on runs that cannot be read",
     ]
@@ -72,7 +73,7 @@ async def test_a_board_where_every_run_reads_still_flags(tortoise_db: None) -> N
     assert (await _rows())[fusion.id].sota_qualified is True
 
 
-async def test_a_withheld_verdict_is_decided_once_the_unreadable_run_is_gone(
+async def test_a_withheld_verdict_is_decided_once_the_unreadable_run_reads(
     tortoise_db: None,
 ) -> None:
     # Third review of #2074: the verdict used to be fixed at queue time, so the flag was lost.
@@ -134,6 +135,7 @@ async def test_a_recheck_leaves_a_failed_rows_backoff_alone(tortoise_db: None) -
     assert (failed.status, failed.sota_qualified) == ("failed", None)
 
     await Score.filter(id=blocker.id).update(url4_expression=_stored(DUO))
+    del sink.fail_for["ana@uni.edu"]  # HubSpot would accept her now: only the backoff holds her
     sink.writes.clear()
     await run_sync(sink, CONFIG, now=NOW)  # still inside the backoff window
 
@@ -282,3 +284,78 @@ async def test_a_later_solo_cannot_take_back_a_waiting_win(tortoise_db: None) ->
     await run_sync(FakeSink(), CONFIG, now=NOW)
 
     assert (await _rows())[fusion.id].sota_qualified is True
+
+
+async def test_a_blocker_deleted_at_a_tie_closes_the_verdict(tortoise_db: None) -> None:
+    await _board()
+    blocker = await _score("rival@lab.org", spec="unreadable", score=0.80)
+    await _score("cy@uni.edu", spec="solo", score=0.70, calls=SOLO)
+    fusion = await _score("ana@uni.edu", spec="fusion", score=0.80, calls=DUO)
+    await run_sync(FakeSink(), CONFIG, now=NOW)
+    assert (await _rows())[fusion.id].sota_qualified is None
+
+    await Score.filter(id=blocker.id).delete()
+    await run_sync(FakeSink(), CONFIG, now=NOW)
+
+    assert (await _rows())[fusion.id].sota_qualified is False
+
+
+@pytest.mark.parametrize(
+    ("solo", "verdict"),
+    [
+        (None, False),  # alone: no solo to beat, whatever it turns out to be
+        (0.90, False),  # below a readable solo: loses even as a fusion
+        (0.70, None),  # above a readable solo: wins if it turns out to be a fusion
+    ],
+)
+async def test_a_run_that_cannot_be_read_waits_only_if_it_could_win(
+    tortoise_db: None, solo: float | None, verdict: bool | None
+) -> None:
+    # #2074 review, 2026-12-02: these waited forever, re-parsed on every run.
+    await _board()
+    if solo is not None:
+        await _score("cy@uni.edu", spec="solo", score=solo, calls=SOLO)
+    run = await _score("ana@uni.edu", spec="unreadable", score=0.80)
+
+    await run_sync(FakeSink(), CONFIG, now=NOW)
+    decided_when_queued = (await _rows())[run.id].sota_qualified
+    await run_sync(FakeSink(), CONFIG, now=NOW)
+
+    assert (decided_when_queued, (await _rows())[run.id].sota_qualified) == (verdict, verdict)
+
+
+async def test_a_url4_that_breaks_the_counter_does_not_stop_the_run(tortoise_db: None) -> None:
+    # #2074 review, 2026-12-02: `urlsplit` raised on `https://[abc/x` inside the count, outside
+    # the parser's guard, and every sync run crashed at the same score.
+    await _board()
+    broken = await _score("bo@uni.edu", spec="broken", score=0.5, calls=SOLO)
+    candidate = "(m:0.0:/openrouter/a/x($input)!'r', m2:0.0:https://[abc/x)!'$m'"
+    await Score.filter(id=broken.id).update(
+        url4_expression=render(
+            expr(src(text(candidate), name="candidate", weight=0.0), intent=text(""))
+        )
+    )
+    solo = await _score("cy@uni.edu", spec="solo", score=0.7, calls=SOLO)
+    sink = FakeSink()
+
+    summary = await run_sync(sink, CONFIG, now=NOW)
+
+    rows = await _rows()
+    assert (rows[broken.id].status, rows[solo.id].status, summary.sent) == ("sent", "sent", 2)
+
+
+async def test_a_waiting_verdict_without_a_snapshot_is_reported(
+    tortoise_db: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Only an earlier build of #2074 run for real could leave one; it is not guessed at.
+    await _board()
+    score = await _score("ana@uni.edu", spec="fusion", calls=DUO)
+    await HubSpotSyncRecord.create(score_id=score.id, status=STATUS_SENT, sota_qualified=None)
+
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        await run_sync(FakeSink(), CONFIG, now=NOW)
+
+    assert (await _rows())[score.id].sota_qualified is None
+    assert [r.getMessage() for r in caplog.records if r.name == LOGGER] == [
+        "hubspot sync: 1 SOTA verdict(s) wait with no snapshot; decide them by hand",
+    ]

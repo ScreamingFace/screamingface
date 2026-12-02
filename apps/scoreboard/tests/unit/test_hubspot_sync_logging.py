@@ -279,7 +279,11 @@ async def test_a_protected_sota_entry_keeps_both_sota_fields_and_says_so(
     with caplog.at_level(logging.INFO, logger=LOGGER):
         await run_sync(sink, CONFIG, now=NOW)
 
-    kept = [line for line in _lines(caplog) if line.startswith("hubspot sync: card deal-9 kept")]
-    assert kept == [
-        f"hubspot sync: card deal-9 kept_manual_value for {PROP_SOTA}, {PROP_SOTA_ENTRY}"
+    assert _lines(caplog) == [
+        f"hubspot sync: card deal-9 kept_manual_value for {PROP_SOTA}, {PROP_SOTA_ENTRY}",
+        f"hubspot sync: card deal-9 for contact c-9: set {PROP_ENTRY}",
+        "hubspot sync: created contact c-2",
+        "hubspot sync: set last active date 2026-11-10 on contact c-2",
+        "hubspot sync: created card new-card for contact c-2 in stage s1, set "
+        f"{PROP_ENTRY}, {PROP_COUNT}",
     ]

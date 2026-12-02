@@ -50,16 +50,63 @@ def build_client(token: str, *, timeout: float = 20.0) -> httpx.AsyncClient:
     )
 
 
+def _body(response: httpx.Response) -> dict[str, Any]:
+    """The response's JSON object, or `CrmBadResponse` when HubSpot sent something else.
+
+    WHY explicit checks, not a catch-all: a body HubSpot shapes differently is a per-person
+    failure with backoff; a bug in our own code must still fail loudly (#2074 review).
+    """
+    try:
+        payload = response.json()
+    except ValueError as exc:  # json.JSONDecodeError
+        raise CrmBadResponse from exc
+    if not isinstance(payload, dict):
+        raise CrmBadResponse
+    return payload
+
+
+def _mapping(value: object) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise CrmBadResponse
+    return value
+
+
+def _results(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+    rows = payload.get("results", [])
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise CrmBadResponse
+    return rows
+
+
+def _key(payload: Mapping[str, Any], name: str) -> str:
+    value = payload.get(name)
+    if not isinstance(value, (str, int)) or isinstance(value, bool):
+        raise CrmBadResponse
+    return str(value)
+
+
+def _day(raw: object) -> date | None:
+    if not raw:
+        return None
+    if not isinstance(raw, str):
+        raise CrmBadResponse
+    # WHY [:10]: a date property reads back as "YYYY-MM-DD", and some API paths return it as a
+    # midnight timestamp; the day is what both mean.
+    try:
+        return date.fromisoformat(raw[:10])
+    except ValueError as exc:
+        raise CrmBadResponse from exc
+
+
 def _contact(payload: Mapping[str, Any]) -> Contact:
-    properties = payload.get("properties") or {}
-    raw_day = properties.get(PROP_LAST_ACTIVE)
+    properties = _mapping(payload.get("properties"))
     return Contact(
-        id=str(payload["id"]),
+        id=_key(payload, "id"),
         first_name=properties.get("firstname"),
         last_name=properties.get("lastname"),
-        # WHY [:10]: a date property reads back as "YYYY-MM-DD", and some API paths return it as
-        # a midnight timestamp; the day is what both mean.
-        last_active=date.fromisoformat(raw_day[:10]) if raw_day else None,
+        last_active=_day(properties.get(PROP_LAST_ACTIVE)),
     )
 
 
@@ -69,6 +116,15 @@ def _timestamp(entry: Mapping[str, Any]) -> datetime:
         return datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
         return datetime.min.replace(tzinfo=UTC)
+
+
+def _history(value: object) -> dict[str, list[dict[str, Any]]]:
+    """A deal's property history: each property's list of entries, checked for shape."""
+    history = _mapping(value)
+    for entries in history.values():
+        if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+            raise CrmBadResponse
+    return history
 
 
 def _protected(
@@ -101,20 +157,20 @@ def _protected(
 def _crm_errors[**P, R](
     call: Callable[P, CoroutineType[Any, Any, R]],
 ) -> Callable[P, CoroutineType[Any, Any, R]]:
-    """Every failure of a sink call reaches the job as a `CrmError`.
+    """An httpx error that is not a transport error reaches the job as a `CrmError`.
 
-    WHY: the job handles `CrmError` per submitter (backoff, next person). A body that is not the
-    JSON we expect, or an httpx error that is not a transport error, otherwise escaped and
-    stopped the whole run at the same person every time (third review of #2074).
+    WHY: the job handles `CrmError` per submitter (backoff, next person). A redirect loop or a
+    body that cannot be decoded otherwise escaped and stopped the whole run at the same person
+    every time (third review of #2074). A body of the wrong shape is caught by the explicit
+    checks (`_body`, `_results`, `_key`); a bug in our own code is not caught here and stays
+    loud (#2074 review, 2026-12-02).
     """
 
     @wraps(call)
     async def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
         try:
             return await call(*args, **kwargs)
-        except CrmError:
-            raise
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        except httpx.HTTPError as exc:
             raise CrmBadResponse from exc
 
     return wrapped
@@ -162,7 +218,7 @@ class HubSpotSink:
         )
         if response.status_code == httpx.codes.NOT_FOUND:
             return None
-        return _contact(response.json())
+        return _contact(_body(response))
 
     @_crm_errors
     async def create_contact(self, email: str) -> Contact:
@@ -179,7 +235,7 @@ class HubSpotSink:
             if existing is None:
                 raise CrmError(httpx.codes.CONFLICT)
             return existing
-        return _contact(response.json())
+        return _contact(_body(response))
 
     @_crm_errors
     async def set_last_active(self, contact_id: str, day: date) -> None:
@@ -199,9 +255,9 @@ class HubSpotSink:
                 f"/crm/v4/objects/contacts/{quote(contact_id, safe='')}/associations/deals",
                 params=params,
             )
-            payload = response.json()
-            ids.extend(str(row["toObjectId"]) for row in payload.get("results", []))
-            after = ((payload.get("paging") or {}).get("next") or {}).get("after")
+            payload = _body(response)
+            ids.extend(_key(row, "toObjectId") for row in _results(payload))
+            after = _mapping(_mapping(payload.get("paging")).get("next")).get("after")
             if not after:
                 return ids
 
@@ -219,19 +275,19 @@ class HubSpotSink:
                     "propertiesWithHistory": list(_HISTORY_PROPERTIES),
                 },
             )
-            for row in response.json().get("results", []):
-                properties = row.get("properties") or {}
+            for row in _results(_body(response)):
+                properties = _mapping(row.get("properties"))
                 # INVARIANT: only the 😱 SOTA pipeline; a person's grant or fundraising deals are
                 # never read as their card.
                 if properties.get("pipeline") != self._pipeline_id:
                     continue
                 cards.append(
                     CardState(
-                        id=str(row["id"]),
+                        id=_key(row, "id"),
                         stage_id=properties.get(PROP_STAGE) or "",
                         values=properties,
                         protected=_protected(
-                            properties, row.get("propertiesWithHistory") or {}, self._app_id
+                            properties, _history(row.get("propertiesWithHistory")), self._app_id
                         ),
                     )
                 )
@@ -257,7 +313,7 @@ class HubSpotSink:
                 ],
             },
         )
-        return str(response.json()["id"])
+        return _key(_body(response), "id")
 
     @_crm_errors
     async def update_card(self, card_id: str, properties: Mapping[str, str]) -> None:

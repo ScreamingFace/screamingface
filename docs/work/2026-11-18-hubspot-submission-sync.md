@@ -277,3 +277,18 @@ Written in the spec.
   With no readable solo, the verdict waits only if an unreadable run scored lower. A blocker
   deleted before it could be read closes the verdict as False. Tests for each case, each rule
   mutation-checked.
+
+### Review of 799ddc7e0 (2026-12-02): one blocking, fixed
+
+- Blocking: a stored url4 such as `https://[abc/x` parsed fine but made `urlsplit` raise inside
+  the count, outside the parser's guard, so every sync run (dry or real) crashed at that score.
+  Fixed: the whole read of a url4 is guarded and fails closed.
+- Also fixed: the adapter no longer catches our own bugs (`ValueError`/`KeyError`/`TypeError`
+  anywhere); it checks HubSpot's response shapes explicitly (`_body`, `_results`, `_key`,
+  `_day`, `_history`) and turns only httpx errors into `CrmError`. `card_changes` and
+  `kept_manual_values` now share one pass. A run whose own url4 cannot be read is decided False
+  when it could not win even as a fusion. The re-check caches each re-read run's shape. A
+  waiting row without a snapshot is logged as a warning. The board log line matches the rule.
+  `main` merged; `uv.lock` regenerated with the current uv (revision 5, only `url4` added).
+- Tests for each; a backoff test now checks something that could fail; prefix check replaced by
+  a whole-list comparison.

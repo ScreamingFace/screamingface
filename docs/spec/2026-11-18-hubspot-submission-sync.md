@@ -96,7 +96,7 @@ For one submitter:
      url4 makes exactly one model call, or an imported single-model baseline;
   3. its score is strictly higher than every solo reference on that board.
 
-  The job parses the stored `url4_expression` with the `url4` package (PyPI pin) and counts
+  The job parses the stored `url4_expression` with the `url4` package (PyPI range `>=1.4.1,<2`, locked at 1.4.1) and counts
   the model calls in the Candidate: every call whose route is not a ScreamingFace operator
   (`/ensemble/...`) or grading (`/benchmarks/...`), including calls inside branch bodies and
   inside sub-programs written into an operator's instruction (a corrective loop's member) or a
@@ -118,7 +118,10 @@ For one submitter:
   time. With a readable solo it beats, a run scoring at least as high could be the solo it fails
   to beat (a flag is never cleared). With no readable solo, a run scoring lower could be the
   solo it beats; if none scored lower, it did not qualify either way and is decided False. A
-  fusion that loses to a readable solo is decided False. A score of 0 is a real score. The job logs the board id with
+  fusion that loses to a readable solo is decided False. A score of 0 is a real score. A run
+  whose own calls cannot be read is judged as if it were a fusion: if it could not qualify even
+  then, it is decided False; otherwise it waits. Reading a url4 never stops a sync run: any
+  error while parsing or counting makes that run unreadable. The job logs the board id with
   the count of unreadable runs (reviews of #2074, 2026-12-01 and -02). A routed run (a gate over two or more models) counts as a
   fusion, though each Case runs one branch.
   Checked on prod 2026-12-02: all 668 public board entries read; the same four people
@@ -140,7 +143,12 @@ For one submitter:
   calls with the current parser, never the board as it is by then: a run submitted afterwards
   can neither award nor take back the flag. A run deleted before it could be read, scoring at
   least as high, closes the verdict as False. A sent row that then qualifies is queued again,
-  so the flag is written (reviews of #2074, 2026-12-02). A run marks as sent only the rows it read, and only while they still carry the verdict
+  so the flag is written (reviews of #2074, 2026-12-02). A waiting row with no snapshot (only
+  an earlier build of #2074 run for real could leave one) is logged as a warning and decided by
+  hand. Rejected: deciding every such case False at once and letting an operator reset rows by
+  hand (simpler, about 150 lines and a migration fewer). Kept the automatic re-check because a
+  parser change (url4 2.x on PyPI) can make many runs readable at once, and resetting their
+  rows one by one is the kind of manual step that gets missed. A run marks as sent only the rows it read, and only while they still carry the verdict
   it read; a decided verdict is stored by one conditional update against the row's current
   status. Either way, a run that overlaps another cannot leave a flag marked as sent that was
   never written.

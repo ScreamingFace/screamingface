@@ -308,3 +308,10 @@ def test_a_file_reference_is_not_a_model_call(file_source: str) -> None:
     candidate = f"(m:0.0:/openrouter/a/x($input $f)!'r', {file_source})!'$m'"
 
     assert recipe_shape(_candidate_run(candidate)) == "solo"
+
+
+def test_a_url_the_counter_cannot_split_is_unreadable_not_a_crash() -> None:
+    # #2074 review, 2026-12-02: `urlsplit` raised "Invalid IPv6 URL" outside the parser's guard.
+    run = _stored(_call("/openrouter/acme/m1", "model_1"), src("https://[abc/x", name="m2"))
+
+    assert recipe_shape(run) is None

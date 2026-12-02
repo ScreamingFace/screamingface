@@ -13,6 +13,7 @@ from datetime import date
 import httpx
 import pytest
 
+from scoreboard.crm import hubspot as hubspot_module
 from scoreboard.crm.decisions import PROP_COUNT, PROP_ENTRY, PROP_SOTA, PROP_STAGE
 from scoreboard.crm.hubspot import HubSpotSink
 from scoreboard.crm.port import CrmAuthFailed, CrmError, CrmRateLimited
@@ -380,3 +381,24 @@ async def test_a_redirect_loop_is_a_retryable_error() -> None:
 
     with pytest.raises(CrmError):
         await sink.find_contact("ana@uni.edu")
+
+
+async def test_a_bug_in_our_own_parsing_is_not_hidden_as_a_bad_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # #2074 review, 2026-12-02: a catch-all turned our own bugs into `hubspot_bad_response`.
+    def broken(*_args: object) -> frozenset[str]:
+        raise TypeError("our bug")
+
+    monkeypatch.setattr(hubspot_module, "_protected", broken)
+    deal = {"id": "d-1", "properties": {"pipeline": PIPELINE, PROP_STAGE: "s1"}}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/associations/deals"):
+            return httpx.Response(200, json={"results": [{"toObjectId": "d-1"}]})
+        return httpx.Response(200, json={"results": [deal]})
+
+    sink, _ = _sink(respond)
+
+    with pytest.raises(TypeError):
+        await sink.sota_cards("c-1")
