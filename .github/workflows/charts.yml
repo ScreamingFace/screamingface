@@ -13,6 +13,7 @@ name: Charts
 # concurrency group, which is a ref name and never attacker-authored free text.
 on:
   push:
+    branches: [main]
     paths:
       - "apps/aigateway/charts/**"
       - "apps/aigateway-ui/charts/**"

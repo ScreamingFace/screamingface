@@ -13,6 +13,10 @@ behind a larger one that is waiting. A large one can then wait the whole bounded
 the retryable refusal, which the Engine retries (PR 8); the budget still holds either way.
 WHY no lock: the gate lives on one event loop, and check-then-reserve runs with no await between
 them, so the pair is one step.
+FEATURE (OME-1970, PR 6, review of #2164): given the gateway's one memory total
+(`core/blob_memory.py`), a reservation also takes its bytes there, and waits while the total has
+no room or a resolved call heads its line waiting for room; the same bounded wait, then the same
+503. Without the total (``memory=None``) the gate behaves as before.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from .blob_memory import BlobMemoryBudget
 from .errors import AigwError
 
 
@@ -29,6 +34,26 @@ class UploadGateBusy(AigwError):
 
     def __init__(self) -> None:
         super().__init__("the gateway is reading as many uploads as its memory budget allows")
+
+
+class UploadReservation:
+    """One upload's reservation, which the route can give back before the ``async with`` ends.
+
+    WHY: the upload route gives it back just before it stores the file, in the same synchronous
+    step, so the file's store charge takes the room the reservation leaves (`routes/blobs.py`).
+    """
+
+    def __init__(self, gate: UploadByteGate, nbytes: int) -> None:
+        """A reservation of ``nbytes`` already held in ``gate``."""
+        self._gate: UploadByteGate = gate
+        self._nbytes: int = nbytes
+        self._held: bool = True
+
+    def give_back(self) -> None:
+        """Give the reservation back now; a second call (the block's own exit) does nothing."""
+        if self._held:
+            self._held = False
+            self._gate._release(self._nbytes)  # noqa: SLF001 - the gate's own reservation
 
 
 class UploadByteGate:
@@ -41,12 +66,20 @@ class UploadByteGate:
     file (2,765,536) fits beside it; a second largest upload waits until the first gives its
     reservation back, or is refused after ``wait_seconds``.
 
+    With the memory total (PR 6), an upload also needs room there, and gives way to a resolved
+    call waiting at the head of its line: total 262,000,000 with a call at the cap and its files
+    holding 255,200,000, a largest upload (40,565,536) waits, then gets the 503.
+
     Args:
         max_bytes: the most bytes reserved at once, across every upload.
         wait_seconds: how long one upload waits for room before ``UploadGateBusy``.
+        memory: the gateway's one memory total for Case files; ``None`` keeps only ``max_bytes``.
     """
 
-    def __init__(self, *, max_bytes: int, wait_seconds: float) -> None:
+    def __init__(
+        self, *, max_bytes: int, wait_seconds: float, memory: BlobMemoryBudget | None = None
+    ) -> None:
+        """An empty gate of ``max_bytes``, drawing from ``memory`` too when given."""
         if max_bytes <= 0:
             raise ValueError("the upload gate's byte budget must be positive")
         if wait_seconds < 0:
@@ -56,6 +89,9 @@ class UploadByteGate:
         self._held: int = 0
         # One future per upload waiting for room; every give-back wakes them all to re-check.
         self._waiters: set[asyncio.Future[None]] = set()
+        self._memory: BlobMemoryBudget | None = memory
+        if memory is not None:
+            memory.on_room(self._wake_waiters)
 
     @property
     def held_bytes(self) -> int:
@@ -68,8 +104,11 @@ class UploadByteGate:
         return self._max_bytes
 
     @asynccontextmanager
-    async def reserve(self, nbytes: int) -> AsyncIterator[None]:
+    async def reserve(self, nbytes: int) -> AsyncIterator[UploadReservation]:
         """Hold ``nbytes`` of the budget for the ``async with`` block, waiting briefly for room.
+
+        The block gets the `UploadReservation`, to give it back early; the exit gives back what
+        is still held.
 
         Raises:
             UploadGateBusy: no room came back within ``wait_seconds``; nothing is held.
@@ -81,18 +120,32 @@ class UploadByteGate:
                 f"{self._max_bytes:,} bytes"
             )
         await self._acquire(nbytes)
+        reservation = UploadReservation(self, nbytes)
         try:
-            yield
+            yield reservation
         finally:
             # INVARIANT: synchronous, so a cancellation arriving here cannot skip it.
-            self._held -= nbytes
-            self._wake_waiters()
+            reservation.give_back()
+
+    def _release(self, nbytes: int) -> None:
+        """Give ``nbytes`` back to this gate and the memory total, and wake the waiting uploads."""
+        self._held -= nbytes
+        if self._memory is not None:
+            self._memory.give(nbytes)
+        self._wake_waiters()
+
+    def _fits(self, nbytes: int) -> bool:
+        """Whether ``nbytes`` fit this gate and, with a total, the total behind any waiting call."""
+        if self._held + nbytes > self._max_bytes:
+            return False
+        memory: BlobMemoryBudget | None = self._memory
+        return memory is None or (not memory.call_waiting and memory.fits(nbytes))
 
     async def _acquire(self, nbytes: int) -> None:
         """Wait until ``nbytes`` fit, then hold them; refuse once the wait runs out."""
         loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
         deadline: float = loop.time() + self._wait_seconds
-        while self._held + nbytes > self._max_bytes:
+        while not self._fits(nbytes):
             remaining: float = deadline - loop.time()
             if remaining <= 0:
                 raise UploadGateBusy()
@@ -104,8 +157,10 @@ class UploadByteGate:
                 await asyncio.wait({room}, timeout=remaining)
             finally:
                 self._waiters.discard(room)
-        # No await between the check above and this line: the pair is one step on the loop.
+        # No await between the check above and these lines: the pair is one step on the loop.
         self._held += nbytes
+        if self._memory is not None:
+            self._memory.take(nbytes)
 
     def _wake_waiters(self) -> None:
         """Wake every waiting upload to re-check the budget."""
@@ -115,4 +170,4 @@ class UploadByteGate:
         self._waiters.clear()
 
 
-__all__ = ["UploadByteGate", "UploadGateBusy"]
+__all__ = ["UploadByteGate", "UploadGateBusy", "UploadReservation"]

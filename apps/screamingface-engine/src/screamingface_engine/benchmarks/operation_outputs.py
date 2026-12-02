@@ -30,6 +30,11 @@ Stages, in execution order:
    the operations inside a branch that ran are attributed; a binding of a branch that did not
    run has no recorded call. Every other nested expression (the corrective ``loop_candidate``)
    stays opaque. The Gate's JOIN ``gate_N`` carries the ``gate-decision.v1`` record.
+5. C15: a Router nests its steps in ``router_N_block`` and its classifier, candidate, default and
+   panel bodies in the gated iterates ``router_N_sel``, ``router_N_cK``, ``router_N_d`` and
+   ``router_N_panel``; the walk enters them as it enters a Gate's. The Router's JOIN ``router_N``
+   carries its completed ``router-decision.v1`` record, and a candidate that was not selected has
+   no recorded call, so it is no operation.
 
 Worked example — members ``/alpha?temperature=0.0``, ``/beta`` and synthesis
 ``/alpha?temperature=0.5`` with calls [(alpha@0.0 → "A"), (beta → "B"),
@@ -65,12 +70,14 @@ from url4.core.parser import build
 _BINDING = re.compile(
     r"^(?:(?:model|synthesis|judge|writer|gate|selector)_\d+|router_[1-9][0-9]*)$"
 )
-# E4c: the one named inner expression of a Gate, and a Gate's two gated iterates (branch-core D3).
-_GATE_BLOCK = re.compile(r"gate_\d+_block")
-# C15: a root block the final reference follows to its JOIN, a Gate's or a Router's.
-# WHY not `_GATE_BLOCK`: attribution enters Router blocks only with the Router writer.
+# E4c: the one named inner expression of a Gate (branch-core D3); C15: or of a Router. Attribution
+# enters it, and a root reference follows it to its JOIN.
 _FINAL_BLOCK = re.compile(r"(?:gate_\d+|router_[1-9][0-9]*)_block")
-_GATE_ITERATE = re.compile(r"gate_\d+_(?:then|else)")
+# E4c: a Gate's two gated iterates. C15: a Router's classifier, candidate, default and panel
+# iterates, whose bindings are operations only when they ran (an unselected candidate never does).
+_GATED_ITERATE = re.compile(
+    r"(?:gate_\d+_(?:then|else)|router_[1-9][0-9]*_(?:sel|c[0-9]+|d|panel))"
+)
 
 # The root intent that names exactly one source (`$synthesis_1`), nothing else around it.
 _FINAL_REFERENCE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
@@ -258,6 +265,7 @@ def _attributed(
     combine = None
     decision = None
     charges = None
+    router = None
     matched = [] if binding.fingerprint is None else by_fingerprint.get(binding.fingerprint, [])
     if matched and claims.get(binding.fingerprint or ("", ()), 0) == 1:
         # One claimant: every matched call IS this operation; the last one is terminal
@@ -268,6 +276,8 @@ def _attributed(
         # fingerprint may carry it (the ambiguous branch below never invents evidence).
         combine = matched[-1].combine
         decision = matched[-1].decision
+        # C15: a Router's JOIN publishes its completed record; only a ONE-claimant JOIN keeps it.
+        router = matched[-1].router
         if all(call.accounting is not None for call in matched):
             accounting = combine_operation_accounting(
                 [call.accounting for call in matched if call.accounting is not None]
@@ -288,6 +298,8 @@ def _attributed(
         combine=combine,
         decision=decision,
         charges=charges,
+        # WHY only when set: an explicit `router=None` is a Router key, which a v1 result refuses.
+        **({} if router is None else {"router": router}),
     )
 
 
@@ -346,11 +358,11 @@ def _optional_bindings(expression: Expression) -> set[str]:
 
 
 def _gated_scopes(root: Expression) -> list[Expression]:
-    """The root and every parsed body of a Gate's gated iterate below it, in walk order (P25).
+    """The root and every parsed body of a gated iterate below it, in walk order (P25).
 
     WHY parse: an iterate body is a template string, so ``walk`` never enters it. Each body is
     parsed as the text url4's MapNode spawns (``(body)!intent``); a body that does not parse
-    stays opaque. Only Gate iterates are parsed, so a corrective loop stays opaque.
+    stays opaque. Only Gate and Router iterates are parsed, so a corrective loop stays opaque.
     """
 
     scopes = [root]
@@ -359,7 +371,7 @@ def _gated_scopes(root: Expression) -> list[Expression]:
             if (
                 isinstance(node, Source)
                 and node.name is not None
-                and _GATE_ITERATE.fullmatch(node.name)
+                and _GATED_ITERATE.fullmatch(node.name)
                 and isinstance(node.value, Iteration)
             ):
                 body = parsed_iterate_body(node.value)
@@ -391,10 +403,11 @@ def _scope_sources(value: object) -> Iterator[Source]:
         return
     if (
         value.name is not None
-        and _GATE_BLOCK.fullmatch(value.name)
+        and _FINAL_BLOCK.fullmatch(value.name)
         and isinstance(value.value, Expression)
     ):
         # E4c: a Gate block is part of its scope; its sources are attributed like root sources.
+        # C15: so is a Router block.
         for source in value.value.sources:
             yield from _scope_sources(source)
         return

@@ -1,0 +1,22 @@
+{
+  "issue": "OME-2096",
+  "branch": "OME-2096-paid-smoke-catalogue-drift",
+  "approver": "Khoa Nguyen (owner)",
+  "date": "2026-12-01",
+  "scope": "(1) _panel.py and test_panel_models.py: the Fusion panel's reasoning member changes from openrouter/qwen/qwen3.7-flash to openrouter/deepseek/deepseek-v4-flash; the two pin tests keep every assertion and are renamed from 'qwen' to 'reasoning member'. (2) test_signal_sources_paid.py: test_uncatalogued_refusing_model_fails_logprobs_unsupported and its model constant are deleted; the pinned-model test is untouched.",
+  "reason": "OpenRouter's model catalogue began listing reasoning_effort and logprobs per model, so the Gateway marks them unsupported for qwen3.7-flash and claude-haiku-4.5 and the SDK's free parameter check refuses both paid-lane calls (run 46635339913, red on main). Owner decisions 2026-12-01: use deepseek/deepseek-v4-flash; delete the live logprobs refusal test, whose premise needs a catalogue silent on logprobs. The run-time refusal stays covered by apps/screamingface-engine/tests/unit/test_logprobs_unsupported_mapping.py and apps/aigateway/tests/unit/openrouter/test_openrouter_parameter_refusal_code.py.",
+  "files": {
+    "packages/screamingface/tests/paid/_panel.py": {
+      "base_blob": "45c9ff3ba0e3ce50f104d6e8321f0444f2866070",
+      "approved_blob": "d367adbba89292103e134412a24f29c83588b40d"
+    },
+    "packages/screamingface/tests/paid/test_panel_models.py": {
+      "base_blob": "438c7bc1d02a4a78e0389f421a1f3dab90def826",
+      "approved_blob": "159da49c2e80917ad373c0f2d9a63cfe53c581bc"
+    },
+    "packages/screamingface/tests/paid/test_signal_sources_paid.py": {
+      "base_blob": "0e400530a45a4669fd632600c9b824bb04019cbc",
+      "approved_blob": "1cc7bdffcb3d615559f1d157a6fd08f8402e7413"
+    }
+  }
+}

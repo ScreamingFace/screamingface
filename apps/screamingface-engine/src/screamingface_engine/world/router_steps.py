@@ -14,6 +14,11 @@ steps on the E4c substrate:
 ADMIT's result is the one document every later step reads: accepted (``input`` and ``spec``), an
 ADMIT refusal, or the input adapter's failure carried forward.
 
+Two routes stand outside the block and never run in it: the inline entry (C13) evaluates one
+block, and the member read (C18) projects the record a placed block's JOIN published:
+
+    router_N_member = /ensemble/router/v1/member?binding=router_N&q=($router_N_block)!''
+
 WHY no url4 import: these modules are not on the url4 allowlist
 (`tests/unit/test_url4_executor.py`); `gateway_endpoints` registers them on the node.
 INVARIANT: an error message names a field or a rule, never a value from the context.
@@ -44,6 +49,8 @@ ROUTER_OPEN_ROUTE = f"{ROUTER_PREFIX}/open"
 ROUTER_JOIN_ROUTE = f"{ROUTER_PREFIX}/join"
 ROUTER_ANSWER_ROUTE = f"{ROUTER_PREFIX}/answer"
 """C13: the inline entry, which evaluates one compiled block (`router_answer`)."""
+ROUTER_MEMBER_ROUTE = f"{ROUTER_PREFIX}/member"
+"""C18: a placed Router's member read of its block's JOIN record (`router_member`)."""
 MAX_ROUTER_CONTEXT_BYTES = 1024 * 1024
 """Every step context's bound, as an E4c branch step's (`branch.MAX_BRANCH_CONTEXT_BYTES`)."""
 
@@ -236,6 +243,7 @@ __all__ = [
     "ROUTER_CLASSIFY_ROUTE",
     "ROUTER_DECIDE_ROUTE",
     "ROUTER_JOIN_ROUTE",
+    "ROUTER_MEMBER_ROUTE",
     "ROUTER_OPEN_ROUTE",
     "ROUTER_PREFIX",
     "Accepted",

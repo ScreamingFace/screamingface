@@ -11,6 +11,9 @@ is a direct mount and every Gateway world serves them, with or without Benchmark
 FEATURE (Unit 6, C13): the inline entry `/ensemble/router/v1/answer` registers with them; its
 evaluate port is the one url4 part of `router_answer`.
 
+FEATURE (Unit 7, C18): the member read `/ensemble/router/v1/member` registers with them too, under
+the same taken-route check; its recorded failure code passes through the same conversion.
+
 WHY its own module (OME-1822 review, C3): registering an endpoint speaks url4, the node, its
 request and its error type, which `classification.py` and `routing.py` may not import
 (`tests/unit/test_url4_executor.py` pins the importers); and `factory.py` builds the world
@@ -21,12 +24,25 @@ from __future__ import annotations
 
 import weakref
 from collections.abc import Awaitable, Callable, Mapping
+from typing import cast
 
+from screamingface_engine.benchmarks.contract import CANDIDATE_ROUTE
+from screamingface_engine.benchmarks.ensemble.policy import (
+    MEMBER_ROUTE as CORRECTIVE_MEMBER_ROUTE,
+)
+from screamingface_engine.benchmarks.ensemble.policy import ROLE_ROUTE as CORRECTIVE_ROLE_ROUTE
 from screamingface_engine.error_text import CONTROL_PLANE_TERMINAL_CODES
-from screamingface_engine.world import router_admit, router_answer, router_decide, router_join
+from screamingface_engine.world import (
+    router_admit,
+    router_answer,
+    router_decide,
+    router_join,
+    router_member,
+)
 from screamingface_engine.world.classification import CLASSIFY_ROUTE, ClassificationEndpoint
 from screamingface_engine.world.config import WorldConfigError, routes_for
 from screamingface_engine.world.connector import AigatewayConfig, AigatewayWorld, admit_run_files
+from screamingface_engine.world.corrective import CORRECTIVE_RECIPE_INPUT
 from screamingface_engine.world.errors import RunnerRequestError
 from screamingface_engine.world.gateway_transport import _GatewayRefusal
 from screamingface_engine.world.router_admit import (
@@ -35,18 +51,26 @@ from screamingface_engine.world.router_admit import (
     RouterPorts,
     canonical_models,
 )
+from screamingface_engine.world.router_definition_set import (
+    CallObservation,
+    DefinitionSet,
+    DispatchKind,
+    freeze_declarations,
+)
 from screamingface_engine.world.router_steps import (
     ROUTER_ADMIT_ROUTE,
     ROUTER_ANSWER_ROUTE,
     ROUTER_CLASSIFY_ROUTE,
     ROUTER_DECIDE_ROUTE,
     ROUTER_JOIN_ROUTE,
+    ROUTER_MEMBER_ROUTE,
     ROUTER_OPEN_ROUTE,
     StepCall,
 )
 from screamingface_engine.world.routing import ROUTE_ANSWER_ROUTE, RoutedAnswerEndpoint, not_found
 from screamingface_engine.world.routing_config import RoutingBranch, RoutingProfile
 from url4.core.errors import ErrorCode, ResolutionError
+from url4.dag.execution_carriers import DynamicCall, StaticCall, inspect_execution_carriers
 from url4.peer.server import Request, Url4Node
 from url4.wire.subrequest import encode_subrequest
 
@@ -59,6 +83,62 @@ _RAISED_AT: weakref.WeakKeyDictionary[ResolutionError, str] = weakref.WeakKeyDic
 WHY identity and not a subclass: the error keeps its exact type and wire form, and a weak key
 lets each entry end with its error.
 """
+
+_DECLARATION_EVALUATORS = {
+    CANDIDATE_ROUTE: ("input",),
+    CORRECTIVE_MEMBER_ROUTE: (CORRECTIVE_RECIPE_INPUT,),
+    CORRECTIVE_ROLE_ROUTE: (CORRECTIVE_RECIPE_INPUT,),
+    ROUTER_ANSWER_ROUTE: ("input",),
+}
+
+
+def inspect_router_declarations(expression: str, *, chat: bool) -> DefinitionSet:
+    """Inspect one exact Run root without executing a URL4 resolver or I/O."""
+
+    report = inspect_execution_carriers(
+        expression,
+        evaluator_routes=_DECLARATION_EVALUATORS,
+        dynamic_env=("input",) if chat else (),
+        include_authored_sites=True,
+    )
+    observations = []
+    for entry in report.entries:
+        if isinstance(entry, StaticCall):
+            observations.append(
+                CallObservation(
+                    entry.authored_site,
+                    entry.path,
+                    entry.params,
+                    entry.final_intent,
+                    entry.raw_intent,
+                    entry.has_raw_dollar,
+                    cast(DispatchKind | None, entry.dispatch_kind),
+                    False,
+                )
+            )
+        elif isinstance(entry, DynamicCall):
+            observations.append(
+                CallObservation(
+                    entry.authored_site,
+                    entry.path,
+                    entry.params,
+                    None,
+                    None,
+                    False,
+                    cast(DispatchKind | None, entry.dispatch_kind),
+                    True,
+                )
+            )
+    return freeze_declarations(observations, root_malformed=report.root_malformed)
+
+
+def run_declarations(url4: object, shape: str) -> DefinitionSet | None:
+    if shape == "direct" or not isinstance(url4, str):
+        return None
+    try:
+        return inspect_router_declarations(url4, chat=shape == "chat")
+    except RunnerRequestError as exc:
+        raise ResolutionError(str(exc), code=exc.code, permanent=exc.permanent) from None
 
 
 def install_gateway_endpoints(
@@ -153,7 +233,7 @@ def _relayed(exc: ResolutionError) -> ResolutionError:
 
 
 def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
-    """Register the five Router steps and the inline entry (C4, C13); a taken route fails.
+    """Register the five Router steps, the inline entry and the member read; a taken route fails.
 
     INVARIANT (C8): the classification port is the one `/classify` uses, over the world's own
     Gateway client; ADMIT's preflight reads that client too, so every Router read and call carries
@@ -190,6 +270,7 @@ def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
         (ROUTER_OPEN_ROUTE, _pure(router_decide.open_branch)),
         (ROUTER_JOIN_ROUTE, _pure(router_join.join)),
         (ROUTER_ANSWER_ROUTE, answer),
+        (ROUTER_MEMBER_ROUTE, _pure(router_member.member)),
     )
     for route, handler in steps:
         if route in taken:
@@ -310,4 +391,4 @@ def _register(
     node.endpoint(route)(handle)
 
 
-__all__ = ["install_gateway_endpoints", "install_router_runtime"]
+__all__ = ["inspect_router_declarations", "install_gateway_endpoints", "install_router_runtime"]

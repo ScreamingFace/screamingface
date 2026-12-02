@@ -10,6 +10,7 @@ name: ScreamingFace E2E Replay
 
 on:
   push:
+    branches: [main]
     paths:
       - "packages/screamingface/**"
       - "packages/url4/**"
@@ -31,6 +32,12 @@ permissions:
 # INVARIANT: test and preparation commands never enroll runners in SDK analytics.
 env:
   DO_NOT_TRACK: "1"
+
+# A newer head of one pull request cancels that pull request's older run; every other run
+# (main push, dispatch, schedule) gets a group of its own and is never cancelled or queued.
+concurrency:
+  group: screamingface-e2e-replay-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   golden-replay:
