@@ -122,7 +122,7 @@ def test_an_upload_is_stored_as_base64_under_the_caller_and_the_runs_token(
     }
     stored = store.get(BlobScope.of(CALLER_A, TOKEN_RUN_1), _digest(PDF))
     assert stored is not None
-    assert stored.base64_text == base64.b64encode(PDF).decode("ascii")
+    assert stored.data_uri == "data:application/pdf;base64," + base64.b64encode(PDF).decode("ascii")
     assert stored.media_type == "application/pdf"
     assert stored.size_bytes == len(PDF)
 

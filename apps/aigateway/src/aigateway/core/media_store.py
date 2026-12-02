@@ -66,15 +66,41 @@ class BlobScope:
         return f"BlobScope(caller={self.caller}, token_hash=<hidden>)"
 
 
+def data_uri_prefix(media_type: str) -> str:
+    """What stands before a file's base64 in its ``data:`` URI, e.g. ``data:image/png;base64,``."""
+    return f"data:{media_type};base64,"
+
+
 @dataclass(frozen=True, slots=True)
 class StoredMedia:
-    """One stored file in the form a provider request needs: its base64 text, type and size."""
+    """One stored file in the form a provider request carries it: its ``data:`` URI, type, size.
+
+    WHY the whole URI and not the bare base64: a model call puts the URI in its provider
+    request. Built per call it was a full copy of the file for as long as the call ran (1.0 x its
+    resolved size, measured 2 Dec 2026); held here once, every call shares this one string.
+
+    e.g. a 4,104-byte PNG → ``media_type="image/png"``, ``size_bytes=4104``,
+    ``data_uri="data:image/png;base64,iVBORw0K…"`` (22 + 5,472 characters).
+    """
 
     media_type: str
     # The decoded file's size in bytes (what the reference part's `x_size` names), not the
     # base64 length.
     size_bytes: int
-    base64_text: str
+    # INVARIANT: starts with `data_uri_prefix(media_type)`; the rest is the file's base64.
+    data_uri: str
+
+    def __post_init__(self) -> None:
+        """Refuse a URI that does not say the type this file is stored as."""
+        if not self.data_uri.startswith(data_uri_prefix(self.media_type)):
+            raise ValueError(
+                f"a stored file's data URI must start with its type ({self.media_type})"
+            )
+
+    @property
+    def base64_length(self) -> int:
+        """How many base64 characters the file is: the URI's length less its prefix."""
+        return len(self.data_uri) - len(data_uri_prefix(self.media_type))
 
     def __repr__(self) -> str:
         # INVARIANT: a repr (a traceback, a debug line) never carries the file's bytes.
@@ -119,14 +145,18 @@ class MediaLeases(Protocol):
 
 
 def entry_cost(media: StoredMedia) -> int:
-    """The bytes one stored file is charged: its base64 text plus its bookkeeping."""
-    return len(media.base64_text) + ENTRY_OVERHEAD_BYTES
+    """The bytes one stored file is charged: its base64 plus its bookkeeping.
+
+    The URI's short prefix (22 characters for a PNG) is part of the bookkeeping:
+    ``ENTRY_OVERHEAD_BYTES`` is 1,024 against about 417 bytes measured.
+    """
+    return media.base64_length + ENTRY_OVERHEAD_BYTES
 
 
 class MediaStore:
     """Holds each uploaded file's base64 once per scope, in memory, within a byte budget.
 
-    In one line: a map from (scope, digest) to the file's base64 text, ordered by last use, whose
+    In one line: a map from (scope, digest) to the file's ``data:`` URI, ordered by last use, whose
     charged bytes never pass the budget.
 
     What a byte of budget pays for: each file is charged its base64 length plus
@@ -244,7 +274,7 @@ class MediaStore:
         cost: int = entry_cost(media)
         if cost + SCOPE_OVERHEAD_BYTES > self._max_bytes:
             raise MediaOverBudget(
-                f"a file of {len(media.base64_text):,} base64 bytes cannot fit the store's "
+                f"a file of {media.base64_length:,} base64 bytes cannot fit the store's "
                 f"budget of {self._max_bytes:,} bytes"
             )
         with self._lock:
@@ -440,5 +470,6 @@ __all__ = [
     "MediaStore",
     "MediaStoreFull",
     "StoredMedia",
+    "data_uri_prefix",
     "entry_cost",
 ]

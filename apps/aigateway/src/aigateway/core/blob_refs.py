@@ -271,7 +271,7 @@ class RunFiles:
            sent as something it did not say.
 
         3. Add what this occurrence grows the request by once swapped: its ``data:`` URI's
-           length less the reference's own, from the stored text's length (nothing is built).
+           length less the reference's own, from the stored URI's length (nothing is built).
 
         Returns the total growth, over EVERY occurrence: 40 references to one file grow the
         request 40 times, because the provider receives 40 copies.
@@ -296,8 +296,7 @@ class RunFiles:
                 )
             self._digests.add(reference.sha256)
             # Stage 3 — what the swap will add for this occurrence.
-            data_prefix: int = len(f"data:{media.media_type};base64,")
-            growth += data_prefix + len(media.base64_text) - _REFERENCE_LENGTH
+            growth += len(media.data_uri) - _REFERENCE_LENGTH
         return growth
 
     def stored_keys(self) -> frozenset[Hashable]:
@@ -330,7 +329,7 @@ class RunFiles:
         """
         media: StoredMedia | None = self._stored(digest)
         if media is not None:
-            return ReferencedFile(media.media_type, media.base64_text)
+            return ReferencedFile(media.data_uri)
         return self._sent.get(digest)
 
     def inline(self, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -349,8 +348,9 @@ class RunFiles:
            with ``data:<stored type>;base64,<stored base64>`` where the reference stood.
         3. Remember the file in ``_sent`` for the frozen-copy capture after the call (`lookup`).
 
-        A file named several times is read and built ONCE per call: every occurrence shares the
-        one ``data:`` string (review of #2069; the string is immutable, so sharing is safe).
+        Nothing is built: every occurrence, in this call and in every other, shares the one
+        ``data:`` string the store holds (the string is immutable, so sharing is safe). A file
+        named several times is read ONCE per call (review of #2069).
 
         Example: ``{"type": "image_url", "image_url": {"url": "blob:sha256/ab…", "detail":
         "high"}, "x_media_type": "image/png", "x_size": 4104}`` →
@@ -376,8 +376,10 @@ class RunFiles:
             if self._leases is not None:
                 self._leases.lease(media)
                 self._leased.append(media)
-            self._sent[digest] = ReferencedFile(media.media_type, media.base64_text)
-            built[digest] = f"data:{media.media_type};base64,{media.base64_text}"
+            self._sent[digest] = ReferencedFile(media.data_uri)
+            # INVARIANT: the stored string itself, never a copy. The store keeps each file as
+            # its whole URI so that a call adds no copy of the file here.
+            built[digest] = media.data_uri
             return built[digest]
 
         # Stage 2 — the inline shape around each file.

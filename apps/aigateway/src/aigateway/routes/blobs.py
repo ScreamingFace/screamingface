@@ -49,7 +49,13 @@ from ..core.blob_upload import (
     base64_text,
     receive_upload,
 )
-from ..core.media_store import BlobScope, MediaStore, MediaStoreFull, StoredMedia
+from ..core.media_store import (
+    BlobScope,
+    MediaStore,
+    MediaStoreFull,
+    StoredMedia,
+    data_uri_prefix,
+)
 from ..core.upload_gate import UploadByteGate, UploadGateBusy, UploadReservation
 
 logger = logging.getLogger(__name__)
@@ -137,10 +143,10 @@ async def upload_blob(digest: str, request: Request, current: CurrentAccount) ->
        → 415 ``blob_unsupported_media_type``; bytes that do not hash to ``digest`` → 422
        ``blob_digest_mismatch``; the client gone → 499 ``client_disconnected`` and one INFO
        line. Nothing is stored on any refusal.
-    6. Encode: the bytes become base64 text once, in a worker thread (a 15 MB file takes tens of
-       milliseconds, which the event loop should not wait for). ``base64_text`` empties the read
-       buffer before it makes the text, so at most two copies of the base64 are alive (the
-       2.7 × measured in `core/blob_limits.py`).
+    6. Encode: the bytes become the file's ``data:`` URI once, in a worker thread (a 15 MB file
+       takes tens of milliseconds, which the event loop should not wait for). ``base64_text``
+       empties the read buffer before it makes the text, so at most two copies of the base64
+       are alive (the 2.7 × measured in `core/blob_limits.py`).
     7. Store: ``MediaStore.put`` under (caller, SHA-256 of the token, digest), dropping the least
        recently used files if the budget needs room. Uploading a file the run already stored is
        accepted and replaces it — the Engine re-uploads after the gateway dropped one (PR 8).
@@ -287,12 +293,13 @@ async def _read_encode_store(
         ) from None
     media_type: str = received.media_type
     size_bytes: int = len(received.data)
-    # Stage 6 — encode once, off the event loop, straight from the read buffer (no copy). The
-    # buffer is emptied inside, before the text is made (`base64_text`).
+    # Stage 6 — encode once, off the event loop, straight from the read buffer (no copy), into
+    # the file's whole `data:` URI, which is what every call that names it will send. The buffer
+    # is emptied inside, before the text is made (`base64_text`).
     media = StoredMedia(
         media_type=media_type,
         size_bytes=size_bytes,
-        base64_text=await asyncio.to_thread(base64_text, received.data),
+        data_uri=await asyncio.to_thread(base64_text, received.data, data_uri_prefix(media_type)),
     )
     # Stage 7 — keep it for this run. INVARIANT: no await between these two lines, so the room
     # the reservation leaves in the memory total is the file's (the total wakes waiters later).

@@ -96,6 +96,12 @@ class _PendingSend:
     started_at: float
     # Held so the correlation key (``id(request)``) cannot be recycled onto a later
     # object while this send is still open.
+    # INVARIANT: ``None`` once the send is resolved. The request holds its whole body (up to
+    # 30,000,000 bytes on the blob-reference path), and this collector outlives the call: the
+    # pooled provider connection, LiteLLM's logging worker and the inbound keep-alive
+    # connection each keep the context it is bound in. Measured 2 Dec 2026: two finished
+    # 29 MB bodies were still alive beside the call in flight. A resolved send ignores every
+    # later callback, so it has no use for the key.
     request_ref: Any
     admitted_urls: set[str] = field(default_factory=set)
     redirect_hop_count: int = 0
@@ -260,6 +266,7 @@ class RequestAccountingCollector:
             # only safe answer — inventing a record would fabricate provider work.
             return
         send.resolved = True
+        send.request_ref = None
         send.awaiting_redirect_hop = False
         send.http_status = valid_http_status(status)
         if body_completed:
@@ -419,6 +426,7 @@ class RequestAccountingCollector:
         send: _PendingSend, *, outcome: CallOutcome, failure_code: str
     ) -> None:
         send.resolved = True
+        send.request_ref = None
         send.awaiting_redirect_hop = False
         send.outcome = outcome
         send.failure_code = _safe_failure_code(outcome, failure_code)

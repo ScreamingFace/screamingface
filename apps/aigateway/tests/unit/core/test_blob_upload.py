@@ -306,3 +306,42 @@ def test_base64_text_peaks_at_two_copies_of_the_base64() -> None:
     # 2,000,000-byte working copy beside the buffer, and fail this.
     bound: int = 2 * 4_000_000 - size + 256 * 1024
     assert peak < bound, f"encoding peaked at {peak:,} bytes over the {size:,}-byte buffer"
+
+
+# --- the upload builds the file's whole data: URI in the same two-copy encode ------------------
+
+_PDF_PREFIX: str = "data:application/pdf;base64,"
+
+
+@pytest.mark.parametrize("size", [0, 1, 2, 3, 196_607, 196_608, 196_609, 1_000_001])
+def test_base64_text_after_a_prefix_is_the_prefix_then_one_whole_encode(size: int) -> None:
+    # WHY the same sizes as above: the prefix shifts where every slice lands in the buffer, so
+    # each slice edge and each padding case is checked again behind it.
+    payload: bytes = bytes(i % 251 for i in range(size))
+    buffer: bytearray = bytearray(payload)
+
+    text: str = base64_text(buffer, _PDF_PREFIX)
+
+    assert text == _PDF_PREFIX + base64.b64encode(payload).decode("ascii")
+    assert len(buffer) == 0
+
+
+def test_base64_text_after_a_prefix_still_peaks_at_two_copies_of_the_base64() -> None:
+    # WHY: the store holds each file as its `data:` URI. Building it as `prefix + text` would
+    # add a third 4,000,000-byte copy here, past the 2.7 bytes per file byte an upload reserves
+    # (`UPLOAD_RESERVATION_FACTOR`).
+    size: int = 3_000_000
+
+    tracemalloc.start()
+    try:
+        # Built after `start`, for the same reason as in the test without a prefix.
+        buffer: bytearray = bytearray(size)
+        baseline: int = tracemalloc.get_traced_memory()[0]
+        text: str = base64_text(buffer, _PDF_PREFIX)
+        peak: int = tracemalloc.get_traced_memory()[1] - baseline
+    finally:
+        tracemalloc.stop()
+
+    assert len(text) == len(_PDF_PREFIX) + 4_000_000
+    bound: int = 2 * 4_000_000 - size + 256 * 1024
+    assert peak < bound, f"encoding peaked at {peak:,} bytes over the {size:,}-byte buffer"
