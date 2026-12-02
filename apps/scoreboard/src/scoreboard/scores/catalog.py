@@ -168,23 +168,47 @@ def _best_score(row: dict[str, Any], imported: dict[str, float]) -> float | None
     return max((score for score in candidates if score is not None), default=None)
 
 
-def _best_by_kind(
-    rows: list[dict[str, Any]], top_candidate: dict[str, dict[str, Any]]
-) -> dict[str, dict[CandidateKindVerdict, float]]:
-    """Per-board, per-kind max score, scoped to the SAME `benchmark_revision` as each
-    board's own top-ranked (`board_rank == 1`) candidate — never to `benchmarks.revision`
-    directly, since that is exactly what is null for legacy/non-Engine benchmarks (OME-775).
-    When `benchmarks.revision` IS set, every row the WHERE clause in `_ranked_candidates`
-    lets through already shares that one value, so this scoping is a no-op there; it only
-    changes behavior when `benchmarks.revision` is null, where a fusion score from one
-    revision must not be compared against a model score from a different, non-comparable
-    revision. Requires `top_candidate` to already hold its final board_rank==1 row per
-    board (a second pass over the same materialized rows, not an extra DB statement).
+def _classifiable_scope_revisions(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per-board `benchmark_revision` of the top-ranked CLASSIFIABLE (fusion or model)
+    candidate -- never the board's overall top_candidate (board_rank == 1 regardless of
+    kind). `board_rank` is already a deterministic DB-computed ordering (score desc, then
+    submitted_at asc for ties), so finding the smallest board_rank among classifiable rows
+    needs no new column or Python-side tiebreak.
     """
+    scope_rank: dict[str, int] = {}
+    scope_revision: dict[str, Any] = {}
+    for row in rows:
+        kind = _row_candidate_kind(row)
+        if kind == "unknown":
+            continue
+        if _candidate_score(row) is None:
+            continue
+        board_id = row["id"]
+        rank = row["board_rank"]
+        if board_id not in scope_rank or rank < scope_rank[board_id]:
+            scope_rank[board_id] = rank
+            scope_revision[board_id] = row["benchmark_revision"]
+    return scope_revision
+
+
+def _best_by_kind(
+    rows: list[dict[str, Any]],
+) -> dict[str, dict[CandidateKindVerdict, float]]:
+    """Per-board, per-kind max score, scoped to the SAME `benchmark_revision` as the
+    board's own top-ranked CLASSIFIABLE (fusion or model) candidate -- never to the
+    board's overall top_candidate (board_rank == 1 regardless of kind), and never to
+    `benchmarks.revision` directly (null for legacy/non-Engine benchmarks, OME-775). Using
+    the overall top row would let an unrelated, unclassifiable row with a merely higher raw
+    score on a different revision pick a scope that excludes the actual fusion/model
+    candidates -- silently flipping a real win to False.
+    """
+    scope_revision = _classifiable_scope_revisions(rows)
     best_by_kind: dict[str, dict[CandidateKindVerdict, float]] = {}
     for row in rows:
         board_id = row["id"]
-        if row["benchmark_revision"] != top_candidate[board_id].get("benchmark_revision"):
+        if board_id not in scope_revision:
+            continue
+        if row["benchmark_revision"] != scope_revision[board_id]:
             continue
         kind = _row_candidate_kind(row)
         if kind == "unknown":
@@ -238,8 +262,8 @@ async def list_benchmark_summaries(*, include_imported: bool = False) -> list[Be
             top_candidate[board_id] = row  # placeholder; replaced below if a ranked row exists
         if row["board_rank"] == 1:
             top_candidate[board_id] = row
-    # Second pass (top_candidate must be fully settled first): see `_best_by_kind`.
-    best_by_kind = _best_by_kind(result.rows, top_candidate)
+    # Second pass: see `_best_by_kind`.
+    best_by_kind = _best_by_kind(result.rows)
     # WHY opt-in: page indexing counts every displayed result; the homepage API's existing
     # community-score contract stays unchanged. The bulk join avoids a read per board.
     imported = await BaselineStore().best_ranked_scores(board_order) if include_imported else {}

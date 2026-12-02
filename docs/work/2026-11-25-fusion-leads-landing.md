@@ -359,3 +359,63 @@ check, ruff check, ruff format --check, pyright, `pytest --cov=scoreboard
 stays open; per dispatch instruction this round does not touch Linear).
 
 **Deviations:** none.
+
+## Round 6 (2026-12-02) — fix the top_candidate-based scope itself, not just its null-revision edge
+
+An independently verified follow-up review found that Round 4's fix did not go far enough:
+`_best_by_kind` scoped the fusion/model comparison to `top_candidate[board_id]`'s
+`benchmark_revision`, and `top_candidate` is set purely by `board_rank == 1` in
+`list_benchmark_summaries` — i.e. whichever row has the single highest RAW score on the
+board, regardless of whether `_row_candidate_kind` classifies it as fusion, model, or
+unknown. An UNCLASSIFIABLE row with the single highest raw score on a completely different
+`benchmark_revision` than the genuine fusion/model rows would therefore still pick the scope
+— and since that revision contains neither the fusion nor model row, `best_by_kind` ends up
+empty and `fusion_leads` wrongly flips to `False`. `best_score` is unaffected (unconditionally
+the single highest raw score, by design).
+
+**Fix:** `_best_by_kind` no longer takes `top_candidate` at all. A new helper,
+`_classifiable_scope_revisions(rows)`, finds each board's scope `benchmark_revision` from the
+SMALLEST `board_rank` among only the rows that are classifiable (`_row_candidate_kind(row) !=
+"unknown"` and `_candidate_score(row) is not None`) — `board_rank` is already a deterministic
+DB-computed ordering (score desc, then submitted_at asc for ties), so no new column or
+Python-side tiebreak is needed. The existing second-pass per-kind-max logic is otherwise
+unchanged, just reading this classifiable-only scope instead of `top_candidate`'s.
+
+- `apps/scoreboard/src/scoreboard/scores/catalog.py`
+  - New `_classifiable_scope_revisions(rows)`: the scope-finding loop, extracted on its own
+    (not inlined into `_best_by_kind`) because the straightforward single-function version
+    tripped ruff's `C901` (11 > 8), `PLR0912` (10 > 7), and `PLR0915` (28 > 26) — fixed by
+    restructuring the code into two functions, not by loosening any gate.
+  - `_best_by_kind(rows)` drops the `top_candidate` parameter entirely; calls
+    `_classifiable_scope_revisions(rows)` for its per-board scope revision, then proceeds
+    exactly as before.
+  - `list_benchmark_summaries`'s call site: `_best_by_kind(result.rows, top_candidate)` →
+    `_best_by_kind(result.rows)`. `top_candidate` itself is untouched — still used for
+    `best_score` and the `**top_candidate[board_id]` spread.
+  - Verified the existing 7 tests in `test_catalog_fusion_leads.py` (5 original + 2
+    revision-scoping) and the 2 NULL-revision tests from Round 5 all still pass unchanged: in
+    every one, the board's overall top row IS classifiable, so the old (`top_candidate`-based)
+    and new (classifiable-only) scoping agree.
+- `apps/scoreboard/tests/unit/test_catalog_fusion_leads.py` — one new test,
+  `test_fusion_leads_is_not_suppressed_by_an_unclassifiable_top_row_on_another_revision`: an
+  unpinned benchmark with a fusion (0.9) and a model (0.7) both on `benchmark_revision="rev-1"`,
+  plus an unclassifiable row (`candidate_kind="something-unrecognized"`, score 0.99) on
+  `benchmark_revision="rev-2"` — the board's overall top row by raw score. Asserts
+  `fusion_leads is True` (the unrelated high-scoring unclassifiable row on a different revision
+  must not suppress it) and `best_score == 0.99` (unaffected, still unconditionally the single
+  highest raw score).
+
+**Gates:** `uv run .claude/scripts/run_gates.py scoreboard` → ALL GATES GREEN (append-only
+check, ruff check, ruff format --check, pyright, `pytest --cov=scoreboard
+--cov-fail-under=80 -q`, every `node --test` line in the stack card). Directly re-ran
+`test_catalog_fusion_leads.py` + `test_catalog_summary.py` standalone: 33 passed, 33 skipped
+(postgres-parametrized, no local postgres server configured here), 0 failed.
+
+**Commits:** pushed as a follow-up commit on the same branch, no new PR opened (PR #2060
+stays open; per dispatch instruction this round does not touch Linear).
+
+**Deviations:**
+- Extracted `_classifiable_scope_revisions` as its own helper (not in the task's literal
+  sketch, which inlined the scope-finding loop at the top of `_best_by_kind`) — required to
+  clear ruff's complexity/branch/statement-count gates on the combined function. Fixed by
+  restructuring, not by loosening any gate.

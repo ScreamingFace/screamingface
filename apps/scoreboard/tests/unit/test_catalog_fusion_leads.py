@@ -413,6 +413,68 @@ def test_fusion_leads_is_false_when_the_top_row_has_a_null_revision_and_the_mode
     assert row["fusion_leads"] is False
 
 
+def test_fusion_leads_is_not_suppressed_by_an_unclassifiable_top_row_on_another_revision(
+    catalog_client: TestClient,
+) -> None:
+    """The scoping fix's own target bug: the board's OVERALL top row (`board_rank == 1`,
+    purely the single highest raw score) can be an "unknown"-kind row on a revision that
+    has nothing to do with the fusion/model comparison. Here an unclassifiable row scores
+    0.99 on `benchmark_revision="rev-2"` -- the single highest score on the board, so it IS
+    `top_candidate` -- while a genuine fusion (0.9) and model (0.7) both live on
+    `benchmark_revision="rev-1"`. Scoping to `top_candidate`'s revision (the old, buggy
+    behavior) would exclude both the fusion and model rows, leaving `best_by_kind` empty
+    and `fusion_leads` wrongly `False`. Scoping to the top-ranked CLASSIFIABLE row's revision
+    instead (the fix) keeps `rev-1` in scope, so the genuine fusion win is still reported.
+    `best_score` is unconditionally the single highest raw score and must still read 0.99,
+    unaffected by which kind that row is.
+    """
+    assert catalog_client.portal is not None
+
+    async def seed() -> None:
+        # No `revision=` kwarg: `benchmarks.revision` is null, so rows from every historical
+        # `benchmark_revision` clear `_ranked_candidates`'s WHERE clause together.
+        await Benchmark.create(
+            id="unclassifiable-top", display_name="Unclassifiable top", case_count=10
+        )
+        await Score.create(
+            benchmark_id="unclassifiable-top",
+            spec_id="u-rev2",
+            benchmark_revision="rev-2",
+            score=0.99,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "something-unrecognized"},
+        )
+        await Score.create(
+            benchmark_id="unclassifiable-top",
+            spec_id="f-rev1",
+            benchmark_revision="rev-1",
+            score=0.9,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+        await Score.create(
+            benchmark_id="unclassifiable-top",
+            spec_id="m-rev1",
+            benchmark_revision="rev-1",
+            score=0.7,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "model"},
+        )
+
+    catalog_client.portal.call(seed)
+    response = catalog_client.get("/v1/benchmarks/summary")
+    assert response.status_code == 200
+    row = next(b for b in response.json()["benchmarks"] if b["id"] == "unclassifiable-top")
+    assert row["best_score"] == 0.99
+    assert row["fusion_leads"] is True
+
+
 def test_fusion_leads_is_true_when_the_top_row_and_the_only_model_row_share_a_null_revision(
     catalog_client: TestClient,
 ) -> None:
