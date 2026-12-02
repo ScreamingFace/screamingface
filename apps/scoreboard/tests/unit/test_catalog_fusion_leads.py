@@ -366,3 +366,88 @@ def test_fusion_leads_is_true_across_two_candidates_sharing_one_revision_of_an_u
     assert response.status_code == 200
     row = next(b for b in response.json()["benchmarks"] if b["id"] == "unpinned-same-rev")
     assert row["fusion_leads"] is True
+
+
+def test_fusion_leads_is_false_when_the_top_row_has_a_null_revision_and_the_model_row_does_not(
+    catalog_client: TestClient,
+) -> None:
+    """`_best_by_kind` scopes to `top_candidate[board_id].get("benchmark_revision")`, which
+    can itself be `None` (a `Score.benchmark_revision` row is nullable). The scoping compare
+    is `!=`, so a `None` top-row revision must only match ANOTHER `None`, never be treated as
+    "no filter" (which would let every revision through) nor as "matches nothing" (which
+    would always resolve False regardless of what is actually comparable). Here the top
+    (fusion) row's `benchmark_revision` is `None` and the only model row is on `"rev-1"`:
+    different revisions, including the `None` case, must not be compared.
+    """
+    assert catalog_client.portal is not None
+
+    async def seed() -> None:
+        # No `revision=` kwarg: `benchmarks.revision` is null, so both rows below clear
+        # `_ranked_candidates`'s WHERE clause regardless of their own `benchmark_revision`.
+        await Benchmark.create(id="null-rev-top", display_name="Null rev top", case_count=10)
+        await Score.create(
+            benchmark_id="null-rev-top",
+            spec_id="f-null",
+            benchmark_revision=None,
+            score=0.9,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+        await Score.create(
+            benchmark_id="null-rev-top",
+            spec_id="m-rev1",
+            benchmark_revision="rev-1",
+            score=0.7,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "model"},
+        )
+
+    catalog_client.portal.call(seed)
+    response = catalog_client.get("/v1/benchmarks/summary")
+    assert response.status_code == 200
+    row = next(b for b in response.json()["benchmarks"] if b["id"] == "null-rev-top")
+    assert row["fusion_leads"] is False
+
+
+def test_fusion_leads_is_true_when_the_top_row_and_the_only_model_row_share_a_null_revision(
+    catalog_client: TestClient,
+) -> None:
+    """Mirror of the above: the top (fusion) row and the only model row both have
+    `benchmark_revision=None`. Two legitimately revision-less legacy rows ARE comparable
+    with each other — `None` must match `None`, not be excluded as "no revision at all".
+    Protects against a fix that treats any `None` revision as automatically out of scope.
+    """
+    assert catalog_client.portal is not None
+
+    async def seed() -> None:
+        await Benchmark.create(id="null-rev-both", display_name="Null rev both", case_count=10)
+        await Score.create(
+            benchmark_id="null-rev-both",
+            spec_id="f-null",
+            benchmark_revision=None,
+            score=0.9,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+        await Score.create(
+            benchmark_id="null-rev-both",
+            spec_id="m-null",
+            benchmark_revision=None,
+            score=0.7,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "model"},
+        )
+
+    catalog_client.portal.call(seed)
+    response = catalog_client.get("/v1/benchmarks/summary")
+    assert response.status_code == 200
+    row = next(b for b in response.json()["benchmarks"] if b["id"] == "null-rev-both")
+    assert row["fusion_leads"] is True

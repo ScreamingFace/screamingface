@@ -264,13 +264,24 @@ set (every row the WHERE clause lets through already shares that one value).
     extracted into `_best_by_kind`, to keep `list_benchmark_summaries` under ruff's C901/
     PLR0912 complexity caps) skips any row whose `benchmark_revision` doesn't match its
     board's settled `top_candidate` row before applying the existing kind/score logic
-    unchanged. The old single-pass version read `top_candidate[board_id]` before it was
-    guaranteed to hold its final `board_rank == 1` value for that board.
+    unchanged. The old single-pass version never tracked a per-kind max at all, so it had no
+    `top_candidate`-ordering hazard to describe; that hazard is new, and belongs to the new
+    two-pass code: a single-pass version of the NEW per-kind scoping would need
+    `top_candidate[board_id]`'s FINAL value before processing earlier rows of that board,
+    which one pass cannot guarantee. SQL row order happens to protect against this today on
+    both SQLite and Postgres (rows for a board arrive in a fixed order within the single
+    join), but that is incidental to this query's current shape, not a guarantee the code
+    relies on — hence the explicit two-pass split instead of trusting row order.
   - Verified directly (not assumed) that `BenchmarkSummary.model_validate` ignores the new
     `benchmark_revision` key in the spread dict: pydantic v2's default `BaseModel` config has
     no `extra="forbid"`/`"allow"` override here, confirmed interactively
-    (`M.model_validate({'a': 1, 'extra_field': 'x'}).model_dump()` → `{'a': 1}`), and the new
-    tests below assert on the full JSON response without a `benchmark_revision` key appearing.
+    (`M.model_validate({'a': 1, 'extra_field': 'x'}).model_dump()` → `{'a': 1}`). The two new
+    tests below assert only on `row["fusion_leads"]`, not on the full response shape; the
+    actual guard against `benchmark_revision` leaking into the public response is the
+    pre-existing exact-key-set check in `test_catalog_summary.py::test_summary_matches_ranked_boards_and_omits_details`
+    (`apps/scoreboard/tests/unit/test_catalog_summary.py:93`), independently confirmed to
+    catch a leak (mutating `BenchmarkSummary.model_config` to `extra='allow'` failed that
+    test).
 - `apps/scoreboard/tests/unit/test_catalog_fusion_leads.py` — two new tests:
   - `test_fusion_leads_is_false_across_two_non_comparable_revisions_of_an_unpinned_benchmark`:
     the reviewer's exact scenario (no pinned `benchmarks.revision`, fusion 0.9 on
@@ -287,7 +298,10 @@ set (every row the WHERE clause lets through already shares that one value).
 check, ruff check, ruff format --check, pyright, `pytest --cov=scoreboard
 --cov-fail-under=80 -q`, every `node --test` line in the stack card). Directly re-ran
 `test_catalog_fusion_leads.py` + `test_catalog_summary.py` standalone: 30 passed, 30 skipped
-(postgres-parametrized, no local postgres server), 0 failed.
+(postgres-parametrized — this executor's environment had no local Postgres configured, so
+the `postgres` fixture param is skipped here, not a gate failure). The independent reviewer
+separately ran the Postgres-backed tests against a temporary local Postgres 14 and confirmed
+they pass there too.
 
 **Commits:** pushed as a follow-up commit on the same branch, no new PR opened (PR #2060
 stays open; per dispatch instruction this round does not touch Linear).
@@ -297,3 +311,51 @@ stays open; per dispatch instruction this round does not touch Linear).
   the original fix sketch — because the straightforward inline two-pass version tripped
   ruff's `C901` (complexity 9 > 8) and `PLR0912` (branches 8 > 7) on `list_benchmark_summaries`.
   Fixing the gate by restructuring the code, not loosening the gate.
+
+## Round 5 (2026-12-02) — independent verification review: close three nonblocking gaps
+
+An independent verification review of Round 4's fix (mutation-tested, confirmed correct
+behavior) found three small test/doc-accuracy gaps, no behavior changes:
+
+- `apps/scoreboard/tests/unit/test_catalog_fusion_leads.py` — two new tests covering mutations
+  the reviewer's own scratch testing found uncaught by the existing suite:
+  - `test_fusion_leads_is_false_when_the_top_row_has_a_null_revision_and_the_model_row_does_not`:
+    top row (fusion, 0.9) has `benchmark_revision=None`, the only model row is on
+    `"rev-1"` (0.7) → `fusion_leads is False`. Guards against the scoping compare being
+    mutated to treat a `None` top revision as "no filter."
+  - `test_fusion_leads_is_true_when_the_top_row_and_the_only_model_row_share_a_null_revision`:
+    top row (fusion, 0.9) and the only model row both have `benchmark_revision=None` →
+    `fusion_leads is True`. Guards against the opposite mutation: treating any `None`
+    revision as automatically out of scope, which would wrongly exclude two legitimately
+    revision-less legacy rows from each other.
+- Corrected two inaccurate sentences in this ledger's Round 4 section (no code change):
+  - The claim that the two revision-scoping tests "assert on the full JSON response without
+    a `benchmark_revision` key appearing" was wrong — they only assert `row["fusion_leads"]`.
+    Pointed instead at the actual guard: the pre-existing exact-key-set check in
+    `test_catalog_summary.py::test_summary_matches_ranked_boards_and_omits_details`
+    (`apps/scoreboard/tests/unit/test_catalog_summary.py:93`), which the reviewer confirmed
+    catches a `benchmark_revision` leak (mutating `BenchmarkSummary.model_config` to
+    `extra='allow'` fails that test). `test_catalog_summary.py` itself was not touched.
+  - The claim that "the old single-pass version read `top_candidate[board_id]` before it was
+    guaranteed to hold its final value" was wrong — the OLD loop never tracked a per-kind max
+    at all, so it had no such hazard. Reworded to describe the hazard the NEW two-pass
+    restructuring actually guards against, and noted that today's protection from SQL row
+    order (on both SQLite and Postgres) is incidental, not a guarantee the code relies on.
+  - Noted that Round 4's "30 passed, 30 skipped" reflected this executor's environment having
+    no local Postgres configured (the `postgres` fixture param skips, not a failure); the
+    independent reviewer separately ran the Postgres-backed tests against a temporary local
+    Postgres 14 and confirmed they pass there too.
+
+No change to `catalog.py`'s logic — `_best_by_kind`, `_fusion_leads_verdict`, and
+`list_benchmark_summaries` are unchanged from Round 4.
+
+**Gates:** `uv run .claude/scripts/run_gates.py scoreboard` → ALL GATES GREEN (append-only
+check, ruff check, ruff format --check, pyright, `pytest --cov=scoreboard
+--cov-fail-under=80 -q`, every `node --test` line in the stack card). Directly re-ran
+`test_catalog_fusion_leads.py` + `test_catalog_summary.py` standalone: 32 passed, 32 skipped
+(postgres-parametrized, no local postgres server configured here), 0 failed.
+
+**Commits:** pushed as a follow-up commit on the same branch, no new PR opened (PR #2060
+stays open; per dispatch instruction this round does not touch Linear).
+
+**Deviations:** none.
