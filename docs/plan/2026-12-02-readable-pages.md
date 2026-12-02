@@ -21,3 +21,10 @@ Reproduce dot-segment IDs against both homepage routes, covering scored cards an
 unscored continuation cards. Filter these unaddressable IDs before HTML paging while
 preserving initial API data. Run gates and desktop/mobile previews in both themes;
 repeat a fresh independent review before pushing.
+
+## Nonfinite-score follow-up
+
+Add HTTP regressions for positive/negative infinite stored baseline and community
+scores. Use public wire JSON serialization for rendering/bootstrap, and match the
+existing browser sort behavior for null scores. Verify readable valid rows and
+exact bootstrap/API equality, run gates/previews, then repeat independent review.

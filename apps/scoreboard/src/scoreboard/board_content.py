@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -18,7 +19,9 @@ def _rows(data: dict[str, Any]) -> list[dict[str, Any]]:
         for row in data["baselines"]
         if row["ranking_eligible"] and row["model_name"].strip()
     ]
-    return sorted(community + imported, key=lambda row: -row["score"])[:50]
+    # Match the browser comparator: JSON null scores are displayed as unknown and
+    # participate in numeric sorting as zero, without hiding other readable rows.
+    return sorted(community + imported, key=lambda row: -(row["score"] or 0))[:50]
 
 
 def _date(value: str | None) -> str:
@@ -145,8 +148,10 @@ def _comparison_notes(rows: list[dict[str, Any]]) -> str:
 
 
 def leaderboard_page(markup: str, response: LeaderboardResponse, revision: str | None) -> str:
-    # INVARIANT: JSON-mode serialization applies the public identity masking serializers.
-    data = response.model_dump(mode="json")
+    # INVARIANT: use actual public wire JSON, including identity masking and the
+    # API's normalization of nonfinite stored scores to null. JSON-mode dumps alone
+    # retain infinities and cannot safely be embedded in the page.
+    data = json.loads(response.model_dump_json())
     board = data["benchmark"]
     rows = _rows(data)
     headings = [

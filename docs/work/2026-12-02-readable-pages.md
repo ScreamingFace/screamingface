@@ -91,3 +91,20 @@ Full scoreboard gates passed. A fresh reviewer checked the complete diff using C
 and current source, ran 28 Python and 10 Node tests, and found no further verifiable
 in-scope regressions. Parent browser checks passed with and without JavaScript at desktop
 and mobile sizes; light/dark screenshots inspected. PR remains draft, issue In Progress.
+
+## Nonfinite-score review follow-up
+
+Another fresh review confirmed that a corrupted infinite imported score produces a
+200 JSON response (score null, ineligible) but a 500 HTML page. Root reproduced the
+same new failure with a community row. Match actual public JSON serialization,
+including its nonfinite-to-null normalization, and retain the existing browser
+ordering/display for null community scores. Add failing HTTP cases for both row
+types and signs, run gates and browser checks, then repeat independent review.
+
+Outcome: the four nonfinite-score regressions failed before the fix and now pass.
+The renderer consumes actual public wire JSON and safely orders null community scores
+using the existing browser comparator semantics. Full scoreboard gates passed. A fresh
+independent review found no further verifiable in-scope issues after 63 Python tests,
+all 318 portal JavaScript tests and CodeGraph/source checks. Parent browser checks
+passed at desktop/mobile sizes with and without scripts; both themes inspected.
+PR remains draft and OME-2074 remains In Progress.

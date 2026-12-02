@@ -97,3 +97,51 @@ def test_unaddressable_board_does_not_break_homepages(
         assert "/benchmarks/empty-board/" in page.links
         assert f"/benchmarks/{ident}/" not in page.links
         assert page.initial()["/v1/benchmarks/summary"] == summaries
+
+
+async def _seed_nonfinite_score(kind: str, bad: float) -> str:
+    from scoreboard.scores.baseline_store import BaselineStore
+    from scoreboard.scores.models import Baseline, Score
+    from tests.unit.scores.test_baseline_comparison import BOARD, REVISION, _board, _row
+
+    await _board()
+    await BaselineStore().import_baseline(_row(model_name="Healthy reference"))
+    if kind == "baseline":
+        await BaselineStore().import_baseline(_row(model_name="Unreadable"))
+        await Baseline.filter(benchmark_id=BOARD, model_name="Unreadable").update(score=bad)
+    else:
+        await Score.create(
+            benchmark_id=BOARD,
+            benchmark_revision=REVISION,
+            spec_id="Unreadable",
+            score=bad,
+            total_questions=206,
+            ran_with_providers=["openai"],
+            url4_expression="url4://unreadable",
+        )
+    return BOARD
+
+
+@pytest.mark.parametrize("kind", ["baseline", "community"])
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf")])
+def test_nonfinite_stored_scores_keep_the_page_and_wire_data_readable(
+    client: TestClient, kind: str, bad: float
+) -> None:
+    assert client.portal is not None
+    ident = client.portal.call(_seed_nonfinite_score, kind, bad)
+    key = f"/v1/leaderboard/{ident}?top=50"
+    api = client.get(key)
+    assert api.status_code == 200
+    data = api.json()
+    rows = data["baselines" if kind == "baseline" else "entries"]
+    assert any(row["score"] is None for row in rows)
+    response = client.get(f"/benchmarks/{ident}/")
+    assert response.status_code == 200
+    page = Page(response.text)
+    assert page.initial()[key] == data
+    assert page.cells[2].strip() == "Healthy reference External result; not reproducible."
+    if kind == "community":
+        assert page.cells[11].strip() == "Unreadable"
+        assert page.cells[14].strip() == "—"
+    else:
+        assert len(page.cells) == 9

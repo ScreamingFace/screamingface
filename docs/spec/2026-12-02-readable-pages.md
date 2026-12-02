@@ -36,3 +36,7 @@ same encoding as encodeURIComponent for both the benchmark id and revision.
 A public benchmark whose ID cannot form a board URL must not break the homepage.
 Omit dot-segment IDs (`.` and `..`) from initial HTML before selecting the first nine
 cards, including the noscript continuation. Preserve the summary API/bootstrap payload.
+
+Initial board data must match actual API JSON serialization, including nonfinite
+stored scores normalized to null. Such values must not break the HTML page. Keep
+existing imported eligibility and browser ordering/display for null community scores.

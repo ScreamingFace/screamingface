@@ -105,3 +105,21 @@ verifiable in-scope regressions after checking the complete diff, CodeGraph trac
 actual source, and 28 Python plus 10 Node cases. Parent browser checks covered initial and
 enhanced homepage cards at 1440px and 390px, with light/dark screenshots inspected.
 Independent browser access was sandbox-blocked; PostgreSQL remains covered by remote CI.
+
+## Nonfinite stored-score review
+
+Reproduced a new board-page 500 from a stored infinite imported score: the existing
+API returns 200 with a null score and marks that baseline ineligible, while the initial
+HTML previously attempted to embed infinity. Community rows had the same failure.
+The renderer now consumes actual public JSON serialization, preserving the API's null
+normalization and the browser's existing null-score ordering/display. No API changes.
+
+Four new cases cover positive/negative infinity in baseline/community rows; each failed
+before the fix and passes afterwards, checking bootstrap/API equality and readable
+results. The PR now adds 32 Python cases and 10 Node cases. Full scoreboard gates
+passed. Another fresh independent review found no further verifiable in-scope issues
+after 63 Python and all 318 portal JavaScript tests plus CodeGraph/source checks.
+
+Parent browser checks verified four mixed community/imported rows with and without
+JavaScript at 1440px and 390px. Light/dark screenshots inspected; no page errors.
+This pass used SQLite fixtures, not production PostgreSQL concurrency testing.
