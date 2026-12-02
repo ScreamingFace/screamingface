@@ -272,3 +272,39 @@ def test_an_iteration_over_anything_but_an_operator_is_unreadable() -> None:
     )
 
     assert (recipe_shape(over_rows), recipe_shape(over_gate)) == (None, "solo")
+
+
+def _candidate_run(candidate: str) -> str:
+    return render(expr(src(text(candidate), name="candidate", weight=0.0), intent=text("")))
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        # The Client's own `?q=(...)` call form, nested in another call's input.
+        "(m:0.0:/openrouter/a/x?max_tokens=9&q=(/openrouter/b/y?q=($input)!'d')!'r')!'$m'",
+        # Two calls in one input, both run before the outer call.
+        "(m:0.0:/openrouter/a/x(/openrouter/b/y($input)!'d', "
+        "/openrouter/c/z($input)!'e')!'r')!'$m'",
+        # A bare route in an input is a call too.
+        "(m:0.0:/openrouter/a/x(/openrouter/b/y?q=hello)!'r')!'$m'",
+    ],
+)
+def test_every_call_in_another_calls_input_counts(candidate: str) -> None:
+    # #2074 review, 2026-12-02: nested calls were read with the prompt rule and counted as one.
+    assert recipe_shape(_candidate_run(candidate)) == "fusion"
+
+
+@pytest.mark.parametrize(
+    "file_source",
+    [
+        "f:0.0:/blob/sha256/" + "a" * 64,
+        "f:0.0:url4://node/blob/sha256/" + "a" * 64,
+    ],
+)
+def test_a_file_reference_is_not_a_model_call(file_source: str) -> None:
+    # #2074 review, 2026-12-02: url4 fetches `/blob/sha256/<hex>` as a file; one model plus a
+    # file read as two calls, and the url4:// form as unreadable.
+    candidate = f"(m:0.0:/openrouter/a/x($input $f)!'r', {file_source})!'$m'"
+
+    assert recipe_shape(_candidate_run(candidate)) == "solo"

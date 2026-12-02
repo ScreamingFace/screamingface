@@ -42,6 +42,10 @@ OPERATOR_NAMESPACE = "ensemble"
 # the gateway (`/openrouter/...`, endpoint routes). On prod, 2026-12-01, these were the only
 # three first path segments across 655 runs.
 NON_MODEL_NAMESPACES = frozenset({"ensemble", "benchmarks"})
+# WHY `blob`: url4 lowers `/blob/sha256/<hex>` and `url4://<node>/blob/sha256/<hex>` to a file
+# fetch, not a call (`packages/url4/src/url4/dag/_lowering.py`, C1 and C2); a recipe that hands a
+# model one file is still one model call (#2074 review, 2026-12-02).
+FILE_NAMESPACE = "blob"
 # WHY a bound: a nested program is opened at most this deep; the Client nests two levels at most.
 MAX_DEPTH = 6
 EMPTY_INTENT = "''"
@@ -151,11 +155,20 @@ def _body_calls(node: Iteration, depth: int, operators: set[str]) -> int | None:
     return None if body is None else _model_calls(body, depth + 1)
 
 
+def _is_file(path: str) -> bool:
+    segments = [segment for segment in path.split("/") if segment]
+    return bool(segments) and segments[0] == FILE_NAMESPACE
+
+
 def _route_calls(node: RelExpr | RelUrl, path: str, depth: int) -> int | None:
-    calls = int(_is_model_route(path))
-    # WHY the input too: a call written inside another call's parentheses runs first.
+    calls = int(_is_model_route(path) and not _is_file(path))
+    # WHY the input too, read as code: url4 evaluates a call's input before the call, so every
+    # call written there runs, in any form (`route(...)`, `route?q=(...)`, a bare route, or
+    # several). Unlike a prompt, an input is never data the model reads as text (#2074 review,
+    # 2026-12-02: two nested calls read as one).
     context = node.context if isinstance(node, RelExpr) else None
-    inner = _program(context) if context else None
+    # WHY wrapped as a group: an input is a source list, as url4 reads it.
+    inner = _expression(f"({context})!{EMPTY_INTENT}") if context else None
     nested = 0 if inner is None else _model_calls(inner, depth + 1)
     return None if nested is None else calls + nested
 
@@ -163,7 +176,13 @@ def _route_calls(node: RelExpr | RelUrl, path: str, depth: int) -> int | None:
 def _calls_at(node: object, instructions: set[int], operators: set[str], depth: int) -> int | None:
     """Model calls made at `node` itself, or inside a program written in it; None if unplaceable."""
     found: int | None = 0
-    if isinstance(node, (Url, RemoteExpr)):
+    if (
+        isinstance(node, Url)
+        and urlsplit(node.value).scheme == "url4"
+        and _is_file(urlsplit(node.value).path)
+    ):
+        found = 0  # a file held by a url4 node, fetched, not called
+    elif isinstance(node, (Url, RemoteExpr)):
         # WHY fail closed: an absolute URL or a remote url4 node could be a model or not.
         found = None
     elif isinstance(node, Iteration):

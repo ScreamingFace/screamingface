@@ -100,8 +100,10 @@ For one submitter:
   the model calls in the Candidate: every call whose route is not a ScreamingFace operator
   (`/ensemble/...`) or grading (`/benchmarks/...`), including calls inside branch bodies and
   inside sub-programs written into an operator's instruction (a corrective loop's member) or a
-  call's input. Only those places are opened: a model call's prompt and any data text never
-  are. A program is a group with an intent, `(...)!'...'`, or one `route(input)!'prompt'`
+  call's input. A call's input is read as code, as url4 runs it: every call in it counts, in
+  any form, however many. Only those places are opened: a model call's prompt and any data text
+  never are. A file reference (`/blob/sha256/<hex>`, or the same under `url4://<node>`) is
+  fetched, not called, and counts as no call. A program is a group with an intent, `(...)!'...'`, or one `route(input)!'prompt'`
   call, and it makes at least one call, so a prompt or value such as `/no_think` is never a
   call. A branch body this parser cannot read makes the run unreadable, and so does any
   iteration whose rows do not come from an operator (a gate's open branch, a loop's next

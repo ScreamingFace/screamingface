@@ -241,3 +241,14 @@ Written in the spec.
 - Each new guard is covered: 7 of 7 mutants fail a test.
 - Not changed: earlier commits on the PR still carry a submitter's name in one commit message;
   only a force-push removes that, which Filip has not asked for.
+
+### Two constructed recipes misread (2026-12-02)
+
+- A later review found two opposite errors, confirmed against the Engine: two nested model calls
+  in a call's input counted as one (the input was read with the prompt rule, so the Client's own
+  `?q=(...)` form and two calls in one input were missed), and one model plus a file reference
+  (`/blob/sha256/<hex>`) counted as two calls. Both came from constructed recipes; the seven
+  recorded prod examples and all 668 public runs read as before.
+- Fixed: a call's input is parsed as a source list and every call in it counts; `blob` routes
+  are file references, not calls, in both the relative and the `url4://` form. Both recipes are
+  tests; reverting either fix fails them (mutation-checked).
