@@ -66,8 +66,11 @@ def test_a_call_without_the_param_projects_as_before() -> None:
         ("not*base64", "base64url-encoded JSON"),
         (_encoded(["json_object"]), "a JSON object"),
         (base64.urlsafe_b64encode(b"not json").decode().rstrip("="), "base64url-encoded JSON"),
+        # WHY: "." is a legal url4 param character but not base64; a lenient decoder skips the
+        # dots and reads {"type":"json_object"}, a format nobody sent.
+        ("eyJ0eXBlIjoi....anNvbl9vYmplY3QifQ", "base64url-encoded JSON"),
     ],
-    ids=["not base64", "a JSON array", "not JSON"],
+    ids=["not base64", "a JSON array", "not JSON", "stray dots"],
 )
 def test_a_malformed_value_is_refused_by_name(value: str, words: str) -> None:
     with pytest.raises(RunnerRequestError, match=words) as raised:
