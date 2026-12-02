@@ -47,10 +47,14 @@ WHY write JPEG bytes into the existing picture stream instead of pypdf's
 ``ImageFile.replace()``: replace() swaps in a whole new object that Pillow's PDF writer builds,
 which drops the picture's ``/SMask`` (its transparency) and its ICC colour profile.
 
-INVARIANT: the same input gives the same bytes (pypdf writes no timestamp or random id here,
-and libjpeg and zlib are deterministic), because the result is sealed into a Case Digest. The
-bytes can differ between pypdf releases (``9aa846c0`` comes out 2,144 bytes apart on 6.21.4 and
-7.2.0), which is why pypdf and Pillow are pinned and the row is sealed on linux/amd64.
+INVARIANT: on one machine, the same input gives the same bytes (pypdf writes no timestamp or
+random id here, and libjpeg and zlib are deterministic), because the result is sealed into a
+Case Digest. Across machines it can differ, which is why pypdf and Pillow are pinned and the row
+is sealed on linux/amd64 (measured 2 Dec on GDP.pdf's 8):
+- a pypdf release: ``9aa846c0`` comes out 2,144 bytes apart on pypdf 6.21.4 and 7.2.0;
+- the CPU: OpenJPEG 2.5.4 (inside Pillow 13.0.0) decodes a JPEG 2000 picture to different
+  pixels on arm64 and x86_64, so ``cbbbf202`` is 5,283,690 bytes on macOS arm64 and 5,283,525
+  in the linux/amd64 image. The other 7, with no JPEG 2000, are byte-identical on both.
 """
 
 from __future__ import annotations
