@@ -248,7 +248,11 @@ storage, API, IR or serving decision cannot be stated unambiguously here.
 - Unit 6 (**amendment pending owner approval**): C9 pins the replay accounting carrier; C12 pins
   dormant discovery, readiness and withdrawal; C13 pins inline identity and decoding; C10/C15 and
   the test plan pin reader transitions. C4's exact rendered panel waits on goldens against the
-  landed Unit 5.2 reader. The C9/C12 integration bases, C14 storage/lifetime decision and C16
+  landed Unit 5.2 reader. C15 pins the root Router `_sf_recipe` node, its decode order, its
+  topology walk, its replay and its fixtures (plan §10, step 6a). C1 pins `router` as the unnamed
+  Router's name, and C15 keeps the classifier-only route in parameter preflight. A `sf.Vote`
+  synthesizer's node extension waits on the Vote panel golden. The C9/C12 integration bases,
+  C14 storage/lifetime decision and C16
   measured target limit must be resolved before the affected code. Keep C12 dormant until its
   separately qualified activation.
 - url4 leaf: pinned in C19, the `url4.src` keyword `at_most_one=` and the two-plus failure code
