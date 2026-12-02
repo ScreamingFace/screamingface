@@ -379,7 +379,9 @@ const benchOut = `BenchmarkInfo(id='medxpert', revision='1e5a3b8a461a52f7', case
       built with <code>save_results=False</code>. That folder is outside the engine's data directory
       and shared by every environment on the machine, and the files hold the prompts and outputs of
       each run. A run that ends with failures is saved too. The <code>sf.reports</code>
-      module reopens them.
+      module reopens them. To reopen a report on another machine, use
+      <RouterLink to="/sf-client/api/runs">sf.runs.get(run_id).report()</RouterLink>, which rebuilds it
+      from the engine's records.
     </p>
 
     <table>

@@ -16,7 +16,8 @@ const listOut = `[Run(id='run_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6', state='complete
      created_at=datetime.datetime(2026, 11, 14, 9, 30, 12, tzinfo=datetime.timezone.utc),
      finished_at=datetime.datetime(2026, 11, 14, 9, 31, 44, tzinfo=datetime.timezone.utc),
      benchmark='ifeval', candidates=(CandidateRun(name='gemini-3-flash-preview',
-     state='succeeded', cost_usd=Decimal('0.0123'), error_code=None),)),
+     state='succeeded', cost_usd=Decimal('0.0123'), error_code=None),),
+     detached=False, deadline_at=None, stopped_by=None),
  Run(id='run_0f1e2d3c4b5a69788796a5b4c3d2e1f0', state='running', ...),
  Run(id='run_11223344556677889900aabbccddeeff', state='partial', ...)]`
 
@@ -37,9 +38,7 @@ const progress = `run = sf.runs.get(report.run_id)
 run.progress()`
 const progressOut = `RunProgress(done=1, total=2, cost_usd=Decimal('0.0123'))`
 
-const wait = `sf.runs.get(report.run_id).wait(timeout=300).report()`
-
-const oneLiner = `sf.runs.get(report.run_id).wait().report()`
+const wait = `report = sf.runs.get(report.run_id).wait()   # follows the Run, returns its Report`
 
 const candidate = `run.candidates`
 const candidateOut = `(CandidateRun(name='gemini-3-flash-preview', state='succeeded',
@@ -61,19 +60,23 @@ runs = await sf.runs.list_async(state="running")`
       Whenever you call <code>sf.evaluate()</code>, the
       <RouterLink to="/learn/engine">engine</RouterLink> records the work as a
       <strong>Run</strong>: an id, a state, and an outcome and cost for each candidate.
-      <code>report.run_id</code> tells you which Run a report came from. The <code>sf.runs</code>
-      module lists those Runs and reopens them later, from any notebook or machine you are signed in
-      on, for up to 30 days, on the hosted engine or your own stack.
+      <code>report.run_id</code> tells you which Run a report came from, and
+      <code>sf.evaluate(..., detach=True)</code> returns its Run straight away and lets the engine
+      keep running it after your notebook closes. The <code>sf.runs</code> module lists those Runs and
+      reopens them later, from any notebook or machine you are signed in on, for up to 30 days, on the
+      hosted engine or your own stack.
     </p>
 
     <p>
       It helps to keep <code>sf.runs</code> and
       <RouterLink to="/sf-client/api/reports">sf.reports</RouterLink> apart. A Run is what the engine
       knows about an evaluation: its state, its costs, and how each candidate turned out, visible from
-      anywhere you are signed in. The results themselves (the model output, the grades, the full
-      <RouterLink to="/sf-client/api/reports">Report</RouterLink>) are saved only on the machine that
-      ran the evaluation. <code>Run.report()</code> joins the two, reopening that saved Report for a
-      Run. The
+      anywhere you are signed in. <code>Run.report()</code> gives you the full
+      <RouterLink to="/sf-client/api/reports">Report</RouterLink> back: the engine keeps each Run's
+      context and per-candidate records for 30 days and rebuilds the Report from them, reusing any
+      results already on this machine and fetching the rest, so it opens from any machine you are
+      signed in on. <RouterLink to="/sf-client/api/reports">sf.reports</RouterLink>, by contrast, only
+      reopens the results saved on <em>this</em> machine. The
       <RouterLink to="/sf-client/guides/managing-experiments">Managing experiments</RouterLink> guide
       walks through the whole workflow.
     </p>
@@ -158,8 +161,10 @@ runs = await sf.runs.list_async(state="running")`
           <td><code>RunState</code></td>
           <td>
             <code>"running"</code> until every candidate has finished, then one of
-            <code>"complete"</code>, <code>"partial"</code>, <code>"errored"</code>,
-            <code>"canceled"</code> or <code>"interrupted"</code>.
+            <code>"complete"</code>, <code>"partial"</code> or <code>"errored"</code>;
+            <code>"canceled"</code> when <code>cancel()</code> stopped it, or
+            <code>"interrupted"</code> when the engine stopped it at its deadline (see
+            <code>stopped_by</code>).
           </td>
         </tr>
         <tr>
@@ -171,6 +176,33 @@ runs = await sf.runs.list_async(state="running")`
           <td><code>finished_at</code></td>
           <td><code>datetime | None</code></td>
           <td><code>None</code> while the Run is running.</td>
+        </tr>
+        <tr>
+          <td><code>detached</code></td>
+          <td><code>bool</code></td>
+          <td>
+            <code>True</code> for a Run started with <code>sf.evaluate(..., detach=True)</code>, which
+            the engine runs on its own until <code>deadline_at</code>.
+          </td>
+        </tr>
+        <tr>
+          <td><code>deadline_at</code></td>
+          <td><code>datetime | None</code></td>
+          <td>
+            When the engine stops the Run if nothing finishes it first. A detached Run's is fixed
+            (48 h by default, up to 7 days); an attached Run's moves forward while a notebook follows
+            it. <code>None</code> for a Run with nothing to stop.
+          </td>
+        </tr>
+        <tr>
+          <td><code>stopped_by</code></td>
+          <td><code>str | None</code></td>
+          <td>
+            Why a stopped Run ended: <code>"canceled"</code>, <code>"orphaned"</code> (an attached Run
+            nothing was following) or <code>"deadline"</code> (a detached Run that reached its
+            deadline). <code>None</code> while it runs or when it finished on its own; an unfamiliar
+            value from a newer engine also reads as <code>None</code>.
+          </td>
         </tr>
         <tr>
           <td><code>benchmark</code></td>
@@ -216,18 +248,20 @@ runs = await sf.runs.list_async(state="running")`
           <td>Reads the engine again and reports candidates <code>done</code> of <code>total</code> and the spend known so far.</td>
         </tr>
         <tr>
-          <td><code>wait(*, timeout=None) -> Run</code></td>
+          <td><code>wait() -> Report</code></td>
           <td>
-            Polls the engine until the Run finishes and returns it; a finished Run returns at once.
-            Raises <code>TimeoutError</code> when it is still running after <code>timeout</code>
-            seconds.
+            Follows the Run until it finishes, then returns its <code>report()</code>; a finished Run
+            returns at once. Works from any machine. Raises <code>login_expired</code> if your sign-in
+            runs out while following — the Run keeps going, and <code>wait()</code> picks it up again
+            once you sign back in.
           </td>
         </tr>
         <tr>
           <td><code>report() -> Report</code></td>
           <td>
-            Reopens the Run's <RouterLink to="/sf-client/api/reports">Report</RouterLink> from the
-            results saved on this machine. See the error codes below.
+            Builds the Run's <RouterLink to="/sf-client/api/reports">Report</RouterLink> from the
+            engine's context and records, reusing results already on this machine and fetching the
+            rest, so it opens on any machine. See the error codes below.
           </td>
         </tr>
         <tr>
@@ -251,23 +285,19 @@ runs = await sf.runs.list_async(state="running")`
     </div>
 
     <p>
-      <code>wait()</code> holds the cell and polls the engine until the Run reaches a final state,
-      backing off from one second up to ten. A common pattern combines all three:
+      <code>wait()</code> follows the Run until it reaches a final state and hands you its Report, so
+      one call takes you from a <code>run_id</code> to the results:
     </p>
 
     <div class="not-prose">
       <NbCell :count="7" :code="wait" />
     </div>
 
-    <p>Equivalently, with no timeout:</p>
-
-    <div class="not-prose">
-      <NbCell :count="8" :code="oneLiner" />
-    </div>
-
     <p>
-      <code>report()</code> reads the results saved on <strong>this machine</strong>, not the engine,
-      because the engine never keeps the model output. It raises
+      <code>report()</code> builds the Report from the engine's stored context and per-candidate
+      records, reusing any results already on <strong>this machine</strong> and fetching the rest, so
+      it opens on any machine you are signed in on. A Run from before detached runs, or one past its
+      30 days, is read instead from the results saved on this machine. It raises
       <RouterLink to="/sf-client/api/errors">ExecutionError</RouterLink> in these cases:
     </p>
 
@@ -287,8 +317,11 @@ runs = await sf.runs.list_async(state="running")`
         </tr>
         <tr>
           <td><code>results_not_local</code></td>
-          <td>Another machine ran the evaluation.</td>
-          <td>Open the Report on the machine that ran it.</td>
+          <td>
+            The engine can no longer rebuild the Report (a Run from before detached runs, or past its
+            30 days), and this machine did not save the results.
+          </td>
+          <td>Open the Report on a machine that saved it.</td>
         </tr>
         <tr>
           <td><code>candidates_failed</code></td>
@@ -340,6 +373,12 @@ runs = await sf.runs.list_async(state="running")`
         </tr>
       </tbody>
     </table>
+
+    <Note
+      >the engine runs at most 24 of your candidates at once across all your Runs; the rest stay
+      <code>"pending"</code> and the progress table shows "waiting for Engine capacity". Each
+      candidate runs for at most 16 h.</Note
+    >
 
     <Note
       >on a <RouterLink to="/sf-client/api/candidate-result">CandidateResult</RouterLink> the
