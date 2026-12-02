@@ -94,8 +94,10 @@ def test_the_row_shrinks_exactly_the_two_potluck_pictures_and_never_row_283() ->
 
     spec = TASK_REPLAY_CASES["enigmaeval"]
 
-    assert spec.shrunk_picture_sample_ids == (POTLUCK_ROW_257, POTLUCK_ROW_258)
-    assert PUZZLEDPINT_ROW_283 not in spec.shrunk_picture_sample_ids
+    shrunk: tuple[str, ...] | None = spec.shrunk_picture_sample_ids
+    assert shrunk is not None
+    assert shrunk == (POTLUCK_ROW_257, POTLUCK_ROW_258)
+    assert PUZZLEDPINT_ROW_283 not in shrunk
 
 
 def test_the_shrink_rides_the_benchmark_identity_and_no_exclusion_does() -> None:
@@ -107,27 +109,30 @@ def test_the_shrink_rides_the_benchmark_identity_and_no_exclusion_does() -> None
     assert not any(pin.startswith("excluded_sample_ids=") for pin in pins)
 
 
-@pytest.mark.parametrize("task_id", [POTLUCK_ROW_257, POTLUCK_ROW_258])
-def test_a_potluck_shaped_case_passes_the_seal_only_after_the_shrink(task_id: str) -> None:
+def test_both_potluck_shaped_cases_pass_the_seal_only_after_the_shrink() -> None:
     """Through the real Task's ``record_to_sample`` (the authors' PNG re-save), then the row's
-    shrink, then the seal's per-picture floor: the raw strip is refused, the shrunk one sealed."""
+    shrink, then the seal's per-picture floor: each raw strip is refused, each shrunk one sealed."""
 
-    sample: Sample = record_to_sample(_potluck_row(task_id, _noise_strip((300, 9000))))
-    assert not isinstance(sample.input, str)
-
-    with pytest.raises(PictureCaseError, match="case 1: picture 1"):
-        picture_case_text(sample.input, case_id=1)
+    samples: list[Sample] = [
+        record_to_sample(_potluck_row(task_id, _noise_strip((300, 9000))))
+        for task_id in (POTLUCK_ROW_257, POTLUCK_ROW_258)
+    ]
+    for sample in samples:
+        assert not isinstance(sample.input, str)
+        with pytest.raises(PictureCaseError, match="case 1: picture 1"):
+            picture_case_text(sample.input, case_id=1)
 
     spec = TASK_REPLAY_CASES["enigmaeval"]
     assert spec.shrunk_picture_sample_ids is not None
-    [shrunk] = with_shrunk_pictures(spec.shrunk_picture_sample_ids, [sample])
-    assert not isinstance(shrunk.input, str)
+    shrunk_samples: list[Sample] = with_shrunk_pictures(spec.shrunk_picture_sample_ids, samples)
 
-    assert picture_case_text(shrunk.input, case_id=1) is not None
-    # WHY: the deviation changes only the picture; the authors' prompts reach the seal as built.
-    content: Any = shrunk.input[1].content
-    original: Any = sample.input[1].content
-    assert shrunk.input[0] == sample.input[0]
-    assert content[0] == original[0]
-    picture: bytes = base64.b64decode(content[1].image.partition(",")[2])
-    assert Image.open(io.BytesIO(picture)).format == "PNG"
+    for sample, shrunk in zip(samples, shrunk_samples, strict=True):
+        assert not isinstance(sample.input, str) and not isinstance(shrunk.input, str)
+        assert picture_case_text(shrunk.input, case_id=1) is not None
+        # WHY: the deviation changes only the picture; the authors' prompts reach the seal as built.
+        content: Any = shrunk.input[1].content
+        original: Any = sample.input[1].content
+        assert shrunk.input[0] == sample.input[0]
+        assert content[0] == original[0]
+        picture: bytes = base64.b64decode(content[1].image.partition(",")[2])
+        assert Image.open(io.BytesIO(picture)).format == "PNG"

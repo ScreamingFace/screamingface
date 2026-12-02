@@ -141,8 +141,9 @@ _FINGERPRINTS: dict[str, str] = {
     # OME-1854: MaCBench, chemistry and materials pictures, letters graded as a set.
     "macbench": "a8d8e6ccc379924f",
     # OME-1874: EnigmaEval, a local Task; its source is hashed, so an edit to the prompt
-    # builder or the copied marking moves this.
-    "enigmaeval": "863b8c98762520a2",
+    # builder or the copied marking moves this. OME-1978: was 863b8c98762520a2; all 1,161
+    # puzzles served, two pictures shrunk, re-sealed on linux/amd64.
+    "enigmaeval": "d2772452f1a9076a",
     "frontierscience": "826050de44778515",
     "onet_m6": "f0abec484f0d9a59",
     "pubmedqa": "a1f2388c0f271b91",

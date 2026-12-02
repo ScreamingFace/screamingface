@@ -1,0 +1,18 @@
+{
+  "issue": "OME-1978",
+  "branch": "OME-1978-enigmaeval-held-out-puzzles",
+  "approver": "owner, to confirm on the PR (the OME-1978 dispatch allowed the literal moves that follow mechanically from the re-seal and the revision bump)",
+  "date": "2026-12-02",
+  "scope": "Literal moves only, the direct consequence of re-sealing enigmaeval with all 1,161 puzzles: test_benchmark_fingerprints.py and test_published_revisions.py each move the enigmaeval literal 863b8c98762520a2 → d2772452f1a9076a (sealed on linux/amd64), with a comment naming the old id and why. No other row or assertion changes. test_shrunk_pictures.py only gains appended tests (and its picture_input import gains one name), which the append-only check allows without an entry.",
+  "reason": "OME-1978 serves EnigmaEval's three held-out puzzles (two Puzzle Potluck pictures shrunk to the hosts' per-picture floor, the seven-scan PuzzledPint puzzle as stored). The Cases changed, so the Case Digest, the fingerprint and the published revision move; both tables pin every Benchmark's id, so the enigmaeval row moves in the same diff.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/inspect/test_benchmark_fingerprints.py": {
+      "base_blob": "bc71967a33a6663aaaf95b7ffc867f77f2ba2855",
+      "approved_blob": "ad6c919cab708c1b5a9aa2e65d899cac5d43efbe"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_published_revisions.py": {
+      "base_blob": "25ea5dbe166e0a6d3711665bc705a79c67afa138",
+      "approved_blob": "4b2263559c5eec0bbe7d01aa2bb80fbc2a04c658"
+    }
+  }
+}

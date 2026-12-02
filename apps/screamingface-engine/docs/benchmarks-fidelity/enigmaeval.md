@@ -2,7 +2,7 @@
 benchmark: enigmaeval
 origin: screamingface
 verdict: unverified
-verdict_reason: "Two declared differences are possibly-score-changing and still open, and only a paired Candidate run can size them. (1) The authors send their system prompt as a system message. We send the same bytes as the first text of the one user turn. (2) The authors fall back to the provider's reasoning text when the reply text is empty. We read the reply text only. The one measured difference, 3 of 1,161 puzzles held out over the 8 MB Case cap, is bounded at 3/1161 = 0.0026 ≤ 0.005. Every deterministic check matches the authors' harness at 6614edf. Case Digest and case-set digest both reproduce on linux/amd64. System and user text are byte-equal on 1,158/1,158 Cases. Decoded pictures are equal on 1,327/1,327. Marks agree on 18,528/18,528 answer sheets outside the declared reasoning-fallback sheet. Roll-up is equal to four decimals on 7/7 mark vectors. The paper's Table 2 (o1 7.0% normal, 0.0% hard) is on the first release, a different puzzle set with a different answer format, so it cannot sit beside ours. No v2 number by a named model was found."
+verdict_reason: "Two declared differences are possibly-score-changing and still open, and only a paired Candidate run can size them. (1) The authors send their system prompt as a system message. We send the same bytes as the first text of the one user turn. (2) The authors fall back to the provider's reasoning text when the reply text is empty. We read the reply text only. The one measured difference is bounded at 2/1161 = 0.0017 ≤ 0.005: since OME-1978 (2026-12-02, after this audit, not re-audited) all 1,161 puzzles are served and two Puzzle Potluck pictures are shrunk to the hosts' per-picture floor; before, 3 puzzles were held out over the 8 MB Case cap (3/1161 = 0.0026). Every deterministic check matches the authors' harness at 6614edf. Case Digest and case-set digest both reproduce on linux/amd64. System and user text are byte-equal on 1,158/1,158 Cases. Decoded pictures are equal on 1,327/1,327. Marks agree on 18,528/18,528 answer sheets outside the declared reasoning-fallback sheet. Roll-up is equal to four decimals on 7/7 mark vectors. The paper's Table 2 (o1 7.0% normal, 0.0% hard) is on the first release, a different puzzle set with a different answer format, so it cannot sit beside ours. No v2 number by a named model was found."
 audited: 2026-11-16
 audited_at: 53226e08c
 fingerprint:
@@ -21,7 +21,9 @@ parity_test_reason: ""
 
 ## Verdict
 
-**`unverified`.** Our headline is the mean mark over the 1,158 served Cases, with a failed Case counted 0 (`withhold`). The reference is the authors' v2 harness, [centerforaisafety/simple-evals at `6614edf`](https://github.com/centerforaisafety/simple-evals/tree/6614edf59833140fb77e61758bbb2674b54a445e/enigmaeval), whose own headline is "Overall accuracy" over all 1,161 puzzles. **On every free check, ours marks like theirs.**
+> **Updated 2026-12-02 (OME-1978), after this audit; not re-audited.** All 1,161 puzzles are now served, and D3 changed from "three puzzles held out" to "two pictures shrunk" (below). The Case Digest is now `eb9bc559…` and the fingerprint moved, so this record reads stale until a re-audit. The 1,158 Cases this audit checked are byte-identical: their case-set digest is still `58b8cd38…` (re-sealed on linux/amd64).
+
+**`unverified`.** Our headline is the mean mark over the 1,158 served Cases (1,161 since OME-1978), with a failed Case counted 0 (`withhold`). The reference is the authors' v2 harness, [centerforaisafety/simple-evals at `6614edf`](https://github.com/centerforaisafety/simple-evals/tree/6614edf59833140fb77e61758bbb2674b54a445e/enigmaeval), whose own headline is "Overall accuracy" over all 1,161 puzzles. **On every free check, ours marks like theirs.**
 
 - The sealed Case Digest `2534208d…` and case-set digest `58b8cd38…` reproduce from the pinned parquet in a linux/amd64 container.
 - System text, user text and gold are byte-equal on 1,158/1,158 Cases. The 1,327 pictures decode to equal pixels.
@@ -32,11 +34,11 @@ Three declared differences remain:
 
 | | difference | measured bound |
 |---|---|---|
-| D3 | three puzzles over the 8 MB Case cap are held out | 3/1161 = 0.0026 |
+| D3 | two Puzzle Potluck pictures are shrunk to the hosts' per-picture floor (until OME-1978: three puzzles held out, 3/1161 = 0.0026) | 2/1161 = 0.0017 |
 | D1 | the authors' system message reaches the Candidate as the first text of the user turn | `unknown`, possibly-score-changing |
 | D2 | when a reply's text is empty, we do not fall back to its reasoning text | `unknown`, possibly-score-changing |
 
-`sum of measured bounds against the original harness = 3/1161 = 0.0026 ≤ COMPARABLE_TOLERANCE (0.005)`, with D1 and D2 open → `unverified`.
+`sum of measured bounds against the original harness = 2/1161 = 0.0017 ≤ COMPARABLE_TOLERANCE (0.005)` (3/1161 = 0.0026 at the audit), with D1 and D2 open → `unverified`.
 
 The paper's Table 2 (o1 7.0% normal, 0.0% hard) cannot sit beside our headline whatever the paired run shows:
 
@@ -76,18 +78,20 @@ That is a paper-versus-harness disagreement, so it is recorded in Upstream notes
 - **Severity / bound.** `possibly-score-changing`, `unknown`. The bound equals the number of Cases where the Candidate returns no text but its reasoning carries a tagged answer, which depends on the provider and the token budget. Any real run's Report can give a free upper bound: the count of Cases with empty reply text.
 - **Evidence.** Checks run 12.
 
-### D3 — three puzzles over the 8 MB Case cap are held out
+### D3 — two Puzzle Potluck pictures are shrunk to the hosts' per-picture floor
 
-- **Declared.** `excluded_sample_ids=ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP` (`prepare.py:202,2306`), README `README.md:86`, row description `benchmarks.py:7861-7862`.
-- **Where.** Ours serves 1,158 Cases. Theirs runs 1,161 puzzles (`fork:README.md:450`).
-- **What differs.** Three puzzles are not served:
-  - `69f3aee766ce8458f2f20eb8` (Puzzle Potluck, 1 picture): 9,690,687 bytes as the authors would send it.
-  - `69f3aee766ce8458f2f20eb0` (Puzzle Potluck, 1 picture): 11,996,751 bytes.
-  - `69f3aee766ce8458f2f20fa8` (PuzzledPint, 7 pictures): 20,375,529 bytes.
+Changed 2026-12-02 (OME-1978), after this audit; not re-audited. Until then D3 read "three puzzles over the 8 MB Case cap are held out" (bound 3/1161 = 0.0026; Checks run 14 measured them at 9,690,687, 11,996,751 and 20,375,529 bytes).
 
-  The largest kept puzzle is 5,921,508 bytes, and no kept puzzle is over 8,000,000 (Checks run 14).
-- **Severity / bound.** `score-changing`, `3/1161 = 0.0026`. With c right on our 1,158 and k ∈ {0..3} right on the three, |c/1158 − (c+k)/1161| ≤ 3/1161.
-- **Evidence.** Checks run 7, 9, 14.
+- **Declared.** `# NAMED DEVIATION (OME-1978)` on the row's `TaskReplayCasesSpec` (`apps/screamingface-engine/src/screamingface_engine_inspect/prepare.py`, `shrunk_picture_sample_ids=ENIGMAEVAL_OVERSIZED_PICTURE_SAMPLE_IDS`), the row description in `benchmarks.py` and the Task README's Named deviations.
+- **What differs.** Two puzzles carry a smaller copy of their one picture than the authors send: Pillow LANCZOS, aspect kept, lossless PNG, RGBA kept, first to 8000 px on the long side, then again from the original until its base64 fits 5,242,880 bytes (`apps/screamingface-engine/src/screamingface_engine_inspect/shrunk_pictures.py`). Measured on the linux/amd64 re-seal:
+  - `69f3aee766ce8458f2f20eb8` (Puzzle Potluck, row 257, Case 257): 1548×9124 px → 1054×6215 px, 5,239,936 bytes of base64.
+  - `69f3aee766ce8458f2f20eb0` (Puzzle Potluck, row 258, Case 258): 1486×10352 px → 946×6589 px, 5,241,188 bytes of base64.
+
+  Their text and gold answer are the authors'. The seven-scan PuzzledPint puzzle `69f3aee766ce8458f2f20fa8` (Case 283, 20,549,694 bytes, largest scan 4,238,280 bytes of base64) is served exactly as the authors' loader saves it. The other 1,158 Cases are byte-identical to the ones this audit checked: their case-set digest is `58b8cd38…`, as declared before.
+- **Why.** The team chose the host floor on 24–25 Nov 2026 (OME-1971): every sealed Case fits the smallest limits of the hosts OpenRouter can pick. Amazon Bedrock refuses a picture over 5,242,880 bytes of base64, and Claude refuses a picture over 8000 px on a side ([Anthropic, Vision](https://platform.claude.com/docs/en/build-with-claude/vision): "The maximum dimensions for each image are 8000x8000 px"; "5 MB (base64-encoded) on Amazon Bedrock"). The two originals break both.
+- **What a Candidate loses.** Per the same page (read 2026-12-02), Claude downscales any picture over its tier's limit before the model reads it: a 2,576 px long edge and 4,784 visual tokens for Claude 4.7 and later, a 1,568 px long edge for other Claude models. Both originals and both shrunk copies are over 2,576 px, so a Claude Candidate reads each at about 2,576 px tall either way (437×2576 for row 257, 370×2576 for row 258) and loses nothing beyond a second resampling. A model that reads more than about 6,200 px of height sees fewer pixels than the authors sent.
+- **Severity / bound.** `possibly-score-changing`, `2/1161 = 0.0017`: only these two Cases can change.
+- **Pinned by** `tests/unit/inspect/test_enigmaeval_served_puzzles.py` (the row serves 1,161, shrinks exactly these two and never row 283, and a Potluck-shaped Case passes the seal only after the shrink) and `tests/unit/inspect/test_shrunk_pictures.py` (the byte-limit shrink).
 
 ## Checks run
 
