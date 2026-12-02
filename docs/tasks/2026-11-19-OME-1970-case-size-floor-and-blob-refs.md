@@ -1,13 +1,13 @@
 ---
 id: OME-1970
 linear_url: https://linear.app/openmined/issue/OME-1970/check-every-case-against-the-hosts-size-floor-when-it-is-sealed-and
-status: in_progress
+status: done
 type: feature
 priority: high
 labels: [screamingface-engine, agentic, design-session]
 parent: OME-1330
 created: 2026-11-19
-closed:
+closed: 2026-12-02
 ---
 
 # Check every Case against the hosts' size floor when it is sealed, and send Case files by blob reference
@@ -26,3 +26,9 @@ stack of 9 PRs.
   `labbench2_figqa2_img` Cases 4 and 82 as lossless WebP (published id held by named exception: same pixels, only the file format changed).
   PRs 3 and 4 build the gateway's cache key for a reference request and its upload route and
   file store.
+- 2026-12-02: PRs 5–9: the gateway accepts reference parts (PR 5) and admits resolved calls under
+  one memory total shared by the file store, uploads and calls (PR 6); the Engine uploads each
+  Case file once per run behind a flag (PR 7) and uploads again on `x.blob_unknown` (PR 8); the
+  sealed Case cap rises to 28,000,000 bytes while inline runs keep their own 12,320,768-byte cap
+  (PR 9). Owner-verify: turn on the Engine chart's `aigatewayBlobRefs` in prod once the gateway
+  is deployed. `OME-1978` and `OME-1875` follow.
