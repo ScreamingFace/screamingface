@@ -2205,7 +2205,7 @@ def _bright_rerank_e2e() -> NotebookNode:
 [BRIGHT](https://arxiv.org/abs/2407.12883) is a retrieval benchmark whose questions need
 reasoning to match to their documents: 1,384 questions over 12 subjects. The Engine runs no
 retriever, so this board runs BRIGHT's **reranking** experiment. The paper's BM25 picked each
-question's documents once, offline; the Candidate sees the question and the first 30 of them,
+question's documents once, offline; the Candidate sees the question and all 100 of them,
 numbered, and returns the ten most relevant numbers, best first.
 
 Grading is deterministic: each Case scores nDCG@10 against the question's gold documents, and
@@ -2214,10 +2214,10 @@ paper prints them x100.
 
 **Three things to know before reading a score.**
 
-- **Scores are low by construction.** For 716 of the 1,384 questions BM25 put no gold document
-  in the first 30, so every reranker scores 0 on them. BM25's own order scores 0.146.
-- **It is not on the paper's scale.** The paper reranks BM25's top 10 or top 100; this board
-  shows the top 30.
+- **Scores are low by construction.** For 543 of the 1,384 questions BM25 put no gold document
+  in its top 100, so every reranker scores 0 on them. BM25's own order scores 0.146.
+- **It is the paper's top-100 setting.** The paper reports 17.0 (x100) for GPT-4 reranking
+  BM25's top 100. Small differences remain; the card lists them.
 - **A reply with no readable list scores 0.** The reply must end with the numbers as a JSON
   list in a fenced `json` block. The paper's script keeps BM25's order instead."""),
         nbformat.v4.new_markdown_cell(
@@ -2240,9 +2240,9 @@ sf.benchmarks.get("bright_rerank")"""),
         nbformat.v4.new_markdown_cell("""\
 ## 2. Run a few questions with one model
 
-A prompt holds 30 whole documents: about 44,000 characters at the median and 376,000 at the
-largest, so use a model with a large context window. The prompt asks for step-by-step
-reasoning before the list, so leave room in `max_tokens`."""),
+A prompt holds 100 whole documents: about 145,000 characters at the median and 778,000 at the
+largest, so use a model with a large context window and expect a run to cost more than most.
+The prompt asks for step-by-step reasoning before the list, so leave room in `max_tokens`."""),
         nbformat.v4.new_code_cell("""\
 PARAMS = {"max_tokens": 8192}
 

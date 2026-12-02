@@ -93,4 +93,12 @@ Feasibility report: https://claude.ai/artifact/YSu8KdhALZuEsHjsFJUjFB.
   description, README and spec §2 changed. Grading changed, so the id moved before first
   publication: `0b7197401119990f` -> `3dafd65f977c7d99`. The two literal test files were
   re-pinned in the approval file.
-- OPEN: Fidelity Record; a paid run on the new revision.
+- 2026-12-02: the stack on the VM re-graded the same 240 cached replies on revision
+  `3dafd65f977c7d99`: headline 22.04, no reply lost, $0.
+- 2026-12-02, requester's decision: show all 100 candidates (spec D4), the paper's top-100
+  setting. `CANDIDATES_SHOWN = 100`; digests re-sealed by importing under a throwaway key and
+  copying the two values (the importer refuses an existing key): Case Digest
+  `e7b45d42fc12…`. The "top 30" Named Deviation is gone, and `frontier_score` now carries the
+  paper's Table 3 value for GPT-4 on BM25's top 100, 17.0 (read from arXiv v4 the same day).
+  Row description, README, notebook and mirror updated. Revision `3dafd65f977c7d99` -> `9fec35465a58ec5b`.
+- OPEN: Fidelity Record; a paid run at 100 candidates.

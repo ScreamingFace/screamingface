@@ -10,8 +10,9 @@ retriever, so this Benchmark runs BRIGHT's own **reranking** experiment instead.
    published as [`shubham3121/bright-bm25-top100`](https://huggingface.co/datasets/shubham3121/bright-bm25-top100),
    pinned here by commit and sha256. The builder lives in that dataset's `build/` folder,
    not in this repo.
-2. The Task shows the Candidate the first `CANDIDATES_SHOWN` of them (30). The paper reranks
-   10 and 100; 30 keeps the largest prompt near 376,000 characters instead of 778,000.
+2. The Task shows the Candidate the first `CANDIDATES_SHOWN` of them: all 100, one of the
+   paper's two settings (it reranks 10 and 100). Prompts are long: about 145,000 characters
+   at the median and 778,000 at the largest.
 3. The Candidate sees the question and the candidates numbered `[1]`, `[2]`, ... and returns
    the ten most relevant numbers, best first, as a fenced JSON list.
 4. The scorer maps the numbers back to document ids and computes nDCG@10 against the gold ids.
@@ -27,8 +28,8 @@ assistant". It asks for step-by-step reasoning and then the list.
   same order. In [0, 1]; the paper prints ×100.
 - **Headline:** the mean of the 12 subject means (`bright_task_mean`).
 - A gold document that is not among the shown candidates still counts in the best possible
-  score, so many Cases cannot reach 1.0. At 30 shown, 716 of the 1,384 questions have no gold
-  document in the prompt and score 0 for any reranker (543 at 100).
+  score, so many Cases cannot reach 1.0. 543 of the 1,384 questions have no gold document
+  among the 100 shown and score 0 for any reranker.
 
 ## Where this differs from the paper
 

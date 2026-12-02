@@ -75,11 +75,12 @@ CANDIDATES_SHA256 = "96680ec95fd27c7586ce84239a97e2e20d1a1ac3d279f1b9107789fdd00
 
 # ── how many candidates the Candidate sees ──────────────────────────────────────────────────
 #: The file holds BM25's top 100 per question, best first; the prompt shows the first this
-#: many. WHY 30 to start: at 100 the largest prompt is about 780,000 characters, past some
-#: models' context windows. The paper reranks 10 and 100.
+#: many. WHY all 100: it is one of the paper's two settings (it reranks 10 and 100), so scores
+#: sit beside its top-100 row. The cost is long prompts: about 145,000 characters at the
+#: median and 778,000 at the largest, which a small-context model cannot take for a few Cases.
 # AIDEV-NOTE: this number is inside every prompt, so it is Benchmark identity: changing it
 # changes the Case Digest and needs a re-import, but no rebuild of the file (up to 100).
-CANDIDATES_SHOWN = 30
+CANDIDATES_SHOWN = 100
 
 # ── the Candidate's prompt: rerank.py's, byte for byte ──────────────────────────────────────
 SYSTEM_MESSAGE = "You are a helpful assistant"
