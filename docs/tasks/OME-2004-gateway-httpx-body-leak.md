@@ -26,3 +26,10 @@ response) and streaming through LiteLLM.
 
 Ledger: `docs/work/2026-11-30-gateway-httpx-body-leak.md`.
 Branch: `OME-2004-gateway-httpx-body-leak`.
+
+PR 2 (`OME-2004-pr2-gateway-malloc-mmap-threshold`): the second cause. glibc's malloc kept the
+freed 10-32 MB request bodies in its heap, because it raises its mmap threshold after the first
+big free; the gateway image now sets `MALLOC_MMAP_THRESHOLD_=1048576`, which pins a static 1 MiB
+threshold, so large allocations that miss the free list use mmap and go back to the kernel on
+free; it also turns off glibc's dynamic threshold and trim adjustment. Ledger:
+`docs/work/2026-11-30-gateway-malloc-mmap-threshold.md`.
