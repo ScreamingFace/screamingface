@@ -65,6 +65,7 @@ def _ranked_candidates() -> QueryBuilder:
             scores.ran_with_providers,
             scores.submitted_at,
             scores.metadata,
+            scores.benchmark_revision,
             per_spec,
         )
         .as_("ranked")
@@ -85,6 +86,7 @@ def _ranked_candidates() -> QueryBuilder:
             ranked.score,
             ranked.ran_with_providers,
             ranked.metadata,
+            ranked.benchmark_revision,
             per_board,
         )
         .as_("candidates")
@@ -166,6 +168,36 @@ def _best_score(row: dict[str, Any], imported: dict[str, float]) -> float | None
     return max((score for score in candidates if score is not None), default=None)
 
 
+def _best_by_kind(
+    rows: list[dict[str, Any]], top_candidate: dict[str, dict[str, Any]]
+) -> dict[str, dict[CandidateKindVerdict, float]]:
+    """Per-board, per-kind max score, scoped to the SAME `benchmark_revision` as each
+    board's own top-ranked (`board_rank == 1`) candidate — never to `benchmarks.revision`
+    directly, since that is exactly what is null for legacy/non-Engine benchmarks (OME-775).
+    When `benchmarks.revision` IS set, every row the WHERE clause in `_ranked_candidates`
+    lets through already shares that one value, so this scoping is a no-op there; it only
+    changes behavior when `benchmarks.revision` is null, where a fusion score from one
+    revision must not be compared against a model score from a different, non-comparable
+    revision. Requires `top_candidate` to already hold its final board_rank==1 row per
+    board (a second pass over the same materialized rows, not an extra DB statement).
+    """
+    best_by_kind: dict[str, dict[CandidateKindVerdict, float]] = {}
+    for row in rows:
+        board_id = row["id"]
+        if row["benchmark_revision"] != top_candidate[board_id].get("benchmark_revision"):
+            continue
+        kind = _row_candidate_kind(row)
+        if kind == "unknown":
+            continue
+        score = _candidate_score(row)
+        if score is None:
+            continue
+        per_board = best_by_kind.setdefault(board_id, {})
+        if kind not in per_board or score > per_board[kind]:
+            per_board[kind] = score
+    return best_by_kind
+
+
 async def list_benchmark_summaries(*, include_imported: bool = False) -> list[BenchmarkSummary]:
     benchmarks, candidates = Benchmark.get_table(), _ranked_candidates()
     # WHY no `board_rank == 1` filter here (unlike before OME-1916): best_score still wants
@@ -189,6 +221,7 @@ async def list_benchmark_summaries(*, include_imported: bool = False) -> list[Be
             candidates.score,
             candidates.ran_with_providers,
             candidates.metadata,
+            candidates.benchmark_revision,
         )
         .where(benchmarks.visibility.isnull() | (benchmarks.visibility != "private"))
         .orderby(benchmarks.id)
@@ -198,7 +231,6 @@ async def list_benchmark_summaries(*, include_imported: bool = False) -> list[Be
     result = await execute_pypika(query, using_db=Tortoise.get_connection("default"))
     board_order: list[str] = []
     top_candidate: dict[str, dict[str, Any]] = {}
-    best_by_kind: dict[str, dict[CandidateKindVerdict, float]] = {}
     for row in result.rows:
         board_id = row["id"]
         if board_id not in top_candidate:
@@ -206,15 +238,8 @@ async def list_benchmark_summaries(*, include_imported: bool = False) -> list[Be
             top_candidate[board_id] = row  # placeholder; replaced below if a ranked row exists
         if row["board_rank"] == 1:
             top_candidate[board_id] = row
-        kind = _row_candidate_kind(row)
-        if kind == "unknown":
-            continue
-        score = _candidate_score(row)
-        if score is None:
-            continue
-        per_board = best_by_kind.setdefault(board_id, {})
-        if kind not in per_board or score > per_board[kind]:
-            per_board[kind] = score
+    # Second pass (top_candidate must be fully settled first): see `_best_by_kind`.
+    best_by_kind = _best_by_kind(result.rows, top_candidate)
     # WHY opt-in: page indexing counts every displayed result; the homepage API's existing
     # community-score contract stays unchanged. The bulk join avoids a read per board.
     imported = await BaselineStore().best_ranked_scores(board_order) if include_imported else {}

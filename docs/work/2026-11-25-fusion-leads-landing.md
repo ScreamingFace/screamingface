@@ -3,7 +3,7 @@ ticket: OME-1916
 stack: scoreboard
 status: in_review
 started: 2026-11-25
-finished: 2026-11-30
+finished: 2026-12-02
 ---
 
 # fusion-leads-landing — Show leaderboards where fusions outperform solo models first
@@ -233,3 +233,67 @@ standalone: `1 passed, 1 skipped` (postgres-parametrized, no local postgres serv
 **Commits:** pushed as a follow-up commit on the same branch, no new PR opened.
 
 **Deviations:** none.
+
+## Round 4 (2026-12-02) — third-review follow-up: cross-revision fusion/model comparison
+
+A third, independently verified review (not Filip's own, routed through an sdlc-unit-executor
+dispatch) flagged a real bug distinct from the two already-resolved review rounds above:
+`_ranked_candidates`'s WHERE clause (`benchmarks.revision.isnull() | (scores.benchmark_revision
+== benchmarks.revision)`) filters nothing when `benchmarks.revision IS NULL` — the
+`isnull()` side of the OR is always true in that case — so rows from every historical
+`benchmark_revision` of a legacy/non-Engine benchmark (one with no pinned current revision,
+OME-775) pass through together. `list_benchmark_summaries`'s per-kind max tracking had no
+revision scoping at all, so a fusion score from one revision could be compared directly
+against a model score from a different, non-comparable revision, and `fusion_leads` would
+report a spurious win. `best_score` (unchanged) only ever reads the single `board_rank == 1`
+row, so a cross-revision mix there was already-accepted pre-existing behavior; `fusion_leads`
+is new because it explicitly compares two different rows against each other.
+
+**Fix:** scope the fusion/model max comparison to the SAME `benchmark_revision` as the
+board's own top-ranked (`board_rank == 1`) candidate — not to `benchmarks.revision` directly,
+since that's exactly what's null in the broken case. A no-op when `benchmarks.revision` IS
+set (every row the WHERE clause lets through already shares that one value).
+
+- `apps/scoreboard/src/scoreboard/scores/catalog.py`
+  - `_ranked_candidates()`: project `scores.benchmark_revision` through both the `ranked` and
+    `candidates` subqueries (it was previously used only in the WHERE clause, not selected).
+  - `list_benchmark_summaries()`: select `candidates.benchmark_revision` in the outer query.
+  - Restructured the single interleaved loop into two passes over the already-materialized
+    `result.rows` (no extra DB statement — `test_summary_uses_two_database_statements` still
+    pins two): pass 1 settles `board_order`/`top_candidate` exactly as before; pass 2 (now
+    extracted into `_best_by_kind`, to keep `list_benchmark_summaries` under ruff's C901/
+    PLR0912 complexity caps) skips any row whose `benchmark_revision` doesn't match its
+    board's settled `top_candidate` row before applying the existing kind/score logic
+    unchanged. The old single-pass version read `top_candidate[board_id]` before it was
+    guaranteed to hold its final `board_rank == 1` value for that board.
+  - Verified directly (not assumed) that `BenchmarkSummary.model_validate` ignores the new
+    `benchmark_revision` key in the spread dict: pydantic v2's default `BaseModel` config has
+    no `extra="forbid"`/`"allow"` override here, confirmed interactively
+    (`M.model_validate({'a': 1, 'extra_field': 'x'}).model_dump()` → `{'a': 1}`), and the new
+    tests below assert on the full JSON response without a `benchmark_revision` key appearing.
+- `apps/scoreboard/tests/unit/test_catalog_fusion_leads.py` — two new tests:
+  - `test_fusion_leads_is_false_across_two_non_comparable_revisions_of_an_unpinned_benchmark`:
+    the reviewer's exact scenario (no pinned `benchmarks.revision`, fusion 0.9 on
+    `benchmark_revision="rev-1"`, model 0.7 on `"rev-2"`) — asserts `fusion_leads is False`.
+  - `test_fusion_leads_is_true_across_two_candidates_sharing_one_revision_of_an_unpinned_benchmark`:
+    mirror case, same unpinned benchmark, both rows share `benchmark_revision="rev-1"` —
+    confirms `fusion_leads is True` still works, protecting against the two-pass restructuring
+    scoping too tightly.
+  - The five pre-existing tests in this file all already set `benchmark_revision` consistently
+    (either via the shared `_seed_kind_scores` helper, or explicitly per `Score.create` call) to
+    a single value per benchmark — no fixture changes were needed; all five pass unchanged.
+
+**Gates:** `uv run .claude/scripts/run_gates.py scoreboard` → ALL GATES GREEN (append-only
+check, ruff check, ruff format --check, pyright, `pytest --cov=scoreboard
+--cov-fail-under=80 -q`, every `node --test` line in the stack card). Directly re-ran
+`test_catalog_fusion_leads.py` + `test_catalog_summary.py` standalone: 30 passed, 30 skipped
+(postgres-parametrized, no local postgres server), 0 failed.
+
+**Commits:** pushed as a follow-up commit on the same branch, no new PR opened (PR #2060
+stays open; per dispatch instruction this round does not touch Linear).
+
+**Deviations:**
+- Extracted the second pass into a new helper `_best_by_kind(rows, top_candidate)` — not in
+  the original fix sketch — because the straightforward inline two-pass version tripped
+  ruff's `C901` (complexity 9 > 8) and `PLR0912` (branches 8 > 7) on `list_benchmark_summaries`.
+  Fixing the gate by restructuring the code, not loosening the gate.

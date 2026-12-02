@@ -278,3 +278,91 @@ def test_fusion_leads_is_not_suppressed_by_a_corrupt_top_ranked_model_row(
     # clean fusion row (0.65) beats the clean model row (0.6), a genuine fusion win that
     # the corrupt top row must not suppress.
     assert row["fusion_leads"] is True
+
+
+def test_fusion_leads_is_false_across_two_non_comparable_revisions_of_an_unpinned_benchmark(
+    catalog_client: TestClient,
+) -> None:
+    """A benchmark with NO pinned `revision` (`benchmarks.revision IS NULL`, the legacy/
+    non-Engine case, OME-775) lets rows from every historical `benchmark_revision` through
+    `_ranked_candidates`'s WHERE clause together. Without revision scoping, a fusion score
+    from one revision and a model score from a different, non-comparable revision would be
+    compared directly. The fix scopes the per-kind max to the SAME `benchmark_revision` as
+    the board's own top-ranked (`board_rank == 1`) candidate, so this out-of-scope model row
+    must not count toward the comparison: only one kind ("fusion") is left in scope, and a
+    fusion win requires both groups to be present.
+    """
+    assert catalog_client.portal is not None
+
+    async def seed() -> None:
+        # No `revision=` kwarg: `benchmarks.revision` is null.
+        await Benchmark.create(id="unpinned", display_name="Unpinned", case_count=10)
+        await Score.create(
+            benchmark_id="unpinned",
+            spec_id="f-rev1",
+            benchmark_revision="rev-1",
+            score=0.9,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+        await Score.create(
+            benchmark_id="unpinned",
+            spec_id="m-rev2",
+            benchmark_revision="rev-2",
+            score=0.7,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "model"},
+        )
+
+    catalog_client.portal.call(seed)
+    response = catalog_client.get("/v1/benchmarks/summary")
+    assert response.status_code == 200
+    row = next(b for b in response.json()["benchmarks"] if b["id"] == "unpinned")
+    assert row["fusion_leads"] is False
+
+
+def test_fusion_leads_is_true_across_two_candidates_sharing_one_revision_of_an_unpinned_benchmark(
+    catalog_client: TestClient,
+) -> None:
+    """Mirror of the above: same unpinned-benchmark setup, but both the fusion and model
+    rows share the SAME `benchmark_revision`, so they remain in scope for each other and the
+    comparison must still report a genuine fusion win. Protects against the revision-scoping
+    fix accidentally scoping too tightly (e.g. requiring a non-null revision to compare at
+    all, rather than requiring the two rows' revisions to match each other).
+    """
+    assert catalog_client.portal is not None
+
+    async def seed() -> None:
+        await Benchmark.create(
+            id="unpinned-same-rev", display_name="Unpinned same rev", case_count=10
+        )
+        await Score.create(
+            benchmark_id="unpinned-same-rev",
+            spec_id="f-rev1",
+            benchmark_revision="rev-1",
+            score=0.9,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+        await Score.create(
+            benchmark_id="unpinned-same-rev",
+            spec_id="m-rev1",
+            benchmark_revision="rev-1",
+            score=0.7,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "model"},
+        )
+
+    catalog_client.portal.call(seed)
+    response = catalog_client.get("/v1/benchmarks/summary")
+    assert response.status_code == 200
+    row = next(b for b in response.json()["benchmarks"] if b["id"] == "unpinned-same-rev")
+    assert row["fusion_leads"] is True
