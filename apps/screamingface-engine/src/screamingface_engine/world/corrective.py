@@ -67,7 +67,7 @@ from screamingface_engine.model_outcomes import (
 from url4.core.errors import ResolutionError
 from url4.peer.server import Request, Url4Node
 
-_NESTED_INPUT_BINDING = "_sf_recipe_input"
+CORRECTIVE_RECIPE_INPUT = "_sf_recipe_input"
 _CORRECTIVE_OUTCOME_SCHEMA = "screamingface.corrective-outcome.v1"
 
 
@@ -107,7 +107,7 @@ class _RecipeInvocation:
             request.intent,
             request.context or "",
             isolated=True,
-            input_binding=_NESTED_INPUT_BINDING,
+            input_binding=CORRECTIVE_RECIPE_INPUT,
         )
         if not self._role:
             return invocation
@@ -414,4 +414,4 @@ def _unsupported(label: str, intent: str) -> ResolutionError:
     )
 
 
-__all__ = ["install_corrective_runtime"]
+__all__ = ["CORRECTIVE_RECIPE_INPUT", "install_corrective_runtime"]

@@ -22,11 +22,12 @@ path is ``finalize_candidate_result``; the parked body writes the same bytes as
 ``compact_json(finalize_candidate_result(...).as_payload())``.
 INVARIANT (fail closed): a parked Case that cannot be read raises ``CaseResultStoreError``. A
 Case that cannot be parked raises ``CaseParkingError``, never an OSError or a ValueError.
+INVARIANT (C15): both finishes choose one contract from the same marks and refuse the same results.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -43,16 +44,23 @@ from screamingface_engine.benchmarks.case_result_store import (
     CaseResultStoreError,
 )
 from screamingface_engine.benchmarks.contract import (
+    CANDIDATE_RESULT_SCHEMA_V2,
     CandidateResult,
     CaseId,
     CaseResult,
     Failure,
     candidate_coverage,
+    router_content,
 )
 from screamingface_engine.benchmarks.definition import FailurePolicy
 from screamingface_engine.benchmarks.echoed_input import echoed_input
 from screamingface_engine.benchmarks.replay_stability import replay_stable_failure
 from screamingface_engine.benchmarks.result_body import compact_json
+from screamingface_engine.benchmarks.result_contract import (
+    holds_nonfinite,
+    refuse_nonfinite,
+    stored_schema,
+)
 from screamingface_engine.benchmarks.scoring_projection import scoring_projection
 from screamingface_engine.capture_outcomes import record_case_results
 from screamingface_engine.grading_accounting import (
@@ -61,6 +69,7 @@ from screamingface_engine.grading_accounting import (
     reconcile_candidate_grading_accounting,
     reconcile_case_accounting_text,
 )
+from screamingface_engine.router_definition import read_definition_rows
 
 
 class CaseParkingError(RuntimeError):
@@ -135,6 +144,8 @@ class _Marked:
     ``invalid`` is set only in parked mode, and only when the full Case breaks a CaseResult rule:
     it is the echoed-input copy today's CandidateResult gets, so ``finish_body`` raises today's
     ValidationError. A valid Case keeps nothing here, so memory stays flat.
+    ``keyed`` and ``records`` are the full Case's Router keys and record pairs (C15), in both
+    modes. ``nonfinite`` is read from the parked wire JSON; a held v2 finish reads its whole result.
     """
 
     case_id: CaseId
@@ -143,6 +154,9 @@ class _Marked:
     key: str | None
     fragment: str | None
     invalid: CaseResult | None = None
+    keyed: bool = False
+    records: tuple[tuple[str, str | None], ...] = ()
+    nonfinite: bool = False
 
 
 class CandidateResultBuilder:
@@ -168,6 +182,7 @@ class CandidateResultBuilder:
         inverted_grade: bool = False,
         parked: bool = False,
         store: CaseResultStore | None = None,
+        router_definitions: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         self._benchmark_id = benchmark_id
         self._benchmark_revision = benchmark_revision
@@ -178,6 +193,9 @@ class CandidateResultBuilder:
         self._inverted_grade = inverted_grade
         self._parked = parked
         self._store = store
+        # FEATURE (C15): each prepared Router's stored row, read as the stored result reads it.
+        rows = [*router_definitions]
+        self._definitions = read_definition_rows(rows) if rows else []
         self._marked: list[_Marked] = []
         self._added = 0
         self._filled: tuple[CaseResult, ...] = ()
@@ -208,14 +226,17 @@ class CandidateResultBuilder:
         if self._parked:
             raise RuntimeError("a parked CandidateResultBuilder finishes with finish_body()")
         ordered, scored = self._settle()
+        schema = self._contract(ordered, scored)
         views = [m.view for m in ordered]
         # FEATURE (OME-1271): this is where a Candidate result leaves the engine, so here each
         # Case's echoed input loses its pictures' base64 to their placeholders.
         # INVARIANT: after the scorer, so grading and scoring saw the real Case; a text Case's
         # input is the same string, so its result is byte-identical.
         cases = [view.model_copy(update={"input": echoed_input(view.input)}) for view in views]
-        result = self._result(cases, scored, views)
+        result = self._result(cases, scored, views, schema)
         reconcile_candidate_grading_accounting(result)
+        if schema == CANDIDATE_RESULT_SCHEMA_V2:  # WHY: v2 only; a v1 finish dumps no payload
+            refuse_nonfinite(schema, result.as_payload())
         return result
 
     def finish_body(self) -> ParkedResultBody:
@@ -224,11 +245,16 @@ class CandidateResultBuilder:
         if not self._parked:
             raise RuntimeError("a held CandidateResultBuilder finishes with finish_result()")
         ordered, scored = self._settle()
+        schema = self._contract(ordered, scored)
         # WHY a light result: it runs every whole-set validator once (case_count, duplicates,
         # coverage, the score and metrics rules); only its head is kept. The light result and its
         # stand-ins are locals: they never live on the builder or in the body.
-        light = self._result([_stand_in(m) for m in ordered], scored, [m.view for m in ordered])
+        # WHY the rows' contract: the stand-ins carry no operations; the head takes the marks'.
+        light_schema = stored_schema(self._definitions, keyed=False, records=())
+        views = [m.view for m in ordered]
+        light = self._result([_stand_in(m) for m in ordered], scored, views, light_schema)
         head_payload = light.model_copy(update={"cases": []}).as_payload()
+        head_payload["schema"] = schema
         del light
         return ParkedResultBody(
             benchmark_id=self._benchmark_id,
@@ -245,14 +271,33 @@ class CandidateResultBuilder:
         # FEATURE: OME-1775 — the replay flag is computed on the FULL Case (Attempts included);
         # the projection keeps no Attempt failures.
         replay = not replay_stable_failure(case)
+        keyed, records = router_content((case,))
         if not self._parked:
-            return _Marked(case.case_id, case, replay, None, None)
+            return _Marked(case.case_id, case, replay, None, None, None, keyed, records)
         # INVARIANT: the input is echoed before parking, as finish_result echoes it; echoed_input
         # is pure, so the parked wire JSON equals the held Case's fragment.
         echoed = case.model_copy(update={"input": echoed_input(case.input)})
-        key, fragment = self._park(case.case_id, echoed.model_dump(by_alias=True))
+        wire = echoed.model_dump(by_alias=True)
+        nonfinite = holds_nonfinite(wire)
+        key, fragment = self._park(case.case_id, wire)
         invalid = None if _is_valid_case(case) else echoed
-        return _Marked(case.case_id, scoring_projection(case), replay, key, fragment, invalid)
+        view = scoring_projection(case)
+        return _Marked(
+            case.case_id, view, replay, key, fragment, invalid, keyed, records, nonfinite
+        )
+
+    def _contract(self, ordered: Sequence[_Marked], scored: CandidateScore | None) -> str:
+        """The marks' contract (C15) for both finishes, on the same marks and scorer result.
+
+        INVARIANT: a v2 result names a non-finite number in its scorer's result or (parked) a Case.
+        """
+
+        records = [pair for marked in ordered for pair in marked.records]
+        keyed = any(marked.keyed for marked in ordered)
+        schema = stored_schema(self._definitions, keyed=keyed, records=records)
+        scores = () if scored is None else (scored.score, scored.metrics, scored.scores)
+        refuse_nonfinite(schema, scores, found=any(marked.nonfinite for marked in ordered))
+        return schema
 
     def _park(self, case_id: CaseId, wire: dict[str, Any]) -> tuple[str | None, str | None]:
         if self._store is None:
@@ -308,6 +353,7 @@ class CandidateResultBuilder:
         cases: list[CaseResult],
         scored: CandidateScore | None,
         views: Sequence[CaseResult],
+        schema: str,
     ) -> CandidateResult:
         """Today's CandidateResult over ``cases``; coverage is counted over the scoring views.
 
@@ -315,7 +361,11 @@ class CandidateResultBuilder:
         so the views give today's coverage in both modes.
         """
 
+        # WHY only when set: an explicit `router_definitions` is never empty.
+        defined = self._definitions
+        rows: dict[str, Any] = {"router_definitions": defined} if defined else {}
         return CandidateResult(
+            schema=schema,
             benchmark_id=self._benchmark_id,
             benchmark_revision=self._benchmark_revision,
             case_count=len(cases),
@@ -326,6 +376,7 @@ class CandidateResultBuilder:
             failures=list(self._failures),
             inverted_grade=self._inverted_grade,
             scores=scored.scores if scored is not None else {},
+            **rows,
         )
 
 

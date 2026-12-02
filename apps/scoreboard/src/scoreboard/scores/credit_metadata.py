@@ -50,6 +50,11 @@ KNOWN_TEXT_MAX_CHARS: Mapping[str, int] = {
     "citation": 2000,
 }
 URL_KEY = "url"
+# FEATURE: OME-2015 — an author's personal website, validated exactly like `url`/`paper_url`
+# (http/https only, no user-info, length cap). A second KNOWN URL key rather than a rename of
+# `URL_KEY`: `url` stays the paper's own link (split out by `split_paper_metadata`); `website` is
+# an author-entry key only and carries no such split.
+WEBSITE_KEY = "website"
 
 PAPER_URL_MAX_CHARS = 2048
 _PAPER_URL_SCHEMES = frozenset({"http", "https"})
@@ -216,8 +221,8 @@ def _text_problem(value: object, limit: int, *, text_only: bool) -> str | None:
     return reason
 
 
-def _value_problem(key: str, value: object) -> str | None:
-    if key == URL_KEY:
+def _value_problem(key: str, value: object, *, is_author_entry: bool) -> str | None:
+    if key == URL_KEY or (is_author_entry and key == WEBSITE_KEY):
         return _url_problem(value)
     if key in KNOWN_TEXT_MAX_CHARS:
         return _text_problem(value, KNOWN_TEXT_MAX_CHARS[key], text_only=True)
@@ -231,8 +236,14 @@ def _key_problem(key: object) -> str | None:
     return None if unstorable is None else f"keys {unstorable}"
 
 
-def _object_problems(path: tuple[str, ...], value: object) -> list[MetadataProblem]:
+def _object_problems(
+    path: tuple[str, ...], value: object, *, is_author_entry: bool
+) -> list[MetadataProblem]:
     """The problems of one flat object: `paper_metadata`, or one author's entry.
+
+    ``is_author_entry`` tells `_value_problem` whether `WEBSITE_KEY` applies: `website` is an
+    author-entry key only (OME-2015) and must not force `paper_metadata`'s free-form `website`
+    through the strict URL check meant for an author's personal site.
 
     INVARIANT (review round 2): the response stays proportional to the request. Messages carry the
     reason only (the location names the field and key), and an object over the key cap is one
@@ -248,7 +259,7 @@ def _object_problems(path: tuple[str, ...], value: object) -> list[MetadataProbl
         if key_reason is not None:
             problems.append(MetadataProblem((*path, shown_key(str(key))), key_reason))
             continue
-        reason = _value_problem(key, item)
+        reason = _value_problem(key, item, is_author_entry=is_author_entry)
         if reason is not None:
             problems.append(MetadataProblem((*path, key), reason))
     return problems
@@ -256,7 +267,9 @@ def _object_problems(path: tuple[str, ...], value: object) -> list[MetadataProbl
 
 def paper_metadata_problems(value: Mapping[str, object]) -> list[MetadataProblem]:
     # The byte cap first, so an oversized object costs one check and one problem.
-    return _size_problem("paper_metadata", value) or _object_problems(("paper_metadata",), value)
+    return _size_problem("paper_metadata", value) or _object_problems(
+        ("paper_metadata",), value, is_author_entry=False
+    )
 
 
 def _author_key_problem(key: str) -> str | None:
@@ -307,7 +320,7 @@ def authors_metadata_problems(value: Mapping[str, object]) -> list[MetadataProbl
             )
         else:
             first_spelling[identity] = key
-        problems.extend(_object_problems(("authors_metadata", key), entry))
+        problems.extend(_object_problems(("authors_metadata", key), entry, is_author_entry=True))
     return problems
 
 

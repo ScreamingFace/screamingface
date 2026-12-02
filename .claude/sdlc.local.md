@@ -64,7 +64,7 @@ stacks:
       # expands globs itself. A renamed file would leave a permanently green gate
       # covering nothing. A missing explicit path exits 1. Add new test files here
       # by name (OME-798).
-      - node --test tests/portal/leaderboard-logic.test.js tests/portal/featured-benchmarks.test.js tests/portal/pareto-chart.test.js tests/portal/pareto-chart-review.test.js tests/portal/pareto-origin.test.js tests/portal/index-cards.test.js tests/portal/analytics.test.js tests/portal/subscribe.test.js tests/portal/board-url.test.js tests/portal/paper-link.test.js tests/portal/reproduce-button.test.js tests/portal/spec-meta-lines.test.js tests/portal/pareto-chart-launch-copy.test.js tests/portal/benchmark-chart-isolation.test.js tests/portal/copy-feedback.test.js tests/portal/benchmark-picker-search.test.js tests/portal/external-results.test.js tests/portal/external-result-history.test.js tests/portal/candidate-kind.test.js tests/portal/catalog-search-toggle.test.js tests/portal/revision-selector.test.js tests/portal/revision-selector-review.test.js tests/portal/revision-selector-scope.test.js tests/portal/revision-selector-reviewers.test.js tests/portal/benchmark-revision-switch.test.js tests/portal/benchmark-description.test.js tests/portal/graded-note.test.js
+      - node --test tests/portal/leaderboard-logic.test.js tests/portal/featured-benchmarks.test.js tests/portal/pareto-chart.test.js tests/portal/pareto-chart-review.test.js tests/portal/pareto-origin.test.js tests/portal/index-cards.test.js tests/portal/analytics.test.js tests/portal/subscribe.test.js tests/portal/board-url.test.js tests/portal/paper-link.test.js tests/portal/reproduce-button.test.js tests/portal/spec-meta-lines.test.js tests/portal/pareto-chart-launch-copy.test.js tests/portal/benchmark-chart-isolation.test.js tests/portal/copy-feedback.test.js tests/portal/benchmark-picker-search.test.js tests/portal/external-results.test.js tests/portal/external-result-history.test.js tests/portal/candidate-kind.test.js tests/portal/catalog-search-toggle.test.js tests/portal/revision-selector.test.js tests/portal/revision-selector-review.test.js tests/portal/revision-selector-scope.test.js tests/portal/revision-selector-reviewers.test.js tests/portal/benchmark-revision-switch.test.js tests/portal/benchmark-description.test.js tests/portal/graded-note.test.js tests/portal/format-authors.test.js
   - name: report-intake
     root: apps/report-intake
     skill: sdlc-python
@@ -110,12 +110,20 @@ stacks:
     gates:
       - uv run ruff check
       - uv run ruff format --check
-      - uv run pyright
+      # WHY `--isolated --frozen` on pyright and pytest: CI runs both with no extras, but this
+      # worktree's .venv may hold the `inspect` extra, synced by a dev for local work or by the
+      # screamingface stack's own pytest gate run just before this one (the hook runs that stack
+      # first, and its e2e harness syncs the Engine venv `--extra inspect`). With the extra,
+      # pyright reports 17 errors in tests/unit/inspect/* and pytest fails 9 tests (the two
+      # import-cost tests among them). `--isolated` builds a throwaway env from uv.lock (dev
+      # group and the url4 path dependency, no extras) and never reads or changes .venv;
+      # `--frozen` installs the lock as it is. Measured cost with the uv cache warm: ~0.6s each.
+      - uv run --isolated --frozen pyright
       # One venv holds every distribution, so no runtime check can prove the boundaries —
       # this gate keeps url4.streaming conceptual and every concrete adapter in its own deployable.
       - python3 ../../.claude/scripts/check_layering.py
       # `-n auto --dist worksteal`: see the screamingface stack above (OME-1444).
-      - uv run pytest -n auto --dist worksteal --cov=screamingface_engine --cov=url4.streaming --cov-fail-under=80 -q
+      - uv run --isolated --frozen pytest -n auto --dist worksteal --cov=screamingface_engine --cov=url4.streaming --cov-fail-under=80 -q
   # The first non-Python stack. run_gates.py is stack-agnostic — it shells this `gates:` list with
   # cwd = root — so nothing in the runner needed changing. `npm ci` (not `install`) is deliberate:
   # it installs FROM the lockfile and fails when package.json disagrees, which is this stack's

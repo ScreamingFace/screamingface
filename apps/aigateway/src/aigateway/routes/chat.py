@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import copy
 import logging
+from contextlib import AsyncExitStack
 from typing import Any
 from uuid import UUID
 
@@ -47,9 +48,11 @@ from ..core.blob_refs import (
     checked_run_files,
     key_form,
     logged_blob_unknown,
+    refuse_over_dispatch_budget,
 )
 from ..core.content_parts import check_input_modalities, provider_media_refusal
 from ..core.credential_blob import DispatchObservation
+from ..core.dispatch_budget import DispatchHold
 from ..core.endpoint_access import EndpointOperation, permits
 from ..core.frozen_copy.headers import (
     CAPTURE_HEADER,
@@ -187,7 +190,28 @@ async def _dispatch_and_finalize_accounting(
     """Dispatch once through the provider and finalize any observed accounting evidence.
 
     ``files`` (OME-1970): the request's Case files by blob reference; each is swapped for its
-    stored file inside the upstream slot.
+    stored file inside the upstream slot, and the call holds its resolved size in the byte budget
+    from before that slot until its failure, if any, has been handled (PR 6).
+
+    Stages, in execution order:
+
+    1. Open the **byte hold**, the exit stack the call's budget bytes and its file leases are
+       entered on (`DispatchHold.release_with`), so this function, not the dispatch layer, says
+       when they are given back.
+    2. Dispatch (`_dispatch_with_backpressure`). On a provider failure, classify it, finalize
+       the accounting and render the gateway's own error, all with the bytes still held.
+    3. Detach that error from the provider's exception (`_detached`) and leave the except block,
+       so nothing references the provider's exception any more.
+    4. Close the byte hold: the bytes and leases go back only now, then the error is raised.
+    5. On success, render and finalize the answer.
+
+    WHY stages 2-4 (review of #2164): the provider's exception, its traceback frames and a
+    LiteLLM exception's ``request`` (an ``httpx.Request`` whose content is the encoded body) all
+    hold the resolved body, up to 30,000,000 bytes and its copies. Giving the bytes back when the
+    dispatch raised let a second full-budget call in while a slow failure handler kept the first
+    body alive. Example: budget 30,000,000 full with one call that the provider fails; while its
+    failure is being recorded the budget still holds 30,000,000, and the next 30,000,000-byte call
+    is granted only after the first call's body can be collected.
     """
     dispatch_body = dispatch_body_with_accounting(body, accounting, accounting_handler(request))
     # FEATURE (contract C7): an unaccounted LiteLLM dispatch gets the attempt handler, so every
@@ -198,99 +222,122 @@ async def _dispatch_and_finalize_accounting(
         handler=getattr(request.app.state, "upstream_attempts_handler", None),
     )
     on_dispatch = accounting.note_dispatch if accounting is not None else None
-    # WHY only when there are references: an inline call's dispatch is called exactly as before.
-    swap: dict[str, Any] = {} if files is None else {"in_slot": files.inline}
-    try:
-        with bound_dispatch(accounting):
-            provider_response = await _dispatch_with_backpressure(
-                request, plugin, provider, dispatch_body, on_dispatch=on_dispatch, **swap
+    failure: HTTPException | None = None
+    # Stage 1 — the byte hold.
+    async with AsyncExitStack() as byte_hold:
+        swap: dict[str, Any] = {}
+        # WHY only when there are references: an inline call's dispatch is called exactly as before.
+        if files is not None:
+            # INVARIANT: pushed first, so it runs last: the leases outlive the budget bytes.
+            byte_hold.callback(files.release_leases)
+            swap = {
+                "in_slot": files.inline,
+                "hold": DispatchHold(
+                    files.resolved_bytes, keep=files.stored_keys(), release_with=byte_hold
+                ),
+            }
+        # Stage 2 — dispatch; a failure is handled with the bytes held.
+        try:
+            with bound_dispatch(accounting):
+                provider_response = await _dispatch_with_backpressure(
+                    request, plugin, provider, dispatch_body, on_dispatch=on_dispatch, **swap
+                )
+        except BlobUnknown as exc:
+            # WHY not the dispatch-failure funnel below: nothing reached the provider, so there is
+            # no provider failure to classify, and no credential may be marked for a missing file.
+            # Its warning line was written where it was raised (`RunFiles.inline`).
+            finalize_provider_evidence(
+                accounting, plugin=plugin, request_body=body, final_response=None
             )
-    except BlobUnknown:
-        # WHY not the dispatch-failure funnel below: nothing reached the provider, so there is
-        # no provider failure to classify, and no credential may be marked for a missing file.
-        # Its warning line was written where it was raised (`RunFiles.inline`).
-        finalize_provider_evidence(
-            accounting, plugin=plugin, request_body=body, final_response=None
-        )
-        raise
-    except HTTPException as exc:
-        if getattr(exc, "aigw_response_conversion_error", False):
-            note_conversion_failure(accounting)
-        else:
-            note_dispatch_failure(
-                accounting,
-                exc,
-                provider_error_after_response=bool(getattr(exc, "aigw_provider_body_error", False)),
+            failure = exc
+        except HTTPException as exc:
+            if getattr(exc, "aigw_response_conversion_error", False):
+                note_conversion_failure(accounting)
+            else:
+                note_dispatch_failure(
+                    accounting,
+                    exc,
+                    provider_error_after_response=bool(
+                        getattr(exc, "aigw_provider_body_error", False)
+                    ),
+                )
+            finalize_provider_evidence(
+                accounting, plugin=plugin, request_body=body, final_response=None
             )
-        finalize_provider_evidence(
-            accounting, plugin=plugin, request_body=body, final_response=None
-        )
-        raise await _safe_dispatch_failure_response(
-            request,
-            _media_refusal_or(exc, body, provider),
-            plugin=plugin,
-            provider=provider,
-            account_id=account_id,
-            target=target,
-            observation=observation,
-        ) from None
-    except (
-        RateLimitError,
-        UnsupportedParamsError,
-        BadRequestError,
-        AuthenticationError,
-        PermissionDeniedError,
-        NotFoundError,
-        UnprocessableEntityError,
-        InternalServerError,
-        APIError,
-        APIConnectionError,
-        ServiceUnavailableError,
-        Timeout,
-    ) as exc:
-        note_dispatch_failure(accounting, exc)
-        finalize_provider_evidence(
-            accounting, plugin=plugin, request_body=body, final_response=None
-        )
-        raise await _safe_dispatch_failure_response(
-            request,
-            _media_refusal_or(
-                _litellm_http_exception(exc, forbidden=credential_values(body)), body, provider
-            ),
-            plugin=plugin,
-            provider=provider,
-            account_id=account_id,
-            target=target,
-            observation=observation,
-            error_type=type(exc).__name__,
-        ) from None
-    except Exception as exc:
-        # WHY (OME-428 third-review blocker B): the two branches above enumerate
-        # the curated HTTPException and the KNOWN litellm exception families. Any
-        # OTHER escape (a RuntimeError, a ValueError, a new litellm type, a
-        # malformed-conversion error) must still render a sanitized status — never
-        # an uncontrolled ASGI 500 whose traceback leaks the raw provider
-        # message/prompt.
-        # INVARIANT: an unclassified exception always yields a fixed sanitized
-        # 502 `provider_error`; arbitrary attributes/chains are not trusted and
-        # cannot trigger credential invalidation.
-        # OME-968: the class name rides into the ONE terminal record the funnel below emits.
-        error_type = type(exc).__name__
-        note_dispatch_failure(accounting, exc)
-        finalize_provider_evidence(
-            accounting, plugin=plugin, request_body=body, final_response=None
-        )
-        raise await _safe_dispatch_failure_response(
-            request,
-            _unknown_provider_exception(),
-            plugin=plugin,
-            provider=provider,
-            account_id=account_id,
-            target=target,
-            observation=observation,
-            error_type=error_type,
-        ) from None
+            failure = await _safe_dispatch_failure_response(
+                request,
+                _media_refusal_or(exc, body, provider),
+                plugin=plugin,
+                provider=provider,
+                account_id=account_id,
+                target=target,
+                observation=observation,
+            )
+        except (
+            RateLimitError,
+            UnsupportedParamsError,
+            BadRequestError,
+            AuthenticationError,
+            PermissionDeniedError,
+            NotFoundError,
+            UnprocessableEntityError,
+            InternalServerError,
+            APIError,
+            APIConnectionError,
+            ServiceUnavailableError,
+            Timeout,
+        ) as exc:
+            note_dispatch_failure(accounting, exc)
+            finalize_provider_evidence(
+                accounting, plugin=plugin, request_body=body, final_response=None
+            )
+            failure = await _safe_dispatch_failure_response(
+                request,
+                _media_refusal_or(
+                    _litellm_http_exception(exc, forbidden=credential_values(body)), body, provider
+                ),
+                plugin=plugin,
+                provider=provider,
+                account_id=account_id,
+                target=target,
+                observation=observation,
+                error_type=type(exc).__name__,
+            )
+        except Exception as exc:
+            # WHY (OME-428 third-review blocker B): the two branches above enumerate
+            # the curated HTTPException and the KNOWN litellm exception families. Any
+            # OTHER escape (a RuntimeError, a ValueError, a new litellm type, a
+            # malformed-conversion error) must still render a sanitized status — never
+            # an uncontrolled ASGI 500 whose traceback leaks the raw provider
+            # message/prompt.
+            # INVARIANT: an unclassified exception always yields a fixed sanitized
+            # 502 `provider_error`; arbitrary attributes/chains are not trusted and
+            # cannot trigger credential invalidation.
+            # OME-968: the class name rides into the ONE terminal record the funnel below emits.
+            error_type = type(exc).__name__
+            note_dispatch_failure(accounting, exc)
+            finalize_provider_evidence(
+                accounting, plugin=plugin, request_body=body, final_response=None
+            )
+            failure = await _safe_dispatch_failure_response(
+                request,
+                _unknown_provider_exception(),
+                plugin=plugin,
+                provider=provider,
+                account_id=account_id,
+                target=target,
+                observation=observation,
+                error_type=error_type,
+            )
+        # Stage 3 — out of the except block, the provider's exception is unreferenced; the
+        # gateway's own error keeps no link to it.
+        if failure is not None:
+            failure = _detached(failure)
+    # Stage 4 — the byte hold closed above: the bytes and the leases are back. Now raise.
+    if failure is not None:
+        raise failure
 
+    # Stage 5 — the answer.
     try:
         result = convert_provider_response(provider_response, accounting, provider=provider)
     except HTTPException:
@@ -315,6 +362,21 @@ async def _dispatch_and_finalize_accounting(
         final_response=result if isinstance(result, dict) else None,
     )
     return result
+
+
+def _detached(exc: HTTPException) -> HTTPException:
+    """``exc`` with no link to the exception it replaced: no cause, no context, no traceback.
+
+    WHY (review of #2164): ``raise ... from None`` clears ``__cause__`` and hides the context,
+    but implicit chaining still sets ``__context__`` to the provider's exception, whose traceback
+    frames and ``request`` hold the resolved body; and a gateway error re-raised as is keeps the
+    traceback of the frames that built that body. Cleared, the body is collectable once the except
+    block ends, before the byte budget gives its bytes back.
+    """
+    exc.__cause__ = None
+    exc.__context__ = None
+    exc.__suppress_context__ = True
+    return exc.with_traceback(None)
 
 
 def _media_refusal_or(exc: HTTPException, body: dict[str, Any], provider: str) -> HTTPException:
@@ -544,7 +606,8 @@ def _admit_media(
     here, before the frozen-copy check and the cache lookup, so a call whose files are not this
     run's (another run's token, none, never uploaded) is `blob_unknown` even when a cached answer
     for the same bytes exists. ``None`` for a request with no reference part. ``request_bytes``
-    (the body as it arrived) and the inline body cap bound its resolved size (review of #2069).
+    (the body as it arrived) and the inline body cap bound its resolved size (review of #2069),
+    and so does the whole byte budget (PR 6): a call that could never fit it is refused here.
     """
     try:
         refuse_remote_media(
@@ -577,6 +640,8 @@ def _admit_media(
             max_bytes=request.app.state.settings.blob_resolved_request_max_bytes,
             stage="admit",
         )
+        if files is not None:
+            refuse_over_dispatch_budget(files, request.app.state.blob_dispatch_budget)
     except HTTPException:
         if not streaming:
             begin_accounting(request, plugin=plugin, provider=provider, model=body.get("model", ""))
