@@ -11,11 +11,14 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 # WHY the leaf and not `core.blob_upload` / `core.media_store`: core modules import this one, so
 # settings read the shared upload numbers from a module that imports nothing from the app.
 from .core.blob_limits import (
+    DEFAULT_BLOB_MEMORY_MAX_BYTES,
+    DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES,
     DEFAULT_RESOLVED_REQUEST_MAX_BYTES,
     ENTRY_OVERHEAD_BYTES,
     MAX_BLOB_UPLOAD_BYTES,
     SCOPE_OVERHEAD_BYTES,
     base64_length,
+    dispatch_memory_bytes,
     upload_reservation_bytes,
 )
 
@@ -255,6 +258,30 @@ class Settings(BaseSettings):
         gt=0,
         validation_alias="AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES",
     )
+    # FEATURE (OME-1970, PR 6): the dispatch byte budget (`core/dispatch_budget.py`), the most
+    # resolved bytes every chat call with Case files by reference may hold at once, from before its
+    # upstream slot to the end of its dispatch; a call that does not fit waits its turn. Named as
+    # the upload twin above (`blob_upload_inflight_max_bytes`): both bound blob bytes in flight.
+    # WHY the default: measured, see `core/blob_limits.py::DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES`.
+    # INVARIANT: at least `blob_resolved_request_max_bytes` (refused below otherwise), or a
+    # request the route accepts could never be admitted and would only time out.
+    blob_dispatch_inflight_max_bytes: int = Field(
+        default=DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES,
+        gt=0,
+        validation_alias="AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES",
+    )
+    # FEATURE (OME-1970, PR 6, review of #2164): the one memory total the file store, the uploads
+    # in flight and the resolved calls share (`core/blob_memory.py`), in estimated bytes of memory
+    # above the process at rest: the store's charged bytes, each upload's reservation and 7.7 x
+    # each resolved call's size. The three settings above stay each pool's own ceiling.
+    # WHY the default: measured, see `core/blob_limits.py::DEFAULT_BLOB_MEMORY_MAX_BYTES`.
+    # INVARIANT: at least one call at `blob_resolved_request_max_bytes` plus its file in the store
+    # (refused below otherwise), so such a call can always run once nothing else holds memory.
+    blob_memory_max_bytes: int = Field(
+        default=DEFAULT_BLOB_MEMORY_MAX_BYTES,
+        gt=0,
+        validation_alias="AIGW_BLOB_MEMORY_MAX_BYTES",
+    )
 
     # FEATURE: OME-1307 — one frozen-copy entry (request plus response JSON) is at most this many
     # bytes. A larger one is not stored; the capture is reported as `failed` (design F3).
@@ -482,6 +509,37 @@ class Settings(BaseSettings):
                 f"AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES ({self.blob_resolved_request_max_bytes}) "
                 f"is below AIGW_MAX_REQUEST_BYTES ({self.max_request_bytes}); a request with its "
                 "Case files by reference must be able to carry at least what an inline one can"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_dispatch_budget_fits_one_resolved_request(self) -> Settings:
+        """Refuse a dispatch byte budget too small for one request at the resolved-size cap."""
+        if self.blob_dispatch_inflight_max_bytes < self.blob_resolved_request_max_bytes:
+            raise ValueError(
+                f"AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES ({self.blob_dispatch_inflight_max_bytes}) "
+                f"is below AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES "
+                f"({self.blob_resolved_request_max_bytes}); a request the chat route accepts with "
+                "its Case files by reference could never be admitted to dispatch"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_memory_total_fits_one_resolved_request(self) -> Settings:
+        """Refuse a memory total too small for one call at the resolved-size cap and its file.
+
+        e.g. cap 30,000,000 → 231,000,000 for the call (7.7 x) + 30,000,000 + 1,024 + 1,024 for its
+        file as the store charges it = 261,002,048; the default 262,000,000 passes.
+        """
+        cap: int = self.blob_resolved_request_max_bytes
+        smallest: int = (
+            dispatch_memory_bytes(cap) + cap + ENTRY_OVERHEAD_BYTES + SCOPE_OVERHEAD_BYTES
+        )
+        if self.blob_memory_max_bytes < smallest:
+            raise ValueError(
+                f"AIGW_BLOB_MEMORY_MAX_BYTES ({self.blob_memory_max_bytes}) is below {smallest}, "
+                f"the memory of one call at AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES ({cap}) with its "
+                "file stored; such a call could never be admitted to dispatch"
             )
         return self
 
