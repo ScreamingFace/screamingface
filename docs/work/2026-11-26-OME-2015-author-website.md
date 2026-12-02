@@ -186,6 +186,47 @@ both pushed to `OME-2015-author-website`. An independent follow-up review
 mutation-tested both fixes (flipping the masking serializers back to raw, and reverting
 `httpUrlOrNull`) and confirmed each makes its new test fail as expected.
 
+## Round 3 (2026-12-02) — scope `WEBSITE_KEY`'s strict URL rule to author entries only
+
+Independently verified bug, found by review of the merged diff: `_value_problem`
+(`credit_metadata.py`) is the shared per-key check `_object_problems` runs for BOTH
+`paper_metadata_problems` (`paper_metadata`, a flat free-form object) and
+`authors_metadata_problems` (each author's entry). `_value_problem` had no awareness of
+which object called it, so Round 1's `WEBSITE_KEY` addition (`if key in (URL_KEY,
+WEBSITE_KEY): return _url_problem(value)`) ALSO forced any `paper_metadata.website` key
+through the strict `validate_paper_url` check meant only for an author's personal site —
+directly contradicting the file's own comment on `WEBSITE_KEY` ("an author-entry key
+only and carries no such split"). A `paper_metadata` entry like `{"website":
+"forthcoming"}` (plausible free text for a paper not yet published) was wrongly rejected
+with a 422; out of OME-2015's scope, which is the author's website, not `paper_metadata`.
+
+Threaded a keyword-only `is_author_entry: bool` through `_value_problem` and
+`_object_problems`: `WEBSITE_KEY`'s strict rule now applies only when `is_author_entry`
+is true. `paper_metadata_problems` passes `is_author_entry=False`;
+`authors_metadata_problems` passes `is_author_entry=True`. `URL_KEY` ("url") is
+untouched — that was always correct, unconditional, pre-existing behavior for either
+object.
+
+Added two tests to `test_credit_metadata.py`:
+- `test_a_paper_website_is_generic_text_not_a_strict_url` —
+  `paper_metadata={"website": "forthcoming"}` now reports no problem.
+- `test_a_paper_website_still_has_the_generic_text_length_bound` — a 501-character
+  `paper_metadata.website` still reports a problem, under the generic
+  `UNKNOWN_TEXT_MAX_CHARS` (500) rule, confirming the key keeps SOME bound, just the old
+  generic one.
+
+`authors_metadata`'s own `website` strictness (the actual OME-2015 feature) needed no new
+test: `test_a_website_with_a_safe_https_url_passes` and
+`test_a_bad_website_is_one_problem_naming_the_key` (added in Round 1, unchanged here)
+already assert it end-to-end and pass unmodified against the fixed code.
+
+`ruff check` initially failed (`PLR0911`: too many returns) on the straightforward
+`if key == URL_KEY: ... / if is_author_entry and key == WEBSITE_KEY: ...` two-branch
+form; merged into one condition (`if key == URL_KEY or (is_author_entry and key ==
+WEBSITE_KEY):`) to stay at 3 returns. `uv run .claude/scripts/run_gates.py scoreboard`
+green after that, including the append-only check (both edits are pure additions/a
+parameter thread, no prior test line touched).
+
 ## Outcome (fill at the end — required before COMMIT)
 
 - **Actual files:**
@@ -199,6 +240,8 @@ mutation-tested both fixes (flipping the masking serializers back to raw, and re
   - `apps/scoreboard/tests/unit/scores/test_credit_metadata.py` — new `website` validation + masking cases (pure additions).
   - `apps/scoreboard/tests/unit/test_multiple_authors.py` — 3 owner-approved edits + 1 new end-to-end test (pure addition).
   - `apps/scoreboard/tests/unit/test_credit_metadata_review_round2.py` — 1 proposed edit (pending confirmation alongside the three).
-- **Commits:** `5f7e16a90` feat(scoreboard): let authors link a personal website on the leaderboard
-- **Gates:** `pytest --cov=scoreboard --cov-fail-under=80`: 2385 passed, 145 skipped, 92.80% coverage. `ruff check` / `ruff format --check`: clean. `pyright`: 0 errors. Full portal `node --test` gate line (incl. `format-authors.test.js`): 276 passed. All other portal test files individually green.
+  - Round 3: `apps/scoreboard/src/scoreboard/scores/credit_metadata.py` — `is_author_entry: bool` threaded through `_value_problem`/`_object_problems` so `WEBSITE_KEY`'s strict URL rule applies only to `authors_metadata` entries, not `paper_metadata`.
+  - Round 3: `apps/scoreboard/tests/unit/scores/test_credit_metadata.py` — two new `paper_metadata.website` regression tests (pure additions).
+- **Commits:** `5f7e16a90` feat(scoreboard): let authors link a personal website on the leaderboard; `1ef06eee3` (Fix 1); `4abae49e8` (Fix 2); Round 3: fix(scoreboard): scope `website`'s strict URL rule to author entries (Refs: OME-2015).
+- **Gates:** `pytest --cov=scoreboard --cov-fail-under=80`: 2385 passed, 145 skipped, 92.80% coverage. `ruff check` / `ruff format --check`: clean. `pyright`: 0 errors. Full portal `node --test` gate line (incl. `format-authors.test.js`): 276 passed. All other portal test files individually green. Round 3: `uv run .claude/scripts/run_gates.py scoreboard` — ALL GATES GREEN (append-only check, ruff check, ruff format --check, pyright, pytest with coverage, full portal node --test suite).
 - **Deviations:** none from the approved plan beyond the 4th test-edit discovery and the fragment→span redesign, both recorded above.

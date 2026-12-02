@@ -109,6 +109,18 @@ def test_split_moves_url_out_and_keeps_the_rest() -> None:
     assert split_paper_metadata({"title": "T"}) == ({"title": "T"}, None)
 
 
+def test_a_paper_website_is_generic_text_not_a_strict_url() -> None:
+    # Regression (OME-2015 follow-up): `website` is an author-entry key only (see the constant's
+    # own comment); `paper_metadata.website` must stay free text, same as any other open key.
+    assert paper_metadata_problems({"website": "forthcoming"}) == []
+
+
+def test_a_paper_website_still_has_the_generic_text_length_bound() -> None:
+    value = {"website": "w" * 501}
+
+    assert _locs(paper_metadata_problems(value)) == [("paper_metadata", "website")]
+
+
 # --- authors_metadata ------------------------------------------------------------------------
 
 
