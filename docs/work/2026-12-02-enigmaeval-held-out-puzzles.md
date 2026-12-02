@@ -63,7 +63,8 @@ row 283 is sealed unchanged, and the other 1,158 Cases stay byte-identical.
   `test_shrunk_pictures.py`, the two literal moves and `.claude/test-change-approvals/OME-1978.json`.
   No OME-2036 deviations section exists on main yet, so none was edited.
 - **Commits:** `e83471f23` ledger + mirror · `67d39df8d` tests (RED) · `e8bd9438a` the byte-limit
-  shrink · `44d968a7e` the row, re-seal, revision and docs · plus this close commit.
+  shrink · `44d968a7e` the row, re-seal, revision and docs · `236435b0f` close · `6ff623d80` the two
+  owner-approved test edits · `7e001ca98` merge of OME-1970 PR 9's tip (`493200b1c`) · this update.
 - **Seal (linux/amd64, Engine Dockerfile `runtime` stage built `--platform linux/amd64`, plus
   `uv sync --frozen --no-dev --extra inspect --extra benchmarks`, Pillow 13.0.0, `x86_64` under
   emulation; the worktree's `src/` mounted read-only; `HF_TOKEN` for the gated download only):**
@@ -85,29 +86,33 @@ row 283 is sealed unchanged, and the other 1,158 Cases stay byte-identical.
   completes under the 2,560 Mi limit; the 1,158-Case bundle built from the PR 9 base with the
   same harness peaks at 1,603 MiB (+117 MiB). (OME-1961's ledger reports 840 MiB for its harness;
   this harness is not the same, so compare these two numbers only with each other.)
-- **Gates:** relevant tests only, 16 files (the two new/changed test files, the fingerprint and
-  published-revision pins, and the row-sweeping files that assemble, describe or replay every row:
-  answer formats, draft-feedback page, imported benchmarks, task-replay rows/assembly/benchmarks,
-  provenance assembly, capture, picture cases, fidelity catalogue, declaration, failure policy):
-  1,599 passed, 2 failed — both known, see Deviations. New tests: 7 of 8 fail on the PR 9 base,
-  8 of 8 pass here (the 8th is a guard that HLE's single-resize path is unchanged, green on both
-  by design). Manual mutants on `shrunk_pictures.py` (no mutmut set up): early-return without the
-  byte check, a linear instead of square-root ratio, the byte loop removed — all three killed.
-  ruff check/format clean; pyright clean extra-less (CI's lane). Append-only check vs the PR 9
-  base: green with the two approved transitions.
+- **Gates:** relevant tests only, the same 17 files as before (the new and changed test files,
+  `test_local_task_enigmaeval.py`, the fingerprint and published-revision pins, and the row-sweeping
+  files that assemble, describe or replay every row: answer formats, draft-feedback page, imported
+  benchmarks, task-replay rows/assembly/benchmarks, provenance assembly, capture, picture cases,
+  fidelity catalogue, declaration, failure policy), after the merge of PR 9's tip: **1,637 passed,
+  1 failed** — `test_draft_feedback_on_page.py[enigmaeval]`, which fails on the PR 9 base too.
+  Both previously red tests (`test_local_task_enigmaeval.py`, `test_both_hle_rows_name_the_one_
+  oversized_hub_row`) pass. New tests: 7 of 8 fail on the PR 9 base, 8 of 8 pass here (the 8th is
+  a guard that HLE's single-resize path is unchanged, green on both by design). Manual mutants on
+  `shrunk_pictures.py` (no mutmut set up): early-return without the byte check, a linear instead of
+  square-root ratio, the byte loop removed — all three killed. ruff check/format clean; pyright
+  clean extra-less (CI's lane). Append-only check vs `493200b1c`: green, four approved
+  transitions (`approved_python_test_change` returns OME-1978 for each).
 - **Deviations:**
-  - **Two pre-existing tests need an owner-approved edit (not made):**
-    `test_local_task_enigmaeval.py` imports the removed `ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP` and
-    pins the three held-out ids, so the file fails at collection; and
-    `test_shrunk_pictures.py::test_both_hle_rows_name_the_one_oversized_hub_row` asserts no row but
-    hle/hle_diamond declares a shrink. With the proposed edit applied both files pass (55 passed).
+  - **Two pre-existing tests edited, owner-approved 2026-12-02** (recorded in
+    `.claude/test-change-approvals/OME-1978.json`): `test_local_task_enigmaeval.py` pinned the
+    three held-out ids and imported the removed constant, and now pins the two shrunk ids, no
+    exclusions and 1,161 Cases; `test_shrunk_pictures.py::test_both_hle_rows_name_the_one_
+    oversized_hub_row` now exempts enigmaeval, which declares its own shrink.
   - `test_draft_feedback_on_page.py[enigmaeval]` fails on the PR 9 base already (the description's
     "No mid-run check surface." sentence); left alone.
   - The shrink keeps the most pixels the floor allows (about 6,200–6,600 px tall), not a cut to
-    Claude's 2,576 px as the OME-1874 prototype did: other models read more pixels.
+    Claude's 2,576 px as the OME-1874 prototype did: other models read more pixels (owner
+    approved 2026-12-02).
   - HLE/HLE Diamond were not re-sealed: their picture fits the bytes after the 8000 px resize, and
     a test pins that path to the old single resize; their fingerprints are unchanged.
-- **Owner-verify:** approve (or change) the two test edits above; push and open the PR stacked on
+- **Owner-verify:** push and open the PR stacked on
   OME-1970 PR 9; CI's image build as the deployment proof of the Linux seal; whether old entries
   under `863b8c98762520a2` exist (they need fresh runs: three Cases are new, so no re-grade);
   Case 283 (20.5 MB) needs blob references on any deployment that uses the inline path; a paid
