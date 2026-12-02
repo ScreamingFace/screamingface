@@ -25,6 +25,8 @@ from screamingface._evaluation.model import (
 from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.outcome import with_run_id
 from screamingface._evaluation.results import report_from_url4_outcome
+from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
+from screamingface._evaluation.router_topology import router_final_binding
 from screamingface._evaluation.topology import (
     _operation_shape,
     _RecipeTopology,
@@ -33,7 +35,7 @@ from screamingface._evaluation.topology import (
     _topology_from_expression,
     _TopologyBinding,
 )
-from screamingface._operation_bindings import FINAL_BINDING, GATE_BLOCK, gate_join
+from screamingface._operation_bindings import FINAL_BINDING, GATE_BLOCK, block_join, gate_join
 from screamingface._results.run_context import URL4_RUN_LABEL
 from screamingface.errors import ExecutionError
 from screamingface.events import Event
@@ -387,7 +389,11 @@ def _replayed_url4(value: str) -> _Replay:
     topology = _topology_from_expression(candidate)
     parsed_calls = _url4_calls(candidate)
     calls = {name: (call.model, call.dependencies) for name, call in parsed_calls.items()}
-    final = _final_binding(candidate.intent.value, calls, topology)
+    final = (
+        router_final_binding(candidate, topology, calls)
+        if topology.kind == "router"
+        else _final_binding(candidate.intent.value, calls, topology)
+    )
     _validate_topology(candidate, topology, parsed_calls, final)
     bindings = _topology_bindings(topology)
     selectors = _gate_selectors(topology)
@@ -395,7 +401,7 @@ def _replayed_url4(value: str) -> _Replay:
     selected = (
         set(bindings)
         if topology.kind in {"corrective_loop", "self_corrective"}
-        else _dependency_closure(gate_join(final), calls)
+        else _dependency_closure(block_join(final), calls)
     )
     pinned = _combine_operator_pairs(parsed_calls)
     # No I/O here: the form check shares its message with the corrective-loop recompile.
@@ -410,6 +416,8 @@ def _replayed_url4(value: str) -> _Replay:
         and (operation_id := f"op_{binding}") in labels
         # P18: a sample seed is part of the method (sf.Consistency); the author cannot drop it.
         and kinds[operation_id] != "sample"
+        # 2A: a Router's classifier is not a Candidate model, so the answer seed never reaches it.
+        and not (topology.kind == "router" and kinds[operation_id] == "selector")
         and any(name == _SEED_PARAM for name, _ in call.params)
     )
     return _Replay(recovered, pinned, seeded)
@@ -455,10 +463,12 @@ def _candidate_from_topology(
         if topology.kind in {"fusion", "corrective_loop"}
         else ()
     )
+    # Decision 2A: a Router's classifier call is an operation, not one of the Candidate's models.
+    classifier = None if topology.router is None else topology.router.classifier
     models = (
         tuple(dict.fromkeys(calls[name][0] for name in bindings if calls[name][0] != COMBINE_MODEL))
         if corrective
-        else _models(_result_binding(topology), calls, selectors)
+        else _models(_result_binding(topology), calls, selectors, classifier)
     )
     return _compiled_candidate(
         name=topology.name,
@@ -580,6 +590,9 @@ def _gate_selectors(node: _RecipeTopology) -> dict[str, tuple[str, ...]]:
     gates = {}
     if node.kind == "gate":
         gates[node.join_binding] = tuple(selector.binding for selector in node.selectors)
+    if node.kind == "router":
+        # C15: a Router's JOIN needs its operation's edges too; its classifier is not hoisted.
+        gates[block_join(node.binding)] = ()
     for child in _topology_children(node):
         gates |= _gate_selectors(child)
     return gates
@@ -609,8 +622,10 @@ def _models(
     name: str,
     calls: dict[str, tuple[str, tuple[str, ...]]],
     selectors: dict[str, tuple[str, ...]],
+    excluded: str | None = None,
 ) -> tuple[str, ...]:
     """The routes ``name`` reaches, in call order; ``selectors`` maps a Gate's JOIN to its own.
+    ``excluded`` is a call that is not a model of the Candidate (a Router's classifier).
 
     WHY a selector moves to its JOIN (E4c): the url4 hoists a selector call above its Gate tree,
     but the compiler lists a Gate's models as panel, bodies, then selectors (``_Gate._resolved``),
@@ -621,14 +636,14 @@ def _models(
     hoisted = {selector for join in selected for selector in selectors.get(join, ())}
     ordered: list[str] = []
     for key in calls:
-        if key in selected and key not in hoisted:
+        if key in selected and key not in hoisted and key != excluded:
             ordered.extend((key, *selectors.get(key, ())))
     # INVARIANT: the combine route is a join, never a model a Run needs available.
     return tuple(
         dict.fromkeys(
             route
             for route in (calls[binding][0] for binding in ordered)
-            if route not in (COMBINE_MODEL, _JOIN_MODEL)
+            if route not in (COMBINE_MODEL, _JOIN_MODEL, _ROUTER_JOIN_MODEL)
         )
     )
 

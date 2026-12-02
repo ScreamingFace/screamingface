@@ -4,6 +4,12 @@
 
 ### Added
 
+* A root `sf.Router` can select one model per benchmark Case. Use `sf.ScoringClassifier` with
+  `sf.RoutingPolicy(match="best")`, or a label classifier with `sf.RoutingPolicy(match="exact")`.
+  A successful classification with no usable selection uses `default=` when set, or abstains
+  otherwise. Classifier failures still fail the Case. The first implementation supports
+  `select="one"` and requires an Engine with Router support.
+
 * The notebook views show each Benchmark's provenance and saturation. A row of `sf.benchmarks.list()`
   carries a `saturation: ...` mark when the Engine served a verdict other than `unknown`. A
   Benchmark card shows the authors, the paper, harness and website links, the licence, the Human
