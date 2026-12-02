@@ -15,7 +15,7 @@ from importlib.metadata import PackageNotFoundError, version
 # likely to want it. Importing the one callable under its own name removes the trap.
 from json import dumps as _json_dumps
 from typing import TYPE_CHECKING, NoReturn, cast
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 from uuid import UUID
 
 import httpx
@@ -1131,24 +1131,14 @@ def _paper_url(value: object) -> str:
     INVARIANT (OME-1307): mirrors the Scoreboard's `_validate_paper_url` so a link it would 422 is
     refused here. A wrong type is a TypeError, like the author checks; a bad value is a ValueError.
     The link is returned UNCHANGED.
+
+    WHY delegated (@HupBaHa, PR #2073 review): this was byte-for-byte identical to
+    `credit_metadata.validate_author_website` apart from the label and length cap — both now
+    share `credit_metadata.validate_http_url`.
     """
-    if not isinstance(value, str):
-        raise TypeError("paper_url must be a string")
-    if not 1 <= len(value) <= _MAX_PAPER_URL_LENGTH:
-        raise ValueError(f"paper_url must be 1 to {_MAX_PAPER_URL_LENGTH} characters")
-    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
-        raise ValueError("paper_url must not contain control characters")
-    if any(char.isspace() for char in value):
-        raise ValueError("paper_url must not contain whitespace")
-    parts = urlsplit(value)
-    if parts.scheme.lower() not in ("http", "https"):
-        raise ValueError("paper_url must use the http or https scheme")
-    if not parts.hostname:
-        raise ValueError("paper_url must name a host")
-    # WHY `is not None`: `username` is "" (not None) for a bare `@`.
-    if parts.username is not None or parts.password is not None:
-        raise ValueError("paper_url must not contain user info")
-    return value
+    from screamingface._scoreboard.credit_metadata import validate_http_url
+
+    return validate_http_url(value, "paper_url", max_length=_MAX_PAPER_URL_LENGTH)
 
 
 def _credit_fields(

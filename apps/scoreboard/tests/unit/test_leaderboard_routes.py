@@ -1840,3 +1840,81 @@ async def test_tied_scores_rank_the_earlier_submission_first(
     entries = response.json()["entries"]
     assert [entry["spec_id"] for entry in entries] == ["z-first", "a-second"]
     assert [entry["rank"] for entry in entries] == [1, 2]
+
+
+# --- OME-2015 review round 2: the route-level DTOs must mask `authors_metadata` too -----------
+#
+# `RankedLeaderboardEntry` and `HistorySubmission` each declare their OWN `authors_metadata`
+# field and their OWN `publish_authors_metadata` serializer (routes/leaderboard.py) — separate
+# from the store-level DTOs (`LeaderboardStoreEntry`, `SpecHistoryRow`) that
+# `test_multiple_authors.py::test_leaderboard_history_and_owned_entries_carry_authors_metadata`
+# already covers. That test serializes the store DTOs directly and never calls an HTTP route, so
+# a reviewer mutating either route-level serializer to return the raw, unmasked value verbatim
+# left the whole suite green. These two tests call the actual routes.
+
+_BO_EMAIL = "bo@x.org"
+_ANA_UNI_EMAIL = "ana@uni.edu"
+_ANA_OTHER_EMAIL = "ana@other.org"
+
+
+async def _submit_with_masked_metadata(store: ScoreStore) -> None:
+    submission = ScoreSubmission(
+        benchmark_id="hle",
+        spec_id="masked-metadata",
+        url4_expression="url4://benchmark/hle/masked-metadata",
+        submitted_by=_BO_EMAIL,
+        # A lone author (bo) alongside two authors who SHARE a local part (ana): the masking
+        # rule publishes the lone author under just the local part, and keeps the full address
+        # for both colliding ones to disambiguate them (OME-1596).
+        authors=[_BO_EMAIL, _ANA_UNI_EMAIL, _ANA_OTHER_EMAIL],
+        authors_metadata={
+            _BO_EMAIL: {"website": "https://bo.example/"},
+            _ANA_UNI_EMAIL: {"website": "https://ana-uni.example/"},
+            _ANA_OTHER_EMAIL: {"website": "https://ana-other.example/"},
+        },
+        score=0.75,
+        total_questions=100,
+        correct_questions=75,
+        ran_with_providers=["openai"],
+        run_cost_usd=Decimal("1.000000"),
+        run_cost_status="complete",
+    )
+    await store.submit(submission)
+
+
+_EXPECTED_MASKED_METADATA = {
+    # The lone author collapses to the local part, exactly like `authors` and `submitted_by` —
+    # the raw domain ("x.org") must not appear anywhere in this mapping.
+    "bo": {"website": "https://bo.example/"},
+    # The two authors sharing a local part both keep their full address instead.
+    _ANA_UNI_EMAIL: {"website": "https://ana-uni.example/"},
+    _ANA_OTHER_EMAIL: {"website": "https://ana-other.example/"},
+}
+
+
+async def test_get_leaderboard_masks_authors_metadata_by_published_name(
+    async_client: httpx.AsyncClient,
+) -> None:
+    store = ScoreStore()
+    await _register_benchmark(store)
+    await _submit_with_masked_metadata(store)
+
+    response = await async_client.get("/v1/leaderboard/hle")
+
+    assert response.status_code == 200
+    entry = next(e for e in response.json()["entries"] if e["spec_id"] == "masked-metadata")
+    assert entry["authors_metadata"] == _EXPECTED_MASKED_METADATA
+
+
+async def test_get_spec_history_masks_authors_metadata_by_published_name(
+    async_client: httpx.AsyncClient,
+) -> None:
+    store = ScoreStore()
+    await _register_benchmark(store)
+    await _submit_with_masked_metadata(store)
+
+    response = await async_client.get("/v1/leaderboard/hle/masked-metadata/history")
+
+    assert response.status_code == 200
+    submission = response.json()["submissions"][0]
+    assert submission["authors_metadata"] == _EXPECTED_MASKED_METADATA

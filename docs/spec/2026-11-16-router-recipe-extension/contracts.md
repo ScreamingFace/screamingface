@@ -68,7 +68,9 @@ order: each argument in signature order, then the cross-field rules. Messages fo
 | `Router(name=)` | As `sf.Fusion(name=)` | As `sf.Fusion(name=)` |
 
 A `str` candidate, default or synthesizer becomes `sf.Model(str)`, and `sf.Model`'s own errors
-propagate unchanged; equal inputs give equal IR.
+propagate unchanged; equal inputs give equal IR. An unnamed Router has the name `router`.
+Replacing candidate Models does not change it; it is not derived from candidate labels or routes
+(`client/router-recipes.md:138-140`). An explicit name keeps the existing Fusion name rules.
 
 Cross-field rules, all `ValueError`:
 
@@ -161,6 +163,15 @@ Synthesizer    = {"kind": "model", "model": Model}
   `model_N`, and the synthesizer's `synthesis_N` (`null` without one). `router` and `Calls` are not
   in `D`, so they do not change the revision; compile, rebuild and both input carriers keep them
   (`engine/router-execution.md:385`).
+- **Definition-static syntax (C9).** The C4 compiler writes each Router ADMIT call at a literal route
+  with literal `binding=router_N` and a static intent. The no-raw-`$` rule applies only to that
+  `router-spec.v1` intent, including one inside a nested carrier; a literal dollar inside `D` is JSON
+  `\u0024`. Unrelated Router-free text and runtime non-Router values keep existing substitution
+  behavior. Route, binding, carrier, Calls and `D` do not depend on fetched values, collection rows,
+  provider output or runtime interpolation. Nested Router blocks passed through Candidate Invocation,
+  corrective member/role, chat or C13 are static text or statically resolvable aliases. The question
+  and ordinary operation inputs remain runtime values. This declaration rule does not replace C2's
+  one per-occurrence validator at ADMIT.
 - Engine ADMIT checks, before any I/O of the occurrence: schema, the variant of every record, C16
   bounds, unique labels, the policy variant and its compatibility with the source, the
   select/default/synthesizer/quorum shape, unique `Calls` bindings, and that `revision` recomputes
@@ -343,6 +354,12 @@ Step contracts:
   an LLMClassifier's existing chat call and every selected branch await the same shared result. A
   failed shared check is a run refusal, not a Router outcome: ADMIT re-raises it unchanged and
   publishes no C5 record.
+- The C9 declaration scan neither replaces nor extends run-file admission's timing or authority. For
+  inline `D` it performs no metadata, Connection, credential, classifier or model I/O; C14 later adds
+  only the approved prepared-definition read. A scan failure is terminal before Router execution and
+  publishes no C5 record. While a run lease is active, C9 membership is checked before the C4
+  input-failure branch, C2/C3, the shared run-file check and the occurrence-model file-admission
+  port. A non-member therefore performs neither admission read and publishes no input-failure record.
 - **CLASSIFY.** A scoring source calls the Engine classification port (C8) once with `Q`. An
   LLMClassifier call is the E4c selector call (`_evaluation/candidate.py:363-381`) with three
   changes: it reads `Q` instead of the fixed `$input`, it sits behind `router_N_open_s` instead of
@@ -558,7 +575,9 @@ C18 wires each of these positions.
   `classify-frozen-copy-v1` covers C9, its run manifest included; `router-input-ref-v1` covers C14;
   `router-placement-v1` covers C18 and the url4 reader of C19. A Recipe with a Router anywhere but
   its root needs `router-placement-v1`. Unit 7 adds it; until then the SDK refuses such a Recipe
-  before submission.
+  before submission. For C9, `router-v1` covers the definition-static declaration scan and ADMIT
+  membership guard. It does not authorize a runtime-produced Router definition or weaken the
+  dynamic-carrier limit.
 - Compute required IDs for the whole plan and mode: base Router, classify replay/capture when
   requested for a Router run, prepared input when used, and placement in Unit 7. Fetch once
   per capability-requiring submission, fresh, before mint, `POST /runs` and root `GET /?q=`.
@@ -596,13 +615,16 @@ can each be prepared; the input adapter resolves a question into C4's strict suc
 so the same normalized definition and exact successful `Q` reach the classifier either way, while a
 domain read failure reaches JOIN as phase `input` with no provider call; the
 source digest, the definition revision and the run identity stay distinct; stored results read back
-after the source expires without the source, a frozen copy or a rerun (C15). A prepared definition
-keeps `router`, `revision` and `Calls` inline beside its reference. The executor reads every
-prepared definition once, before `url4_run`, into the run definition set (C9); only `D` moves to
-that set, while the Router block and all of its literal model calls remain url4. The manifest uses the
-revision recomputed from the decoded `D`, and ADMIT validates the frozen `D` from that set, never
-the source, and refuses a declared `revision` that does not recompute with
-`router_definition_invalid`. A prepared-definition read failure fails the run before `url4_run`; a
+after the source expires without the source, a frozen copy or a rerun (C15). A prepared definition is
+definition-static: `router`, declared revision, Calls and the typed reference remain inline; only `D`
+is read through the approved C14 authority. Duplicate and 256-site checks run first, so
+duplicate/site-257 refusal performs no prepared-source read. The executor then reads, verifies and
+decodes each unique authorized reference once before copy or URL4/chat evaluation and freezes
+canonical raw `D` bytes in the same declaration set as inline definitions. Its manifest revision is
+recomputed from those bytes. ADMIT reconstructs the ordinary C2 envelope from the frozen set,
+validates it through the one C2/C3 codec, never rereads the source, and refuses a declared revision
+that does not recompute with `router_definition_invalid`. A reference determined by runtime URL4 data
+is not definition-static. A prepared-definition read failure fails the run before `url4_run`; a
 prepared-question read failure is phase `input` of its occurrence (C11).
 
 ### Prepared-input boundary and candidate wire
@@ -675,6 +697,126 @@ a framework-free port; only `runs/` may import the database stack or own new mig
   `_evaluation/url4.py`, `url4.py`, `report.py:61` and `:865-872`, `accounting.py:335`, `_ui/cards.py`
   and `_ui/branch_view.py`. Cascade tier normalization admits a Router wherever it admits `sf.Model`.
   A signal line directly after a Router is refused before submission (Router v1 publishes no signals).
+- Recipe metadata (Unit 6, root only). The compiler records a root Router in the Candidate's
+  `_sf_recipe` source as one closed node, encoded like every other node
+  (`_evaluation/topology.py:389-391`):
+
+  ```text
+  {"binding": "router_N_block", "calls": Calls, "kind": "router", "name": str}
+  Calls = {"candidates": [model_N, ...], "classifier": selector_N | null,
+           "default": model_N | null, "synthesizer": synthesis_N | null}
+  ```
+
+  Every `N` is one-based ASCII (`[1-9][0-9]*`). The node's `N` names the occurrence's C4 block;
+  the Router binding `router_N` is derived from it and not stored. `calls` holds 1-32
+  candidates (C16), repeats no binding, and equals, by value, the `Calls` of that occurrence's
+  ADMIT `router-spec.v1` envelope (C2). `name` is the Router's name (C1). The node holds no `D`,
+  revision, label, model, prompt, policy, `select`, `quorum` or `optional`; `D` stays in the
+  envelope or in `router_definitions`.
+
+  The binding patterns do not change. `TOPOLOGY_BINDING`, `FINAL_BINDING`, `OPERATION_BINDING`
+  and `GATE_BLOCK` (`_operation_bindings.py:8-29`) keep their alternatives, and
+  `router_N_block` is still not a topology binding. The SDK's
+  `test_only_a_router_join_is_an_operation_binding` (`tests/test_router_result_reader.py:115-121`)
+  and `tests/unit/test_binding_pattern_conformance.py` run unchanged. Only the root Router
+  decoder reads `router_([1-9][0-9]*)_block` (ASCII), and one block-to-JOIN helper beside
+  `gate_join` (`:32-36`) maps `gate_N_block` to `gate_N` and `router_N_block` to `router_N`;
+  `router_N`, `router_N_admit` and `router_N_decide` are never a final binding. Both decoders
+  (`url4.py:157`, `_evaluation/url4.py:369`) accept a Router node only when these hold, checked
+  in this order so that each refusal comes from its own rule:
+  1. The existing metadata rules: exactly one `_sf_recipe`, with the keys `schema` and `recipe`.
+  2. The node is the topology root. The metadata decoder takes a Router root before it calls
+     `_decode_node` (`_evaluation/topology.py:383-386`). Anywhere else the node reaches
+     `_decode_node`, whose `_binding` (`:536`) refuses `router_N_block` (`:913-917`) before the
+     closed dispatch (`:537-546`), so a Router node as a Pipeline stage, a Fusion member, a
+     corrective node or a Gate panel (decoded at `:845`, before the Fusion check) stays refused
+     until Unit 7 (C18). The node has exactly its four keys and the four `Calls` keys and carries
+     no `optional` (the Router decoder refuses it itself, since `_decode_node` would strip it
+     before dispatch, `:530-533`). `name` is non-blank text. The binding is `router_N_block`;
+     `candidates` is a list of 1-32 `model_N`; `classifier` is `selector_N` or `null`, `default`
+     `model_N` or `null`, and `synthesizer` `synthesis_N` or `null`; each is a full match, and no
+     binding repeats across the four fields.
+  3. The Candidate intent is exactly `$router_N_block` for the node's `N`, that source exists,
+     and its JOIN `router_N` is a decoded call. Both `_final_binding`s (`url4.py:304-324`,
+     `_evaluation/url4.py:537-555`) take this branch for a Router root, before their
+     `FINAL_BINDING` match.
+  4. The block holds exactly one ADMIT call: bound `router_N_admit`, on
+     `/ensemble/router/v1/admit`, with exactly the one parameter `binding=router_N` (C4) and an
+     inline intent. A prepared ADMIT is refused until C14 pins its form. The envelope passes the
+     checks the Engine's ADMIT makes (C2): at most 64 KiB (C16); strict JSON, with no repeated
+     name, `NaN` or infinity; exactly the keys `schema`, `router`, `revision`,
+     `revision_scheme`, `calls` and `definition`; `schema` `screamingface.router-spec.v1`,
+     `revision_scheme` `router-definition-v1`, `router` `router_N`, and `revision` `sha256:`
+     with 64 lowercase hexadecimal digits; `calls` equal to the node's `calls` in every value,
+     order and `null`; a `D` that passes `check_definition` (`_evaluation/router_definitions.py`)
+     and carries a `router-policy`; a `classifier` binding exactly when `D` has an LLM
+     classifier, one candidate binding per candidate, and `default` and `synthesizer` `null`
+     exactly when `D`'s are; and a revision that recomputes from `D` (C3).
+  5. The Router topology walk below yields exactly the parsed calls, with equal context
+     dependencies, and each call passes `_require_call_kind` (`url4.py:541-564`) with the gated
+     bindings below.
+  6. The Recipe rebuilt from `D` and the node's `name` recompiles to the same bytes
+     (`_require_recompiles`, `url4.py:383-400`), always, as for a Gate (`_has_gate`,
+     `url4.py:487-490`). The recompile is what proves the helper sources (classify, DECIDE, OPEN
+     and the block layout).
+
+  This closed form covers a Model synthesizer only. A `sf.Vote` synthesizer is a combine call,
+  which the walk must know before it checks the call (`_require_call_kind`). Its node extension
+  is pinned with the approved Vote panel golden (C4); until then rule 4 refuses an envelope whose
+  `D` has a `{"kind": "vote", ...}` synthesizer (C2).
+- Router topology walk. `_TopologyWalker` (`_evaluation/topology.py:196-223`) gains one Router
+  branch, so a Router never reaches the Fusion fallthrough; the branch reads only the node. Its
+  leaves, in this order and each named after the Router, are: the classifier (role `selector`),
+  each candidate in author order and then the default (role `model`), the synthesizer (role
+  `synthesis`), and the JOIN `router_N`, with a new role `router` whose operation kind and label
+  suffix are `router` (`_operation_shape`, `:134-155`), as a Gate JOIN's are `gate`.
+  - Context dependencies: none for any leaf. A Router call reads `$router_N_admit.input`, which
+    is no reference (`_references`, `url4.py:258-262`: `REFERENCE_END` rejects `router_N`
+    followed by `_admit`), and OPEN helpers. The Model synthesizer reads `$panel_N`, a
+    reference, but the panel's slots are iterations, which `_panel_dependencies`
+    (`url4.py:237-255`) skips, so it adds no dependency. If C19 or Unit 7 makes a panel slot
+    contribute its source, the synthesizer's context dependencies become the candidates, and
+    rule 5's expectation changes with it.
+  - Operation dependencies are the DAG edges: the classifier, the candidates and the default have
+    none, the synthesizer depends on the candidates in author order, and the JOIN depends on
+    every `calls` binding in leaf order.
+  - A `RegexSelector` Router has no classifier call: its KEYWORDS call is bound `keywords_N`, as
+    an E4c Gate binds it (`_evaluation/branch.py:386-387`), which is no operation binding, so
+    it is neither a parsed call nor a leaf and `Calls.classifier` is `null`. A KEYWORDS call
+    bound `selector_N` is a parsed call with no leaf and fails rule 5.
+  - Call shapes stay role-specific. Role `router` requires exactly `ensemble/router/v1/join` with
+    the one parameter `binding=router_N`; role `gate` keeps requiring `ensemble/branch/v1/join`,
+    so neither JOIN passes as the other. The classifier passes as role `selector` does today.
+    `_gated_bindings` (`url4.py:504-522`) adds a Router's candidates, default and Model
+    synthesizer, because each runs only when the Router opens it, so its call carries its
+    binding parameter first. A Model or synthesis call outside a Gate branch or a Router is
+    still refused when it carries one.
+- Router replay. `_replayed_url4` (`_evaluation/url4.py:369-415`) recovers a Router Candidate
+  as the compiler built it:
+  - The dependency closure starts at the block's JOIN: the final binding goes through the
+    block-to-JOIN helper (`:398`), and `_result_binding` (`_evaluation/topology.py:352-359`)
+    uses the same helper, so `Candidate.models` is read from `router_N`.
+  - Before `_dependency_closure` (`:558-574`), `_with_join_edges` (`:588-605`) gives each
+    Router JOIN its walk operation dependencies, as it gives a Gate JOIN its own. A Router has
+    no `_gate_selectors` entry (`:577-585`), and its JOIN's parsed context dependencies are
+    empty, so without this step the closure holds only `router_N`.
+  - The kind is `router` (`_CANDIDATE_KINDS`, `_evaluation/model.py:392-399`, as listed above).
+  - `Candidate.models` (`_models`, `:608-633`) keeps call order and leaves out the JOIN route
+    `ensemble/router/v1/join` and the Router's classifier call, by binding, so a candidate on
+    the classifier's route still counts. A Gate keeps listing its selector routes. Because
+    `required_models` is the union of `Candidate.models` (`_evaluation/compilation.py:80`), the
+    listing-based availability check (`runner.py:936-951`) does not probe a route used only by
+    the Router's `LlmSelector`. Keep that classifier's parameter assignment, including its
+    `max_tokens`, so the SDK checks its details and access through `/v1/model-parameters` before
+    registering the run (`_evaluation/model_parameters.py:45-102`). A bare HTTP 404 on this
+    check keeps the existing `engine_contract_error` diagnostic, which does not name the route.
+    Engine ADMIT still validates the classifier route independently.
+  - The fixed-seed warning (`seeded`, `:406-414`, and `_own_seed_calls`, `runner.py:912-923`)
+    leaves out the JOIN and the Router's classifier call; a candidate, default or synthesizer
+    seed still warns, and a Gate selector keeps today's treatment.
+  - The replayed operations (ids, kinds, labels and `depends_on`) and models equal the
+    compiler's. The Candidate lists the declared alternatives; the stored result attributes only
+    the calls that ran (below), as `client/router-recipes.md:395-396` distinguishes them.
 - Stored results carry the completed C5 the way they carry the E4c Gate record. The in-process
   `OperationCall` (`operation_calls.py:30`, `decision` at `:66`) gains `router: RouterDecision | None`,
   and `is_provider` (`:69-72`) is false when it is set, so the record is never counted as a provider
@@ -707,30 +849,128 @@ a framework-free port; only `runs/` may import the database stack or own new mig
   unselected candidate, gated and never called, becomes none.
 - The used definition snapshot stays with the result (`engine/routing-inputs.md:113-117`). An inline
   Router's `D` is the `router-spec.v1` intent inside the stored candidate `url4` (`report.py:328`,
-  `:484`). A prepared Router's `D` is not in that `url4`, so the Engine `candidate-result.v1`
-  (`benchmarks/contract.py:582`) gains `router_definitions`: the prepared part of the run definition
-  set (C9) as `[{"binding", "revision", "definition": D}]` sorted by binding, attached once per result
-  outside the Benchmark aggregates and excluded when the run has no prepared Router, so every other
-  result stays byte-identical. The SDK `CandidateResult` (`report.py:314`) keeps it beside `url4`.
+  `:484`). A prepared Router's `D` is not in that `url4`, so a Router-bearing result, which is
+  `screamingface.candidate-result.v2` (stored-result contract below), carries `router_definitions`:
+  the prepared part of the run definition set (C9) as `[{"binding", "revision", "definition": D}]`
+  sorted by binding, attached once per result outside the Benchmark aggregates and excluded when the
+  run has no prepared Router. Every Router-free result stays a byte-identical
+  `screamingface.candidate-result.v1`. The SDK `CandidateResult` (`report.py:314`) keeps
+  `router_definitions` beside `url4`.
   The saved-run rebuild and the Recipe rebuild take each Router's `D` from its inline intent or from
   `router_definitions` by binding, and refuse a `D` whose recomputed revision differs from the stored
   one or from its C5 records. Reading a stored result never fetches an input source, reads a frozen
   copy or reruns classification. Rebuilding from a bare `url4` with no stored result needs the
   prepared source, as any execution does.
-- Persistence. Every path that keeps a result keeps `router` and `router_definitions`. Engine and
-  SDK lockstep readers, including saved-run consumers, ship before any writer. C13 decoders and
-  applicable strict external result readers must accept the new form before exposed writers.
+- Stored-result contract. The result body's top-level `schema` is the only authority for its
+  contract version: it alone selects v1 or v2. The `screamingface.saved-run.v1` manifest,
+  `run.json`, HTTP headers, copy, download and report storage carry no contract version and do not
+  change. The index and its receipt are derived from the body and are never an authority: the
+  index stores the body's `schema` as read, and the version 2 receipt (Index receipt) names its
+  contract only so that reuse needs an exact match with the body. Neither selects a contract for
+  a body, and any disagreement means the index is not reused. A v1 body keeps today's index and
+  receipt bytes. File:line citations in this bullet are at `27b8d9b42`, where the stored Router
+  record readers exist.
+  - Partition. `screamingface.candidate-result.v1` is every Router-free result, byte for byte as
+    today, and never carries a Router key: a top-level `router_definitions`, or a `router` key on
+    any Case Operation of the Case or of any Attempt, `null` included, is refused on every lane.
+    Legacy v1 parsing is otherwise not tightened; a repeated top-level `schema` in a v1 inline body
+    is not newly refused, which is separate legacy hardening. `screamingface.candidate-result.v2`
+    has the v1 keys, an optional `router_definitions` and an optional `router` on any Case
+    Operation, and carries at least one Router key: a non-empty `router_definitions` or at least
+    one operation `router`. A v2 body with neither is refused. A reader decides the contract only
+    after it has read the whole body, so the order of top-level keys never changes a verdict.
+  - Raw rules, v2 only, on the exact bytes before any value is trusted. P1: strict UTF-8 with no
+    byte order mark. P2: one JSON object, followed only by whitespace. P3: no repeated member name
+    in any object at any depth, compared after escape decoding, a repeated top-level `schema`
+    included. P4: no unpaired surrogate escape (`validate_unicode`,
+    `_results/unicode_validation.py:13`). P5: no `NaN`, `Infinity` or `-Infinity` token, and every
+    number with a fraction or an exponent converts to a finite binary64; integers keep Python
+    integer semantics. A v1 body is not held to P1-P5.
+  - Value rules, v2 only, after P1-P5. S1: each operation `router` passes `check_router_operation`
+    and `check_router_decision` (`_evaluation/router_records.py:418-446`). S2: `router_definitions`
+    passes `check_router_definitions` (`_evaluation/router_definitions.py:259`). S3: each record
+    names its binding's row revision (`check_record_revisions`, `:272`). S4: the partition above.
+    The Engine `CandidateResult` (`benchmarks/contract.py:624`, validator `:701-722`) enforces the
+    same partition and value rules for both contracts.
+  - Index receipt. For a v1 body the receipt beside `result.sqlite3`
+    (`_results/index_integrity.py:18-41`) stays `{"version": 1, "source_sha256", "index_sha256"}`,
+    byte for byte. A v2 body that passed P1-P5 and S1-S4 publishes `{"version": 2, "contract":
+    "screamingface.candidate-result.v2", "source_sha256", "index_sha256"}`. An index is reused only
+    when its receipt matches exactly and the `schema` stored in the index equals the receipt's
+    contract, so a version 1 receipt is never trusted for an index of a v2 body. Anything else is a
+    cold rebuild that publishes the receipt of the body's own contract. A v2 index is never changed
+    in place: it is published with every table, and a missing table means a rebuild, never the
+    legacy table upgrade in `_open_index` and `_save_stats` (`_results/cases.py:274-308`), which
+    stays for v1 indexes only.
+  - Old SDK. An SDK without the v2 reader fails closed on a v2 body on every lane with its existing
+    unsupported-schema or unsupported-field error. Before failing it can leave a version 1 receipt
+    over the index of a v2 body in a writable directory. The next read by a v2 reader rebuilds that
+    index once, strictly, and restores the version 2 receipt.
+  - Lanes. Inline, a live or replayed body in memory (`_evaluation/results.py:68-132`): a v2 body
+    passes P1-P5 on its bytes, then S1-S4, once per decode. Disk, cold
+    (`_results/cases.py:195-220`): the existing ticket check (`_engine/result_download.py:239-251`)
+    and `validate_unicode` run first; the index build decodes each Case
+    (`_insert_cases`, `:176-192`), applying S1, and records whether Router content is
+    present and its `(binding, revision)` pairs. After the whole body is consumed, a v1 body with
+    Router content is refused and nothing is published; a v2 body passes P1-P5 over the raw file
+    in one streaming pass with bounded memory, then S2-S4, before its index and receipt are
+    published. Disk, warm: an exact receipt reuses the index with no raw pass. Read-only: a
+    directory without a usable index keeps today's fail-closed storage error for either contract;
+    an indexed v2 result is read only through an exact version 2 receipt and is otherwise refused
+    with nothing written and no temporary index; v1 keeps today's verification (`_readonly_index`,
+    `:232-242`). Copy (`ResultStore.copy_run`, `_results/store.py:113`) and download keep the body's
+    bytes, so the contract travels with them and a copied or downloaded v2 body is read strictly
+    where it lands. One Evaluation may mix v1 and v2 Candidates; each body is read by its own
+    contract.
+  - Trust boundary. A ticketed result keeps the Engine digest as its authority
+    (`reports.py:219-231`). A local inline saved run has no digest: nothing protects it from a local
+    actor who can rewrite every unsigned file, and the contract version adds no such protection.
+  - Engine writer. A separate v2 constant joins `CANDIDATE_RESULT_SCHEMA`
+    (`benchmarks/contract.py:43`), which keeps its value because Benchmark revisions and imported
+    fingerprints hash it (`benchmarks/medxpert/definition.py:119`,
+    `apps/screamingface-engine/src/screamingface_engine_inspect/single_shot.py:627`). The held
+    (`finish_result`) and parked (`finish_body`) builders (`benchmarks/result_builder.py:205-255`)
+    derive the contract from content the same way: `_mark` keeps each Case's Router
+    `(binding, revision)` pairs, and whether the Case holds a non-finite number, before
+    `scoring_projection` drops them, so both builders run `check_record_revisions` on the same
+    pairs and choose the same contract. A v2 body is encoded as strict UTF-8 with
+    `allow_nan=False`, and a Router-bearing result with a non-finite value is refused with a named
+    error. A v1 body keeps the bytes of `compact_json` (`benchmarks/result_body.py:22-25`), `NaN`
+    included.
+  - External readers. Studio stays v1-only and fails closed on v2: `checkCandidateResult`
+    (`apps/screamingface-studio/frontend/src/lib/engine/run-result.ts:9`, `:473-481`) refuses any
+    other `schema`, and Studio neither authors nor opens foreign Router runs. If that boundary
+    changes, a strict Studio v2 reader lands before Studio can open a Router run.
+    `screamingface.report.v1` stays additive (below), with no report version bump.
+  - Rollout. First, the SDK reader: v2 on both lanes, the v1 Router-key refusal, the value rules,
+    the version 2 receipt and the old-SDK repair, with nothing writing v2. Second, after the exact
+    SDK reader candidate is approved, the dormant Engine writer above, advertising nothing (C12).
+    Third, before activation, audit retained environments for v1 results that carry a Router key;
+    any cohort found needs an explicit disposition and is never migrated silently. Confirm that raw
+    URL4 Router execution cannot store an unreadable v1 Router body: once the Engine writer lands,
+    every Router-bearing path, raw URL4 included, writes v2 whether or not `router-v1` is
+    advertised. Fourth, `router-v1` is advertised only after the SDK and Engine readers and the
+    decided fleet are qualified (C12). Landing a reader activates no writer and no capability.
+    Rollback withdraws the capability, and readers stay deployed through any Engine rollback, so
+    retained v2 results stay readable. An older SDK fails closed on them. The
+    [test plan](test-plan.md#c15-stored-result-falsifiers) assigns falsifiers F1-F18 to the reader,
+    writer and activation steps.
+- Persistence. Every path that keeps a Router-bearing result keeps `router` and `router_definitions`
+  in its v2 body. Engine and SDK lockstep readers, including saved-run consumers, ship before any
+  writer (rollout above). C13 decoders and applicable strict external result readers must accept
+  the new form, or refuse it by explicit scope as Studio does, before exposed writers.
   Keep readers through rollback. Neither stored reports nor legacy results are migrated.
   - Saved run: `sf.reports` keeps the Engine result body as `result.json` beside the
     `screamingface.saved-run.v1` manifest (`ResultStore.record`, `_results/store.py:98-105`, and
     `ResultStore._decode_manifest`, `:209-215`) and rebuilds the
     `CandidateResult` from it (`reports.py:302-315`), so the snapshot needs no manifest field. The
     strict `_candidate_payload` (`_evaluation/results.py:254-292`) admits `router_definitions` as an
-    optional key, as it admits `scores`, and `_candidate_result` (`:157-225`) passes it on. A result
-    body without it decodes as before.
+    optional key of a v2 body only, as it admits `scores`, and `_candidate_result` (`:157-225`)
+    passes it on. A v1 result body decodes as before.
   - Case operations: `router` follows E4c's `decision`. It is an optional key of the wire Case
-    Operation (`_evaluation/results.py:501-511`), a field of `CaseOperation`
-    (`case_result.py:335-336`) and exported only when set (`:377-380`). No record version changes.
+    Operation (`_evaluation/results.py:501-511`) in a v2 body only, a field of `CaseOperation`
+    (`case_result.py:335-336`) and exported only when set (`:377-380`). The C5 record and the Case
+    Operation keep their versions; only the result body's contract changes.
   - `screamingface.report.v1`: `CandidateResult._export_fields` (`report.py:577-635`) writes
     `router_definitions` exactly when it is not empty. Every report without a prepared Router stays
     byte-identical, the pinned exports included
@@ -738,7 +978,8 @@ a framework-free port; only `runs/` may import the database stack or own new mig
     `packages/screamingface/tests/test_e4c_report.py:225`, `:333`,
     `packages/screamingface/tests/test_report_v1_vote_identity.py:77`). The format stays
     `screamingface.report.v1`, additive as for `scores`
-    (`docs/spec/2026-10-05-OME-1268-multi-score-benchmarks.md:194-199`). Unlike the candidate keys
+    (`docs/spec/2026-10-05-OME-1268-multi-score-benchmarks.md:194-199`); a v2 result exports into
+    the same `report.v1`, and the stored contract version is not exported. Unlike the candidate keys
     emitted always (`report.py:599-600`), absence has one meaning here: no prepared Router. The SDK
     has no `report.v1` decoder (`report.py` only writes it; `_inspect_log/payload.py:106-111` is a
     one-way export), so its readers are the saved-run path above and external consumers, for whom an
@@ -759,7 +1000,7 @@ The design requires validated bounds and rules out unbounded "configurable" valu
 | Dynamic named-profile normalized `D` | 64 KiB of canonical C3 JSON | Checked at world validation; separate from the `router-spec.v1` envelope bound |
 | Engine classifier catalog upstream response | 1,000,000 identity-encoded bytes inclusive | Bounded during read before JSON (C17), independent of catalog membership and C7 target limits |
 | Router members in one Fusion | 1 and 3 qualified | Design; more needs its own limit and test |
-| Routers in one run | At most 256, each `router` binding once | The seal provenance bound (C9); the SDK refuses before submission, the run definition set before `url4_run` (`router_definition_invalid`) |
+| Definition-static Router declarations in one run | At most 256 literal sites; each occurrence binding once across the complete static carrier closure | Each site counts once by its carrier-text position, regardless of alias reference count, reachability or iteration row count. SDK refuses 257 before submission; Engine refuses duplicate/site 257 before prepared-source, copy/provenance, URL4/chat or Gateway I/O with `router_definition_invalid` (C9) |
 | Router nesting | Candidates are Models only | Design |
 | Inline question | Remaining encoded target budget for the actual compiled plan, subject to applicable input limits; larger needs an explicit C14 carrier | Root target limit is held below |
 | Engine root request target | Unit 6 chooses an application limit below the smallest qualified server/parser envelope; SDK refuses before mint, Engine after auth with 414 only inside that envelope. At or above an outer parser ceiling, 400 may occur before the App/auth and is not an Engine 414 | `_require_q` (`rest/routes.py:246-254`) has no bound today; qualify Uvicorn protocol/parser choices with one-write and fragmented delivery plus the largest real Authorization/identity/trace headers. h11 bounds the whole incomplete request head, not the target alone; httptools differs. The mount's 8 KiB is not this contract |

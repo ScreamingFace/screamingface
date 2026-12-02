@@ -32,6 +32,7 @@ from litellm.llms.custom_llm import CustomLLM, CustomLLMError
 from litellm.types.utils import ModelResponse
 
 from aigateway.core.google_code_assist import parse_google_retry_after
+from aigateway.core.response_release import release_request_body
 from aigateway.core.upstream_attempts import observe
 
 from .auth import ANTIGRAVITY_PROFILE_HEADER
@@ -432,6 +433,8 @@ class AntigravityCustomLLM(CustomLLM):
                     response = await client.post(
                         url, **_post_kwargs(body, request_headers, timeout)
                     )
+                    # WHY (OME-2004): the answer is read; free the request body with the response.
+                    release_request_body(response)
             except httpx.RequestError as exc:
                 raise CustomLLMError(
                     status_code=502, message=f"Antigravity Code Assist unreachable: {exc}"

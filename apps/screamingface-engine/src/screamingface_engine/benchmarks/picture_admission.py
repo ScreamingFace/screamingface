@@ -46,7 +46,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Protocol
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, WeakSet
 
 from screamingface_engine.benchmarks.candidate_input import (
     CandidateInputError,
@@ -130,11 +130,69 @@ class _RunAdmission:
     """The run's one admission of its files: the in-flight or finished check, shared."""
 
     check: asyncio.Future[None] | None = None
+    checked: frozenset[str] = frozenset()
+    listing: asyncio.Future[Mapping[str, Sequence[str]]] | None = None
 
 
 _RUN_ADMISSION: ContextVar[_RunAdmission | None] = ContextVar(
     "picture_admission_run_files", default=None
 )
+
+
+GATEWAY_BODY_CAP_BYTES: int = 12 * 1024 * 1024
+"""The gateway's default request body cap (aigateway ``max_request_bytes``, OME-1926).
+
+The Engine cannot ask the gateway for it, so it is mirrored here and pinned to the gateway's
+source by ``test_connector_case_file_refs.py``.
+"""
+
+INLINE_REQUEST_HEADROOM_BYTES: int = 256 * 1024
+"""What a request carries besides the Case: the headroom of
+``test_picture_case_limits_fit_the_gateway.py`` (model, parameters, a synthesizer's answers)."""
+
+INLINE_CASE_LIMIT_BYTES: int = GATEWAY_BODY_CAP_BYTES - INLINE_REQUEST_HEADROOM_BYTES
+"""The largest Case input, in UTF-8 bytes, that an inline request still fits (decision 8)."""
+
+_INLINE_NODES: WeakSet[Url4Node] = WeakSet()
+"""The nodes whose world sends Case files inline (blob references off), so the cap applies."""
+
+
+def register_inline_path(node: Url4Node) -> None:
+    """Mark ``node``'s world as one that sends Case files inline, so its Cases routes check size."""
+
+    _INLINE_NODES.add(node)
+
+
+def refuse_oversize_inline_cases(node: Url4Node, rows: Iterable[Mapping[str, object]]) -> None:
+    """Refuse the run when a selected Case is too big to send inline (OME-1970 decision 8).
+
+    FEATURE: with blob references off, every call carries the Case's files inline, and the
+    gateway refuses a body over its cap with a 413 on every call. Checked where the Cases are
+    served, so the run fails by name with nothing sent; a reference world is never checked.
+
+    Example: limit 12,320,768; Case 7's input is 13,000,000 bytes → ``intent_error`` "Case 7 is
+    13,000,000 bytes with its files inline; an inline request fits a Case of at most 12,320,768".
+
+    Raises:
+        ResolutionError: ``intent_error`` (permanent), naming each oversize Case and its size.
+    """
+
+    if node not in _INLINE_NODES:
+        return
+    oversize: list[str] = [
+        f"Case {row.get('id')} is {size:,} bytes"
+        for row in rows
+        if isinstance(value := row.get("input"), str)
+        and (size := len(value.encode("utf-8"))) > INLINE_CASE_LIMIT_BYTES
+    ]
+    if oversize:
+        logger.info("inline run refused oversize_cases=%d", len(oversize))
+        raise ResolutionError(
+            f"{'; '.join(oversize)} with its files inline; an inline request fits a Case of at "
+            f"most {INLINE_CASE_LIMIT_BYTES:,} bytes. Nothing was sent to a model.",
+            code=ErrorCode.INTENT_ERROR,
+            permanent=True,
+        )
 
 
 def register_model_sight(node: Url4Node, reader: ModelSightReader) -> None:
@@ -355,8 +413,12 @@ async def admit_run_attachments(
     *,
     default_route: str | None,
     private_routes: frozenset[str] = frozenset(),
+    models: frozenset[str] = frozenset(),
 ) -> None:
     """Refuse a url4 run whose files reach a model that cannot take them, before any call.
+
+    ``models`` are gateway ids a caller will reach although the run's url4 may not name them (a
+    Router's ADMIT names its occurrence's Models); any the run check did not cover is checked too.
 
     FEATURE (OME-1809, spec 2026-11-09 §3): the Cases desk above, for a url4 run's OWN files.
     Every model call of the run awaits one shared check, so the first call admits the run and
@@ -385,28 +447,33 @@ async def admit_run_attachments(
     if holder.check is None:
         # INVARIANT: created before this coroutine's first await, so a sibling call scheduled
         # in the same run finds it and never starts a second read of the model list.
+        holder.checked = run_model_routes(
+            url4, frozenset(reader.model_routes()), default_route=default_route
+        )
         holder.check = asyncio.ensure_future(
-            _check_run(
-                reader, url4, needs, default_route=default_route, private_routes=private_routes
-            )
+            _check_routes(reader, holder, holder.checked, needs, private_routes)
         )
     # WHY shield: one cancelled member must not cancel the check its siblings await.
     await asyncio.shield(holder.check)
+    named = frozenset(route for route, model in reader.model_routes().items() if model in models)
+    if unchecked := named - holder.checked:
+        await _check_routes(reader, holder, unchecked, needs, private_routes)
 
 
-async def _check_run(
+async def _check_routes(
     reader: ModelSightReader,
-    url4: str,
+    holder: _RunAdmission,
+    routes: frozenset[str],
     needs: frozenset[str],
-    *,
-    default_route: str | None,
     private_routes: frozenset[str],
 ) -> None:
-    model_ids: Mapping[str, str] = reader.model_routes()
-    routes = run_model_routes(url4, frozenset(model_ids), default_route=default_route)
     if not routes:
         return
-    listed: Mapping[str, Sequence[str]] = await reader.input_modalities()
+    model_ids: Mapping[str, str] = reader.model_routes()
+    if holder.listing is None:
+        # INVARIANT: one model-list read per run, shared by the run check and every Router.
+        holder.listing = asyncio.ensure_future(reader.input_modalities())
+    listed: Mapping[str, Sequence[str]] = await asyncio.shield(holder.listing)
     # INVARIANT (OME-1770): a non-public route the caller's list does not carry is one the
     # caller may not know exists. Naming it would confirm it; it is left to its own call, which
     # answers url4's undeclared-route error (`world/connector.py` `_undeclared_route`).
@@ -528,6 +595,8 @@ __all__ = [
     "node_model_routes",
     "refuse_blind_candidate",
     "refuse_blind_models",
+    "refuse_oversize_inline_cases",
+    "register_inline_path",
     "register_model_sight",
     "run_expression_scope",
     "run_model_routes",

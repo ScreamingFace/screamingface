@@ -255,16 +255,13 @@ def test_a_subset_router_is_admitted_and_preflights_every_model_it_names(
     assert posts(gateway) == []
 
 
-@pytest.mark.parametrize("scope", [_CAPTURE, _REPLAY], ids=["capture", "replay"])
 @pytest.mark.parametrize("definition", [fixed_definition(), choice_definition()])
-def test_a_scoring_router_in_a_frozen_copy_mode_is_unsupported(
-    scope: RequestScope, definition: dict[str, Any]
-) -> None:
-    # WHY: capture and replay of a Router's classification is C9 (Unit 6); a classification
-    # neither stored nor replayed would be a paid, unrecorded call.
+def test_a_scoring_router_in_capture_mode_is_unsupported(definition: dict[str, Any]) -> None:
+    # WHY replay has a reader now, while capture stays refused until its separately reviewed writer;
+    # otherwise the live classifier would be paid without an entry the frozen copy can replay.
     gateway = router_gateway()
 
-    assert json.loads(admit_step(gateway, spec_text(definition), scope=scope)) == refusal(
+    assert json.loads(admit_step(gateway, spec_text(definition), scope=_CAPTURE)) == refusal(
         "router_unsupported"
     )
     assert gateway.calls() == []

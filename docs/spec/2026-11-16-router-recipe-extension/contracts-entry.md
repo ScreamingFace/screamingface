@@ -33,9 +33,10 @@ inline entry is therefore one Engine adapter shaped like Candidate Invocation
 - The adapter returns one `router-answer.v1` JSON document as the run's result text, for answered,
   abstained and Router-failed outcomes alike. Only failures outside the Router occurrence end the run
   with a terminal frame: a run definition set refusal before `url4_run` (C9); a run-file admission
-  refusal re-raised unchanged by ADMIT (C4); an adapter contract error; a published record missing;
-  deadline, cancellation and other control-plane endings. Their code/message projection and preserved
-  permanence continue through `_sanitized_error`; the blind-route refusal keeps public `intent_error`.
+  refusal re-raised unchanged by ADMIT (C4); an ADMIT membership refusal re-raised unchanged (C9);
+  an adapter contract error; a published record missing; deadline, cancellation and other
+  control-plane endings. Their code/message projection and preserved permanence continue through
+  `_sanitized_error`; the blind-route refusal keeps public `intent_error`.
 - An inline invocation has no Benchmark Case: use `case_key=""` and omit `X-AIGW-Case-Key`
   in capture and replay, including for a prepared question. Number logical calls from zero in
   the run-local tally per `(case_key, lane, digest)` at first send (C9); a resend keeps its slot.

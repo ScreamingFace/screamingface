@@ -161,6 +161,55 @@ Missing rationale blocks only when it prevents judging whether requirements are 
 Ask a specific question: name the choice, its consequence, and why an alternative looks
 relevant. Allow for constraints you may not know.
 
+## Failure sweep — every way in, out, back and wrong
+
+Run this after the approach assessment and before the lanes. The lanes are sorted by topic;
+this step is sorted by path, and it catches what a topic lane walks past. For each **new
+mechanism** in the diff (a guard, a background task, a new call to another component, a new
+parser or decoder), answer the four questions below, each with the file and line that settles
+it. A question the code can't answer becomes a finding, or a "couldn't check" line in Checks
+and limits. It never drops silently.
+
+All four came out of one review that our own reviews of the same PR had missed:
+[Dmitry's review of #2089](https://github.com/ScreamingFace/screamingface/pull/2089#pullrequestreview-6122272836)
+(OME-1970 PR 7, head `bc67ebeb`). Its findings are cited below as #2089-1 to #2089-4.
+
+1. **Ways in.** Which other routes, handlers or entry points reach what this mechanism
+   protects or changes? Grep the callers of the protected function and of its siblings, list
+   them, and check the guard sits on each one, or on the one place they all pass through.
+   Evidence: #2089-1, PR 7 put the refusal of a Case too big for the inline path in
+   `cases_handler`, while the Imported Board selection (`_admitted_by_modalities` in
+   `benchmarks/case_selection.py`) served the same Cases without it. #2069's pinned-cache
+   replay route expanded references with no bound the chat route had (Lane 5, "A memory
+   budget must count real memory").
+2. **Ways out.** For every task, thread, slot, budget or connection the change starts or
+   takes, what happens on each way its owner can end: normal return, error, cancellation,
+   timeout, shutdown? Cancelling a task does not mean it has stopped, and `asyncio.to_thread`
+   work cannot be cancelled at all: find the `await` that joins it before the owner returns.
+   Evidence: #2089-2, run teardown cancelled the upload tasks without awaiting them, and a
+   base64 decode in `to_thread` was still running, holding a whole decoded file, after the
+   run returned. OME-890's single-item fast path skipped the teardown the N-item path ran
+   (Lane 5, "Deadlines must nest").
+3. **Answers back.** For each error code or status the change can now receive from another
+   component, follow it through the error mapper to its final class: retryable or permanent,
+   and under which code. A generic "every 4xx is permanent" branch is where a transient code
+   goes wrong.
+   Evidence: #2089-3, the gateway's 408 `blob_upload_timeout` means "send it again", but the
+   Engine's generic 4xx mapping made it permanent, so a slow upload failed the call instead of
+   being retried. OME-1051's handler order turned a write race into a 503 instead of a 409
+   (Lane 5, "Retry & race discipline").
+4. **Bad inputs.** At each new decoder, parser or boundary that reads data, what does
+   malformed input do: invalid characters, data that ends early, wrapped lines, empty,
+   oversize? Check it fails with the same typed error the old path gives, or point at the
+   check upstream that makes it unreachable.
+   Evidence: #2089-4, strict base64 decoding on the reference path can raise a raw
+   `binascii.Error` where the inline path fails typed. It proved unreachable (the connector's
+   input check refuses all three shapes first, now pinned by a test), and that is a valid
+   answer too: the question ends with evidence, not a guess.
+
+Put the sweep in the review's expandable details, one row per mechanism and one cell per
+question. A cell answered by "the tests cover it" names the test.
+
 ## Lane 1 · Silent failure — code that breaks without telling anyone
 
 **The mental model.** Think of a smoke detector with a dead battery. The dangerous
@@ -511,6 +560,20 @@ validation). Then these repo-specific surfaces, each of which has already bitten
   Parse the generated file as an additional syntax check, never as an alternative to safe
   generation: `ast.parse` accepts syntactically valid malicious statements. Found on the
   OME-1116 importer; this lane missed it the first time, which is why this bullet exists.
+- **A route exempt from the body cap must close the connection on every refusal it sends
+  before the body ends.** The gateway's body-cap middleware
+  (`apps/aigateway/src/aigateway/middleware/body_cap.py`) answers an over-limit body with a
+  413 carrying `Connection: close`, so uvicorn drops the socket instead of reading the
+  caller's remainder. OME-1542 added that in its second review round (#1479), pinned against
+  real uvicorn by `apps/aigateway/tests/unit/test_body_cap_connection_close.py`. A route on
+  the middleware's `exempt_prefixes` skips all of that, so its own early refusals carry no
+  such header. The upload route `/v1/blobs/` is exempt, and in a review of #2067 its early
+  400/401/404/415 left uvicorn reading the rest of the body: a chunked client sent 210 MB
+  after a 415 and then reused the connection, and a POST declaring 10 GB got a 404 while the
+  server kept reading. That reopens the socket-pinning case OME-1542 closed for the capped
+  routes: a caller with no key trickles bytes and holds a socket indefinitely. Ask the
+  author: does every early 4xx on an exempt path send `Connection: close`, and is that
+  pinned by a wire-level test against real uvicorn, like OME-1542's?
 
 ## Lane 5 · Money & resources
 
@@ -571,6 +634,29 @@ uncapped bill.
   no TTL. Also: per-run concurrency goes through `FairShareGate` /
   `FairShareIOLayer` — a new IO path that bypasses it lets one run starve everyone
   else's.
+- **A memory budget must count real memory, after expansion and while data is in flight.**
+  A byte budget that charges less than the process really holds is a limit on paper only.
+  OME-1970 shipped three versions of this bug across two PRs:
+  - **Bookkeeping uncharged.** The gateway's in-memory file store
+    (`apps/aigateway/src/aigateway/core/media_store.py`, #2067) charged each file only its
+    base64 length, while each stored file also held about 417 bytes of Python bookkeeping.
+    A 3-byte upload was charged 4 bytes, so roughly 600,000 of them would pass the gateway
+    pod's 512 Mi limit (measured with `tracemalloc` on 200,000 seven-byte files).
+  - **Copies in flight uncharged.** A 15 MB upload held about 55 MB at peak in up to four
+    copies (the streamed `bytearray`, a `bytes` copy, the base64 bytes, the decoded `str`),
+    all outside the 40 MB budget, with no concurrency gate and no read deadline. Five at
+    once is about 275 MB, and a stalled client holds its buffer indefinitely (#2067).
+  - **Expansion uncharged.** A 7 KB chat request with 40 blob references to one 1 MB file
+    was expanded into a 53 MB provider request, where the same request sent inline gets 413.
+    The pinned-cache replay route hashed about 210 MB for 150 references before answering a
+    miss (#2069).
+
+  Ask the author: for any byte budget, what does it charge per item against what the
+  process really holds (bookkeeping, every copy alive at once)? For any lookup that turns a
+  short token into data (references, IDs, includes, decompression), where is the total
+  bounded after expansion, before the cache, capture or replay lookup, on every route that
+  expands it? For any streamed read, where are the concurrency or byte gate and the read
+  deadline?
 - **A new Benchmark must fit every size limit on the run path, and the PR must show it
   measured.** A Benchmark that seals cleanly can still be unrunnable: its Cases are read,
   parsed and sent through limits the importer never checks. Two reviews of #1833
@@ -615,8 +701,13 @@ uncapped bill.
     reaches a client. #1833's card told users to filter Cases by `category`, a field they
     cannot see. Read every "filter by" and "each Case carries" on the card and in the
     task's README against the row.
-- **Retry & race discipline.** Retryable statuses are exactly {429, 503, 529}; every
-  429/503 response carries `Retry-After`. Watch Python's exception inheritance when
+- **Retry & race discipline.** For model calls, the retryable statuses are {429, 503, 529};
+  every 429/503 response carries `Retry-After`. A route may declare its own transient codes on
+  top, and the caller must honour them: the gateway's upload route answers 408
+  `blob_upload_timeout` for a stalled body, which means "send it again", so a mapper that makes
+  every 4xx permanent is wrong there (#2089-3, see the failure sweep). Judge a status by the
+  route's declared codes (`tests/fixtures/gateway_error_codes/codes.json` for the gateway), not
+  by its number alone. Watch Python's exception inheritance when
   mapping DB errors to HTTP: `IntegrityError` *subclasses* `OperationalError`, so a
   handler ordered wrong turns a benign write race into a 503 "store unavailable"
   instead of a 409 "conflict" (OME-1051) — clients then retry the wrong way. And an
@@ -880,6 +971,8 @@ is a mistake a reviewer here actually made (or almost made):
 ## Completeness check — before writing
 
 Finding a blocker does not end the review. Finish checking for other distinct issues.
+Every cell of the failure sweep ends as an answer with its evidence, a finding, or a
+"couldn't check" line.
 
 Before writing, account for every useful conclusion you established. Put required changes
 first, separate non-blocking issues next, and supporting checks in expandable details.

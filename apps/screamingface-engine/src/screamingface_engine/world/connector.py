@@ -28,6 +28,7 @@ from screamingface_engine.benchmarks.case_context import (
 )
 from screamingface_engine.benchmarks.picture_admission import (
     admit_run_attachments,
+    register_inline_path,
     register_model_sight,
 )
 from screamingface_engine.candidate_scope import in_candidate_invocation
@@ -52,7 +53,7 @@ from screamingface_engine.retrieval_policy import (
     RetrievalPolicy,
     current_retrieval_policy,
 )
-from screamingface_engine.world import gateway_transport
+from screamingface_engine.world import case_file_refs, gateway_transport
 from screamingface_engine.world.attachment_parts import (
     AttachmentPartError,
     attachment_parts,
@@ -80,6 +81,11 @@ from screamingface_engine.world.request_parameters import (
     caller_exclusions,
     model_params,
     wants_web_search,
+)
+from screamingface_engine.world.router_definition_set import (
+    DefinitionSet,
+    current_declarations,
+    has_declaration_lease,
 )
 from screamingface_engine.world.tavily_retrieval_cache import TavilyRetrievalCache
 from screamingface_engine.world.web_tools import (
@@ -136,6 +142,10 @@ class AigatewayConfig:
     #   concurrently, so an unbounded fan-out is an unbounded burst of upstream requests.
     web_tool_max_result_bytes: int = 32_768
     web_tool_max_calls_per_turn: int = 8
+    # FEATURE (OME-1970 PR 7): upload each Case file once per run and send blob references
+    # (`world/case_file_refs.py`). WHY off by default: a gateway without the upload route is
+    # still served inline, and every existing request stays byte-identical until this is on.
+    blob_refs: bool = False
 
     def __post_init__(self) -> None:
         for value in (self.timeout_s, self.queue_timeout_s):
@@ -190,6 +200,7 @@ async def admit_run_files(
     cfg: AigatewayConfig,
     routes: Mapping[str, ModelSpec],
     attachments: Sequence[Attachment],
+    models: frozenset[str] = frozenset(),
 ) -> None:
     """OME-1809: admit the run's files once for the whole run (``admit_run_attachments``).
 
@@ -212,6 +223,7 @@ async def admit_run_files(
         attachments,
         default_route="/" + cfg.default_model,
         private_routes=frozenset(path for path, spec in routes.items() if not spec.public_schema),
+        models=models,
     )
 
 
@@ -452,6 +464,10 @@ async def build_aigateway_world(
     for path in routes:
         node.endpoint(path)(call_model)
     _GATEWAY_CLIENTS[node] = http_client
+    # FEATURE (OME-1970 decision 8): an inline world refuses an oversize Case when its Cases are
+    # served, before any spend; a reference world sends a few-byte reference instead.
+    if not cfg.blob_refs:
+        register_inline_path(node)
     register_model_sight(
         node,
         _GatewayModelSight(
@@ -495,29 +511,38 @@ async def open_frozen_copy(node: object) -> str | None:
     return copy_id
 
 
-async def seal_frozen_copy(node: object, copy_id: str) -> bool:
+async def seal_frozen_copy(
+    node: object, copy_id: str, expected: DefinitionSet | None = None
+) -> bool:
     """Seal ``copy_id``. ``True`` only when the gateway confirms it is sealed; total, like the open.
 
     A sealed copy is what a replay reads; an open one is refused as unavailable.
 
     FEATURE: E14 Q28. The seal states the engine version, so the copy records what captured it.
-    A source tree with no installed version seals with no body (the gateway stores no provenance).
+    A source tree without a version can seal with no body only when it has no Router manifest.
     """
-    client = _gateway_client(node)
-    if client is None:
+    # INVARIANT: a revoked child is not the legacy no-lease caller, even if it supplies None.
+    if current_declarations() is not expected or (expected is None and has_declaration_lease()):
         return False
-    version = engine_version()
+    client = _gateway_client(node)
+    version = engine_version() if client is not None else None
+    routers = expected.manifest if expected is not None else ()
+    if client is None or (routers and not version):
+        return False
+    provenance: dict[str, object] = {"engine_version": version}
+    if routers:
+        provenance["routers"] = [{"binding": k, "revision": v} for k, v in routers]
     try:
         response = await client.post(
             seal_path(copy_id),
             headers=gateway_transport._headers(current_scope()),
-            json={"provenance": {"engine_version": version}} if version else None,
+            json={"provenance": provenance} if version else None,
         )
         response.raise_for_status()
         body = response.json()
     except Exception as exc:  # noqa: BLE001 - best effort, as the open: a failed seal is `partial`
         logger.warning("frozen copy seal failed error=%s", type(exc).__name__)
-        return False
+        body = None
     return isinstance(body, dict) and body.get("status") == "sealed"
 
 
@@ -648,20 +673,22 @@ async def _chat_completion_loop(
             **extra,
             **attempt_body_field(cache_attempt),
         }
-        choice = await gateway_transport.round_trip(
-            http_client,
-            real_model_id=real_model_id,
-            headers=headers,
-            body=body,
-            cache=scope.cache,
-            max_tokens=sampling.get("max_tokens"),
-            operation_accounting=operation_accounting,
-            replay_frozen_copy=scope.replay_frozen_copy,
-            signal_accounting=signal_accounting,
-            reply_logprobs=reply_rounds,
-            # WHY one observer for every round trip of the tool loop: they serve ONE logical call.
-            observer=observer,
-        )
+        with case_file_refs.sent_by_reference(cfg.blob_refs):
+            choice = await gateway_transport.round_trip(
+                http_client,
+                real_model_id=real_model_id,
+                headers=headers,
+                body=body,
+                cache=scope.cache,
+                max_tokens=sampling.get("max_tokens"),
+                operation_accounting=operation_accounting,
+                replay_frozen_copy=scope.replay_frozen_copy,
+                signal_accounting=signal_accounting,
+                reply_logprobs=reply_rounds,
+                # WHY one observer for every round trip of the tool loop: they serve ONE logical
+                # call.
+                observer=observer,
+            )
         content, tool_calls = choice.content, choice.tool_calls
         if not tool_calls:
             # Recorded HERE, not per round trip: a tool loop is several round trips serving ONE

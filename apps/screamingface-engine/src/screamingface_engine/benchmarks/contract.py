@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Mapping, Sequence
-from typing import Any, Literal, cast
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any, Literal, NamedTuple, cast
 
 from pydantic import (
     BaseModel,
@@ -14,6 +14,7 @@ from pydantic import (
     Field,
     StrictInt,
     StrictStr,
+    field_serializer,
     field_validator,
     model_validator,
 )
@@ -26,6 +27,9 @@ from screamingface_engine.operation_accounting import (
     OperationCache,
     OperationUsage,
 )
+from screamingface_engine.router_decision import RouterDecision, parse_router_decision
+from screamingface_engine.router_definition import check_record_revisions, read_definition_rows
+from screamingface_engine.router_vocabulary import strict_json
 
 CANDIDATE_ROUTE = "/benchmarks/candidate"
 # The source name a client binds its Candidate expression under, so the protocol's `$candidate`
@@ -37,6 +41,9 @@ CANDIDATE_INPUT_SCHEMA = "screamingface.candidate-input.v1"
 CANDIDATE_INPUT_V2_SCHEMA = "screamingface.candidate-input.v2"
 CANDIDATE_INVOCATION_SCHEMA = "screamingface.candidate-invocation.v1"
 CANDIDATE_RESULT_SCHEMA = "screamingface.candidate-result.v1"
+# FEATURE (C15): the stored contract of every Router-bearing Candidate result. v1 keeps its value
+# and its bytes: Benchmark revisions and imported fingerprints hash it.
+CANDIDATE_RESULT_SCHEMA_V2 = "screamingface.candidate-result.v2"
 CANDIDATE_MESSAGE_ROLES = frozenset({"system", "developer", "user", "assistant"})
 CaseId = StrictInt | StrictStr
 Outcome = Literal["MET", "UNMET", "PASS", "FAIL"]
@@ -175,6 +182,10 @@ DECLARED_FAILURE_CODES: frozenset[str] = frozenset(
         # that is missing (a reply with no log-probability), so it neither keeps the answer nor
         # escalates. Engine-authored fixed text naming only the gate id, permanent.
         "signal_missing",
+        # WHY declared (OME-1970 PR 8, decision 5): a call sent a Case file by reference and the
+        # gateway answered `blob_unknown` again after the Engine uploaded the file anew and
+        # repeated the call once. Engine-authored fixed text naming digest prefixes, retryable.
+        "x.blob_unknown",
     }
 )
 # WHY a pattern beside the set: the connector mints one code PER HTTP status
@@ -387,6 +398,10 @@ class OperationOutput(_StrictWireModel):
     charged the candidate's Budget (a cache hit: its original cost), in call order. Set only when
     the candidate has a Budget and the operation has one claimant (the ``accounting`` rule), and
     left out of the wire when absent, so an envelope with no Budget keeps its bytes.
+
+    FEATURE: Router Recipe extension (C15) ``router`` is the completed
+    ``screamingface.router-decision.v1`` record of one Router, set only on that Router's JOIN
+    operation ``op_router_<n>``. Left out of the wire when absent (the ``decision`` rule).
     """
 
     operation_id: str = Field(min_length=1)
@@ -396,11 +411,45 @@ class OperationOutput(_StrictWireModel):
     combine: CombineEvidence | None = Field(default=None, exclude_if=lambda value: value is None)
     decision: GateDecision | None = Field(default=None, exclude_if=lambda value: value is None)
     charges: list[CallCharge] | None = Field(default=None, exclude_if=lambda value: value is None)
+    router: RouterDecision | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("finish_reason")
     @classmethod
     def _validate_finish_reason(cls, value: str | None) -> str | None:
         return validate_finish_reason(value)
+
+    @field_validator("router", mode="before")
+    @classmethod
+    def _read_router(cls, value: object) -> object:
+        # WHY the record's own reader: one strict C5 rule set reads it wherever it is stored, and
+        # its JSON reading takes a tuple field that strict Python validation would refuse.
+        if value is None or isinstance(value, RouterDecision):
+            return value
+        if not isinstance(value, dict):
+            raise ValueError("router is the completed router decision record")
+        try:
+            text = json.dumps(value, allow_nan=False)
+        except (TypeError, ValueError):
+            raise ValueError("router is not a JSON record") from None
+        return parse_router_decision(text)
+
+    @field_serializer("router")
+    def _write_router(self, value: RouterDecision | None) -> dict[str, Any] | None:
+        return None if value is None else value.document()
+
+    @model_validator(mode="after")
+    def _check_router_join(self) -> OperationOutput:
+        # INVARIANT (C15): the record is its own JOIN's, and a JOIN is never a provider call.
+        router = self.router
+        if router is None:
+            return self
+        if self.operation_id != f"op_{router.router}":
+            raise ValueError("a router record belongs to its own JOIN operation")
+        if any(item is not None for item in (self.accounting, self.charges)):
+            raise ValueError("a router JOIN carries no provider accounting")
+        if any(item is not None for item in (self.combine, self.decision)):
+            raise ValueError("a router JOIN is neither a combine step nor a Gate")
+        return self
 
 
 class CaseAttempt(_StrictWireModel):
@@ -580,7 +629,8 @@ def _require_failed_case(case: CaseResult) -> None:
 
 
 class CandidateResult(_StrictWireModel):
-    """The `screamingface.candidate-result.v1` payload every Benchmark aggregate returns.
+    """The Candidate result payload every Benchmark aggregate returns (`candidate-result.v1`,
+    or `candidate-result.v2` when it carries Router data, C15).
 
     Mental model: this class IS the producer side of the wire contract. An aggregate
     that hand-builds the dict can silently drop a field the SDK renders from (that is
@@ -631,6 +681,13 @@ class CandidateResult(_StrictWireModel):
     scores: dict[str, float | None] = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )
+    # FEATURE (C15): each prepared Router's definition `D` this result ran, as binding-sorted
+    # `{binding, revision, definition}` rows, so a stored result rebuilds without its source.
+    # INVARIANT: absent unless set, as above; when present, 1-256 rows, each `D` kept exactly as
+    # read, so its revision recomputes from the stored bytes.
+    router_definitions: list[dict[str, Any]] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
 
     @field_validator("score", mode="before")
     @classmethod
@@ -642,10 +699,20 @@ class CandidateResult(_StrictWireModel):
     def _validate_scores(cls, value: object) -> object:
         return _named_scores(value)
 
+    @field_validator("router_definitions", mode="before")
+    @classmethod
+    def _read_router_definitions(cls, value: object) -> object:
+        # WHY before: a present list is read whole, so an explicit `[]` or `null` is refused
+        # instead of meaning "no prepared Router", which only absence means.
+        return read_definition_rows(value)
+
     @model_validator(mode="after")
     def _enforce_result_contract(self) -> CandidateResult:
-        if self.schema_version != CANDIDATE_RESULT_SCHEMA:
-            raise ValueError(f"CandidateResult schema must be {CANDIDATE_RESULT_SCHEMA!r}")
+        keyed, records = router_content(self.cases)
+        defined = bool(self.router_definitions)
+        check_result_partition(
+            self.schema_version, keyed=keyed or defined, data=defined or bool(records)
+        )
         if self.case_count != len(self.cases):
             raise ValueError("case_count must equal the number of retained cases")
         case_ids = [case.case_id for case in self.cases]
@@ -654,12 +721,61 @@ class CandidateResult(_StrictWireModel):
         if any(failure.case_id is not None for failure in self.failures):
             raise ValueError("a Candidate-level Failure cannot claim a case_id")
         _candidate_outcome(self)
+        check_record_revisions(self.router_definitions, records)
         return self
 
     def as_payload(self) -> dict[str, Any]:
-        """The wire dict — key names, order, and values as the v1 JSON expects."""
+        """The wire dict — key names, order, and values as its `schema` expects."""
 
         return self.model_dump(by_alias=True)
+
+
+def router_content(
+    cases: Iterable[CaseResult],
+) -> tuple[bool, tuple[tuple[str, str | None], ...]]:
+    """Whether ``cases`` carry an operation ``router`` key, and each record's pair (C15).
+
+    The pair is the record's ``(router, revision)``, as ``check_record_revisions`` reads it.
+    INVARIANT: a key is present when the operation was given one, ``null`` included: an explicit
+    ``router=None`` is in ``model_fields_set`` however the operation was read or copied.
+    WHY each owner: a Case with Attempts keeps its operations on each Attempt only.
+    """
+
+    keyed = False
+    records: list[tuple[str, str | None]] = []
+    for case in cases:
+        for owner in (case, *(case.attempts or ())):
+            for operation in owner.operations or ():
+                keyed = keyed or "router" in operation.model_fields_set
+                if operation.router is not None:
+                    records.append((operation.router.router, operation.router.revision))
+    return keyed, tuple(records)
+
+
+def check_result_partition(schema: str, *, keyed: bool, data: bool) -> None:
+    """Refuse a Candidate result whose ``schema`` does not match its Router content (C15).
+
+    ``keyed``: the result carries a Router key, a top-level ``router_definitions`` or an
+    operation ``router``, ``null`` included. ``data``: it carries Router data, a non-empty
+    ``router_definitions`` or a non-null operation ``router``.
+    INVARIANT: the Client's reader gives the same verdict; only the top-level ``schema`` selects
+    the contract, and nothing here derives it.
+
+    Raises:
+        ValueError: v1 with a Router key, v2 with no Router data, or any other ``schema``.
+    """
+
+    if schema == CANDIDATE_RESULT_SCHEMA:
+        if keyed:
+            raise ValueError("a candidate-result.v1 result carries no Router key")
+    elif schema == CANDIDATE_RESULT_SCHEMA_V2:
+        if not data:
+            raise ValueError("a candidate-result.v2 result carries Router data")
+    else:
+        raise ValueError(
+            f"CandidateResult schema must be {CANDIDATE_RESULT_SCHEMA!r} "
+            f"or {CANDIDATE_RESULT_SCHEMA_V2!r}"
+        )
 
 
 def candidate_coverage(cases: Sequence[CaseResult], case_count: int) -> float:
@@ -849,13 +965,51 @@ def _require_invocation_shape(decoded: Mapping[str, object]) -> None:
         raise ValueError("Candidate Invocation result has an invalid shape")
 
 
+class _Written(NamedTuple):
+    """A JSON object as every key/value pair it was written with, repeated keys included."""
+
+    pairs: list[tuple[str, Any]]
+
+
+def _names_a_router(value: str) -> bool:
+    """Whether any copy of a top-level operation record carries a `router` field.
+
+    WHY every copy: a repeated key keeps only its last value, so a Router written in a dropped
+    copy of `operations` or of one operation's fields would otherwise go unseen.
+    """
+
+    root = json.loads(value, object_pairs_hook=_Written)
+    return isinstance(root, _Written) and any(
+        key == "router"
+        for name, operations in root.pairs
+        if name == "operations" and isinstance(operations, list)
+        for operation in cast("list[object]", operations)
+        if isinstance(operation, _Written)
+        for key, _ in operation.pairs
+    )
+
+
 def decode_candidate_invocation_record(value: str) -> CandidateInvocation:
     """Decode the exact Candidate Invocation envelope once into a typed value."""
 
+    keys: set[str] = set()
+
+    def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        keys.update(key for key, _ in pairs)
+        return dict(pairs)
+
     try:
-        decoded = json.loads(value)
+        decoded = json.loads(value, object_pairs_hook=_pairs)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"Candidate Invocation result is not JSON: {exc}") from None
+    # WHY scoped (C15): no writer before the Router wrote an operation's `router` field, so every
+    # legacy envelope keeps its decoding, an authored map named `router` included; one whose
+    # operation names a Router, in any copy, is strict JSON throughout.
+    if "router" in keys and _names_a_router(value):
+        try:
+            strict_json(value)
+        except ValueError:
+            raise ValueError("Candidate Invocation result is not strict JSON") from None
     if not isinstance(decoded, Mapping) or decoded.get("schema") != CANDIDATE_INVOCATION_SCHEMA:
         raise ValueError("Candidate Invocation result has an unsupported schema")
     _require_invocation_shape(decoded)
@@ -887,6 +1041,7 @@ __all__ = [
     "CANDIDATE_INVOCATION_SCHEMA",
     "CANDIDATE_MESSAGE_ROLES",
     "CANDIDATE_RESULT_SCHEMA",
+    "CANDIDATE_RESULT_SCHEMA_V2",
     "CANDIDATE_ROUTE",
     "CandidateInvocation",
     "CandidateInvocationStatus",
@@ -905,11 +1060,13 @@ __all__ = [
     "EvidenceProducer",
     "Failure",
     "candidate_coverage",
+    "check_result_partition",
     "decode_loop_outcome",
     "decode_candidate_invocation",
     "decode_candidate_invocation_record",
     "encode_candidate_invocation",
     "is_valid_corrective_execution",
+    "router_content",
     "validate_candidate_outcome",
     "validate_corrective_execution",
     "validate_case_id",

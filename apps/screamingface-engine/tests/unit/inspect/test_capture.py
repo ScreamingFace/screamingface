@@ -330,7 +330,10 @@ def test_a_solver_that_asks_twice_is_refused() -> None:
 
     task = _one_sample_task([_generates_twice()])
 
-    with pytest.raises(CaptureError, match="case 1: the solver called generate twice"):
+    with pytest.raises(
+        CaptureError,
+        match="case 1: multi-turn solver: not supported on the import lane, see OME-1521",
+    ):
         captured_case_records(task, _spec())
 
 
@@ -881,3 +884,14 @@ def test_the_import_child_refuses_a_task_function_reading_the_model(build_read_e
         match=r"the task function read the model under test at fake_build_read_eval\.py:\d+",
     ):
         replay_for_import(f"{build_read_eval}:sized", None)
+
+
+def test_the_second_generate_refusal_points_at_the_multi_turn_ticket() -> None:
+    """OME-1521: the next author learns the lane is closed to multi-turn, not why capture broke."""
+
+    task = _one_sample_task([_generates_twice()])
+
+    with pytest.raises(CaptureError) as refused:
+        captured_case_records(task, _spec())
+
+    assert "multi-turn solver: not supported on the import lane, see OME-1521" in str(refused.value)
