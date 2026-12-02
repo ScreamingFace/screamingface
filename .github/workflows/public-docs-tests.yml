@@ -10,6 +10,7 @@ name: public-docs Tests
 # commit message is interpolated into a shell context, so there is no injection surface here.
 on:
   push:
+    branches: [main]
     paths:
       - "public-docs/**"
       - ".github/workflows/public-docs-tests.yml"

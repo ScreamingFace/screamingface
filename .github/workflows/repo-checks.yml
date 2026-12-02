@@ -4,6 +4,7 @@ name: Repo Checks
 # commit message is interpolated into a shell context, so there is no injection surface here.
 on:
   push:
+    branches: [main]
     paths:
       - ".claude/skills/sdlc-**"
       - ".claude/scripts/**"
@@ -37,6 +38,12 @@ on:
 
 permissions:
   contents: read
+
+# A newer head of one pull request cancels that pull request's older run; every other run
+# (main push, dispatch, schedule) gets a group of its own and is never cancelled or queued.
+concurrency:
+  group: repo-checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   preview-contract:

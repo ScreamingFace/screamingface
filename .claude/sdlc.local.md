@@ -14,6 +14,7 @@ stacks:
       - python3 .claude/scripts/tests/test_check_mirror_status.py
       - python3 .claude/scripts/tests/test_pre_push.py
       - python3 .claude/scripts/tests/test_fork_workflow_guards.py
+      - python3 .claude/scripts/tests/test_workflow_triggers.py
       - python3 .claude/scripts/check_loop_parity.py
       # The docs/tasks <-> docs/work status gate (OME-1215). Reads two directories of
       # markdown; NO network and no Linear call, deliberately — a quality gate that needs
@@ -89,7 +90,7 @@ stacks:
     gates:
       - uv run ruff check
       - uv run ruff format --check
-      - uv run pyright
+      - uv run --extra notebook pyright
       # `-n auto` (pytest-xdist): one worker per core, so the step takes about as long as the
       # slowest test instead of the whole suite end to end. `--dist worksteal`, not the default
       # `load`: `load` hands each worker a run of neighbouring tests up front, so this suite's
@@ -109,12 +110,20 @@ stacks:
     gates:
       - uv run ruff check
       - uv run ruff format --check
-      - uv run pyright
+      # WHY `--isolated --frozen` on pyright and pytest: CI runs both with no extras, but this
+      # worktree's .venv may hold the `inspect` extra, synced by a dev for local work or by the
+      # screamingface stack's own pytest gate run just before this one (the hook runs that stack
+      # first, and its e2e harness syncs the Engine venv `--extra inspect`). With the extra,
+      # pyright reports 17 errors in tests/unit/inspect/* and pytest fails 9 tests (the two
+      # import-cost tests among them). `--isolated` builds a throwaway env from uv.lock (dev
+      # group and the url4 path dependency, no extras) and never reads or changes .venv;
+      # `--frozen` installs the lock as it is. Measured cost with the uv cache warm: ~0.6s each.
+      - uv run --isolated --frozen pyright
       # One venv holds every distribution, so no runtime check can prove the boundaries —
       # this gate keeps url4.streaming conceptual and every concrete adapter in its own deployable.
       - python3 ../../.claude/scripts/check_layering.py
       # `-n auto --dist worksteal`: see the screamingface stack above (OME-1444).
-      - uv run pytest -n auto --dist worksteal --cov=screamingface_engine --cov=url4.streaming --cov-fail-under=80 -q
+      - uv run --isolated --frozen pytest -n auto --dist worksteal --cov=screamingface_engine --cov=url4.streaming --cov-fail-under=80 -q
   # The first non-Python stack. run_gates.py is stack-agnostic — it shells this `gates:` list with
   # cwd = root — so nothing in the runner needed changing. `npm ci` (not `install`) is deliberate:
   # it installs FROM the lockfile and fails when package.json disagrees, which is this stack's
