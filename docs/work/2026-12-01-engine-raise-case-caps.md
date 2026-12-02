@@ -1,9 +1,9 @@
 ---
 ticket: OME-1970
 stack: screamingface-engine
-status: in_progress
+status: done
 started: 2026-12-01
-finished:
+finished: 2026-12-02
 ---
 
 # engine-raise-case-caps — a sealed Case may take 28,000,000 bytes, and the inline path keeps its own lower cap (OME-1970 PR 9 of 9)
@@ -38,8 +38,8 @@ revision or Case Digest moves.
   `DEFAULT_BLOB_MAX_BYTES = 8_000_000`, mirrored by `config.py` `blob_max_bytes`), which governs
   url4 attachment blobs (`x.attachments_too_large`, url4 `MAX_ATTACHMENT_BYTES = 8_000_000`), not
   Case files: PR 7 uploads Case files straight to the gateway, never into that store. Raising it
-  alone serves nothing while url4 caps a run's attachments at 8,000,000. Not changed; open
-  question for the owner.
+  alone serves nothing while url4 caps a run's attachments at 8,000,000. Not changed: the
+  owner dropped this item from PR 9 on 2026-12-02.
 - **Other 8,000,000s that are not the Case cap** (unchanged): url4 `MAX_ATTACHMENT_BYTES`, the
   chat endpoint's `MAX_BODY_BYTES` / `MAX_CHAT_INPUT_BYTES`, the gateway's community-page and SDK
   cache `BATCH_BYTES`.
@@ -67,8 +67,8 @@ revision or Case Digest moves.
 - `docs/spec/2026-11-11-attachment-blob-refs.md` §5.6 and §6: a dated amendment with both caps.
 - New `tests/unit/test_case_cap_fits_the_hosts_request_floor.py` (extra-less) and
   `tests/unit/inspect/test_picture_case_cap_raised.py` (inspect lane).
-- Pending the owner's approval: the edits to the three pre-existing tests above, and
-  `.claude/test-change-approvals/OME-1970.json` naming this branch.
+- The edits to the three pre-existing tests above (owner approved 2026-12-02), recorded in
+  `.claude/test-change-approvals/OME-1970.json`, which now names this branch.
 
 ## Test plan
 
@@ -78,7 +78,7 @@ revision or Case Digest moves.
   refuses six pictures at the per-picture floor (31,457,280 bytes) naming "the limit is
   28,000,000".
 - The inline path's cap plus 256 KiB fits the gateway's body cap, which is below the Case cap
-  (edit of `test_picture_case_limits_fit_the_gateway.py`, pending approval).
+  (edit of `test_picture_case_limits_fit_the_gateway.py`, owner approved 2026-12-02).
 
 ## Acceptance
 
@@ -88,14 +88,19 @@ revision or Case Digest moves.
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:** so far as planned; the three pre-existing test edits wait for approval.
-- **Commits:** none yet.
+- **Actual files:** as planned: `picture_input.py`, the spec amendment, the two new test files,
+  the three approved edits in `test_picture_cases.py` and
+  `test_picture_case_limits_fit_the_gateway.py`, and the approval manifest.
+- **Commits:** `ddf8a9dcf` (the cap, tests, ledger), then main merged in after PR 8 (#2137) landed.
 - **Gates:** new tests 4 passed; red with `MAX_CASE_BYTES` at 8_000_000 (PR 8's value): 3 of 4
   (the resolved-cap test is a guard, green at 8,000,000 by construction). Hand mutants 28_000_001
-  and 27_999_999: 3 and 2 red. With the change, 365 of 368 passed in the 12 relevant files; the 3
-  failures are the pre-existing tests listed above. Proposed edits, run as temporary copies: 43
-  passed at 28,000,000; the gateway-fit edit is red at 8,000,000. ruff, ruff format and pyright
-  (no extras) clean on the touched files.
+  and 27_999_999: 3 and 2 red. On the branch after merging main: 391 of 392 passed in the 14
+  relevant files (every test file naming the Case cap, the inline cap or the importer's picture
+  capture, plus the fingerprint and published-revision pins). The one failure,
+  `test_flag_off_sends_the_request_upstream_main_sends`, is the local inspect venv's `zstandard`
+  adding `zstd` to httpx's `accept-encoding`; it compares against a recording from main and this
+  PR does not touch it. The approval checker accepts both edited test files. ruff, ruff format
+  and pyright (no extras) clean on the touched files.
 - **Deviations:** the EnigmaEval held-out list, its comments and README, and the two catalogue
   descriptions keep their 8 MB wording: changing which puzzles are served is a new revision
   (the AIDEV-NOTE's procedure), not this PR, and the descriptions describe the published
