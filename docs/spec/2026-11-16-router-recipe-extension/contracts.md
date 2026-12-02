@@ -361,9 +361,11 @@ Step contracts:
   input-failure branch, C2/C3, the shared run-file check and the occurrence-model file-admission
   port. A non-member therefore performs neither admission read and publishes no input-failure record.
 - **CLASSIFY.** A scoring source calls the Engine classification port (C8) once with `Q`. An
-  LLMClassifier call is the E4c selector call (`_evaluation/candidate.py:363-381`) with three
-  changes: it reads `Q` instead of the fixed `$input`, it sits behind `router_N_open_s` instead of
-  `;optional`, and its failure is a Router failure, never a default (`client/router-recipes.md:170-173`).
+  LLMClassifier call follows the E4c selector call (`_evaluation/candidate.py:363-381`), but it
+  reads `Q` instead of the fixed `$input` and sits behind `router_N_open_s` instead of `;optional`.
+  The Router uses `router-label-template@1` to describe raw `Q` as the user message. Gate keeps
+  `label-template@1` and its JSON-object user message. A classifier call failure is a Router
+  failure, never a default (`client/router-recipes.md:170-173`).
   A RegexClassifier runs the E4c KEYWORDS route (`_evaluation/branch.py:89`) over `Q` and makes no
   model call.
 - **DECIDE** is pure: it applies C6 to the evidence and returns the draft.

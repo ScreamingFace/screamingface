@@ -36,6 +36,17 @@ def gate_join(name: str) -> str:
     return f"gate_{block.group(1)}" if block else name
 
 
+# C15: a Router binds its ADMIT/DECIDE/OPEN/JOIN block as router_N_block; its JOIN call is router_N.
+ROUTER_BLOCK = re.compile(r"router_([1-9][0-9]*)_block", re.ASCII)
+
+
+def block_join(name: str) -> str:
+    """The JOIN call a Gate or Router block names (``gate_N``, ``router_N``); else the name."""
+
+    block = ROUTER_BLOCK.fullmatch(name)
+    return f"router_{block.group(1)}" if block else gate_join(name)
+
+
 # The model/combine call param that names the call for attribution (never forwarded by the Engine).
 # Every attributed combine, judge and writer call carries it FIRST; a user param cannot use it.
 OPERATION_BINDING_PARAM = "binding"

@@ -919,7 +919,12 @@ def _own_seed_calls(candidate: Candidate) -> tuple[str, ...]:
     return tuple(
         f"{assignment.operation_id} ({operations[assignment.operation_id].label})"
         for assignment in candidate.parameter_assignments
-        if _SEED_PARAM in assignment.params and operations[assignment.operation_id].kind != "sample"
+        if _SEED_PARAM in assignment.params
+        and operations[assignment.operation_id].kind != "sample"
+        # 2A: a Router's classifier is not a Candidate model, so the answer seed never reaches it.
+        and not (
+            candidate.kind == "router" and operations[assignment.operation_id].kind == "selector"
+        )
     )
 
 
