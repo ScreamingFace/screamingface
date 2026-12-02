@@ -225,14 +225,14 @@ class DispatchByteBudget:
             return _SHORT_OF_BYTES
         charge: int = dispatch_memory_bytes(nbytes)
         guard: RealMemoryGuard | None = self._guard
-        if guard is not None and not guard.admits(charge):
+        if guard is not None and not guard.admits(charge, resolved=nbytes):
             return _SHORT_OF_REAL_MEMORY
         memory: BlobMemoryBudget | None = self._memory
         if memory is not None and not memory.take_giving_way(charge, keep):
             return _SHORT_OF_MEMORY
         self._held += nbytes
         if guard is not None:
-            guard.call_admitted(charge)
+            guard.call_admitted(charge, resolved=nbytes)
         return None
 
     def _note_head_waiting(self, short_of_memory: bool) -> None:

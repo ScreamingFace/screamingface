@@ -95,9 +95,29 @@ def _cgroup(
     return root
 
 
-def _guard(root: Path, *, ramp_seconds: float = 0.0) -> RealMemoryGuard:
-    """A guard on the fake files, polling every 10 ms."""
-    return RealMemoryGuard(root=root, poll_seconds=POLL_S, ramp_seconds=ramp_seconds)
+def _guard(root: Path, *, ramp_seconds: float = 0.0, proc: Path | None = None) -> RealMemoryGuard:
+    """A guard on the fake files, polling every 10 ms; no peak probe unless ``proc`` is given.
+
+    WHY no probe by default: the real ``/proc/self`` of the test process would teach the guard
+    from pytest's own memory on Linux CI.
+    """
+    return RealMemoryGuard(
+        root=root,
+        proc=proc if proc is not None else root / "no-proc",
+        poll_seconds=POLL_S,
+        ramp_seconds=ramp_seconds,
+    )
+
+
+def _proc(root: Path, *, resident: int, peak: int) -> Path:
+    """Write this process's fake ``status`` (VmRSS, VmHWM in kB) and an empty ``clear_refs``."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "status").write_text(
+        f"Name:\tpython\nVmHWM:\t{peak // 1024} kB\nVmRSS:\t{resident // 1024} kB\n"
+    )
+    if not (root / "clear_refs").exists():
+        (root / "clear_refs").write_text("")
+    return root
 
 
 async def _until(condition: Callable[[], bool]) -> None:
@@ -251,7 +271,7 @@ async def test_two_calls_in_one_loop_turn_count_the_first_until_its_memory_can_s
 ) -> None:
     # WHY: both arrive before either has built its body, so real use still reads 300 MiB for
     # the second. Each alone fits (300 MiB + 77,000,000 = 387.4 MiB); together they do not
-    # (461.8 MiB > 435.2 MiB). The first's charge counts as pending for the ramp time.
+    # (461.8 MiB > 435.2 MiB). The second waits out the first's ramp, then is checked again.
     root: Path = _cgroup(tmp_path, in_use=300 * MIB)
     budget = DispatchByteBudget(max_bytes=4 * CALL, guard=_guard(root, ramp_seconds=0.1))
     releases: list[asyncio.Event] = [asyncio.Event(), asyncio.Event()]
@@ -267,6 +287,54 @@ async def test_two_calls_in_one_loop_turn_count_the_first_until_its_memory_can_s
         release.set()
     await asyncio.gather(first, second)
     assert budget.held_bytes == 0
+
+
+@pytest.mark.asyncio
+async def test_a_call_that_peaks_above_its_charge_raises_the_charge_of_the_next(
+    tmp_path: Path,
+) -> None:
+    # WHY: the estimate can be wrong, and a call's encode spike is too brief for real use to
+    # show. Real use 250 MiB; a call is charged 77,000,000, so two would fit (416.1 MiB < 435.2).
+    # The first call really peaks 200,000,000 above where it started (20 per resolved byte):
+    # once measured, the second is charged that, 462.1 MiB passes the mark, and it waits.
+    root: Path = _cgroup(tmp_path / "cgroup", in_use=250 * MIB)
+    proc: Path = _proc(tmp_path / "proc", resident=250 * MIB, peak=250 * MIB)
+    guard: RealMemoryGuard = _guard(root, ramp_seconds=0.05, proc=proc)
+    budget = DispatchByteBudget(max_bytes=4 * CALL, guard=guard)
+    release = asyncio.Event()
+    first = asyncio.create_task(_held(budget, CALL, release))
+    await _until(lambda: budget.held_bytes == CALL)
+    assert (proc / "clear_refs").read_text() == "5", "the peak is reset when the call starts"
+    _proc(proc, resident=250 * MIB, peak=250 * MIB + 200_000_000)  # its encode spike
+
+    second = asyncio.create_task(_held(budget, CALL, asyncio.Event()))
+    await _until(lambda: budget.waiting == 1)
+    await asyncio.sleep(0.2)  # well past the first call's ramp
+
+    assert guard.learned_factor == pytest.approx(20.0, rel=1e-4)  # status counts in kB
+    assert not second.done() and budget.held_bytes == CALL, "charged what the first call cost"
+    release.set()
+    await first
+    await _until(lambda: budget.held_bytes == CALL)  # alone now
+    second.cancel()
+    await asyncio.gather(second, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_a_small_call_teaches_the_guard_nothing(tmp_path: Path) -> None:
+    # WHY: a 1,000,000-byte call's window also holds whatever else grew (lazy imports, an inline
+    # call); 30 MiB of that would read as 31 per resolved byte and slow every later call.
+    root: Path = _cgroup(tmp_path / "cgroup", in_use=AT_REST)
+    proc: Path = _proc(tmp_path / "proc", resident=AT_REST, peak=AT_REST)
+    guard: RealMemoryGuard = _guard(root, proc=proc)
+    budget = DispatchByteBudget(max_bytes=4 * CALL, guard=guard)
+
+    async with budget.hold(1_000_000):
+        _proc(proc, resident=AT_REST, peak=AT_REST + 30 * MIB)
+    async with budget.hold(1_000_000):
+        pass
+
+    assert guard.learned_factor == 0.0
 
 
 @pytest.mark.asyncio
@@ -359,6 +427,23 @@ async def test_a_call_waits_while_an_upload_is_read_and_counts_its_reservation(
 
 
 @pytest.mark.asyncio
+async def test_an_upload_counts_a_call_that_has_not_built_its_body_yet(tmp_path: Path) -> None:
+    # WHY: the call was admitted this instant, so real use (320 MiB) does not show it yet.
+    # 320 MiB + its 77,000,000 + a 60,000,000-byte reservation = 450.6 MiB passes the mark;
+    # counted without the call, the upload (393.4 MiB) would go and land on the call's spike.
+    root: Path = _cgroup(tmp_path, in_use=320 * MIB)
+    guard: RealMemoryGuard = _guard(root, ramp_seconds=5.0)
+    gate = UploadByteGate(max_bytes=60_000_000, wait_seconds=0.05, guard=guard)
+    budget = DispatchByteBudget(max_bytes=4 * CALL, guard=guard)
+
+    async with budget.hold(CALL):
+        with pytest.raises(UploadGateBusy):
+            async with gate.reserve(60_000_000):
+                pass
+    assert gate.held_bytes == 0
+
+
+@pytest.mark.asyncio
 async def test_a_call_cancelled_while_waiting_on_real_memory_leaves_nothing_held(
     tmp_path: Path,
 ) -> None:
@@ -432,6 +517,7 @@ async def test_create_app_gives_both_pools_one_guard_on_the_containers_cgroup(
 
     root: Path = _cgroup(tmp_path, in_use=AT_REST)
     monkeypatch.setattr(container_usage, "CGROUP_ROOT", root)
+    monkeypatch.setattr(container_usage, "PROC_SELF", tmp_path / "no-proc")
     app: Any = create_app()
     guard: RealMemoryGuard = app.state.real_memory_guard
     budget: DispatchByteBudget = app.state.blob_dispatch_budget

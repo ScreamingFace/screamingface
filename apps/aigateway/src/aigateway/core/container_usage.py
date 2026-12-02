@@ -9,6 +9,15 @@ This module reads the container's real memory from its cgroup v2 files and holds
 while that real use, plus what the gateway admitted that cannot show yet, plus the request's own
 charge, would pass the **high-water mark** (`HIGH_WATER_FRACTION` of the container's limit).
 
+A call's own charge can be wrong too, and its encode spike lasts milliseconds inside synchronous
+code, where no reading of real use can catch it. So the guard also measures each call of 10 MB or
+more: this process's peak resident memory (``/proc/self/status`` ``VmHWM``, reset at admission)
+above where the call started, per resolved byte. The worst seen becomes the **learned factor**,
+and every later call is charged at least that. Calls are admitted one per `RAMP_SECONDS`, so a
+call is checked only after the one before it has built its body and been measured. Measured on
+2 Dec 2026 with the estimate set to 2 x instead of 7.7 x, the gateway's image at 512 Mi was
+OOM-killed without this and was not with it (the ledger).
+
 Real use is the memory reclaim cannot free: ``memory.current`` less the file-backed page lists
 (``active_file``, ``inactive_file``) and the reclaimable slab (``slab_reclaimable``), all from
 the cgroup v2 memory interface files
@@ -31,6 +40,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -39,7 +49,9 @@ from pathlib import Path
 __all__ = [
     "CGROUP_ROOT",
     "HIGH_WATER_FRACTION",
+    "LEARN_MIN_RESOLVED_BYTES",
     "POLL_SECONDS",
+    "PROC_SELF",
     "RAMP_SECONDS",
     "ContainerMemory",
     "RealMemoryGuard",
@@ -50,6 +62,14 @@ logger = logging.getLogger(__name__)
 
 #: Where a container sees its own cgroup v2 files (Kubernetes and Docker mount its cgroup here).
 CGROUP_ROOT: Path = Path("/sys/fs/cgroup")
+#: The smallest call the guard learns a charge from.
+#: WHY 10,000,000: a call's peak above where it started also holds whatever else grew in that
+#: second (the first call's lazy imports, an inline call's body), which would read as a huge
+#: factor on a small call. 10,000,000 bytes resolved at 7.7 x is 73 MiB of real peak, so ~30 MiB of
+#: such noise moves the learned factor by about 3, not by hundreds; noise only ever over-charges.
+LEARN_MIN_RESOLVED_BYTES: int = 10_000_000
+#: This process's own files, for its peak resident memory (Linux ``/proc``).
+PROC_SELF: Path = Path("/proc/self")
 #: The share of the container's limit that real use plus a new request may reach.
 #: WHY 0.85: the 15% left is for what admission cannot see coming: memory beyond a request's
 #: charge while it runs (a call's encode spike above its estimate), text-only and inline calls,
@@ -66,10 +86,10 @@ HIGH_WATER_FRACTION: float = 0.85
 #: waiting call starts within a quarter second of the memory showing up free.
 POLL_SECONDS: float = 0.25
 #: How long a call's charge counts on top of real use after it is admitted.
-#: WHY 1 s: a call admitted in this loop turn has not built its body yet, so real use does not
-#: show it; a second call checked in the same turn must count it. Measured 2 Dec 2026 (same
-#: setup): a call at the cap reached its plateau in real use 0.15-0.2 s after it was sent. 1 s is
-#: five times that; after it the call's plateau is in real use.
+#: WHY 1 s: a call admitted in this loop turn has not built its body yet, so neither real use
+#: nor its measured peak shows it; the next call waits that long, then is checked against both.
+#: Measured 2 Dec 2026 (same setup): a call at the cap reached its plateau in real use 0.15-0.2 s
+#: after it was sent. 1 s is five times that. Cost: reference calls start at most one per second.
 RAMP_SECONDS: float = 1.0
 
 # The three cgroup v2 files read, and the memory.stat fields subtracted as reclaimable.
@@ -78,6 +98,13 @@ _USAGE_FILE: str = "memory.current"
 _STAT_FILE: str = "memory.stat"
 _RECLAIMABLE_FIELDS: tuple[str, ...] = ("active_file", "inactive_file", "slab_reclaimable")
 _NO_LIMIT: str = "max"
+# The /proc/self files the peak probe reads: writing 5 to clear_refs resets VmHWM to VmRSS
+# (https://docs.kernel.org/filesystems/proc.html, "clear_refs" and "VmHWM").
+_CLEAR_REFS_FILE: str = "clear_refs"
+_RESET_PEAK: str = "5"
+_STATUS_FILE: str = "status"
+_RESIDENT_FIELD: str = "VmRSS"
+_PEAK_FIELD: str = "VmHWM"
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +140,57 @@ def read_container_memory(root: Path) -> ContainerMemory | None:
     return ContainerMemory(limit_bytes=limit, in_use_bytes=max(0, current - reclaimable))
 
 
+class _PeakProbe:
+    """This process's peak memory since a reset, from ``/proc/self`` (Linux only).
+
+    ``start()`` resets the peak (writes ``5`` to ``clear_refs``) and returns the resident memory
+    now; ``peak()`` returns the most resident memory since that reset (``VmHWM`` in ``status``).
+    WHY: a call's encode spike lasts a few milliseconds inside synchronous code, so no poll on the
+    event loop can see it; the kernel's per-process high-water mark does.
+    """
+
+    def __init__(self, proc: Path) -> None:
+        """A probe on ``proc``'s files; off (logged once) when they cannot be read or reset."""
+        self._proc: Path = proc
+        self.enabled: bool = self.start() is not None
+        if not self.enabled:
+            logger.info(
+                "real-memory guard: no per-process peak under %s; calls are not measured", proc
+            )
+
+    def start(self) -> int | None:
+        """Reset the peak; the resident bytes now, or ``None`` when the files do not work."""
+        try:
+            (self._proc / _CLEAR_REFS_FILE).write_text(_RESET_PEAK)
+        except OSError:
+            return None
+        return self._status_bytes(_RESIDENT_FIELD)
+
+    def peak(self) -> int | None:
+        """The most resident bytes since the last ``start``, or ``None``."""
+        return self._status_bytes(_PEAK_FIELD)
+
+    def _status_bytes(self, field: str) -> int | None:
+        """One ``kB`` field of ``status``, in bytes."""
+        try:
+            for line in (self._proc / _STATUS_FILE).read_text().splitlines():
+                name, _, value = line.partition(":")
+                if name == field:
+                    return int(value.split()[0]) * 1024
+        except (OSError, ValueError, IndexError):
+            return None
+        return None
+
+
+@dataclass(slots=True)
+class _CallSample:
+    """One call being measured: its resolved size, resident bytes at admission, and its ramp end."""
+
+    resolved: int
+    resident_at_start: int
+    ends: float
+
+
 class RealMemoryGuard:
     """Holds a Case-file call or upload back while real memory plus its charge would pass the mark.
 
@@ -123,29 +201,39 @@ class RealMemoryGuard:
     Stages of ``admits``, in execution order:
 
     1. Read the container's limit and real use (off: admit).
-    2. Add what is admitted but cannot show in real use yet: every call admitted less than
-       `RAMP_SECONDS` ago and every upload still being read (its body grows as it arrives).
-    3. Under the mark with the request's charge: admit.
-    4. Over it with nothing in flight: admit with a warning (no deadlock).
-    5. Over it otherwise: refuse, and poll so the waiter is re-checked when real use falls.
+    2. Learn: close the last call's measurement once its ramp is over; its peak above the
+       resident memory it started from, per resolved byte, raises the charge of every later call
+       when it beats the estimate (the **learned factor**).
+    3. A call waits while another call is in its first `RAMP_SECONDS`: one call builds its body
+       at a time, so the next is checked against real use that shows it, and against what it
+       taught.
+    4. Add what is admitted but cannot show yet: the ramping call's charge (for an upload's
+       check) and every upload still being read (its body grows as it arrives).
+    5. Under the mark with the request's charge: admit.
+    6. Over it with nothing in flight: admit with a warning (no deadlock).
+    7. Over it otherwise: refuse, and poll so the waiter is re-checked when real use falls.
 
-    Worked example, limit 536,870,912 (512 Mi), mark 456,340,275 (85%): a call at the cap is in
-    flight and its body is alive, real use 373,293,056 (356 MiB). A second call at the cap asks
-    for 231,000,000: 604,293,056 is over the mark, so it waits. The first call ends; real use
-    falls to 285,212,672 (272 MiB); nothing is in flight, so the second call goes, with a warning
-    that 516,212,672 passes the mark.
+    Worked example, limit 536,870,912 (512 Mi), mark 456,340,275 (85%), and an estimate gone
+    wrong: calls are charged 2 x, not 7.7 x. A first call at the cap (29,333,782 resolved bytes,
+    charged 58,667,564) goes from 285,212,672 resident; its encode spike reaches 509,607,936
+    (486 MiB). One second later the guard has learned 224,395,264 / 29,333,782 = 7.65 per
+    resolved byte. A second call at the cap is now charged 224,395,264, not 58,667,564: real use
+    373,293,056 (356 MiB, the first call's body alive) + 224,395,264 passes the mark, so it waits
+    until the first call ends. Charged 2 x it would have gone, and the two together pass 512 Mi.
 
     Args:
         root: the cgroup v2 directory; ``None`` reads `CGROUP_ROOT` (looked up at build time).
+        proc: this process's ``/proc`` directory; ``None`` reads `PROC_SELF` (at build time).
         mark_fraction: the share of the limit real use plus a request may reach.
         poll_seconds: how often waiters re-check while any is held back.
-        ramp_seconds: how long an admitted call's charge counts on top of real use.
+        ramp_seconds: how long a call counts as building its body after it is admitted.
     """
 
     def __init__(
         self,
         *,
         root: Path | None = None,
+        proc: Path | None = None,
         mark_fraction: float = HIGH_WATER_FRACTION,
         poll_seconds: float = POLL_SECONDS,
         ramp_seconds: float = RAMP_SECONDS,
@@ -160,11 +248,14 @@ class RealMemoryGuard:
         self._wakers: list[Callable[[], None]] = []
         self._poll: asyncio.TimerHandle | None = None
         # What is in flight: how many requests the guard admitted, the uploads' reservations,
-        # and each recent call's (ramp end, charge).
+        # and each call still in its ramp as (ramp end, charge given, charge counted).
         self._in_flight: int = 0
         self._uploads_pending: int = 0
-        self._ramps: list[tuple[float, int]] = []
+        self._ramps: list[tuple[float, int, int]] = []
         self._holding_back: bool = False
+        # What calls really cost: the open measurement and the worst bytes per resolved byte seen.
+        self._sample: _CallSample | None = None
+        self._learned_factor: float = 0.0
         self._last: ContainerMemory | None = read_container_memory(self._root)
         self._enabled: bool = self._last is not None
         if not self._enabled:
@@ -173,6 +264,9 @@ class RealMemoryGuard:
                 "calls and uploads are bounded by the estimate total alone",
                 self._root,
             )
+        self._probe: _PeakProbe | None = (
+            _PeakProbe(proc if proc is not None else PROC_SELF) if self._enabled else None
+        )
 
     @property
     def enabled(self) -> bool:
@@ -184,12 +278,20 @@ class RealMemoryGuard:
         """The most recent reading (at build time, then at every check)."""
         return self._last
 
+    @property
+    def learned_factor(self) -> float:
+        """The most memory a measured call took above where it started, per resolved byte."""
+        return self._learned_factor
+
     def on_poll(self, waker: Callable[[], None]) -> None:
         """Call ``waker`` every `POLL_SECONDS` while a request is held back by the guard."""
         self._wakers.append(waker)
 
-    def admits(self, charge: int) -> bool:
-        """Whether a request charged ``charge`` bytes may be admitted now (stages in the class)."""
+    def admits(self, charge: int, *, resolved: int | None = None) -> bool:
+        """Whether a request charged ``charge`` may go now; ``resolved`` marks it a call.
+
+        Stages in the class docstring.
+        """
         # Stage 1 — read.
         if not self._enabled:
             return True
@@ -201,15 +303,23 @@ class RealMemoryGuard:
             )
             return True
         self._last = reading
-        # Stage 2 — what is admitted and not visible yet.
+        # Stage 2 — learn from the last call, once its body is built.
+        self._settle_sample(final=False)
+        mark: int = int(reading.limit_bytes * self._mark_fraction)
+        if resolved is not None:
+            charge = self._call_charge(charge, resolved)
+            # Stage 3 — one call builds its body at a time.
+            if self._ramping():
+                self._schedule_poll()
+                return False
+        # Stage 4 — what is admitted and not visible yet.
         pending: int = self._pending()
         projected: int = reading.in_use_bytes + pending + charge
-        mark: int = int(reading.limit_bytes * self._mark_fraction)
-        # Stage 3 — under the mark.
+        # Stage 5 — under the mark.
         if projected <= mark:
             self._note_holding_back(False, reading, pending, charge, mark)
             return True
-        # Stage 4 — nothing of ours to wait for.
+        # Stage 6 — nothing of ours to wait for.
         if self._in_flight == 0:
             self._note_holding_back(False, reading, pending, charge, mark)
             logger.warning(
@@ -222,21 +332,29 @@ class RealMemoryGuard:
                 extra=_fields(reading, pending, charge, mark),
             )
             return True
-        # Stage 5 — wait, re-checked on the next give-back or poll.
+        # Stage 7 — wait, re-checked on the next give-back or poll.
         self._note_holding_back(True, reading, pending, charge, mark)
         self._schedule_poll()
         return False
 
-    def call_admitted(self, charge: int) -> None:
-        """Note a call admitted with ``charge``; it counts on top of real use for a while."""
+    def call_admitted(self, charge: int, *, resolved: int) -> None:
+        """Note a call of ``resolved`` bytes admitted with ``charge``, and start measuring it."""
         self._in_flight += 1
-        self._ramps.append((time.monotonic() + self._ramp_seconds, charge))
+        ends: float = time.monotonic() + self._ramp_seconds
+        self._ramps.append((ends, charge, self._call_charge(charge, resolved)))
+        if self._probe is None or not self._probe.enabled:
+            return
+        # WHY settle first: starting resets the peak, which still holds the last call's.
+        self._settle_sample(final=True)
+        resident: int | None = self._probe.start()
+        if resident is not None:
+            self._sample = _CallSample(resolved=resolved, resident_at_start=resident, ends=ends)
 
     def call_ended(self, charge: int) -> None:
         """Note a resolved call charged ``charge`` gone; its ramp, if still counted, goes too."""
         self._in_flight -= 1
-        for index, (_, ramp_charge) in enumerate(self._ramps):
-            if ramp_charge == charge:
+        for index, (_, given, _) in enumerate(self._ramps):
+            if given == charge:
                 del self._ramps[index]
                 break
 
@@ -250,11 +368,45 @@ class RealMemoryGuard:
         self._in_flight -= 1
         self._uploads_pending -= nbytes
 
-    def _pending(self) -> int:
-        """The charges admitted that real use cannot show yet; drops calls past their ramp."""
+    def _call_charge(self, charge: int, resolved: int) -> int:
+        """A call's charge: the estimate, or what the worst measured call cost, if more."""
+        return max(charge, math.ceil(self._learned_factor * resolved))
+
+    def _ramping(self) -> bool:
+        """Whether a call admitted less than `RAMP_SECONDS` ago is still in flight."""
         now: float = time.monotonic()
-        self._ramps = [(ends, charge) for ends, charge in self._ramps if ends > now]
-        return self._uploads_pending + sum(charge for _, charge in self._ramps)
+        self._ramps = [ramp for ramp in self._ramps if ramp[0] > now]
+        return bool(self._ramps)
+
+    def _pending(self) -> int:
+        """The charges admitted that real use cannot show yet."""
+        self._ramping()
+        return self._uploads_pending + sum(counted for _, _, counted in self._ramps)
+
+    def _settle_sample(self, *, final: bool) -> None:
+        """Close the open call measurement once its ramp is over (or now, when ``final``).
+
+        The peak since the call started, less the resident bytes it started from, per resolved
+        byte. Anything else that peaked in that window counts too, so it can only over-charge.
+        """
+        sample: _CallSample | None = self._sample
+        if sample is None or self._probe is None or (not final and time.monotonic() < sample.ends):
+            return
+        self._sample = None
+        peak: int | None = self._probe.peak()
+        if peak is None or sample.resolved < LEARN_MIN_RESOLVED_BYTES:
+            return
+        observed: float = max(0, peak - sample.resident_at_start) / sample.resolved
+        if observed > self._learned_factor:
+            self._learned_factor = observed
+            logger.info(
+                "real-memory guard: a call of %s resolved bytes peaked %s bytes above where it "
+                "started (%.2f per resolved byte); calls are charged at least that from now on",
+                f"{sample.resolved:,}",
+                f"{peak - sample.resident_at_start:,}",
+                observed,
+                extra={"container_memory_learned_factor": observed},
+            )
 
     def _note_holding_back(
         self, holding: bool, reading: ContainerMemory, pending: int, charge: int, mark: int
