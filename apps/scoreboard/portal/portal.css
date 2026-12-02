@@ -865,3 +865,6 @@ td.col-run { white-space: nowrap; }
   color: var(--ink);
 }
 tr.revision-older td { color: var(--ink-2); }
+
+/* Calendar dates stay together; the full timestamp is available on hover. */
+.added-date { white-space: nowrap; }

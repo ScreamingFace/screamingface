@@ -205,14 +205,16 @@ window.ScorePortal = (function () {
     if (typeof total !== "number" || isNaN(total)) return EM_DASH;
     return total.toLocaleString(PORTAL_LOCALE);
   }
-  function formatDate(value) {
+  function formatDate(value, dateOnly) {
     if (!value) return EM_DASH;
     var d = new Date(value);
     if (isNaN(d.getTime())) return EM_DASH;
-    return d.toLocaleString(PORTAL_LOCALE, {
-      year: "numeric", month: "short", day: "numeric",
-      hour: "2-digit", minute: "2-digit",
-    });
+    var options = { year: "numeric", month: "short", day: "numeric" };
+    if (!dateOnly) {
+      options.hour = "2-digit";
+      options.minute = "2-digit";
+    }
+    return d.toLocaleString(PORTAL_LOCALE, options);
   }
   function formatProviders(list) {
     if (!Array.isArray(list) || list.length === 0) return EM_DASH;
