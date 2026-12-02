@@ -193,7 +193,8 @@ def test_both_hle_rows_name_the_one_oversized_hub_row() -> None:
     for key in ("hle", "hle_diamond"):
         assert TASK_REPLAY_CASES[key].shrunk_picture_sample_ids == HLE_OVERSIZED_PICTURE_SAMPLE_IDS
     for key, spec in TASK_REPLAY_CASES.items():
-        if key not in ("hle", "hle_diamond"):
+        # OME-1978: enigmaeval names its own two Puzzle Potluck pictures (its own constant).
+        if key not in ("hle", "hle_diamond", "enigmaeval"):
             assert spec.shrunk_picture_sample_ids is None, key
 
 
