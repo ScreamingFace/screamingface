@@ -1,13 +1,13 @@
 ---
 id: OME-2015
 linear_url: https://linear.app/openmined/issue/OME-2015/let-authors-link-a-personal-website-so-their-name-is-clickable-on-the
-status: in_review
+status: done
 type: feature
 priority: medium
 labels: [scoreboard, agentic, autonomous]
 parent: OME-1915
 created: 2026-11-26
-closed:
+closed: 2026-12-02
 ---
 
 # Let authors link a personal website so their name is clickable on the leaderboard
