@@ -57,9 +57,11 @@ cache key (OME-1970 decision 2).
   connector built directly) and two explicit-off test edits with their entries in
   `.claude/test-change-approvals/OME-1970.json` (branch moved to this one, earlier entries kept).
 - **Commits:** `feat(screamingface-engine): send Case files by blob reference by default in the
-  Engine's world config (OME-1970)`; this ledger in a `docs(screamingface-engine)` commit.
+  Engine's world config (OME-1970)`; this ledger in a `docs(screamingface-engine)` commit; the
+  approved test edit in a `test(screamingface-engine)` commit.
 - **Gates:** 100 Engine test files that load the world config or touch the Case-file paths:
-  1,409 total, 1 failed (below) on the branch; 1,405 passed on the PR 9 tip before the flip.
+  1,409 total, 1 failed (below) before the approved edit, so 1,409 passed after it; 1,405
+  passed on the PR 9 tip before the flip.
   4 inspect files: 9 passed (`--extra inspect`). 9 gateway files reading `blob_limits`: 126
   passed. ruff, ruff format and pyright clean on the touched files. New tests: 2 of 4 red on
   the PR 9 tip, all 4 green here; two hand mutants (each default flipped back alone) each fail
@@ -71,9 +73,10 @@ cache key (OME-1970 decision 2).
   (its stub answers the upload like a chat call) now pass `blob_refs=False`, the owner's
   pre-approved shape, no assertion changed.
   `test_connector_case_file_refs.py::test_the_flag_is_off_unless_url4_toml_or_the_chart_turns_it_on`
-  pins "off by default" and needs an assertion change: **left failing, awaiting the owner's
-  approval** of the proposed diff (flip the default assertions, swap the on/off file and env
-  cases). Side finding: running the Engine suite in a venv synced with `--extra inspect`
+  pinned "off by default"; the owner approved its edit on 2 Dec (renamed
+  `test_the_flag_is_on_unless_url4_toml_or_the_chart_turns_it_off`, default assertions flipped,
+  the file and env cases swapped so every combination stays pinned), recorded in the manifest;
+  11 passed in that file after it. Side finding: running the Engine suite in a venv synced with `--extra inspect`
   installs `zstandard`, which adds `zstd` to httpx's `accept-encoding` and fails
   `test_connector_case_file_refs_review.py::test_flag_off_sends_the_request_upstream_main_sends`
   (unrelated to this change; CI runs the inspect lane after the main one).
