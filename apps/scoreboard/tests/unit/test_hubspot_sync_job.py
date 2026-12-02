@@ -99,8 +99,8 @@ class FakeSink:
 
 
 # WHY model calls, not the Client's `candidate_kind` label or its `_sf_recipe` note: rule B
-# counts the model calls in the run's url4; one call is solo, more is a fusion (Filip and
-# Irina, 2026-11-26; Dmitry's #2074 review).
+# counts the model calls in the run's url4; one call is solo, more is a fusion (OME-1991,
+# decided 2026-11-26; #2074 review).
 SOLO = ["/openrouter/acme/m1"]
 DUO = ["/openrouter/acme/m1", "/openrouter/other/m2"]
 

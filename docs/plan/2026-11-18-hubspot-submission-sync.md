@@ -61,6 +61,13 @@ from each run's url4; the `candidate_kind` coverage check is no longer needed.)
 5. Chart CronJob + values; `helm template` renders with defaults and with it enabled.
 6. Gates: `uv run .claude/scripts/run_gates.py scoreboard`.
 
+### #2074 overlap follow-up (2026-12-02)
+
+Finish the pending failure-accounting fix in `hubspot_sync.py`: treat an empty selection or
+a conditional update affecting zero rows as no scheduled retry. Both HubSpot errors and
+ambiguous-card refusals count a failure only when rows were marked. Add local database tests
+for takeover before each database operation and partial takeover, then run the full gates.
+
 ## After the scoreboard PR
 
 - Infra PR: ExternalSecret `scoreboard-hubspot` → `sf-scoreboard-prod-hubspot-token`, egress

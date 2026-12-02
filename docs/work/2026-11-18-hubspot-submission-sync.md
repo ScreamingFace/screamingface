@@ -292,3 +292,26 @@ Written in the spec.
   `main` merged; `uv.lock` regenerated with the current uv (revision 5, only `url4` added).
 - Tests for each; a backoff test now checks something that could fail; prefix check replaced by
   a whole-list comparison.
+
+### Finish the pending overlap fix (2026-12-02)
+
+- Intent: finish the local failure-accounting change in #2074. When another sync run has
+  already handled or changed every selected row, this run must not claim to have scheduled
+  a retry, emit a failure line, or count that person as failed.
+- Plan: keep the existing empty-selection guard, check the conditional database update's
+  affected-row count, and apply the same accounting rule to the ambiguous-card refusal.
+  Preserve the pending comment cleanup and the already approved test behavior.
+- Validation: add deterministic overlap regressions with a local database and fake HubSpot;
+  cover takeover before the read and before the update, changed verdicts, a remaining eligible
+  row, and ordinary failure backoff. Trace callers with a worktree-local CodeGraph index,
+  review the change in two passes, and run unskipped Scoreboard and repository gates.
+- Outcome: completed. Eleven new regression cases pass; nine fail when run against the
+  published head's old failure handling, while the two ordinary/partial-overlap controls pass.
+  The related HubSpot suites passed (152 tests). Unskipped Scoreboard gates (including the
+  full Python suite, coverage, types, lint and portal tests) and repository gates are green.
+- Reviewed in two passes: CodeGraph caller/data-path tracing, then the update interleavings
+  and tests against the published implementation. No public API or schema changes.
+- Preserved the inherited comment-only cleanup; verified the existing test file has the same
+  Python AST as its previously approved version, then refreshed its exact blob pin.
+- Main's newly merged #2060 was brought into the branch without conflicts before the final
+  Scoreboard gates. No live HubSpot or production writes were performed.

@@ -190,7 +190,7 @@ class _Boards:
         """Rule B (Filip, 2026-11-20): a fusion that beats every solo reference on its board.
 
         Solo is one model called once; anything else, one model sampled and combined included,
-        is a fusion (Filip and Irina, 2026-11-26), counted from the model calls in its url4.
+        is a fusion (OME-1991, decided 2026-11-26), counted from the model calls in its url4.
 
         Returns the verdict and, when it must wait (None), the snapshot `_recheck` decides it
         against: this board as it is now, with the runs whose calls cannot be read left open.
@@ -558,15 +558,19 @@ async def _mark(
         await rows.update(status=status, reason=reason, next_attempt_at=None)
         return None
     # WHY one backoff per person: their rows succeed or fail together in one HubSpot update.
-    attempts = 1 + max((int(row["attempts"]) for row in await rows.values("attempts")), default=0)
+    seen = await rows.values("attempts")
+    if not seen:
+        return None  # an overlapping run changed every row meanwhile: nothing to mark here
+    attempts = 1 + max(int(row["attempts"]) for row in seen)
     next_attempt = now + backoff(attempts)
-    await rows.update(
+    updated = await rows.update(
         status=STATUS_FAILED,
         reason=reason,
         attempts=attempts,
         next_attempt_at=next_attempt,
     )
-    return next_attempt
+    # WHY the update count, not the read: another run can take the rows between these awaits.
+    return next_attempt if updated else None
 
 
 async def _fail(
@@ -574,10 +578,11 @@ async def _fail(
     due_rows: dict[int, bool | None],
     error: CrmError,
     now: datetime,
-) -> None:
+) -> bool:
+    """Mark the person's rows failed and log it; False when an overlapping run took them over."""
     retry = await _mark(connection, due_rows, status=STATUS_FAILED, reason=str(error), now=now)
     if retry is None:
-        return
+        return False
     # INVARIANT: no email in the log; the failed rows name the person in the database.
     # WHY the cause's type: `hubspot_bad_response` can also be our own parsing bug.
     cause = f" from {type(error.__cause__).__name__}" if error.__cause__ else ""
@@ -587,6 +592,7 @@ async def _fail(
         cause,
         retry.isoformat(),
     )
+    return True
 
 
 async def _process(
@@ -620,13 +626,13 @@ async def _process(
         except CrmAuthFailed:
             raise
         except CrmError as error:
-            await _fail(connection, due_rows, error, now)
-            summary.failed += 1
+            # WHY only when marked: the summary counts what this run did, not what it attempted.
+            summary.failed += int(await _fail(connection, due_rows, error, now))
             continue
         if refusal == "ambiguous_card":
             # WHY failed, not skipped: once a person merges the cards, the retry succeeds.
-            await _mark(connection, due_rows, status=STATUS_FAILED, reason=refusal, now=now)
-            summary.failed += 1
+            retry = await _mark(connection, due_rows, status=STATUS_FAILED, reason=refusal, now=now)
+            summary.failed += int(retry is not None)
             continue
         # WHY `sent` for Dropped out: the rows are handled; if the team brings the card back,
         # they must still count toward the person's submissions.

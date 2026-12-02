@@ -1,11 +1,11 @@
 """Is a stored run one model, or anything more? Counted from the run's own url4 program.
 
-FEATURE: the HubSpot sync's SOTA rule (Filip and Irina, 2026-11-26): a run that calls one model
+FEATURE: the HubSpot sync's SOTA rule (OME-1991, decided 2026-11-26): a run that calls one model
 once is solo; a run with more model calls, one model sampled and combined included ("self
 fusion"), is a fusion.
 
 WHY the calls and not the `_sf_recipe` note or `metadata.candidate_kind`: both are labels the
-Client attaches, and nothing ties them to what the run executes (Dmitry, #2074 review). The url4
+Client attaches, and nothing ties them to what the run executes (#2074 review). The url4
 is the program itself. Counting its model calls needs only the url4 grammar: no Client decoder,
 no label to trust. Checked on prod 2026-12-01: same SOTA outcome for all 19 submitters as the
 note; the 6 runs that differ make exactly one model call.

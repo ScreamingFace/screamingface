@@ -226,6 +226,10 @@ gets a test.
 3. Per submitter: compute count, stage and entry URL from all their eligible scores, apply the
    matching rules, mark that submitter's due rows `sent`. On a HubSpot error, mark them
    `failed` with the next attempt time and move to the next submitter.
+   A retry is reported only if the conditional update marks at least one row. If another run
+   handles or changes every selected row before the update, do not log a scheduled retry or
+   count a failed submitter. The same count rule applies to `ambiguous_card`; if some rows
+   remain eligible, mark those rows and count the person once.
 4. Stop early on HubSpot's 429 and leave the rest for the next run.
 
 WHY a CronJob and not a task in the web server: the HubSpot key then exists only in the job's
