@@ -71,7 +71,10 @@ cache key (OME-1970 decision 2).
   (a reference world adds `X-AIGW-Run-Token` to every call) and
   `test_fair_share_fetch_bytes.py::test_a_gate_bound_run_with_an_https_attachment_reaches_the_model`
   (its stub answers the upload like a chat call) now pass `blob_refs=False`, the owner's
-  pre-approved shape, no assertion changed.
+  pre-approved shape, no assertion changed. CI on #2222 then caught a third outside the 100
+  files run here: `tests/integration/test_chat_completions_sdk.py::test_picture_parts_reach_model_steps_as_v2_parts`
+  (502: its fake gateway answers chat calls only), fixed the same way in the shared
+  `_chat_sdk_stack.py` helper; 7 passed across the two files that use it.
   `test_connector_case_file_refs.py::test_the_flag_is_off_unless_url4_toml_or_the_chart_turns_it_on`
   pinned "off by default"; the owner approved its edit on 2 Dec (renamed
   `test_the_flag_is_on_unless_url4_toml_or_the_chart_turns_it_off`, default assertions flipped,

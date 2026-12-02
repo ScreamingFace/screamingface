@@ -130,6 +130,9 @@ def chat_world(models: Sequence[str], default_model: str) -> WorldConfig:
             models=tuple(
                 ModelSpec(id=encode_route_id(model), web_search=False) for model in models
             ),
+            # WHY off (OME-1970): the fake gateway answers chat calls only, so a picture part
+            # must travel inline as before, not as an upload then a reference.
+            blob_refs=False,
         )
     )
 
