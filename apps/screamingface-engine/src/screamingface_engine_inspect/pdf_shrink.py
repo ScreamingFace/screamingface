@@ -16,6 +16,8 @@ Stages of :func:`shrink_pdf_to_floor`, in execution order:
     Stage 1 — a PDF that already fits is returned as given (92 of GDP.pdf's 100).
     Stage 2 — lossless: pypdf rewrites it with duplicate objects merged, unreferenced objects
               dropped, page content streams and Flate pictures recompressed at zlib level 9.
+              JBIG2 is never decoded (that needs an external binary; see
+              :func:`_merge_duplicate_objects`).
               If that fits, it is returned (no picture changed).
     Stage 3 — the ladder, highest resolution first: for dpi in ``DPI_LADDER`` (300 … 100), for
               JPEG quality in ``QUALITY_LADDER`` (90, 85, 75), for mode in strict then recode:
@@ -60,7 +62,13 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pypdf import PdfReader, PdfWriter, apply_configuration
-from pypdf.generic import ArrayObject, NameObject, NumberObject
+from pypdf.generic import (
+    ArrayObject,
+    DecodedStreamObject,
+    EncodedStreamObject,
+    NameObject,
+    NumberObject,
+)
 
 from screamingface_engine_inspect.pdf_placement import (
     effective_dpi,
@@ -156,9 +164,13 @@ def shrink_pdf_to_floor(data: bytes, *, max_base64_bytes: int = MAX_PDF_BASE64_B
         return ShrunkPdf(data, None, None, "unchanged", len(data))
     # WHY a scoped configuration, not overwrite_configuration: the raised decode limit applies
     # to this shrink only, never to the rest of the import.
+    # WHY no jbig2dec: pypdf decodes JBIG2 only by running that external binary, so a decode
+    # would make the result depend on whether a machine has it (a Mac with Homebrew does, the
+    # Engine image does not). With it switched off, any JBIG2 decode fails the same everywhere.
     with apply_configuration(
         image_maximum_buffer_size=_PICTURE_BUFFER_LIMIT,
         zlib_maximum_output_length=_PICTURE_BUFFER_LIMIT,
+        jbig2dec_binary=None,
     ):
         builder: _ShrinkBuilder = _ShrinkBuilder(data)
         # Stage 2 — lossless only.
@@ -207,6 +219,7 @@ class _ShrinkBuilder:
     _decoded: dict[int, Any] = field(default_factory=dict)
     _encoded: dict[tuple[int, int, int, int], tuple[bytes, bool]] = field(default_factory=dict)
     _masks: dict[tuple[int, int, int], bytes | None] = field(default_factory=dict)
+    _placements: dict[int, list[tuple[float, float]]] | None = None
 
     def build(self, step: _Step | None) -> bytes:
         """The original PDF with ``step``'s pictures shrunk (none when ``None``), rewritten
@@ -218,7 +231,7 @@ class _ShrinkBuilder:
         _redeflate_pictures(writer)
         for page in writer.pages:
             page.compress_content_streams(level=_ZLIB_LEVEL)
-        writer.compress_identical_objects(remove_duplicates=True, remove_unreferenced=True)
+        _merge_duplicate_objects(writer)
         buffer: io.BytesIO = io.BytesIO()
         writer.write(buffer)
         return buffer.getvalue()
@@ -226,7 +239,13 @@ class _ShrinkBuilder:
     def _shrink_pictures(self, writer: Any, step: _Step) -> None:
         """Stage 3 — resample and re-encode the pictures this step touches, never-grow."""
 
-        sizes: dict[int, list[tuple[float, float]]] = placed_sizes(writer)
+        # WHY measure once: placing pictures parses every page's content stream, 34 s a step on
+        # GDP.pdf ``3f1222b4``'s vector-heavy 24×36 inch pages. INVARIANT that makes it safe:
+        # every step clones the same original bytes, so object numbers and content streams are
+        # the same, and content streams are only recompressed after this measurement.
+        if self._placements is None:
+            self._placements = placed_sizes(writer)
+        sizes: dict[int, list[tuple[float, float]]] = self._placements
         for number, picture in image_xobjects(writer).items():
             target: tuple[int, int] | None = _target_size(picture, sizes.get(number), step)
             if target is None:
@@ -439,6 +458,33 @@ def _redeflate_pictures(writer: Any) -> None:
             if len(recompressed) < len(stream._data):
                 stream._data = recompressed
                 stream.decoded_self = None
+
+
+def _merge_duplicate_objects(writer: Any) -> None:
+    """Stage 2's object step: pypdf merges identical objects and drops unreferenced ones.
+
+    pypdf compares two streams by hashing their DECODED bytes, and decoding JBIG2 needs the
+    ``jbig2dec`` binary. WHY a JBIG2 stream is hashed by its encoded bytes instead: that needs no
+    binary, gives the same answer on every machine, and still merges byte-identical streams
+    (GDP.pdf ``cbbbf202``'s one JBIG2 mask failed in the Engine image before this). The stand-in
+    decoded copy is used for hashing only: pypdf writes a stream's encoded bytes.
+    AIDEV-NOTE: ``_objects`` and ``decoded_self`` are pypdf internals, present in 6.21.4 and 7.2.0.
+    """
+
+    jbig2: list[Any] = [
+        stream
+        for stream in writer._objects
+        if isinstance(stream, EncodedStreamObject)
+        and "/JBIG2Decode" in _filters(stream)
+        and stream.decoded_self is None
+    ]
+    for stream in jbig2:
+        stand_in: Any = DecodedStreamObject()
+        stand_in.set_data(stream._data)
+        stream.decoded_self = stand_in
+    writer.compress_identical_objects(remove_duplicates=True, remove_unreferenced=True)
+    for stream in jbig2:
+        stream.decoded_self = None
 
 
 def _filters(stream: Any) -> list[str]:
