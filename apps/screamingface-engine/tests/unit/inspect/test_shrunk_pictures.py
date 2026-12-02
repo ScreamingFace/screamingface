@@ -45,9 +45,9 @@ from PIL import Image  # noqa: E402
 from replayed_cases_helpers import replay_in_process_over_rows  # noqa: E402
 
 from screamingface_engine_inspect.benchmarks import _task_replay_pins  # noqa: E402
-from screamingface_engine_inspect.picture_input import (
-    MAX_PICTURE_BASE64_BYTES,  # noqa: E402
-    PictureCaseError,  # noqa: E402
+from screamingface_engine_inspect.picture_input import (  # noqa: E402
+    MAX_PICTURE_BASE64_BYTES,
+    PictureCaseError,
 )
 from screamingface_engine_inspect.prepare import (  # noqa: E402
     HLE_OVERSIZED_PICTURE_SAMPLE_IDS,
