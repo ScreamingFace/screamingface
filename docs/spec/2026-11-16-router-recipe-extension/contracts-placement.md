@@ -180,7 +180,9 @@ that is not the accepted Router presentation. This requires retained C15 Router 
 support. The later SDK compiler/rebuild leaf owns extending the current Fusion-based panel IR
 (`BranchNode` / `_sf_recipe`) to express an explicit Router decision call; pin its closed form and
 decode/rebuild fixtures before writer code. Do not turn the Router into a combine or a fabricated
-Fusion in that IR. Neither UI code nor a new SDK topology encoding is part of this amendment.
+Fusion in that IR. That form extends the root Router node of C15 (Recipe metadata); until it is
+pinned, a Router node as a Gate panel is refused, and `_decode_gate` keeps requiring a Fusion
+panel. Neither UI code nor a new SDK topology encoding is part of this amendment.
 
 These are parametric placement forms, not the full C4 output. E7, after the approved and landed
 Unit 6 C4 block and positive/failing rendered fixtures, pins fully composed byte goldens and the

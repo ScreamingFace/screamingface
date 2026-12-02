@@ -99,6 +99,11 @@ const router = createRouter({
       component: () => import('@/pages/sf-client/guides/Url4Page.vue'),
     },
     {
+      path: '/sf-client/guides/query-a-fusion',
+      name: 'sf-client-guides-query-a-fusion',
+      component: () => import('@/pages/sf-client/guides/QueryAFusionPage.vue'),
+    },
+    {
       path: '/sf-client/guides/openai-api',
       name: 'sf-client-guides-openai-api',
       component: () => import('@/pages/sf-client/guides/OpenAiApiPage.vue'),

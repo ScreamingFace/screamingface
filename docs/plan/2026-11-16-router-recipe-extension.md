@@ -250,7 +250,26 @@ Unit 6's own OME-1306 Engine/Client leaves otherwise.
    `route_answer(router, question)`; do not add Pydantic to the base SDK. Before releasing this writer,
    build the exact wheel, export the exact base lock with `uv export --frozen --no-dev
    --no-emit-project`, populate a clean environment, install the wheel with `--no-deps`, assert
-   Pydantic/Tortoise are absent, and run Router/decode/report smoke.
+   Pydantic/Tortoise are absent, and run Router/decode/report smoke. It lands in two steps:
+   - 6a, before any Client writer code: approve the C15 Recipe metadata node (closed form, decode
+     order, topology walk and replay) and its fixtures, kept as
+     `packages/screamingface/tests/data/router_recipe_metadata.json`: the payload bytes, parsed
+     call tables, replayed operations and models of a `ChoiceScoring` Router, a `FixedScoring`
+     Router with a default, an `LlmSelector` Router and an `LlmSelector` Router with
+     `select: "all"` and a Model synthesizer; a `RegexSelector` Router, an `LlmSelector` Router
+     whose classifier route no candidate uses, and two with a fixed `seed`; the single-rule
+     refusals; and the Model, Gate and ungated-parameter controls, whose bytes and results must
+      not change. The binding patterns and their tests stay unchanged. Include the C1 unnamed
+      Router name and the C15 classifier-only route parameter preflight in the 6b fixtures.
+     Hold the `LlmSelector` Router with `select: "all"` and a Model synthesizer until its C4 panel
+     golden bytes are approved (C4 panel hold). The first 6b slice covers the root Routers with
+     `select: "one"`, with or without a default, and the other fixtures above. That fixture and
+     the cases only it exercises come later as a separately gated case under the same C15 rules.
+   - 6b: the writer above, with the 6a fixtures as its first failing tests. They run the actual
+     replay (`_replayed_url4`) and both decoders' `_validate_topology`, not only the fixture
+     table. Its `_sf_recipe` Router decoder ships with the compiler, because accepting a Router
+     Candidate needs a byte-identical recompile (C15) and the Engine never reads `_sf_recipe`;
+     the step 1 readers still deploy first, and an older SDK keeps refusing Router metadata.
 7. Prepared inputs: explicit publication, scoped worker read, digest/schema verification, retention,
    expiry/cleanup and stored-result read-back after source expiry; a prepared-question domain failure
    enters C4 as data so JOIN remains the one C5 publisher. Tortoise/asyncpg/aiosqlite stay confined to

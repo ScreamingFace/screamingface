@@ -50,7 +50,7 @@ sf.chat.endpoint(model)`
       the module <code>sf.chat</code> have the same path with a <code>model</code> argument. The SDK
       sends the call to the chat route of the Engine, <code>POST /v1/chat/completions</code>. The reply
       has the field names of the OpenAI chat-completion object. For the route itself and its limits,
-      see <RouterLink to="/sf-client/guides/openai-api">Use an OpenAI client</RouterLink>.
+      see <RouterLink to="/sf-client/guides/openai-api">OpenAI-compatible Client</RouterLink>.
     </p>
 
     <h2>Signature</h2>
@@ -315,7 +315,7 @@ sf.chat.endpoint(model)`
       <code>recipe.chat</code> and <code>sf.chat</code> are sync only: give the recipe as
       <code>model</code>. An async stream has <code>async for</code>, <code>aclose()</code> and
       <code>async with</code>. The result type follows the surface and the value of
-      <code>stream</code>:value of <code>stream</code>:
+      <code>stream</code>:
     </p>
 
     <table>
