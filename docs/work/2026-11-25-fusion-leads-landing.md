@@ -419,3 +419,46 @@ stays open; per dispatch instruction this round does not touch Linear).
   sketch, which inlined the scope-finding loop at the top of `_best_by_kind`) — required to
   clear ruff's complexity/branch/statement-count gates on the combined function. Fixed by
   restructuring, not by loosening any gate.
+
+## Round 7 (2026-12-02) — independent verification review: test-protect two untested mutations of `_classifiable_scope_revisions`
+
+A second independent verification review of Round 6's fix confirmed `_classifiable_scope_revisions`
+itself is correct, but found two mutations of it that survive the existing suite undetected —
+test-protection gaps only, no behavior change:
+
+1. Picking the LARGEST `board_rank` instead of the smallest among classifiable rows (a `<` vs
+   `>` bug on `rank < scope_rank[board_id]`) was not caught by any existing test.
+2. Dropping the `_candidate_score(row) is None` readability check inside
+   `_classifiable_scope_revisions` (so a classifiable-but-unreadable row could still define the
+   scope) was likewise not caught.
+
+Both mutants were manually applied and confirmed to make the respective new test fail (and the
+unmutated code pass), with no other test in the file regressing, before committing.
+
+- `apps/scoreboard/tests/unit/test_catalog_fusion_leads.py` — two new tests:
+  - `test_fusion_leads_scopes_to_the_smallest_board_rank_among_classifiable_rows`: unpinned
+    benchmark, `rev-1` holds fusion 0.9 + model 0.7, `rev-2` holds fusion 0.5 + model 0.6 →
+    `fusion_leads is True` (scope must land on `rev-1`, the smallest-rank/highest-scoring
+    classifiable row; picking the largest-rank row would scope to `rev-2`, where the model
+    beats the fusion, and wrongly report `False`). Kills mutant 1.
+  - `test_fusion_leads_excludes_an_unreadable_row_from_scope_selection`: unpinned benchmark,
+    `rev-2` holds a fusion row scoring 0.99 with corrupted `ran_with_providers` (classifiable by
+    `candidate_kind` metadata but unreadable via `_candidate_score`, and the single highest raw
+    score / smallest board_rank on the board), `rev-1` holds a clean fusion 0.9 + model 0.7 →
+    `fusion_leads is True` (the unreadable row must be excluded from scope selection; if it
+    weren't, scope would lock to `rev-2`, which has neither a real fusion nor model score, and
+    the result would wrongly be `False`). Kills mutant 2.
+- No change to `catalog.py` — `_classifiable_scope_revisions`, `_best_by_kind`, and
+  `_fusion_leads_verdict` are unchanged from Round 6.
+
+**Gates:** `uv run .claude/scripts/run_gates.py scoreboard` → ALL GATES GREEN (append-only
+check, ruff check, ruff format --check, pyright, `pytest --cov=scoreboard
+--cov-fail-under=80 -q`, every `node --test` line in the stack card). Directly re-ran
+`test_catalog_fusion_leads.py` standalone: 12 test functions (18 cases with the 7-way
+parametrized test counted per-case), 18 passed, 18 skipped (postgres-parametrized, no local
+postgres server configured here), 0 failed.
+
+**Commits:** pushed as a follow-up commit on the same branch, no new PR opened (PR #2060 stays
+open; per dispatch instruction this round does not touch Linear).
+
+**Deviations:** none.

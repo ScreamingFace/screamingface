@@ -513,3 +513,135 @@ def test_fusion_leads_is_true_when_the_top_row_and_the_only_model_row_share_a_nu
     assert response.status_code == 200
     row = next(b for b in response.json()["benchmarks"] if b["id"] == "null-rev-both")
     assert row["fusion_leads"] is True
+
+
+def test_fusion_leads_scopes_to_the_smallest_board_rank_among_classifiable_rows(
+    catalog_client: TestClient,
+) -> None:
+    """`_classifiable_scope_revisions` must pick the SMALLEST `board_rank` among
+    classifiable rows, not the largest. Here the overall top score (0.9, rank 1) is
+    `rev-1`'s fusion row, and `rev-2` holds a lower fusion (0.5) and a higher model
+    (0.6). Scoping to `rev-1` is the only way `fusion_leads` reports its correct `True`:
+    scoping to the largest classifiable rank would instead land on whichever revision
+    happens to hold the worst-ranked row -- here `rev-2`, where the fusion (0.5) loses
+    to the model (0.6) -- and the answer would wrongly flip to `False`.
+    """
+    assert catalog_client.portal is not None
+
+    async def seed() -> None:
+        # No `revision=` kwarg: `benchmarks.revision` is null, so rows from every
+        # historical `benchmark_revision` clear `_ranked_candidates`'s WHERE clause
+        # together.
+        await Benchmark.create(id="rank-scope", display_name="Rank scope", case_count=10)
+        await Score.create(
+            benchmark_id="rank-scope",
+            spec_id="f-rev1",
+            benchmark_revision="rev-1",
+            score=0.9,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+        await Score.create(
+            benchmark_id="rank-scope",
+            spec_id="m-rev1",
+            benchmark_revision="rev-1",
+            score=0.7,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "model"},
+        )
+        await Score.create(
+            benchmark_id="rank-scope",
+            spec_id="m-rev2",
+            benchmark_revision="rev-2",
+            score=0.6,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "model"},
+        )
+        await Score.create(
+            benchmark_id="rank-scope",
+            spec_id="f-rev2",
+            benchmark_revision="rev-2",
+            score=0.5,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+
+    catalog_client.portal.call(seed)
+    response = catalog_client.get("/v1/benchmarks/summary")
+    assert response.status_code == 200
+    row = next(b for b in response.json()["benchmarks"] if b["id"] == "rank-scope")
+    assert row["fusion_leads"] is True
+
+
+def test_fusion_leads_excludes_an_unreadable_row_from_scope_selection(
+    catalog_client: TestClient,
+) -> None:
+    """`_classifiable_scope_revisions` must skip a classifiable row whose score is
+    unreadable (`_candidate_score(row) is None`), the same way `_best_by_kind` already
+    does when picking per-kind maxes. Here the single highest raw score and smallest
+    `board_rank` on the board belongs to a corrupted `rev-2` fusion row (0.99):
+    classifiable by `candidate_kind` metadata, but its `ran_with_providers` cannot be
+    decoded. If scope selection didn't exclude it, scope would wrongly lock to `rev-2`,
+    which holds neither a real fusion nor a real model score, and `fusion_leads` would
+    read `False` instead of the correct `True` from the clean `rev-1` fusion (0.9) vs.
+    model (0.7).
+    """
+    assert catalog_client.portal is not None
+
+    async def seed() -> None:
+        # No `revision=` kwarg: `benchmarks.revision` is null.
+        await Benchmark.create(
+            id="unreadable-scope", display_name="Unreadable scope", case_count=10
+        )
+        conn = Tortoise.get_connection("default")
+        dialect = conn.capabilities.dialect
+        corrupted = await Score.create(
+            benchmark_id="unreadable-scope",
+            spec_id="f-corrupt-rev2",
+            benchmark_revision="rev-2",
+            score=0.99,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+        await conn.execute_query(
+            "UPDATE scores SET ran_with_providers = ? WHERE id = ?"
+            if dialect == "sqlite"
+            else "UPDATE scores SET ran_with_providers = $1 WHERE id = $2",
+            ["broken-json" if dialect == "sqlite" else '"broken-json"', str(corrupted.id)],
+        )
+        await Score.create(
+            benchmark_id="unreadable-scope",
+            spec_id="f-rev1",
+            benchmark_revision="rev-1",
+            score=0.9,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "fusion"},
+        )
+        await Score.create(
+            benchmark_id="unreadable-scope",
+            spec_id="m-rev1",
+            benchmark_revision="rev-1",
+            score=0.7,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+            metadata={"candidate_kind": "model"},
+        )
+
+    catalog_client.portal.call(seed)
+    response = catalog_client.get("/v1/benchmarks/summary")
+    assert response.status_code == 200
+    row = next(b for b in response.json()["benchmarks"] if b["id"] == "unreadable-scope")
+    assert row["fusion_leads"] is True
