@@ -32,7 +32,12 @@ def _card(board: BenchmarkSummary) -> str:
 
 
 def catalogue_page(markup: str, boards: list[BenchmarkSummary]) -> str:
-    ordered = sorted(boards, key=lambda b: (not b.fusion_leads, b.display_name.casefold(), b.id))
+    # board_path rejects dot segments. An accepted but unaddressable catalogue entry
+    # must not hide every other board; exclude it before paging, not from API data.
+    addressable = (board for board in boards if board.id not in {".", ".."})
+    ordered = sorted(
+        addressable, key=lambda b: (not b.fusion_leads, b.display_name.casefold(), b.id)
+    )
     first = [board for board in ordered if board.best_score is not None][:PAGE_SIZE]
     first_ids = {board.id for board in first}
     rest = [board for board in ordered if board.id not in first_ids]

@@ -14,3 +14,10 @@
    duplicate data fetch. Exercise request order, failed list reads and explicit revisions.
 3. Run gates, inspect local previews, request a fresh independent review without author
    context; repeat for substantiated in-scope findings, then commit/push the green change.
+
+## Catalogue-isolation follow-up
+
+Reproduce dot-segment IDs against both homepage routes, covering scored cards and
+unscored continuation cards. Filter these unaddressable IDs before HTML paging while
+preserving initial API data. Run gates and desktop/mobile previews in both themes;
+repeat a fresh independent review before pushing.

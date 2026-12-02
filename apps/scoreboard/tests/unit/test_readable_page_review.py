@@ -69,3 +69,31 @@ def test_overlong_revision_recovers_on_a_registered_board(client: TestClient) ->
     assert response.status_code == 200
     assert response.headers["content-type"].split(";")[0] == "text/html"
     assert "/benchmarks/mmlu_pro/" in Page(response.text).links
+
+
+@pytest.mark.parametrize("ident", [".", ".."])
+@pytest.mark.parametrize("scored", [False, True])
+def test_unaddressable_board_does_not_break_homepages(
+    client: TestClient, ident: str, scored: bool
+) -> None:
+    from scoreboard.scores.models import Score
+    from scoreboard.scores.store import ScoreStore
+
+    async def seed() -> None:
+        await ScoreStore().register_benchmark(ident, "Dot benchmark")
+        if scored:
+            await Score.filter(benchmark_id="hostile").update(benchmark_id=ident)
+
+    assert client.portal is not None
+    client.portal.call(seed)
+    summaries = client.get("/v1/benchmarks/summary").json()
+    assert ident in {board["id"] for board in summaries["benchmarks"]}
+    for url in ("/", "/index.html"):
+        response = client.get(url)
+        assert response.status_code == 200
+        assert response.headers["content-type"].split(";")[0] == "text/html"
+        page = Page(response.text)
+        assert "/benchmarks/draco-3pass/" in page.links
+        assert "/benchmarks/empty-board/" in page.links
+        assert f"/benchmarks/{ident}/" not in page.links
+        assert page.initial()["/v1/benchmarks/summary"] == summaries

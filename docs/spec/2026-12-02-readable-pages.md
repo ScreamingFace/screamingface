@@ -32,3 +32,7 @@ An empty revision query means Latest. An unlisted revision, including an overlon
 still gets HTML with a latest-results link and the existing JavaScript recovery. Read the
 first revision query value, consistently with URLSearchParams. Embedded API keys use the
 same encoding as encodeURIComponent for both the benchmark id and revision.
+
+A public benchmark whose ID cannot form a board URL must not break the homepage.
+Omit dot-segment IDs (`.` and `..`) from initial HTML before selecting the first nine
+cards, including the noscript continuation. Preserve the summary API/bootstrap payload.

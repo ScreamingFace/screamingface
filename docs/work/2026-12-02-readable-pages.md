@@ -76,3 +76,18 @@ no remaining verifiable in-scope issues. Final full scoreboard gates passed, and
 actual-browser revision-bump/recovery checks passed with desktop/mobile light/dark
 inspection. Changes stay within OME-2074; the PR remains draft and the issue In Progress.
 Follow-up commit: `fix(scoreboard): reconcile initial page revisions and recover invalid links`.
+
+## Additional independent review
+
+Fresh review reproduced a catalogue-isolation regression: registered dot-segment IDs
+(`.` and `..`) make card URL generation abort both homepage routes with 404. Keep
+registration and API contracts unchanged; omit unaddressable cards from initial HTML
+before paging. Add HTTP regressions for scored and unscored dot IDs, run gates and
+preview checks, then request another fresh independent review.
+
+Outcome: all four new HTTP cases failed with 404 before the fix and pass afterwards.
+Dot-segment cards are excluded before paging; summary/bootstrap data remains unchanged.
+Full scoreboard gates passed. A fresh reviewer checked the complete diff using CodeGraph
+and current source, ran 28 Python and 10 Node tests, and found no further verifiable
+in-scope regressions. Parent browser checks passed with and without JavaScript at desktop
+and mobile sizes; light/dark screenshots inspected. PR remains draft, issue In Progress.

@@ -91,3 +91,17 @@ revision links recover with HTTP 200 and the current score. No browser page erro
 The PR now adds 24 Python cases and 10 JavaScript cases across its new test files.
 Previous tests remain unchanged. Review validation uses local fixtures/SQLite; remote
 CI remains responsible for PostgreSQL regressions. No scope expansion or caching.
+
+## Additional review loop
+
+A fresh reviewer reproduced a new homepage 404 caused by public benchmark IDs `.` or
+`..`, which registration accepts but board URLs reject. Initial HTML now omits those
+unaddressable cards before paging, preserving all API/bootstrap data. Four added HTTP
+cases cover both identifiers with and without scores on both homepage routes; all failed
+before the fix and pass afterwards. The PR now adds 28 Python cases and 10 Node cases.
+
+Full scoreboard gates passed again. The subsequent independent review found no further
+verifiable in-scope regressions after checking the complete diff, CodeGraph traces against
+actual source, and 28 Python plus 10 Node cases. Parent browser checks covered initial and
+enhanced homepage cards at 1440px and 390px, with light/dark screenshots inspected.
+Independent browser access was sandbox-blocked; PostgreSQL remains covered by remote CI.
