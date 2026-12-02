@@ -3,8 +3,8 @@
 FEATURE: board pages. `portal/benchmark.html?id=<id>` is the same bytes for every board, so a
 crawler or link-preview fetcher that runs no script sees one document with one title. These
 routes give each public board its own address, `/benchmarks/<id>/`, and fill that board's name
-and description into the same shell at request time. The portal scripts then run on top of it
-unchanged.
+and description into the same shell at request time, alongside the public result table.
+The portal scripts enhance that content using the embedded initial response.
 
 WHY a route and not generated files: the portal has no build step and must not gain one. The
 shell stays a plain file; only the response differs.
@@ -31,6 +31,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from tortoise.exceptions import OperationalError
 
+from .board_content import leaderboard_page
+from .page_data import fill
+from .routes.leaderboard import RevisionParam, get_leaderboard
 from .scores.catalog import BenchmarkSummary, list_benchmark_summaries
 from .scores.models import Benchmark
 
@@ -186,11 +189,13 @@ def register_board_pages(app: FastAPI, portal_dir: Path) -> None:
 
 def _register_board_routes(app: FastAPI, shell: BoardShell) -> None:
     @app.api_route("/benchmarks/{benchmark_id}/", methods=["GET", "HEAD"], include_in_schema=False)
-    async def board_page(benchmark_id: str) -> HTMLResponse:
+    async def board_page(
+        benchmark_id: str, request: Request, revision: RevisionParam = None
+    ) -> HTMLResponse:
         boards = await _public_boards()
         board = next((item for item in boards if item.id == benchmark_id), None)
         if board is not None:
-            return HTMLResponse(shell.describing(board), headers=NO_STORE)
+            return await _populated_board(shell, board, request, revision)
         with _available_store():
             exists = await Benchmark.exists(id=benchmark_id)
         if exists:
@@ -203,6 +208,27 @@ def _register_board_routes(app: FastAPI, shell: BoardShell) -> None:
         if request.url.query:
             target += "?" + request.url.query
         return RedirectResponse(target, status_code=301)
+
+
+async def _populated_board(
+    shell: BoardShell, board: BenchmarkSummary, request: Request, revision: str | None
+) -> HTMLResponse:
+    try:
+        with _available_store():
+            result = await get_leaderboard(board.id, request, Response(), None, revision=revision)
+    except HTTPException as exc:
+        if exc.status_code != 404 or not revision:
+            raise
+        latest = f'<a href="{html.escape(board_path(board.id))}">View latest results</a>'
+        return HTMLResponse(
+            fill(shell.undescribed(), "leaderboard-status", latest), headers=NO_STORE
+        )
+    # INVARIANT: get_leaderboard sets scoped_to_caller on EVERY private response, including
+    # a mid-read privacy change. Use that result; no await may follow it before HTML is sent.
+    if result.scoped_to_caller:
+        return HTMLResponse(shell.undescribed(), headers=NO_STORE)
+    markup = leaderboard_page(shell.describing(board), result, revision)
+    return HTMLResponse(markup, headers=NO_STORE)
 
 
 def _register_old_address(app: FastAPI, board_file: Path) -> None:

@@ -1,0 +1,63 @@
+# Readable pages — validation
+
+## Behavioral checks
+
+The new Python tests exercise initial catalogue links, populated and empty tables,
+private boards with and without caller identity, script-termination escaping, fresh
+scores on a later request, privacy changes during the result read, archived revision
+eligibility, unknown revision recovery, imported comparison context, public identity
+masking, all-board discovery without scripts, sub-cent costs and partial grading.
+New JavaScript tests check exact-path reuse once, subsequent network requests,
+missing/malformed initial data, and an explicit alternate API.
+
+All prior tests remain unchanged. No schema or migration change.
+
+## Review
+
+Two passes, using local colbymchenry/codegraph against the actual changed source:
+
+1. Follow `register_portal` → board/home handlers → catalogue / `get_leaderboard` →
+   public serializers and the final privacy check. Renderers perform no I/O after
+   that check. Private responses use the API's `scoped_to_caller` flag; no separate
+   authorization rule or guard-test exemption was introduced.
+2. Follow the initial data into `fetchJson`, catalogue initialization and revision
+   loading. CodeGraph does not resolve every `P.fetchJson` alias; `rg` and the actual
+   JS call sites supplement that trace. Review caught tiny-cost rounding and omitted
+   partial-grading notes in the initial table; both now have regression coverage.
+
+## Browser checks
+
+Real app, synthetic SQLite data: 14 public boards, 13 scored, a benchmark with three
+community submissions and one approved imported reference, and an archived revision.
+Desktop 1440 × 1000 and mobile 390 × 844; light and dark themes. The table retains its
+horizontal scrolling region; the page has no horizontal overflow.
+
+With scripts disabled: nine initial catalogue cards, all 14 boards reachable, search
+controls hidden, and four visible ranked rows with costs, attribution, UTC timestamps
+and an imported source link. Normal JavaScript restores the current interactive view.
+Interactive smoke verified search, Show more, the saved score filter after refresh, archived
+rows and a new network read when switching revisions. There were no duplicate initial
+summary or ranked-row requests. Screenshots are local review artifacts, not checked into the repository.
+
+## Controlled loading comparison
+
+Actual base commit `c7e4b017f` versus this implementation, same fixtures, separate local
+ports. Chromium, cold contexts, browser cache disabled, 150 ms simulated network
+latency, 10 Mbit/s download, three runs per page/version. Median time from navigation
+start until Playwright observed the first visible card/result row:
+
+| Page | Before | After | Initial data API requests |
+| --- | ---: | ---: | --- |
+| Homepage | 954 ms | 957 ms | 1 → 0 |
+| Benchmark | 1,459 ms | 965 ms | 1 → 0 |
+
+Homepage timing was effectively unchanged in this small sample. The benchmark was
+about 34% earlier. These are local estimates, not production measurements; the
+locator's observation time is not a precise paint metric. Other board enhancement
+requests (picker, revisions, frontier) remain.
+
+Initial HTML sizes grew from 9,595 → 19,043 bytes (homepage) and 11,035 → 16,767 bytes
+(benchmark). TTFB was roughly 152–153 ms throughout, dominated by simulated latency.
+The server now performs the data read before sending HTML; production database
+latency and larger real payloads can increase TTFB. No server or client data cache
+was added. The board's existing metadata catalogue query is retained.

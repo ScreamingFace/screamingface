@@ -560,11 +560,14 @@
     function load(revision) {
       var mine = ++generation;
       var scope = revision ? "&revision=" + encodeURIComponent(revision) : "";
-      P.showLoading(statusNode, "Loading leaderboard…");
-      clearBoard();
+      var path = "/v1/leaderboard/" + encodeURIComponent(id) + "?top=50" + scope;
+      if (!P.hasInitialData || !P.hasInitialData(path)) {
+        P.showLoading(statusNode, "Loading leaderboard…");
+        clearBoard();
+      }
       showScopeNote();
 
-      P.fetchJson("/v1/leaderboard/" + encodeURIComponent(id) + "?top=50" + scope).then(
+      P.fetchJson(path).then(
         function (data) {
           if (mine !== generation) return;
           var b = data && data.benchmark;

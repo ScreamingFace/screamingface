@@ -1,0 +1,69 @@
+"""Request-time catalogue HTML with the same compact data used by the interactive page."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
+
+from .board_pages import NO_STORE, _available_store, board_path
+from .page_data import embed, fill, score, text
+from .scores.catalog import BenchmarkSummary, list_benchmark_summaries
+
+CATALOG_PATH = "/v1/benchmarks/summary"
+PAGE_SIZE = 9
+
+
+def _card(board: BenchmarkSummary) -> str:
+    focus = f'<div class="card-focus">{text(board.focus)}</div>' if board.focus else ""
+    desc = board.description or ""
+    desc = desc if len(desc) <= 100 else desc[:100].rstrip() + "…"
+    description = f'<div class="card-desc">{text(desc)}</div>' if desc else ""
+    return (
+        f'<a class="card" href="{text(board_path(board.id))}">'
+        '<div class="card-head"><div class="card-title">'
+        f"{text(board.display_name or board.id)}</div>"
+        '<span class="card-go" aria-hidden="true">→</span></div>'
+        f'{focus}{description}<div class="card-best">'
+        '<span class="card-best-label">Best reproducible</span>'
+        f'<span class="card-best-val mono">{score(board.best_score)}</span></div></a>'
+    )
+
+
+def catalogue_page(markup: str, boards: list[BenchmarkSummary]) -> str:
+    ordered = sorted(boards, key=lambda b: (not b.fusion_leads, b.display_name.casefold(), b.id))
+    first = [board for board in ordered if board.best_score is not None][:PAGE_SIZE]
+    first_ids = {board.id for board in first}
+    rest = [board for board in ordered if board.id not in first_ids]
+    markup = fill(markup, "benchmark-cards", "".join(_card(board) for board in first))
+    markup = fill(
+        markup, "benchmark-status", "" if first else "No scored benchmarks yet.", hidden=bool(first)
+    )
+    # WHY noscript: all public boards remain discoverable without the Show more control,
+    # while the enhanced page keeps its nine-card paging and saved filter preference.
+    continuation = (
+        '<noscript><div class="cards" aria-label="More benchmarks">'
+        + "".join(_card(board) for board in rest)
+        + "</div></noscript>"
+    )
+    markup = markup.replace('<div class="cards-more">', continuation + '<div class="cards-more">')
+    return embed(markup, CATALOG_PATH, {"benchmarks": [b.model_dump(mode="json") for b in boards]})
+
+
+def register_home_pages(app: FastAPI, portal_dir: Path) -> None:
+    source = (portal_dir / "index.html").read_text(encoding="utf-8")
+
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+    @app.api_route("/index.html", methods=["GET", "HEAD"], include_in_schema=False)
+    async def homepage() -> HTMLResponse:
+        try:
+            with _available_store():
+                boards = await list_benchmark_summaries()
+        except HTTPException as exc:
+            if exc.status_code != 503:
+                raise
+            # The public landing page remains available during database outages; its
+            # existing script shows the fetch error and a later navigation can retry.
+            return HTMLResponse(source, headers=NO_STORE)
+        return HTMLResponse(catalogue_page(source, boards), headers=NO_STORE)

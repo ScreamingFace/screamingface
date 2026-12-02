@@ -1,0 +1,21 @@
+# OME-2074 — Readable initial leaderboard HTML
+
+The homepage and public board pages must contain usable benchmark content before scripts execute. No data cache, new runtime dependencies, authentication changes or database schema changes.
+
+## Homepage
+
+Serve the current compact catalogue at `/` and `/index.html`. Render up to nine scored cards, ordered with fusion-leading boards first and alphabetically within each group. Render remaining public benchmarks (including unscored ones) inside a noscript continuation so every board is discoverable without JavaScript. Existing interactive search, session Has scores preference and Show more behavior remain authoritative after enhancement. Database unavailability leaves the public landing shell available and the existing client error handling able to retry.
+
+## Board
+
+Keep existing canonical URLs, metadata and private/unknown-board behavior. Reuse the public leaderboard response (top 50, selected revision), serialize through its public field serializers, and render readable ranked rows including eligible imported references, score, cost, providers, author attribution and date. Preserve sub-cent cost precision and the partial-grading note. Show the selected revision explicitly. Imported references must remain distinguishable and retain comparison context. Unknown revision links receive a readable latest-results link; JavaScript retains its current recovery behavior. No private board metadata, participant results or bootstrap payload may appear in server HTML.
+
+## Enhancement and safety
+
+Embed inert JSON for exact API paths, escaped against script termination. The shared fetch helper consumes each matching initial response once, then subsequent reads use the network normally. This is request-local initial data, never a cache. Rendered data and JSON share the same response snapshot; no new await after its visibility check. Do not fetch a complete catalogue once per card. Existing tab-picker, revision-list and frontier reads remain separate enhancements.
+
+All HTML data is escaped and external URLs allow only HTTP(S). Data-bearing responses use no-store. Preserve existing static-file behavior for bare benchmark.html and non-data assets. The metadata catalogue read on board pages remains in this first change; eliminating it is not required for removal of the client request waterfall.
+
+## Verification
+
+Structural HTML and JSON tests cover populated/empty/private/unknown/revision pages, imports, escaping and freshness. Client tests verify one-use exact-path initial data and network fallback. Browser tests disable JavaScript, exercise enhancement and count initial requests; desktop/mobile previews cover both themes. Compare before/after with fixed data and controlled request latency, reporting the initial-response tradeoff honestly.

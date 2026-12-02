@@ -53,6 +53,7 @@ stacks:
       - uv run ruff format --check
       - uv run pyright
       - uv run pytest --cov=scoreboard --cov-fail-under=80 -q
+      - node --test tests/portal/initial-data.test.js
       - node --test tests/portal/benchmark-picker-keyboard.test.js
       - node --test tests/portal/catalog.test.js tests/portal/catalog-fusion-order.test.js
       - node --test tests/portal/catalog-session.test.js

@@ -30,8 +30,10 @@
     var catalog = [];
     var matches = [];
     var shown = 0;
-    P.showLoading(nodes.status, "Loading benchmarks…");
-    nodes.cards.hidden = true;
+    if (!P.hasInitialData || !P.hasInitialData("/v1/benchmarks/summary")) {
+      P.showLoading(nodes.status, "Loading benchmarks…");
+      nodes.cards.hidden = true;
+    }
     nodes.more.hidden = true;
     nodes.controls.hidden = true;
 
