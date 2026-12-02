@@ -113,11 +113,17 @@ const errorEnvelope = `{
 
 <template>
   <DocLayout
-    title="Use an OpenAI client"
+    title="OpenAI-compatible Client"
     description="Send chat requests to an ensemble with an OpenAI-compatible client."
     :navigation="navigation"
     :version="version"
   >
+    <Note label="Beta">
+      The OpenAI-compatible chat route is in beta: its behaviour and limits may change between
+      releases, and tool calls are not available yet. For the native SDK call, see
+      <RouterLink to="/sf-client/guides/query-a-fusion">Query a fusion</RouterLink>.
+    </Note>
+
     <p>
       The Engine has an OpenAI-compatible chat route. Thus, an OpenAI client can use an ensemble as
       one model. The client sends the conversation. The Engine runs the full recipe on it. The
@@ -520,17 +526,13 @@ const errorEnvelope = `{
 
     <h2>Limits</h2>
 
+    <h3>Request fields</h3>
+
     <ul>
       <li data-limit="sampling-fields">
         The Engine ignores the sampling fields (<code>temperature</code>, <code>top_p</code>,
         <code>max_tokens</code> and the others) and <code>tool_choice</code>. Set them in the
         recipe.
-      </li>
-      <li data-limit="tools-not-available">
-        Tool calls are not available yet. The Engine refuses a request with <code>tools</code> or
-        <code>functions</code>, a <code>tool</code> message, or an assistant message with
-        <code>tool_calls</code>. The answer is 400 <code>tools_not_available</code>, and no run
-        starts.
       </li>
       <li data-limit="unknown-fields">
         The Engine ignores unknown top-level request fields. The answer names the ignored fields in
@@ -543,12 +545,30 @@ const errorEnvelope = `{
         The JSON answer and the stream chunk with the <code>screamingface</code> object both have
         it.
       </li>
-      <li data-limit="usage-sum">
-        <code>usage</code> is the sum of the whole ensemble. Thus, a context meter in an agent reads
-        high. The real context size is in <code>screamingface.final_step.usage</code>, when
-        <code>final_step</code> is not null. On a cache hit of the final step, its counts are 0 and
-        <code>screamingface.final_step.cached</code> is true. Then keep the last known context size.
+      <li data-limit="unsupported-fields">
+        The Engine refuses <code>n</code> above 1, <code>logprobs</code> and audio. The answer is
+        400 <code>unsupported_parameter</code>. An <code>n</code> below 1 gets 400
+        <code>invalid_request</code>, with <code>param</code> <code>n</code>.
       </li>
+      <li data-limit="tools-not-available">
+        Tool calls are not available yet. The Engine refuses a request with <code>tools</code> or
+        <code>functions</code>, a <code>tool</code> message, or an assistant message with
+        <code>tool_calls</code>. The answer is 400 <code>tools_not_available</code>, and no run
+        starts.
+      </li>
+      <li data-limit="remote-media">
+        The Engine refuses remote picture URLs and remote file URLs. Send pictures and files as
+        <code>data:</code> URIs.
+      </li>
+    </ul>
+
+    <h3>Recipe and model</h3>
+
+    <ul>
+      <li data-limit="benchmark-linked">
+        The Engine refuses a benchmark-linked expression. Send the Candidate URL4.
+      </li>
+      <li data-limit="corrective-loop">The Engine refuses a recipe with a corrective loop.</li>
       <li data-limit="final-step-null">
         <code>screamingface.final_step</code> and its <code>usage</code> are null in these cases:
         the recipe ends in a reducer; the recipe has no single final step; or, with no tools, a
@@ -556,9 +576,23 @@ const errorEnvelope = `{
         a step by its route and its parameters. In these cases, <code>finish_reason</code> is
         <code>stop</code>.
       </li>
-      <li data-limit="corrective-loop">The Engine refuses a recipe with a corrective loop.</li>
-      <li data-limit="benchmark-linked">
-        The Engine refuses a benchmark-linked expression. Send the Candidate URL4.
+    </ul>
+
+    <h3>Usage, cost and caching</h3>
+
+    <ul>
+      <li data-limit="usage-sum">
+        <code>usage</code> is the sum of the whole ensemble. Thus, a context meter in an agent reads
+        high. The real context size is in <code>screamingface.final_step.usage</code>, when
+        <code>final_step</code> is not null. On a cache hit of the final step, its counts are 0 and
+        <code>screamingface.final_step.cached</code> is true. Then keep the last known context size.
+      </li>
+      <li data-limit="turn-cost">
+        Each turn runs the full ensemble. Thus, the cost of a turn is the cost of the ensemble.
+      </li>
+      <li data-limit="unpriced-cost">
+        <code>cost_usd</code> is null when one call of the run has no price. A recipe with a
+        classifier step has no price today.
       </li>
       <li data-limit="shared-cache">
         A chat request uses the shared community cache, as an evaluation does. The cache stores each
@@ -569,17 +603,27 @@ const errorEnvelope = `{
       <li data-limit="cache-zero-tokens">
         A call that the shared cache serves counts 0 tokens in <code>usage</code>.
       </li>
-      <li data-limit="unpriced-cost">
-        <code>cost_usd</code> is null when one call of the run has no price. A recipe with a
-        classifier step has no price today.
+    </ul>
+
+    <h3>Web search</h3>
+
+    <ul>
+      <li data-limit="web-search-default">
+        Web search is on by default for each step whose model route can search. An OpenRouter route
+        can always search. Another route can search only when the Engine has a search key. The
+        conversation text of that step then goes to the search provider. To turn it off, set
+        <code>web_search=false</code> on a model in the recipe.
       </li>
-      <li data-limit="run-limit">
-        On a hosted Engine, evaluation runs and chat requests share the limit of 24 runs in flight
-        for each user. Over the limit, the answer is 429 <code>overloaded</code>. Thus, an agent can
-        get this error while a large evaluation of the same user runs. A local stack has one limit
-        for all its runs (<code>local_max_concurrent_runs</code>, 32 by default), with the same
-        answer.
+      <li data-limit="web-search-cost">
+        Web search adds tokens and cost to each step that searches. For example, on 2026-11-18 one
+        cheap model got a one-word question. It used 576 prompt tokens with search on and 16 prompt
+        tokens with <code>web_search=false</code>.
       </li>
+    </ul>
+
+    <h3>Size and rate limits</h3>
+
+    <ul>
       <li data-limit="body-limit">
         The request body can have at most 8,000,000 bytes. A larger body gets 413
         <code>request_too_large</code>.
@@ -595,19 +639,22 @@ const errorEnvelope = `{
         429 <code>overloaded</code>. When a body above 1,000,000 bytes gets a place, the limit
         changes: the body must arrive in full in 30 seconds from that time.
       </li>
+      <li data-limit="run-limit">
+        On a hosted Engine, evaluation runs and chat requests share the limit of 24 runs in flight
+        for each user. Over the limit, the answer is 429 <code>overloaded</code>. Thus, an agent can
+        get this error while a large evaluation of the same user runs. A local stack has one limit
+        for all its runs (<code>local_max_concurrent_runs</code>, 32 by default), with the same
+        answer.
+      </li>
       <li data-limit="time-limit">
         One request waits at most <code>chat_max_wait_s</code> seconds (600 by default). Then the
         Engine stops the run, and the answer is 504 <code>timeout</code>.
       </li>
-      <li data-limit="remote-media">
-        The Engine refuses remote picture URLs and remote file URLs. Send pictures and files as
-        <code>data:</code> URIs.
-      </li>
-      <li data-limit="unsupported-fields">
-        The Engine refuses <code>n</code> above 1, <code>logprobs</code> and audio. The answer is
-        400 <code>unsupported_parameter</code>. An <code>n</code> below 1 gets 400
-        <code>invalid_request</code>, with <code>param</code> <code>n</code>.
-      </li>
+    </ul>
+
+    <h3>Streaming, errors and other clients</h3>
+
+    <ul>
       <li data-limit="buffered-stream">
         The stream is buffered. The answer comes in one piece at the end of the run.
       </li>
@@ -616,20 +663,6 @@ const errorEnvelope = `{
         Engine can close a connection that stays silent for a long time. For a recipe that can take
         a long time, use <code>stream: true</code>. The Engine then sends a keep-alive line at a
         fixed interval (15 seconds by default) while the run works.
-      </li>
-      <li data-limit="turn-cost">
-        Each turn runs the full ensemble. Thus, the cost of a turn is the cost of the ensemble.
-      </li>
-      <li data-limit="web-search-default">
-        Web search is on by default for each step whose model route can search. An OpenRouter route
-        can always search. Another route can search only when the Engine has a search key. The
-        conversation text of that step then goes to the search provider. To turn it off, set
-        <code>web_search=false</code> on a model in the recipe.
-      </li>
-      <li data-limit="web-search-cost">
-        Web search adds tokens and cost to each step that searches. For example, on 2026-11-18 one
-        cheap model got a one-word question. It used 576 prompt tokens with search on and 16 prompt
-        tokens with <code>web_search=false</code>.
       </li>
       <li data-limit="error-envelope">
         Errors use the OpenAI error envelope. The <code>x-should-retry</code> header tells the
