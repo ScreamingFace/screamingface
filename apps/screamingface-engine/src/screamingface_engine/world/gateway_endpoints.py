@@ -1,7 +1,18 @@
-"""The Engine's own request-addressed endpoints on a Gateway world: `/classify`, `/route-answer`.
+"""The Engine's own request-addressed endpoints on a Gateway world.
 
-FEATURE (OME-1795, OME-1822): `factory._gateway_world` installs both right after the declared
-model routes, so each is a direct mount, and a declared model at either route fails composition.
+FEATURE (OME-1795, OME-1822): `factory._gateway_world` installs `/classify` and `/route-answer`
+right after the declared model routes, so each is a direct mount, and a declared model at either
+route fails composition.
+
+FEATURE (Unit 5.2, C4): `factory` installs the Router steps `/ensemble/router/v1/{admit,classify,
+decide,open,join}` after the direct-mount snapshot, beside the branch and combine runtimes, so none
+is a direct mount and every Gateway world serves them, with or without Benchmarks.
+
+FEATURE (Unit 6, C13): the inline entry `/ensemble/router/v1/answer` registers with them; its
+evaluate port is the one url4 part of `router_answer`.
+
+FEATURE (Unit 7, C18): the member read `/ensemble/router/v1/member` registers with them too, under
+the same taken-route check; its recorded failure code passes through the same conversion.
 
 WHY its own module (OME-1822 review, C3): registering an endpoint speaks url4, the node, its
 request and its error type, which `classification.py` and `routing.py` may not import
@@ -11,21 +22,123 @@ rather than describing each Engine endpoint on it.
 
 from __future__ import annotations
 
+import weakref
 from collections.abc import Awaitable, Callable, Mapping
+from typing import cast
 
+from screamingface_engine.benchmarks.contract import CANDIDATE_ROUTE
+from screamingface_engine.benchmarks.ensemble.policy import (
+    MEMBER_ROUTE as CORRECTIVE_MEMBER_ROUTE,
+)
+from screamingface_engine.benchmarks.ensemble.policy import ROLE_ROUTE as CORRECTIVE_ROLE_ROUTE
+from screamingface_engine.error_text import CONTROL_PLANE_TERMINAL_CODES
+from screamingface_engine.world import (
+    router_admit,
+    router_answer,
+    router_decide,
+    router_join,
+    router_member,
+)
 from screamingface_engine.world.classification import CLASSIFY_ROUTE, ClassificationEndpoint
-from screamingface_engine.world.config import WorldConfigError
-from screamingface_engine.world.connector import AigatewayConfig, AigatewayWorld
+from screamingface_engine.world.config import WorldConfigError, routes_for
+from screamingface_engine.world.connector import AigatewayConfig, AigatewayWorld, admit_run_files
+from screamingface_engine.world.corrective import CORRECTIVE_RECIPE_INPUT
 from screamingface_engine.world.errors import RunnerRequestError
 from screamingface_engine.world.gateway_transport import _GatewayRefusal
+from screamingface_engine.world.router_admit import (
+    Classified,
+    ClassifyFailure,
+    RouterPorts,
+    canonical_models,
+)
+from screamingface_engine.world.router_definition_set import (
+    CallObservation,
+    DefinitionSet,
+    DispatchKind,
+    freeze_declarations,
+)
+from screamingface_engine.world.router_steps import (
+    ROUTER_ADMIT_ROUTE,
+    ROUTER_ANSWER_ROUTE,
+    ROUTER_CLASSIFY_ROUTE,
+    ROUTER_DECIDE_ROUTE,
+    ROUTER_JOIN_ROUTE,
+    ROUTER_MEMBER_ROUTE,
+    ROUTER_OPEN_ROUTE,
+    StepCall,
+)
 from screamingface_engine.world.routing import ROUTE_ANSWER_ROUTE, RoutedAnswerEndpoint, not_found
 from screamingface_engine.world.routing_config import RoutingBranch, RoutingProfile
 from url4.core.errors import ErrorCode, ResolutionError
+from url4.dag.execution_carriers import DynamicCall, StaticCall, inspect_execution_carriers
 from url4.peer.server import Request, Url4Node
 from url4.wire.subrequest import encode_subrequest
 
 ROUTED_CALL_FAILED_MESSAGE = "the routed answer failed after its classifier or branch call was sent"
 """The one message of a relayed classifier or branch failure (spec 3.5)."""
+
+_RAISED_AT: weakref.WeakKeyDictionary[ResolutionError, str] = weakref.WeakKeyDictionary()
+"""The Router step route whose `_converted` handler raised each live error, by identity.
+
+WHY identity and not a subclass: the error keeps its exact type and wire form, and a weak key
+lets each entry end with its error.
+"""
+
+_DECLARATION_EVALUATORS = {
+    CANDIDATE_ROUTE: ("input",),
+    CORRECTIVE_MEMBER_ROUTE: (CORRECTIVE_RECIPE_INPUT,),
+    CORRECTIVE_ROLE_ROUTE: (CORRECTIVE_RECIPE_INPUT,),
+    ROUTER_ANSWER_ROUTE: ("input",),
+}
+
+
+def inspect_router_declarations(expression: str, *, chat: bool) -> DefinitionSet:
+    """Inspect one exact Run root without executing a URL4 resolver or I/O."""
+
+    report = inspect_execution_carriers(
+        expression,
+        evaluator_routes=_DECLARATION_EVALUATORS,
+        dynamic_env=("input",) if chat else (),
+        include_authored_sites=True,
+    )
+    observations = []
+    for entry in report.entries:
+        if isinstance(entry, StaticCall):
+            observations.append(
+                CallObservation(
+                    entry.authored_site,
+                    entry.path,
+                    entry.params,
+                    entry.final_intent,
+                    entry.raw_intent,
+                    entry.has_raw_dollar,
+                    cast(DispatchKind | None, entry.dispatch_kind),
+                    False,
+                )
+            )
+        elif isinstance(entry, DynamicCall):
+            observations.append(
+                CallObservation(
+                    entry.authored_site,
+                    entry.path,
+                    entry.params,
+                    None,
+                    None,
+                    False,
+                    cast(DispatchKind | None, entry.dispatch_kind),
+                    True,
+                )
+            )
+    return freeze_declarations(observations, root_malformed=report.root_malformed)
+
+
+def run_declarations(url4: object, shape: str) -> DefinitionSet | None:
+    if shape == "direct" or not isinstance(url4, str):
+        return None
+    try:
+        return inspect_router_declarations(url4, chat=shape == "chat")
+    except RunnerRequestError as exc:
+        raise ResolutionError(str(exc), code=exc.code, permanent=exc.permanent) from None
 
 
 def install_gateway_endpoints(
@@ -65,8 +178,8 @@ def _install_routing(
     async def branch(choice: RoutingBranch, text: str) -> str:
         # WHY a nested dispatch: the branch is the ordinary chat route, with its scope, cache
         # policy, limits and refusals. No intent sends the input as the one user message.
-        params = (("max_tokens", str(choice.max_tokens)), ("web_search", "false"))
-        target = encode_subrequest("/" + choice.model, text, None, params)
+        # INVARIANT (C2): the parameters a dynamic profile's revision hashed are the ones sent.
+        target = encode_subrequest("/" + choice.model, text, None, choice.params())
         try:
             return await node.fetch(target, relative=True)
         except _GatewayRefusal:
@@ -119,6 +232,142 @@ def _relayed(exc: ResolutionError) -> ResolutionError:
     return ResolutionError(ROUTED_CALL_FAILED_MESSAGE, code=code, permanent=exc.permanent)
 
 
+def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
+    """Register the five Router steps, the inline entry and the member read; a taken route fails.
+
+    INVARIANT (C8): the classification port is the one `/classify` uses, over the world's own
+    Gateway client; ADMIT's preflight reads that client too, so every Router read and call carries
+    the caller's identity, trace and transport limits.
+
+    Raises:
+        WorldConfigError: a declared model takes a Router step route.
+    """
+    routes = routes_for(cfg.models)
+    ports = RouterPorts(world._client, canonical_models(routes), _classification_port(world, cfg))
+
+    async def admit(request: Request) -> str:
+        async def files() -> None:
+            await admit_run_files(world._client, cfg, routes, request.attachments)
+
+        async def model_files(models: frozenset[str]) -> None:
+            await admit_run_files(world._client, cfg, routes, request.attachments, models)
+
+        return await router_admit.admit(ports, _step(request), files, model_files)
+
+    async def scores(request: Request) -> str:
+        return await router_admit.classify(ports, _step(request))
+
+    evaluate = _evaluate_port(world.node)
+
+    async def answer(request: Request) -> str:
+        return await router_answer.answer(_step(request), evaluate)
+
+    taken = frozenset(world.node.processor_routes())
+    steps: tuple[tuple[str, Callable[[Request], Awaitable[str]]], ...] = (
+        (ROUTER_ADMIT_ROUTE, admit),
+        (ROUTER_CLASSIFY_ROUTE, scores),
+        (ROUTER_DECIDE_ROUTE, _pure(router_decide.decide)),
+        (ROUTER_OPEN_ROUTE, _pure(router_decide.open_branch)),
+        (ROUTER_JOIN_ROUTE, _pure(router_join.join)),
+        (ROUTER_ANSWER_ROUTE, answer),
+        (ROUTER_MEMBER_ROUTE, _pure(router_member.member)),
+    )
+    for route, handler in steps:
+        if route in taken:
+            raise WorldConfigError(
+                f"the declared model {route[1:]!r} takes the route {route}, which "
+                "the Engine reserves for Router steps"
+            )
+        world.node.endpoint(route)(_converted(route, handler))
+
+
+def _evaluate_port(node: Url4Node) -> router_answer.Evaluate:
+    """C13's evaluate port: the block in the same world, a Router failure as data.
+
+    INVARIANT (C4, C13): a control-plane ending and every other error propagate unchanged; only
+    the non-control-plane `ResolutionError` the block's JOIN raised becomes `Failed`, which keeps
+    the error itself.
+
+    WHY by identity (`_RAISED_AT`), never by code: once an `;optional` JOIN has failed, a later
+    endpoint can end the block with the same code, and that ending is not the Router's failure.
+    """
+
+    async def evaluate(
+        expression: str, env: Mapping[str, str]
+    ) -> router_answer.Evaluated | router_answer.Failed:
+        try:
+            result = await node.evaluate(expression, env=env)
+        except ResolutionError as exc:
+            if exc.code in CONTROL_PLANE_TERMINAL_CODES or _RAISED_AT.get(exc) != ROUTER_JOIN_ROUTE:
+                raise
+            return router_answer.Failed(str(exc.code), exc)
+        return router_answer.Evaluated(result.text)
+
+    return evaluate
+
+
+def _classification_port(world: AigatewayWorld, cfg: AigatewayConfig) -> router_admit.Classify:
+    """The C8 classification port over `/classify`'s endpoint, failing as `ClassifyFailure`."""
+    endpoint = ClassificationEndpoint(world._client, cfg)
+
+    async def classify(
+        model: str, value: str | Mapping[str, object], binding: str
+    ) -> str | Classified:
+        try:
+            result, accounting = await endpoint.router_classify(model, value, binding)
+            return Classified(result, accounting)
+        except RunnerRequestError as exc:
+            raise ClassifyFailure(exc.code, permanent=exc.permanent) from None
+        except ResolutionError as exc:
+            raise _classify_failure(exc) from None
+
+    return classify
+
+
+def _classify_failure(exc: ResolutionError) -> ClassifyFailure | ResolutionError:
+    """A failed classification as the Router reads it, or a control-plane ending unchanged.
+
+    INVARIANT (C8): a Gateway refusal is `aigateway_http_<status>`, never its body's code, as its
+    attempt fact is. INVARIANT (C4): a deadline or cancellation of the run is no Router failure.
+    """
+    if exc.code in CONTROL_PLANE_TERMINAL_CODES:
+        return exc
+    if isinstance(exc, _GatewayRefusal):
+        return ClassifyFailure(f"aigateway_http_{exc.status}", permanent=exc.permanent)
+    return ClassifyFailure(str(exc.code), permanent=exc.permanent)
+
+
+def _step(request: Request) -> StepCall:
+    return StepCall(request.context or "", request.intent or "", dict(request.params))
+
+
+def _pure(step: Callable[[StepCall], str]) -> Callable[[Request], Awaitable[str]]:
+    async def handle(request: Request) -> str:
+        return step(_step(request))
+
+    return handle
+
+
+def _converted(
+    route: str, handler: Callable[[Request], Awaitable[str]]
+) -> Callable[[Request], Awaitable[str]]:
+    """``handler`` with its `RunnerRequestError` as url4's, as `_register` converts it.
+
+    INVARIANT (C13): each converted error is recorded in `_RAISED_AT` under ``route``, the one
+    proof `_evaluate_port` accepts that JOIN raised it.
+    """
+
+    async def handle(request: Request) -> str:
+        try:
+            return await handler(request)
+        except RunnerRequestError as exc:
+            error = ResolutionError(str(exc), code=exc.code, permanent=exc.permanent)
+            _RAISED_AT[error] = route
+            raise error from None
+
+    return handle
+
+
 def _register(
     node: Url4Node,
     route: str,
@@ -142,4 +391,4 @@ def _register(
     node.endpoint(route)(handle)
 
 
-__all__ = ["install_gateway_endpoints"]
+__all__ = ["inspect_router_declarations", "install_gateway_endpoints", "install_router_runtime"]

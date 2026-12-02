@@ -24,6 +24,7 @@ import httpx
 from fastapi import HTTPException
 
 from aigateway.core.api_key_validation_http import bounded_retry_after_seconds
+from aigateway.core.response_release import release_request_body
 from aigateway.core.upstream_attempts import observe
 
 from .completion import decode_completion
@@ -181,16 +182,24 @@ async def post_json[T](
     try:
         headers = {"Authorization": f"Bearer {api_key}", "Accept-Encoding": "identity"}
         async with client.stream("POST", url, json=payload, headers=headers) as response:
-            # INVARIANT: exactly 200, as readiness requires; another 2xx is not the contract.
-            if response.status_code != 200:
-                raise _upstream_error(response)
-            encoding = response.headers.get("content-encoding")
-            if encoding is not None and encoding.lower() != "identity":
-                raise _error(502, "provider_error", _INVALID)
-            decoded = decode(response.headers.get("content-type"), await _read_bounded(response))
-            if decoded is None:
-                raise _error(502, "provider_error", _INVALID)
-            return decoded
+            try:
+                # INVARIANT: exactly 200, as readiness requires; another 2xx is not the contract.
+                if response.status_code != 200:
+                    raise _upstream_error(response)
+                encoding = response.headers.get("content-encoding")
+                if encoding is not None and encoding.lower() != "identity":
+                    raise _error(502, "provider_error", _INVALID)
+                decoded = decode(
+                    response.headers.get("content-type"), await _read_bounded(response)
+                )
+                if decoded is None:
+                    raise _error(502, "provider_error", _INVALID)
+                return decoded
+            finally:
+                # WHY (OME-2004): close first, then free the request body on every path; the
+                # shared client outlives the call, so nothing else would release it.
+                await response.aclose()
+                release_request_body(response)
     except HTTPException:
         raise
     except (TimeoutError, httpx.HTTPError):

@@ -8,11 +8,13 @@ is CC-39 (tests/integration/test_chat_drain_signal.py).
 from __future__ import annotations
 
 import signal
+import sys
 import weakref
 from typing import Any
 
 import pytest
 import uvicorn
+from uvicorn.protocols.http.httptools_impl import HttpToolsProtocol
 
 from screamingface_engine import cli
 from screamingface_engine.rest import chat_drain
@@ -126,3 +128,37 @@ def test_a_keyboard_interrupt_from_the_server_is_a_clean_exit(
     server = _built_server(monkeypatch, interrupted=True)
 
     assert server.started is True
+
+
+async def _asgi(scope: Any, receive: Any, send: Any) -> None:  # pragma: no cover - never served
+    pass
+
+
+def test_the_server_is_pinned_to_the_httptools_parser(monkeypatch: pytest.MonkeyPatch) -> None:
+    """C16 (OME-2067): the root target limit is qualified for httptools only. `auto` falls back to
+    h11 when httptools is missing, and h11 bounds the request head differently."""
+    config = _built_server(monkeypatch).config
+
+    assert config.http == "httptools"
+
+
+def test_the_pinned_parser_loads_httptools_at_the_root(monkeypatch: pytest.MonkeyPatch) -> None:
+    pinned = _built_server(monkeypatch).config.http
+    config = uvicorn.Config(app=_asgi, http=pinned, log_config=None, lifespan="off")
+
+    config.load()
+
+    assert config.http_protocol_class is HttpToolsProtocol
+    assert config.root_path == ""
+
+
+def test_the_pinned_parser_fails_closed_without_httptools(monkeypatch: pytest.MonkeyPatch) -> None:
+    """WHY both modules: a cached `httptools_impl` loads without the parser, so a test that blocks
+    only `httptools` passes in a warm process whatever the seam names."""
+    pinned = _built_server(monkeypatch).config.http
+    monkeypatch.setitem(sys.modules, "httptools", None)
+    monkeypatch.delitem(sys.modules, "uvicorn.protocols.http.httptools_impl", raising=False)
+    config = uvicorn.Config(app=_asgi, http=pinned, log_config=None, lifespan="off")
+
+    with pytest.raises(ModuleNotFoundError):
+        config.load()

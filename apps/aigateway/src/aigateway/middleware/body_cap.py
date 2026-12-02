@@ -82,6 +82,32 @@ def _declared_length(scope: Scope) -> int | None:
     return None
 
 
+def _closing_on_refusal(send: Send) -> Send:
+    """Wrap ``send`` so every refusal (status 400 and up) closes the connection behind it.
+
+    FEATURE (OME-1970, review of #2067): an exempt path has no body cap in front of it, and most
+    of its refusals come before the body ends: a bad name or token, no caller (401), no such
+    route (404, 405), the upload route's own 411/413/415/408/503. On keep-alive uvicorn would
+    keep reading the caller's remainder; a review saw a chunked client send 210 MB after a 415
+    and then reuse the socket. `Connection: close` makes uvicorn close the transport after the
+    response instead, the same rule as `_refuse` below (OME-1542).
+    INVARIANT: one ``connection`` header, whatever the app already set; a success is untouched.
+    """
+
+    async def send_closing(message: Message) -> None:
+        if message["type"] == "http.response.start" and message["status"] >= 400:
+            headers: list[tuple[bytes, bytes]] = [
+                (name, value)
+                for name, value in message.get("headers", ())
+                if name.lower() != b"connection"
+            ]
+            headers.append((b"connection", b"close"))
+            message = {**message, "headers": headers}
+        await send(message)
+
+    return send_closing
+
+
 class BodyCapMiddleware:
     """Refuse a request whose body is larger than its path's limit with a 413."""
 
@@ -91,16 +117,29 @@ class BodyCapMiddleware:
         *,
         max_bytes: int,
         path_limits: Mapping[str, int] | None = None,
+        exempt_prefixes: tuple[str, ...] = (),
     ) -> None:
         self.app = app
         self.max_bytes = max_bytes
         # WHY per path: the admin snapshot upload has its own, larger, separately configured cap
         # (`AIGW_CACHE_UPLOAD_MAX_BYTES`). It gets that bound here — it is not exempted.
         self.path_limits = dict(path_limits or {})
+        # FEATURE (OME-1970, decision 4): the Case file upload route (`/v1/blobs/`) takes files up
+        # to 15,000,000 bytes and refuses a larger one ITSELF, with its own typed code
+        # (`blob_too_large`) and the same no-buffering rule as here, so it is left to that route.
+        # INVARIANT: a prefix listed here is a route that enforces its own cap while streaming;
+        # each prefix ends with `/`, so it exempts whole path segments only (`/v1/blobs/` never
+        # exempts `/v1/blobsy`).
+        if not all(prefix.endswith("/") for prefix in exempt_prefixes):
+            raise ValueError("an exempt body-cap prefix must end with '/'")
+        self.exempt_prefixes = exempt_prefixes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
+            return
+        if self.exempt_prefixes and route_path(scope).startswith(self.exempt_prefixes):
+            await self.app(scope, receive, _closing_on_refusal(send))
             return
         limit = self.path_limits.get(route_path(scope), self.max_bytes)
         declared = _declared_length(scope)
