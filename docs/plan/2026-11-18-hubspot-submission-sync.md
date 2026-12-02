@@ -8,8 +8,8 @@ ledger: docs/work/2026-11-18-hubspot-submission-sync.md
 # Plan: HubSpot submission sync
 
 One scoreboard PR (code, migration, chart), then one infra PR in `OpenMined/infrastructure`
-after it merges. The SOTA flag ships with rule B; the prod `candidate_kind` coverage check runs
-before the job is switched on, not before the code.
+after it merges. The SOTA flag ships with rule B. (Updated 2026-12-01 in #2074: solo and fusion are counted
+from each run's url4; the `candidate_kind` coverage check is no longer needed.)
 
 ## Files (scoreboard PR)
 
@@ -43,7 +43,7 @@ before the job is switched on, not before the code.
    record before going live (spec question 5).
 3. **Rule B inputs:** the board rows are `ScoreStore.leaderboard(benchmark_id, None)` at the
    registered revision, the same rows the public board ranks; solo references are those rows
-   whose stored `metadata.candidate_kind` is `model`, plus the board's imported baselines. The
+   whose url4 makes exactly one model call, plus the board's imported baselines (#2074). The
    result is recorded on the sync row when the score is first queued.
 4. **Re-grades:** `regraded_from_id` is not on `main` yet (#1896). The eligibility rule gains
    that check when it lands; until then a re-grade of an existing pair adds no submission.
@@ -61,12 +61,26 @@ before the job is switched on, not before the code.
 5. Chart CronJob + values; `helm template` renders with defaults and with it enabled.
 6. Gates: `uv run .claude/scripts/run_gates.py scoreboard`.
 
+### #2074 overlap follow-up (2026-12-02)
+
+Finish the pending failure-accounting fix in `hubspot_sync.py`: treat an empty selection or
+a conditional update affecting zero rows as no scheduled retry. Both HubSpot errors and
+ambiguous-card refusals count a failure only when rows were marked. Add local database tests
+for takeover before each database operation and partial takeover, then run the full gates.
+
+### #2074 remaining review blockers (2026-12-02)
+
+Persist every classification learned while a snapshot waits; keep the best learned solo and
+remove resolved rivals from the unreadable set. Re-read and lock the sync row before deciding
+or saving progress. Treat timezone-free property-history timestamps as a bad response for
+that contact. Prove both with multi-run and two-contact regressions before running the gates.
+
 ## After the scoreboard PR
 
 - Infra PR: ExternalSecret `scoreboard-hubspot` → `sf-scoreboard-prod-hubspot-token`, egress
   NetworkPolicy (TCP 443, pods labelled `app.kubernetes.io/component: hubspot-sync`), and
   `hubspotSync` values in prod with the pipeline and stage ids.
-- Before enabling: the `candidate_kind` count on prod (debug Firecall), a `--dry-run` reviewed
+- Before enabling: a `--dry-run` reviewed
   by Irina or Bennett, and one real run against a dummy contact, deleted after. The dummy run
   also confirms the card's contact association is saved.
 - After enabling: watch the 😱 SOTA board for duplicate cards of one person (an accepted risk,

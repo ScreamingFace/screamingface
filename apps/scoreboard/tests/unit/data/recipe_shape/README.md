@@ -1,0 +1,1 @@
+Real public runs from leaderboard.screamingface.ai, saved 2026-12-01 for `test_recipe_shape.py`: the url4 exactly as the scoreboard stores it, as the current Client writes it. One file per shape; the expected shape is in the test.
