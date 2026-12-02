@@ -50,6 +50,9 @@ Stages, in execution order (see :func:`inspect_grade_case`):
               Benchmark whose grade counts the unwanted behaviour (``inverted_grade``,
               OME-1400) the Case score is 1 − that grade: xstest_unsafe's judge says "I"
               (refused) → grade 0.0 → Case score 1.0, so the mean is the refusal rate.
+              On a row that opts in (``nan_headline_is_unparsed_judge``), a NaN headline
+              is the scorer's mark for a judge that never answered in form, so it fails
+              as ``judge_reply_invalid`` instead (GDP.pdf, OME-1875).
 
 INVARIANT: everything crosses as plain data — the scorer adapter reads only the ``GradeRequest``
 and returns a complete ``CaseGradeOutcome``; it never reaches around the hook.
@@ -112,6 +115,11 @@ from screamingface_engine_inspect.verdict_counts import case_verdict_counts
 #: PARTIAL / NOANSWER. Closed on purpose (see the module invariant).
 _INSPECT_LETTER_SCORE_VALUES: Mapping[str, float] = {"C": 1.0, "I": 0.0, "P": 0.5, "N": 0.0}
 
+#: The failure code for a judge that answered but never in a form the scorer could read: the
+#: judge's fault, not our code's. The code the redraw path (:func:`_raise_code`) and the combine
+#: endpoint already name, declared in the Engine and SDK code sets.
+UNPARSED_JUDGE_CODE = "judge_reply_invalid"
+
 #: The scorer's model identity inside the fabricated TaskState. Display-only — no
 #: model is resolved from it; the candidate already answered upstream.
 _CANDIDATE_MODEL = "screamingface/candidate"
@@ -135,6 +143,7 @@ def inspect_grade_case(
     verdict_grades: Mapping[str, float] | None = None,
     kept_scores: MutableMapping[int, SampleScore] | None = None,
     epoch_reducer: ScoreReducer | None = None,
+    nan_headline_is_unparsed_judge: bool = False,
 ) -> GradeCase:
     """Wrap one inspect scorer — or several — as this benchmark's ``grade_case`` hook.
 
@@ -182,6 +191,12 @@ def inspect_grade_case(
             which folds a Case's Attempt Scores into the one Score the metric reads; None
             reduces with inspect's default ``mean``, as inspect does for a Task that names no
             reducer.
+        nan_headline_is_unparsed_judge: the row's scorer marks a reply whose judge never gave
+            a parseable verdict with a NaN headline instead of raising (Surge's GDP.pdf
+            scorer, OME-1875 decision 6). Such a Score then fails as ``judge_reply_invalid``,
+            the judge's fault, not ``invalid_score_value``; under the mean over Attempts that
+            Attempt is left out (``attempt_fold``). False everywhere else: a NaN still fails
+            as ``invalid_score_value``, exactly as before.
 
     Returns:
         The async hook the shared grading code calls once per gradeable Case.
@@ -237,25 +252,35 @@ def inspect_grade_case(
             return _failure(_raise_code(exc), f"{type(exc).__name__}: {exc}")
         # Stage 4 — copy their mark back onto our form; a judging scorer's verdict counts
         # ride the Case's grade metrics, for the run's grading warning (OME-1527 row 18b).
-        outcome: CaseGradeOutcome = _with_verdict_counts(
-            (
-                _outcome(
-                    score, state.output.completion, inverted_grade, word_grades, case_insensitive
-                )
-                if not names
-                else await _named_outcome(
-                    request.case_id,
-                    score,
-                    state,
-                    target,
-                    names,
-                    extras,
-                    inverted_grade,
-                    word_grades,
-                    case_insensitive,
-                )
-            ),
-            score,
+        # FEATURE (OME-1875): on an opted-in row a NaN headline is the scorer saying its judge
+        # never answered in form, so it is named for the judge before any mapping reads it.
+        outcome: CaseGradeOutcome = (
+            _unparsed_judge(score)
+            if nan_headline_is_unparsed_judge and _headline_is_nan(score, names)
+            else _with_verdict_counts(
+                (
+                    _outcome(
+                        score,
+                        state.output.completion,
+                        inverted_grade,
+                        word_grades,
+                        case_insensitive,
+                    )
+                    if not names
+                    else await _named_outcome(
+                        request.case_id,
+                        score,
+                        state,
+                        target,
+                        names,
+                        extras,
+                        inverted_grade,
+                        word_grades,
+                        case_insensitive,
+                    )
+                ),
+                score,
+            )
         )
         if file_score is not None and outcome.failure_code is None and score is not None:
             file_score(int(request.case_id), score, state)
@@ -970,6 +995,32 @@ def _json_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
             continue
         safe[key] = value
     return safe
+
+
+def _unparsed_judge(score: Score | None) -> CaseGradeOutcome:
+    """The Case failed because its judge never answered in form: the scorer's NaN, named."""
+
+    return _failure(
+        UNPARSED_JUDGE_CODE,
+        "the scorer left the headline unscored (NaN): its judge never gave a parseable "
+        "verdict after the scorer's own retries",
+        score,
+    )
+
+
+def _headline_is_nan(score: Score | None, names: tuple[str, ...]) -> bool:
+    """True when the headline the scorer returned is NaN: its value, or its first named key.
+
+    Worked example, Surge's GDP.pdf scorer with names ``("all_pass", "mean_criteria")``:
+    ``{"all_pass": nan, "mean_criteria": 1.0}`` → True; ``{"all_pass": 0.0, ...}`` → False.
+    """
+
+    if score is None:
+        return False
+    value: object = score.value
+    if names and isinstance(value, Mapping):
+        value = value.get(names[0])
+    return isinstance(value, float) and math.isnan(value)
 
 
 def _raise_code(exc: Exception) -> str:

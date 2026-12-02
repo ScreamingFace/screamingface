@@ -327,6 +327,10 @@ class ImportedBenchmark:
     #: ``Score.metadata[DRAFT_FEEDBACK_METADATA_KEY]`` (OME-1527, R9), instead of the fixed
     #: sentence; False on every imported row. Hashed by the factory.
     scorer_draft_feedback: bool = False
+    #: The scorer marks a never-parsed judge reply with a NaN headline (GDP.pdf, OME-1875); the
+    #: adapter then fails it as ``judge_reply_invalid``. False everywhere else. Hashed by the
+    #: caller's pins.
+    nan_headline_is_unparsed_judge: bool = False
 
     def aggregation(
         self, kept_scores: MutableMapping[int, Any] | None = None
@@ -362,6 +366,7 @@ class ImportedBenchmark:
                 epoch_reducer=(
                     None if self.epoch_reducer_factory is None else self.epoch_reducer_factory()
                 ),
+                nan_headline_is_unparsed_judge=self.nan_headline_is_unparsed_judge,
             ),
             failure_messages=_FAILURE_MESSAGES,
             attempt_fold=self.attempt_fold,
@@ -471,6 +476,7 @@ def single_shot_benchmark(
     retrieval_policy: RetrievalPolicyDeclaration | None = None,
     candidate_input_envelope: bool = False,
     scorer_draft_feedback: bool = False,
+    nan_headline_is_unparsed_judge: bool = False,
     published_revision: str | None = None,
     answer_rule: AnswerRule | None = None,
     regradable_from: tuple[str, ...] = (),
@@ -553,6 +559,10 @@ def single_shot_benchmark(
             score and words (OME-1527, R9) instead of 0-or-1 and the fixed sentence. Needs
             ``with_check_surface``, which only the owner turns on for a Benchmark. Hashed
             into the revision below when set.
+        nan_headline_is_unparsed_judge: the scorer marks a reply whose judge never gave a
+            parseable verdict with a NaN headline (GDP.pdf, OME-1875); passed to the scorer
+            adapter, which fails it as ``judge_reply_invalid`` rather than
+            ``invalid_score_value``. The caller carries it into ``revision_pins``.
         published_revision: the revision this Benchmark publishes (routes,
             ``Benchmark.revision``) instead of the computed fingerprint (OME-1527). WHY:
             published ids are what submissions and the leaderboard key on, so they are never
@@ -758,6 +768,7 @@ def single_shot_benchmark(
         attempt_fold=attempt_fold,
         candidate_input_envelope=candidate_input_envelope,
         scorer_draft_feedback=scorer_draft_feedback,
+        nan_headline_is_unparsed_judge=nan_headline_is_unparsed_judge,
     )
     # WHY revision-compared, not presence-compared: re-assembling the identical
     # benchmark is harmless (tests do it), but a copy-pasted benchmark module that kept
