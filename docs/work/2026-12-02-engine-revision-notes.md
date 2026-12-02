@@ -1,0 +1,64 @@
+---
+ticket: OME-2001
+stack: screamingface-engine
+status: in_progress   # planned | in_progress | done | blocked
+started: 2026-12-02
+finished:
+---
+
+# engine-revision-notes — each Benchmark lists its past revisions and a short note per revision
+
+## Intent
+
+PR 1 of 3 for OME-2001. A reader who switches a leaderboard's revision dropdown sees the same
+text for every revision, because the reason a revision moved never leaves the Engine changelog
+and code comments, and the Engine keeps no list of a Benchmark's past ids at all. This unit
+gives every Benchmark two fields in the Engine: `previous_revisions`, its earlier ids exactly as
+the live leaderboard lists them (snapshot of 2 Dec 2026), and `revision_notes`, one short line
+per id saying what changed. A note may only sit on the current id or a previous id. The public
+catalogue serves the notes. No published revision moves. The scoreboard (PR 2) and the page
+(PR 3) are out of scope.
+
+## Planned changes
+
+- `apps/screamingface-engine/src/screamingface_engine/benchmarks/definition.py`: two fields on
+  `Benchmark`, construction checks, `revision_notes` served in the catalogue entry.
+- `apps/screamingface-engine/src/screamingface_engine_inspect/benchmarks.py`: the same two fields
+  on `BenchmarkSpec`, threaded to the Benchmark; filled for the Benchmarks with board history.
+- `apps/screamingface-engine/src/screamingface_engine_inspect/single_shot.py`: thread the fields.
+- `apps/screamingface-engine/src/screamingface_engine/benchmarks/medxpert/definition.py`: fill both.
+- `apps/screamingface-engine/tests/fixtures/board_revisions_2026-12-02.json`: the
+  board snapshot.
+- New tests: `tests/unit/test_benchmark_revision_notes.py` (the refusals, no inspect extra) and
+  `tests/unit/inspect/test_previous_revisions_match_board.py` (every Benchmark against the
+  snapshot).
+- `tests/unit/test_benchmark_foundation.py`: the exact catalogue-shape test gains
+  `"revision_notes": {}` (owner-approved 2026-12-02).
+- `apps/screamingface-engine/CHANGELOG.md`, `docs/adding-an-imported-benchmark.md`: one line each.
+- `docs/tasks/2026-11-23-OME-2001-revision-notes.md`: the ticket mirror.
+
+## Test plan
+
+- Refusals at construction: a note key that is neither the current nor a previous id; a key
+  that is not 16 lowercase hex characters; a duplicate key; a blank note; a two-line note; a
+  121-character note (120 passes); a previous id equal to the current id; a duplicate previous
+  id; a malformed previous id.
+- Catalogue: `revision_notes` is `{}` when none and the id → text object when set.
+- Fingerprint: neither field moves the revision (the pinned-revision and fingerprint tests are
+  left byte-identical).
+- Snapshot: for every registered Benchmark, `previous_revisions` equals the snapshot's ids minus
+  the current id; a Benchmark absent from the snapshot has none.
+
+## Acceptance
+
+- Every note key is a real revision of its Benchmark, proven at construction and against the
+  board snapshot.
+- 100 published revisions unchanged: `test_published_revisions.py` and
+  `test_benchmark_fingerprints.py` untouched and green.
+
+## Outcome (fill at the end — required before COMMIT)
+
+- **Actual files:**
+- **Commits:**
+- **Gates:**
+- **Deviations:**
