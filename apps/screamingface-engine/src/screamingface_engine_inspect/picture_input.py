@@ -24,7 +24,7 @@ Stages, in execution order (``picture_case_text``):
               the label.
     Stage 4 — the limits: at most 20 pictures; each picture under the hosts' floor (5 MiB
               of base64, 8000 px a side, 30,000 patches of 32 px), read from its header without
-              decoding a pixel; and 8 MB for the whole Case with its pictures inline. WHY a
+              decoding a pixel; and 28 MB for the whole Case with its pictures inline. WHY a
               limit per picture now: OpenRouter picks the host for each call, and the
               smallest host refuses a picture the Case limit lets through (OME-1970; this
               reverses the 2026-10-26 "no limit per picture" decision).
@@ -68,10 +68,14 @@ from screamingface_engine_inspect.prepare import PrepareError
 if TYPE_CHECKING:
     from inspect_ai.model import ChatMessage, Content, ContentImage
 
-#: The most bytes one Case input may take with its pictures inline: 8 MB, which leaves room
-#: under the gateway's 8 MiB request cap for the rest of a request
-#: (``test_picture_case_limits_fit_the_gateway.py``). MMMU's largest Case is 3.78 MB.
-MAX_CASE_BYTES: int = 8_000_000
+#: The most bytes one Case input may take with its pictures inline: 28,000,000.
+#: WHY (OME-1970 decision 9): every call must fit the smallest request limit of any host
+#: OpenRouter can pick, Vertex's 30,000,000 bytes (probed 27 Nov 2026 through OpenRouter:
+#: 29,998,330 bytes passed, 30,040,330 refused). The 2,000,000 left under it are for the
+#: synthesizer's request, which carries the Case plus the members' answers. Such a Case travels by
+#: blob reference; the inline path keeps its own lower cap, checked when a run is admitted
+#: (``picture_admission.INLINE_CASE_LIMIT_BYTES``; spec 2026-11-11 §5.6, the cap follows the path).
+MAX_CASE_BYTES: int = 28_000_000
 #: The most pictures one Case may carry.
 MAX_PICTURES: int = 20
 

@@ -248,6 +248,12 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
   that fits the gateway's 12 MiB body cap (8,000,000 in base64 is 10,666,668 bytes). url4's run
   admission takes the cap from the engine, which knows its path from configuration before the run
   starts. The reference path does not change the gateway's body cap.
+  (Amended 2026-12-01, OME-1970 decision 9, PR 9.) A Benchmark Case is capped at 28,000,000 bytes
+  with its files inline (`MAX_CASE_BYTES`, checked at seal time): 2,000,000 under Vertex's
+  30,000,000-byte request limit (above), left for the synthesizer's request, which carries the
+  Case plus the members' answers. A run with blob references off refuses at admission any
+  selected Case over the inline cap, the gateway's 12 MiB body cap less 256 KiB of request
+  headroom (12,320,768 bytes, `INLINE_CASE_LIMIT_BYTES`, OME-1970 decision 8).
 - Configuration is explicit: the engine sends references only when its gateway config says the
   gateway accepts them. No probing per request.
 
@@ -311,7 +317,9 @@ No error or log carries file bytes, the run token, the run id or the tenant's em
   superseded 2026-11-15 — the gateway cap rose to 12 MiB instead and url4 stays at 8,000,000).
 - Benchmark Case files go by reference too (owner, 2026-11-25, OME-1970; replaces "Case
   pictures stay inline").
-- The cap follows the path: 20 MB by reference, 8,000,000 bytes inline.
+- The cap follows the path: 20 MB by reference, 8,000,000 bytes inline. (Amended 2026-12-01,
+  OME-1970 decision 9: a Benchmark Case takes 28,000,000 bytes by reference and 12,320,768
+  inline, 5.6.)
 - Inline and reference media share one cache key, and it is today's key: no `KEY_REVISION`
   bump, no stored entry or frozen copy lost (owner, 2026-11-26, OME-1970 decision 2).
 
