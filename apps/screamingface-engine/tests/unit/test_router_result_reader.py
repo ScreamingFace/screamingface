@@ -28,6 +28,7 @@ from test_operation_accounting_contract import _accounting
 from screamingface_engine import router_definition
 from screamingface_engine.benchmarks import operation_outputs
 from screamingface_engine.benchmarks.contract import (
+    CANDIDATE_RESULT_SCHEMA_V2,
     CaseAttempt,
     CaseResult,
     OperationOutput,
@@ -340,7 +341,9 @@ def test_a_stored_row_is_written_back_byte_for_byte(vector: str, old: str, new: 
     rows = _rows(vector, old, new)
     # WHY: `vote` keeps an omitted and an explicit `ignore_case`; a re-dump of the typed `D` would
     # write the omitted default and change both these bytes and the revision they carry.
-    stored = _candidate(router_definitions=json.loads(rows)).as_payload()["router_definitions"]
+    stored = _candidate(
+        schema=CANDIDATE_RESULT_SCHEMA_V2, router_definitions=json.loads(rows)
+    ).as_payload()["router_definitions"]
 
     assert parse_definition_rows(rows) == stored
     assert json.dumps(stored, separators=(",", ":")) == rows
@@ -355,7 +358,7 @@ def test_an_invalid_row_is_refused_without_echo(vector: str, old: str, new: str)
     with pytest.raises(ValueError, match="^router_definitions") as decoded:
         read_definition_rows(json.loads(rows))
     with pytest.raises(ValidationError):
-        _candidate(router_definitions=json.loads(rows))
+        _candidate(schema=CANDIDATE_RESULT_SCHEMA_V2, router_definitions=json.loads(rows))
     assert "secret" not in str(raw.value) + str(decoded.value)
 
 
@@ -390,7 +393,7 @@ def test_only_absent_rows_mean_no_router(value: object) -> None:
     with pytest.raises(ValueError, match="^router_definitions is a list"):
         parse_definition_rows(json.dumps(value))
     with pytest.raises(ValidationError):
-        _candidate(router_definitions=value)
+        _candidate(schema=CANDIDATE_RESULT_SCHEMA_V2, router_definitions=value)
 
 
 @pytest.mark.parametrize(("extra", "accepted"), [(0, True), (1, False)], ids=["64-kib", "over"])
@@ -422,10 +425,17 @@ def test_a_record_names_its_bindings_row_revision(rows: Any, records: Any, verdi
 
     for case in (_case_with(*joins), _scored_case(attempts=attempts)):
         if verdict == "accept":
-            assert _candidate(cases=[case], router_definitions=stored).router_definitions == stored
+            assert (
+                _candidate(
+                    schema=CANDIDATE_RESULT_SCHEMA_V2, cases=[case], router_definitions=stored
+                ).router_definitions
+                == stored
+            )
         else:
             with pytest.raises(ValidationError, match="row revision"):
-                _candidate(cases=[case], router_definitions=stored)
+                _candidate(
+                    schema=CANDIDATE_RESULT_SCHEMA_V2, cases=[case], router_definitions=stored
+                )
 
 
 _WITHOUT_RE2 = """import sys

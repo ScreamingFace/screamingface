@@ -82,6 +82,11 @@ from screamingface_engine.world.request_parameters import (
     model_params,
     wants_web_search,
 )
+from screamingface_engine.world.router_definition_set import (
+    DefinitionSet,
+    current_declarations,
+    has_declaration_lease,
+)
 from screamingface_engine.world.tavily_retrieval_cache import TavilyRetrievalCache
 from screamingface_engine.world.web_tools import (
     WEB_TOOLS,
@@ -506,29 +511,38 @@ async def open_frozen_copy(node: object) -> str | None:
     return copy_id
 
 
-async def seal_frozen_copy(node: object, copy_id: str) -> bool:
+async def seal_frozen_copy(
+    node: object, copy_id: str, expected: DefinitionSet | None = None
+) -> bool:
     """Seal ``copy_id``. ``True`` only when the gateway confirms it is sealed; total, like the open.
 
     A sealed copy is what a replay reads; an open one is refused as unavailable.
 
     FEATURE: E14 Q28. The seal states the engine version, so the copy records what captured it.
-    A source tree with no installed version seals with no body (the gateway stores no provenance).
+    A source tree without a version can seal with no body only when it has no Router manifest.
     """
-    client = _gateway_client(node)
-    if client is None:
+    # INVARIANT: a revoked child is not the legacy no-lease caller, even if it supplies None.
+    if current_declarations() is not expected or (expected is None and has_declaration_lease()):
         return False
-    version = engine_version()
+    client = _gateway_client(node)
+    version = engine_version() if client is not None else None
+    routers = expected.manifest if expected is not None else ()
+    if client is None or (routers and not version):
+        return False
+    provenance: dict[str, object] = {"engine_version": version}
+    if routers:
+        provenance["routers"] = [{"binding": k, "revision": v} for k, v in routers]
     try:
         response = await client.post(
             seal_path(copy_id),
             headers=gateway_transport._headers(current_scope()),
-            json={"provenance": {"engine_version": version}} if version else None,
+            json={"provenance": provenance} if version else None,
         )
         response.raise_for_status()
         body = response.json()
     except Exception as exc:  # noqa: BLE001 - best effort, as the open: a failed seal is `partial`
         logger.warning("frozen copy seal failed error=%s", type(exc).__name__)
-        return False
+        body = None
     return isinstance(body, dict) and body.get("status") == "sealed"
 
 
