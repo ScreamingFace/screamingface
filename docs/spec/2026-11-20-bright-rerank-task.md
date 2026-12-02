@@ -45,8 +45,11 @@ Scores are in [0, 1]; the paper prints them ×100.
 
 1. Find fenced ```` ```json ```` blocks in the reply; take the **last** one that parses as a
    JSON list.
-2. Keep entries that are whole numbers from 1 to K, in order, first occurrence only. Anything
-   else in the list is dropped, as in `rerank.py`.
+2. Keep entries that name a passage from 1 to K, in order, first occurrence only: a whole
+   number (`3`) or the same number as a digit string (`"3"`). Anything else in the list is
+   dropped. `rerank.py` drops digit strings too; reading them is a Named Deviation, decided by
+   the requester on 2026-12-02 after a 240-Case run in which one model wrote 35 of its lists
+   as strings and each scored 0.
 3. Map numbers to document ids through the Case's private `doc_ids`.
 4. No block that parses as a list → no ranking → the Case scores 0 with `parsed: false`.
 

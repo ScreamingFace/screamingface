@@ -35,6 +35,9 @@ assistant". It asks for step-by-step reasoning and then the list.
 - A reply with no readable ranking scores 0. `rerank.py` keeps BM25's order in that case.
 - The reply reader takes the last fenced JSON list; `rerank.py`'s pattern fails on a reply
   with two fenced blocks.
+- A passage number written as a digit string (`"3"`) is read as that number; `rerank.py` drops
+  it. The prompt shows no example list, and in a 240-Case run on 2026-12-02 one model wrote 35
+  of its lists this way.
 - The Candidate's sampling settings are the Engine's, not `rerank.py`'s
   (`temperature=0.8, top_p=0.8, max_tokens=2048`).
 

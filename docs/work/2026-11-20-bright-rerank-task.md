@@ -82,4 +82,15 @@ Feasibility report: https://claude.ai/artifact/YSu8KdhALZuEsHjsFJUjFB.
 - RESOLVED 2026-11-24 (approval file `.claude/test-change-approvals/OME-2012.json`, approver: the requester): the append-only check rejected the seven prior test files that gained a row. It needs
   an approval manifest (`.claude/test-change-approvals/OME-N.json`), which needs the issue
   number and a named approver, so it waits for PR-open.
-- OPEN: Fidelity Record; one small paid run.
+- 2026-12-02, first real run (requester, local stack, `gemini-3-flash-preview`, the first 20
+  Cases of each subject): 240 of 240 scored, headline 17.56 against BM25's 12.18, $2.31,
+  23.7 minutes. Finding: 35 replies listed passage numbers as digit strings (`["3", "4"]`);
+  the reader dropped them and each Case scored 0 (earth_science fell to 13.34 under BM25's
+  25.56). Rescored offline with digit strings read: headline 22.04, earth_science 44.89, the
+  other 205 Cases unchanged.
+- 2026-12-02, requester's decision: read digit strings (a Named Deviation; `rerank.py` drops
+  them, checked against upstream `rerank.py` the same day). `scoring.py`, its tests, the row
+  description, README and spec §2 changed. Grading changed, so the id moved before first
+  publication: `0b7197401119990f` -> `3dafd65f977c7d99`. The two literal test files were
+  re-pinned in the approval file.
+- OPEN: Fidelity Record; a paid run on the new revision.

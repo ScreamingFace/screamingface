@@ -31,6 +31,7 @@ CUTOFF = 10
 # ```json to the last fence, so a reply with two fenced blocks never parses. Reading each
 # block alone only ever accepts replies their parser rejects (spec §2).
 _JSON_FENCE = re.compile(r"```json\s*(.+?)```", re.DOTALL)
+_DIGITS = re.compile(r"[0-9]+")
 
 
 def parse_ranking(reply: str, *, candidates: int) -> list[int] | None:
@@ -41,9 +42,9 @@ def parse_ranking(reply: str, *, candidates: int) -> list[int] | None:
         candidates: how many numbered passages the prompt showed (K); valid numbers are 1..K.
 
     Returns:
-        The last fenced JSON list's whole numbers in 1..K, first occurrence only. `None` when
-        no fenced block parses as a list: the caller scores that 0 and says so, it never
-        falls back to the retriever's order (spec D5).
+        The last fenced JSON list's passage numbers in 1..K (`3` or `"3"`), first occurrence
+        only. `None` when no fenced block parses as a list: the caller scores that 0 and says
+        so, it never falls back to the retriever's order (spec D5).
     """
 
     for block in reversed(_JSON_FENCE.findall(reply)):
@@ -59,11 +60,26 @@ def parse_ranking(reply: str, *, candidates: int) -> list[int] | None:
 def _valid_numbers(entries: Sequence[object], candidates: int) -> list[int]:
     ranking: list[int] = []
     for entry in entries:
-        # WHY `type(...) is int`: `True == 1` and `2.0 == 2`, so an isinstance or equality
-        # check would read `true` as passage 1. `rerank.py` keeps only its integer map's keys.
-        if type(entry) is int and 1 <= entry <= candidates and entry not in ranking:
-            ranking.append(entry)
+        number: int | None = _passage_number(entry)
+        if number is not None and 1 <= number <= candidates and number not in ranking:
+            ranking.append(number)
     return ranking
+
+
+def _passage_number(entry: object) -> int | None:
+    """The passage number one list entry names: `3` or `"3"`, and nothing else."""
+
+    # WHY `type(...) is int`: `True == 1` and `2.0 == 2`, so an isinstance or equality
+    # check would read `true` as passage 1.
+    if type(entry) is int:
+        return entry
+    # WHY digit strings count (a Named Deviation; `rerank.py` keeps only its integer map's
+    # keys): the prompt asks for "a list of ids in a json format" with no example, so
+    # `["3", "1"]` answers it as well as `[3, 1]`. Dropping them scored a correct ranking 0
+    # for how it was typed. Only ASCII digits: "2.0", "[2]" and "-1" stay unread.
+    if isinstance(entry, str) and _DIGITS.fullmatch(entry):
+        return int(entry)
+    return None
 
 
 def ndcg_at_10(ranked: Sequence[str], gold: Collection[str]) -> float:
