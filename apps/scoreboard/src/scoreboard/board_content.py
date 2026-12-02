@@ -40,8 +40,10 @@ def _authors(row: dict[str, Any]) -> str:
     result = []
     for author in row.get("authors") or []:
         details = metadata.get(author) or {}
-        url = safe_url(details.get("website"))
-        label = details.get("full_name") or author
+        # Historical metadata can predate validation; match browser author fallbacks.
+        url = safe_url(details.get("website"), allow_userinfo=False)
+        full_name = details.get("full_name")
+        label = full_name if isinstance(full_name, str) and full_name else author
         result.append(_link(url, label) if url else text(label))
     return ", ".join(result) or "—"
 

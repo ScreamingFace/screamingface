@@ -145,3 +145,41 @@ def test_nonfinite_stored_scores_keep_the_page_and_wire_data_readable(
         assert page.cells[14].strip() == "—"
     else:
         assert len(page.cells) == 9
+
+
+@pytest.mark.parametrize(
+    "metadata,label,href",
+    [
+        ({"website": 123, "full_name": "Alice Example"}, "Alice Example", None),
+        ({"website": ["https://example.org/"]}, "alice", None),
+        ({"website": {"url": "https://example.org/"}}, "alice", None),
+        ({"website": "https://trusted.example@evil.test/"}, "alice", None),
+        ({"website": "https://alice:secret@example.org/"}, "alice", None),
+        ({"website": "https://example.org/", "full_name": 123}, "alice", "https://example.org/"),
+        ({"full_name": {"name": "Alice"}}, "alice", None),
+    ],
+)
+def test_legacy_author_metadata_matches_browser_fallbacks(
+    client: TestClient, metadata: dict, label: str, href: str | None
+) -> None:
+    from scoreboard.scores.models import Score
+
+    async def seed() -> None:
+        await Score.filter(benchmark_id="draco-3pass").update(
+            authors=["alice@example.org"], authors_metadata={"alice@example.org": metadata}
+        )
+
+    assert client.portal is not None
+    client.portal.call(seed)
+    key = "/v1/leaderboard/draco-3pass?top=50"
+    api = client.get(key)
+    assert api.status_code == 200
+    response = client.get("/benchmarks/draco-3pass/")
+    assert response.status_code == 200
+    page = Page(response.text)
+    assert page.initial()[key] == api.json()
+    assert page.cells[4].strip() == label
+    if href:
+        assert href in page.links
+    elif isinstance(metadata.get("website"), str):
+        assert metadata["website"] not in page.links

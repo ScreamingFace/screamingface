@@ -40,3 +40,7 @@ cards, including the noscript continuation. Preserve the summary API/bootstrap p
 Initial board data must match actual API JSON serialization, including nonfinite
 stored scores normalized to null. Such values must not break the HTML page. Keep
 existing imported eligibility and browser ordering/display for null community scores.
+
+Author rendering must tolerate historical metadata accepted before strict write
+validation. Match the browser: link only string HTTP(S) websites without credentials;
+use a non-empty string full name or fall back to the published author name.

@@ -108,3 +108,19 @@ independent review found no further verifiable in-scope issues after 63 Python t
 all 318 portal JavaScript tests and CodeGraph/source checks. Parent browser checks
 passed at desktop/mobile sizes with and without scripts; both themes inspected.
 PR remains draft and OME-2074 remains In Progress.
+
+## Legacy author metadata review
+
+Fresh review confirmed historical author metadata can contain a numeric website:
+the current API serves it, but initial HTML crashes in urlsplit. Match the existing
+browser author renderer at this boundary: non-string websites remain plain text,
+credential-bearing author URLs are not linked, and non-string full names fall back
+to the published author name. Add HTTP cases before code changes, preserve stored
+metadata/API payloads, then run gates/previews and another independent review.
+
+Outcome: all seven new author cases failed before the fix and pass afterwards.
+Full scoreboard gates passed. A fresh independent full-diff review found no further
+verifiable in-scope regressions, with 70 Python and 24 Node checks plus CodeGraph/source
+traces. Parent browser checks verified mixed legacy names/websites before and after
+JavaScript, desktop/mobile and both themes; screenshots inspected. API data is unchanged.
+PR remains draft and OME-2074 remains In Progress.

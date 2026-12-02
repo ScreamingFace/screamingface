@@ -49,12 +49,14 @@ def score(value: float | None) -> str:
     return "—" if value is None else format(value, ".6g")
 
 
-def safe_url(value: str | None) -> str | None:
-    if not value:
+def safe_url(value: object, *, allow_userinfo: bool = True) -> str | None:
+    if not isinstance(value, str) or not value:
         return None
     try:
         parts = urlsplit(value)
         valid = parts.scheme in {"https", "http"} and bool(parts.netloc)
+        if not allow_userinfo and (parts.username or parts.password):
+            valid = False
     except ValueError:
         valid = False
     return value if valid else None

@@ -28,3 +28,10 @@ Add HTTP regressions for positive/negative infinite stored baseline and communit
 scores. Use public wire JSON serialization for rendering/bootstrap, and match the
 existing browser sort behavior for null scores. Verify readable valid rows and
 exact bootstrap/API equality, run gates/previews, then repeat independent review.
+
+## Legacy author follow-up
+
+Reproduce non-string websites, credential-bearing URLs and non-string full names in
+HTTP tests. Harden author rendering to match browser behavior without mutating API
+data or altering imported source-link policy. Run gates, inspect previews, and repeat
+a fresh independent review before updating the draft PR.

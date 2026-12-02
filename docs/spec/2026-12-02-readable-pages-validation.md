@@ -123,3 +123,18 @@ after 63 Python and all 318 portal JavaScript tests plus CodeGraph/source checks
 Parent browser checks verified four mixed community/imported rows with and without
 JavaScript at 1440px and 390px. Light/dark screenshots inspected; no page errors.
 This pass used SQLite fixtures, not production PostgreSQL concurrency testing.
+
+## Legacy author metadata review
+
+Independent review reproduced a new page 500 from a numeric author website accepted
+by historical validation, while the API still served 200. Related initial-render
+mismatches linked credential-bearing author URLs and displayed non-string full names.
+The renderer now uses the browser's author fallbacks without changing API data or
+imported source-link policy. Seven new HTTP cases failed before and pass after the fix;
+the PR now adds 39 Python cases and 10 Node cases.
+
+Full scoreboard gates passed. The next fresh reviewer found no further verifiable
+in-scope regressions after full-diff/CodeGraph inspection and 70 Python plus 24 Node
+tests. Parent browser checks verified mixed legacy metadata at 1440px/390px with and
+without JavaScript, and inspected both themes. Independent screenshots were not repeated;
+local HTTP validation uses SQLite and PostgreSQL remains covered by remote CI.
