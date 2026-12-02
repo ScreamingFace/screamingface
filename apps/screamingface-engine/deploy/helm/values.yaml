@@ -167,7 +167,12 @@ config:
   # reference on every model call, instead of the file's base64 on every call. Needs an aigateway
   # with the upload route (`PUT /v1/blobs/sha256/{digest}`); a run against one without it falls
   # back to inline by itself. Off => every request is today's, byte for byte.
-  aigatewayBlobRefs: false
+  # WHY on by default (OME-1970 PR 9, owner 2026-12-02): every piece has landed (upload route,
+  # reference parts, the gateway's memory total, re-upload on blob_unknown), and Kargo pins this
+  # chart with the image built from the same commit, so the flag reaches dev, staging and prod only
+  # with the code that serves it; no environment's values file has to turn it on. A Case over the
+  # inline cap (12,320,768 bytes) runs only with this on.
+  aigatewayBlobRefs: true
   # NOTE: there is deliberately no `port` here. The App serves on a hardcoded 9108 (cli.py) and
   # reads no port from its environment, so a value could only ever misconfigure the containerPort
   # away from the port actually being listened on. Use `service.port` to change what the cluster

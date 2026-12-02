@@ -106,3 +106,7 @@ revision or Case Digest moves.
   (the AIDEV-NOTE's procedure), not this PR, and the descriptions describe the published
   revision. Of the three held-out puzzles only `…20fa8` (seven pictures, each under the floor)
   fits now; `…20eb8` and `…20eb0` carry one picture each over the 5 MiB per-picture floor.
+- **Added after review (owner, 2026-12-02):** the Engine chart's `config.aigatewayBlobRefs`
+  default flips to `true`, so references ship with the code through Kargo and no environment's
+  values file has to turn them on. New `tests/unit/test_chart_sends_case_files_by_reference.py`:
+  red with the old `false`, green now; 77 passed with the chart-contract and connector tests.
