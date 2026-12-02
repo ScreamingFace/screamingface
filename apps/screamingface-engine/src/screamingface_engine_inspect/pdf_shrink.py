@@ -17,7 +17,7 @@ Stages of :func:`shrink_pdf_to_floor`, in execution order:
     Stage 2 — lossless: pypdf rewrites it with duplicate objects merged, unreferenced objects
               dropped, page content streams and Flate pictures recompressed at zlib level 9.
               JBIG2 is never decoded (that needs an external binary; see
-              :func:`_merge_duplicate_objects`).
+              :func:`~screamingface_engine_inspect.pdf_picture_streams.merge_duplicate_objects`).
               If that fits, it is returned (no picture changed).
     Stage 3 — the ladder, highest resolution first: for dpi in ``DPI_LADDER`` (300 … 100), for
               JPEG quality in ``QUALITY_LADDER`` (90, 85, 75), for mode in strict then recode:
@@ -56,20 +56,24 @@ bytes can differ between pypdf releases (``9aa846c0`` comes out 2,144 bytes apar
 from __future__ import annotations
 
 import io
-import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pypdf import PdfReader, PdfWriter, apply_configuration
-from pypdf.generic import (
-    ArrayObject,
-    DecodedStreamObject,
-    EncodedStreamObject,
-    NameObject,
-    NumberObject,
-)
 
+from screamingface_engine_inspect.pdf_picture_streams import (
+    ZLIB_LEVEL,
+    decode_pixels,
+    lanczos,
+    merge_duplicate_objects,
+    redeflate_pictures,
+    resampled_mask,
+    smallest_encoding,
+    stream_filters,
+    write_mask,
+    write_picture,
+)
 from screamingface_engine_inspect.pdf_placement import (
     effective_dpi,
     image_xobjects,
@@ -99,18 +103,9 @@ _DPI_TOLERANCE: float = 1.01
 #: Picture codings left alone: bilevel fax and JBIG2 scans are already 1 bit per pixel, and JPEG
 #: would make them bigger and blurrier.
 _SKIPPED_FILTERS: frozenset[str] = frozenset({"/CCITTFaxDecode", "/JBIG2Decode"})
-#: The JPEG/JPEG 2000 codings. WHY: a picture that was one is a photo, and Flate never beats
-#: JPEG on a photo, so its Flate candidate is not computed (it costs seconds per page scan).
-_PHOTO_FILTERS: frozenset[str] = frozenset({"/DCTDecode", "/JPXDecode"})
 #: pypdf refuses to decode a picture over 75,000,000 bytes of pixels. GDP.pdf's largest is
 #: 6582×5111 RGBA, 134,567,208 bytes; this admits it with room, and only inside this module.
 _PICTURE_BUFFER_LIMIT: int = 600_000_000
-#: zlib's highest level: smallest output, still deterministic.
-_ZLIB_LEVEL: int = 9
-#: Device colour spaces by Pillow mode, for a picture whose own colour space no longer fits.
-_DEVICE_SPACES: dict[str, str] = {"RGB": "/DeviceRGB", "L": "/DeviceGray", "CMYK": "/DeviceCMYK"}
-#: Pillow writes CMYK JPEGs inverted (the Adobe convention); this /Decode turns them back.
-_INVERTED_CMYK_DECODE: tuple[int, ...] = (1, 0, 1, 0, 1, 0, 1, 0)
 
 
 class PdfShrinkError(ValueError):
@@ -228,10 +223,10 @@ class _ShrinkBuilder:
         writer: Any = PdfWriter(clone_from=PdfReader(io.BytesIO(self.original)))
         if step is not None:
             self._shrink_pictures(writer, step)
-        _redeflate_pictures(writer)
+        redeflate_pictures(writer)
         for page in writer.pages:
-            page.compress_content_streams(level=_ZLIB_LEVEL)
-        _merge_duplicate_objects(writer)
+            page.compress_content_streams(level=ZLIB_LEVEL)
+        merge_duplicate_objects(writer)
         buffer: io.BytesIO = io.BytesIO()
         writer.write(buffer)
         return buffer.getvalue()
@@ -260,7 +255,7 @@ class _ShrinkBuilder:
         """The picture decoded to RGB, L or CMYK pixels, its soft mask NOT folded in."""
 
         if number not in self._decoded:
-            self._decoded[number] = _decode(picture)
+            self._decoded[number] = decode_pixels(picture)
         return self._decoded[number]
 
     def _replace(
@@ -271,13 +266,13 @@ class _ShrinkBuilder:
 
         key: tuple[int, int, int, int] = (number, size[0], size[1], step.quality)
         if key not in self._encoded:
-            sized: Any = pixels if pixels.size == size else pixels.resize(size, _lanczos())
-            self._encoded[key] = _smallest_encoding(sized, step.quality, _filters(picture))
+            sized: Any = pixels if pixels.size == size else pixels.resize(size, lanczos())
+            self._encoded[key] = smallest_encoding(sized, step.quality, stream_filters(picture))
         encoded, is_jpeg = self._encoded[key]
         # INVARIANT (never-grow): a picture is only ever replaced by something smaller.
         if len(encoded) >= len(picture._data):
             return False
-        _write_picture(picture, encoded, is_jpeg, pixels.mode, size)
+        write_picture(picture, encoded, is_jpeg, pixels.mode, size)
         return True
 
     def _resample_mask(self, picture: Any, size: tuple[int, int]) -> None:
@@ -294,10 +289,10 @@ class _ShrinkBuilder:
             return
         key: tuple[int, int, int] = (reference.idnum, size[0], size[1])
         if key not in self._masks:
-            self._masks[key] = _resampled_mask(mask, size)
+            self._masks[key] = resampled_mask(mask, size)
         resampled: bytes | None = self._masks[key]
         if resampled is not None:
-            _write_mask(mask, resampled, size)
+            write_mask(mask, resampled, size)
 
 
 def _target_size(
@@ -324,184 +319,7 @@ def _resamplable(picture: Any) -> bool:
     """Whether a picture may be re-encoded at all: not a stencil mask (``/ImageMask``, 1 bit,
     painted in the fill colour) and not a bilevel fax or JBIG2 scan."""
 
-    return not picture.get("/ImageMask") and not _SKIPPED_FILTERS & set(_filters(picture))
-
-
-def _decode(picture: Any) -> Any:
-    """Decode one picture with pypdf/Pillow, without its soft mask.
-
-    A picture pypdf cannot decode raises, so the import stops: a picture skipped silently would
-    leave the PDF over the floor, or shrunk differently from what the ladder reports.
-
-    WHY lift /SMask off while decoding: pypdf folds a soft mask into an RGBA picture, and the
-    mask is kept as its own stream here.
-    """
-
-    from PIL import Image  # WHY lazy: Pillow is the `benchmarks` extra.
-    from pypdf.generic._image_xobject import _xobj_to_image
-
-    # INVARIANT: the dictionary's key order is part of the written bytes, so /SMask goes back
-    # where it was (a re-insert would move it last, and a picture decoded in one step but not
-    # replaced would then differ from one never decoded).
-    original_order: list[tuple[Any, Any]] = [
-        (key, picture.raw_get(key)) for key in list(picture.keys())
-    ]
-    picture.pop("/SMask", None)
-    try:
-        if _filters(picture) == ["/FlateDecode", "/DCTDecode"]:
-            pixels: Any = Image.open(io.BytesIO(zlib.decompress(picture._data)))
-            pixels.load()
-        else:
-            pixels = _xobj_to_image(picture)[2]
-    finally:
-        picture.clear()
-        for key, value in original_order:
-            picture[key] = value
-    if pixels.mode in ("RGBA", "LA"):
-        pixels = pixels.convert("RGB" if pixels.mode == "RGBA" else "L")
-    return pixels if pixels.mode in _DEVICE_SPACES else pixels.convert("RGB")
-
-
-def _smallest_encoding(pixels: Any, quality: int, filters: list[str]) -> tuple[bytes, bool]:
-    """The smaller of baseline JPEG at ``quality`` and Flate; ``(bytes, is_jpeg)``.
-
-    WHY 4:2:0 and optimised Huffman tables: the smallest baseline JPEG Pillow writes; no EXIF or
-    timestamp is written, so the bytes are deterministic.
-    """
-
-    buffer: io.BytesIO = io.BytesIO()
-    pixels.save(
-        buffer, "JPEG", quality=quality, optimize=True, subsampling=2 if pixels.mode == "RGB" else 0
-    )
-    jpeg: bytes = buffer.getvalue()
-    if _PHOTO_FILTERS & set(filters):
-        return (jpeg, True)
-    flate: bytes = zlib.compress(pixels.tobytes(), _ZLIB_LEVEL)
-    return (jpeg, True) if len(jpeg) <= len(flate) else (flate, False)
-
-
-def _write_picture(
-    picture: Any, encoded: bytes, is_jpeg: bool, mode: str, size: tuple[int, int]
-) -> None:
-    """Put the new pixels into the existing picture stream, keeping every other key (``/SMask``,
-    ``/Intent``, an ICC colour space whose component count still matches)."""
-
-    if not _keeps_icc_profile(picture, mode):
-        picture[NameObject("/ColorSpace")] = NameObject(_DEVICE_SPACES[mode])
-    if mode == "CMYK" and is_jpeg:
-        picture[NameObject("/Decode")] = ArrayObject(
-            [NumberObject(v) for v in _INVERTED_CMYK_DECODE]
-        )
-    else:
-        picture.pop("/Decode", None)
-    picture.pop("/DecodeParms", None)
-    picture.pop("/SMaskInData", None)
-    picture[NameObject("/Filter")] = NameObject("/DCTDecode" if is_jpeg else "/FlateDecode")
-    picture[NameObject("/Width")] = NumberObject(size[0])
-    picture[NameObject("/Height")] = NumberObject(size[1])
-    picture[NameObject("/BitsPerComponent")] = NumberObject(8)
-    picture._data = encoded
-    picture.decoded_self = None
-
-
-def _keeps_icc_profile(picture: Any, mode: str) -> bool:
-    """Whether the picture's ICC colour space still describes pixels of this mode (same count of
-    components: 3 for RGB, 1 for L, 4 for CMYK)."""
-
-    space: Any = picture.get("/ColorSpace")
-    space = space.get_object() if space is not None else None
-    if not isinstance(space, list) or not space or space[0] != "/ICCBased":
-        return False
-    return int(space[1].get_object().get("/N", 0)) == len(mode)
-
-
-def _resampled_mask(mask: Any, size: tuple[int, int]) -> bytes | None:
-    """The soft mask's 8-bit grey pixels at ``size``, Flate level 9, or ``None`` when that is no
-    smaller than the mask's stream as it is (never-grow)."""
-
-    from pypdf.generic._image_xobject import _xobj_to_image
-
-    pixels: Any = _xobj_to_image(mask)[2].convert("L").resize(size, _lanczos())
-    resampled: bytes = zlib.compress(pixels.tobytes(), _ZLIB_LEVEL)
-    return resampled if len(resampled) < len(mask._data) else None
-
-
-def _write_mask(mask: Any, resampled: bytes, size: tuple[int, int]) -> None:
-    """Put the resampled grey pixels into the existing soft-mask stream."""
-
-    mask.pop("/DecodeParms", None)
-    mask.pop("/Decode", None)
-    mask[NameObject("/Filter")] = NameObject("/FlateDecode")
-    mask[NameObject("/Width")] = NumberObject(size[0])
-    mask[NameObject("/Height")] = NumberObject(size[1])
-    mask[NameObject("/BitsPerComponent")] = NumberObject(8)
-    mask[NameObject("/ColorSpace")] = NameObject("/DeviceGray")
-    mask._data = resampled
-    mask.decoded_self = None
-
-
-def _redeflate_pictures(writer: Any) -> None:
-    """Stage 2's lossless picture step: a plain Flate picture or mask recompressed at level 9,
-    kept only when smaller (same pixels, fewer bytes)."""
-
-    for picture in image_xobjects(writer).values():
-        streams: list[Any] = [picture]
-        if "/SMask" in picture:
-            streams.append(picture["/SMask"].get_object())
-        for stream in streams:
-            if _filters(stream) != ["/FlateDecode"]:
-                continue
-            try:
-                recompressed: bytes = zlib.compress(zlib.decompress(stream._data), _ZLIB_LEVEL)
-            except zlib.error:
-                continue  # WHY: a damaged Flate stream is left exactly as the producer wrote it.
-            if len(recompressed) < len(stream._data):
-                stream._data = recompressed
-                stream.decoded_self = None
-
-
-def _merge_duplicate_objects(writer: Any) -> None:
-    """Stage 2's object step: pypdf merges identical objects and drops unreferenced ones.
-
-    pypdf compares two streams by hashing their DECODED bytes, and decoding JBIG2 needs the
-    ``jbig2dec`` binary. WHY a JBIG2 stream is hashed by its encoded bytes instead: that needs no
-    binary, gives the same answer on every machine, and still merges byte-identical streams
-    (GDP.pdf ``cbbbf202``'s one JBIG2 mask failed in the Engine image before this). The stand-in
-    decoded copy is used for hashing only: pypdf writes a stream's encoded bytes.
-    AIDEV-NOTE: ``_objects`` and ``decoded_self`` are pypdf internals, present in 6.21.4 and 7.2.0.
-    """
-
-    jbig2: list[Any] = [
-        stream
-        for stream in writer._objects
-        if isinstance(stream, EncodedStreamObject)
-        and "/JBIG2Decode" in _filters(stream)
-        and stream.decoded_self is None
-    ]
-    for stream in jbig2:
-        stand_in: Any = DecodedStreamObject()
-        stand_in.set_data(stream._data)
-        stream.decoded_self = stand_in
-    writer.compress_identical_objects(remove_duplicates=True, remove_unreferenced=True)
-    for stream in jbig2:
-        stream.decoded_self = None
-
-
-def _filters(stream: Any) -> list[str]:
-    """The stream's filter chain, as a list of names (``[]`` when it has none)."""
-
-    chain: Any = stream.get("/Filter")
-    if chain is None:
-        return []
-    return [str(name) for name in chain] if isinstance(chain, list) else [str(chain)]
-
-
-def _lanczos() -> Any:
-    """Pillow's LANCZOS resampling filter (imported lazily: Pillow is the `benchmarks` extra)."""
-
-    from PIL import Image
-
-    return Image.Resampling.LANCZOS
+    return not picture.get("/ImageMask") and not _SKIPPED_FILTERS & set(stream_filters(picture))
 
 
 __all__ = [
