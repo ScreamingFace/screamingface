@@ -27,7 +27,7 @@ import logging
 import math
 import random
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, TypedDict
@@ -892,24 +892,41 @@ async def _post_answered(
     occurrence, so the gateway cache keys it the same and a frozen copy stores all tries at one
     key, where replay serves the 200 (or the last error). A replay never comes here.
 
+    FEATURE (OME-1970 PR 8): between stages 1 and 2, a 503 ``blob_unknown`` on a call that sent
+    Case files by reference forgets those uploads, uploads the files again and repeats the call
+    once with the same request; a second one raises ``x.blob_unknown``. It is checked before
+    stage 2, so it never spends a Candidate retry and a Candidate retry never repeats it: at most
+    one upload anew and one repeat per post, whatever the other retries do. A repeat that one
+    full try would carry past the request deadline is not sent, as in stage 3; the gateway's
+    ``blob_unknown`` stands.
+
     Returns the last answer and whether a retry followed a try that may have been billed: a lost
     reply (`_post_completion`) or a 5xx (`may_have_billed`). A recorded fact only (OME-1687).
     """
     # FEATURE (OME-1970 PR 7): Case files by blob reference, swapped once for every try below.
-    headers, body = await _case_files_by_reference(http_client, headers, body)
+    sent: _ReferencedPost = await _ReferencedPost.swapped(http_client, headers, body)
     retries: int = candidate_call_retry.CANDIDATE_CALL_RETRIES if in_candidate_invocation() else 0
     possibly_billed: bool = False
     retry_number: int = 0
     while True:
         # Stage 1 — one try.
         resp, billed = await _post_completion(
-            http_client, headers=headers, body=body, probe=probe, observer=observer
+            http_client, headers=sent.headers, body=sent.body, probe=probe, observer=observer
         )
         if probe is not None:
             probe.read(resp)
         possibly_billed = possibly_billed or billed
-        # Stage 2 — the answer stands.
-        if retry_number == retries or not candidate_call_retry.is_temporary(resp.status_code):
+        # Stage 1b — the gateway lost a file this call names: upload it anew, repeat (PR 8).
+        rebuilt: bool = await sent.repeat_after(http_client, resp)
+        # WHY stage 3's check: a repeat the deadline cuts short is billed and useless (NT-H1).
+        if rebuilt and _next_try_fits(http_client, sent.headers, 0):
+            continue
+        # Stage 2 — the answer stands; a repeat that does not fit keeps the `blob_unknown`.
+        if (
+            rebuilt
+            or retry_number == retries
+            or not candidate_call_retry.is_temporary(resp.status_code)
+        ):
             return resp, possibly_billed
         # Stage 3 — wait, then ask again, when the try still fits the deadline.
         retry_number += 1
@@ -918,7 +935,7 @@ async def _post_answered(
         )
         deadline: float | None = _current_deadline()
         if deadline is not None and not _retry_fits(
-            deadline, delay, _transport_budget(http_client, headers)
+            deadline, delay, _transport_budget(http_client, sent.headers)
         ):
             return resp, possibly_billed
         possibly_billed = possibly_billed or candidate_call_retry.may_have_billed(
@@ -936,7 +953,7 @@ async def _post_answered(
         # A late wakeup must not start a try cut short by the deadline: billed and useless (NT-H1),
         # the same re-check `_retry_transport` and `_retry_queue` make.
         if deadline is not None and not _retry_fits(
-            deadline, 0, _transport_budget(http_client, headers)
+            deadline, 0, _transport_budget(http_client, sent.headers)
         ):
             return resp, possibly_billed
 
@@ -946,8 +963,102 @@ _NO_UPLOAD_ROUTE = frozenset({404, 405})
 # The upload route's answer to bytes it reads as none of its file types
 # (`blob_unsupported_media_type`).
 _UNSUPPORTED_FILE_TYPE = 415
-# The gateway's upload read timeout (408 `blob_upload_timeout`).
+# The gateway's 503 for a reference to a file it does not hold for this run (`core/blob_refs.py`).
+_BLOB_UNKNOWN_CODE = "blob_unknown"
+# The gateway's busy upload slot (503, `Retry-After: 1`) and its upload read timeout (408).
+_UPLOAD_BUSY_CODE = "blob_upload_busy"
 _REQUEST_TIMEOUT = 408
+
+
+def _detail_code(resp: httpx.Response) -> str | None:
+    """The raw ``detail.code`` of a gateway error body, or ``None`` when it has none."""
+    try:
+        payload: object = resp.json()
+    except ValueError:
+        return None
+    detail: object = payload.get("detail") if isinstance(payload, dict) else None
+    code: object = detail.get("code") if isinstance(detail, dict) else None
+    return code if isinstance(code, str) else None
+
+
+@dataclass(slots=True)
+class _ReferencedPost:
+    """One post's request as sent (Case files by reference), and its one upload anew (PR 8)."""
+
+    inline_headers: dict[str, str]
+    inline_body: dict
+    headers: dict[str, str]
+    body: dict
+    used: case_file_refs.UploadsUsed
+    uploaded_again: bool = False
+
+    @classmethod
+    async def swapped(
+        cls, http_client: httpx.AsyncClient, headers: dict[str, str], body: dict
+    ) -> _ReferencedPost:
+        """The request as sent, its Case files swapped once (`_case_files_by_reference`)."""
+        used: case_file_refs.UploadsUsed = {}
+        sent_headers, sent_body = await _case_files_by_reference(http_client, headers, body, used)
+        return cls(headers, body, sent_headers, sent_body, used)
+
+    async def repeat_after(self, http_client: httpx.AsyncClient, resp: httpx.Response) -> bool:
+        """Whether ``resp`` lost a file this request names, so it was rebuilt to be sent again.
+
+        The first 503 ``blob_unknown`` forgets the uploads this request relied on and builds it
+        again from the inline form, which uploads each file anew (shared by every call that met
+        the same loss); the request comes out identical. The second raises ``x.blob_unknown``.
+        WHY not possibly billed: the gateway answers ``blob_unknown`` before any upstream spend
+        and never captures it, so the repeat is the call's only stored try.
+        """
+        if not self.used or resp.status_code != 503 or _detail_code(resp) != _BLOB_UNKNOWN_CODE:
+            return False
+        if self.uploaded_again:
+            raise _blob_unknown_again(self.used)
+        self.uploaded_again = True
+        logger.warning(
+            "gateway lost one of case files %s; rebuilding the call from fresh uploads, "
+            "then repeating it once",
+            _digest_names(self.used),
+        )
+        run: case_file_refs.RunCaseFiles | None = case_file_refs.current_run_files()
+        if run is not None:
+            run.forget(self.used)
+        self.used = {}
+        self.headers, self.body = await _case_files_by_reference(
+            http_client, self.inline_headers, self.inline_body, self.used
+        )
+        return True
+
+
+def _digest_names(digests: Iterable[str]) -> str:
+    """The files a call names, as sorted ``sha256/<12 hex>`` prefixes: never the token or bytes."""
+    prefix: int = case_file_refs.DIGEST_PREFIX
+    return ", ".join(f"sha256/{digest[:prefix]}" for digest in sorted(digests))
+
+
+def _blob_unknown_again(digests: Iterable[str]) -> ResolutionError:
+    """The failure of a call the gateway still lacks a file for after one upload anew.
+
+    WHY not permanent: the gateway lost the file (room, a restart, another pod), not refused it,
+    so the same Case can succeed in a later run; the report says ``retryable``. Fixed text naming
+    digest prefixes only, never the token or a byte of a file.
+    WHY "one of": ``blob_unknown`` does not say which file went, and the upload anew forgets every
+    file the call used, so the text lists them all and claims only that one was lost. It names no
+    uploader either: a sibling call may have made the fresh upload this call relied on.
+    """
+    return ResolutionError(
+        f"the gateway no longer holds one of Case files {_digest_names(digests)} for this run; "
+        "the call was rebuilt from fresh uploads and repeated once",
+        code=case_file_refs.BLOB_UNKNOWN,
+        permanent=False,
+    )
+
+
+def _asks_upload_again(resp: httpx.Response) -> bool:
+    """Whether an upload answer asks to be sent again soon: a busy slot or a read timeout."""
+    if resp.status_code == _REQUEST_TIMEOUT:
+        return True
+    return resp.status_code == 503 and _detail_code(resp) == _UPLOAD_BUSY_CODE
 
 
 class _GatewayUploader:
@@ -962,6 +1073,26 @@ class _GatewayUploader:
     async def upload(self, digest: str, data: bytes) -> str | None:
         """Put one file on the gateway; the type it read, or ``None`` when it has no route.
 
+        FEATURE (OME-1970 PR 8): the chat post's retry rule, because every call of the run that
+        needs this file awaits this one upload, so one passing failure would fail them all.
+        Stages, in execution order:
+
+        1. `_put`: a lost connection, a busy upload slot (503 ``blob_upload_busy``, after its
+           ``Retry-After``) or a read timeout (408) is sent again once, the one quick re-send
+           `_post_completion` gives a lost connection or a queue timeout (`_TRANSPORT_RETRIES`).
+        2. A Candidate's upload answered 429 or 5xx is asked again `CANDIDATE_CALL_RETRIES`
+           times with the Candidate waits, the rule `_post_answered` applies to its chat call; a
+           judge's is not (it has its own re-asks). A retry that would outlast the deadline is
+           not started.
+        3. 404 or 405 means no route; 415 means not stored, so that part stays inline (PR 7);
+           a 408 still standing after its re-send raises retryable (spec 5.8: Permanent no);
+           anything else non-2xx raises with the gateway's code, so 411, 413 ``blob_too_large``
+           and 422 ``blob_digest_mismatch`` stay permanent. None of these is ever asked again.
+
+        Worked example: 503 once, then 201, for a Candidate. Stage 1 returns the 503 (no busy
+        code), stage 2 waits 10 s plus jitter and asks again, the 201 answers: 2 PUTs. At most
+        3 tries × 2 sends = 6 PUTs per upload, the 6 posts a Candidate chat call may make.
+
         INVARIANT: the log names the file by its digest prefix and size only, never the token or
         a byte of the file; a refusal keeps the gateway's own code (`_raise_for_status`), so a
         413 ``blob_too_large`` or 422 ``blob_digest_mismatch`` is permanent and a 5xx retryable.
@@ -970,16 +1101,33 @@ class _GatewayUploader:
             **_headers(current_scope()),
             case_file_refs.RUN_TOKEN_HEADER: self._token,
         }
-        try:
-            resp: httpx.Response = await self._client.put(
-                case_file_refs.BLOB_UPLOAD_PATH.format(digest=digest), content=data, headers=headers
+        retries: int = (
+            candidate_call_retry.CANDIDATE_CALL_RETRIES if in_candidate_invocation() else 0
+        )
+        retry_number: int = 0
+        while True:
+            # Stage 1 — one try, sent again once on a lost connection, a busy slot or a timeout.
+            resp: httpx.Response = await self._put(digest, data, headers)
+            # Stage 2 — a Candidate's passing failure is asked again, as its chat call would be.
+            if retry_number == retries or not candidate_call_retry.is_temporary(resp.status_code):
+                break
+            retry_number += 1
+            delay: float = candidate_call_retry.retry_wait(
+                retry_number, resp.headers.get("Retry-After")
             )
-        except httpx.TransportError as exc:
-            raise ResolutionError(
-                f"aigateway file upload failed at the transport layer: {_transport_detail(exc)}",
-                code="aigateway_transport_error",
-                permanent=False,
-            ) from exc
+            if not _next_try_fits(self._client, headers, delay):
+                break
+            logger.warning(
+                "case file upload temporary gateway failure status=%s; retry %d of %d in %.1fs",
+                resp.status_code,
+                retry_number,
+                retries,
+                delay,
+            )
+            await _wait_to_retry(retry_number - 1, delay)
+            if not _next_try_fits(self._client, headers, 0):
+                break
+        # Stage 3 — the answer stands.
         if resp.status_code in _NO_UPLOAD_ROUTE:
             logger.info(
                 "case file upload route absent status=%s; run sends inline", resp.status_code
@@ -1000,9 +1148,47 @@ class _GatewayUploader:
         logger.info("case file uploaded sha256=%s… bytes=%d", digest[:12], len(data))
         return stored
 
+    async def _put(self, digest: str, data: bytes, headers: dict[str, str]) -> httpx.Response:
+        """One upload try, sent once more after a lost connection, a busy slot or a timeout.
+
+        The loop of `_post_completion`, for a PUT: the same budget (`_TRANSPORT_RETRIES`), the
+        same waits (`_retry_transport`, and `_retry_queue`, which honours ``Retry-After``).
+        """
+        deadline: float | None = _current_deadline()
+        configured: float | None = _transport_budget(self._client, headers)
+        last: httpx.TransportError | None = None
+        for attempt in range(_TRANSPORT_RETRIES + 1):
+            try:
+                resp: httpx.Response = await self._client.put(
+                    case_file_refs.BLOB_UPLOAD_PATH.format(digest=digest),
+                    content=data,
+                    headers=headers,
+                )
+            except httpx.TransportError as exc:
+                last = exc
+                if attempt < _TRANSPORT_RETRIES:
+                    await _retry_transport(attempt, deadline, configured, exc)
+                continue
+            if attempt < _TRANSPORT_RETRIES and _asks_upload_again(resp):
+                if await _retry_queue(resp, attempt, deadline, configured):
+                    continue
+            return resp
+        assert last is not None
+        raise ResolutionError(
+            f"aigateway file upload failed at the transport layer: {_transport_detail(last)}",
+            code="aigateway_transport_error",
+            permanent=False,
+        ) from last
+
+
+def _next_try_fits(client: httpx.AsyncClient, headers: dict[str, str], delay: float) -> bool:
+    """Whether a wait of ``delay`` plus one full try (upload or chat) ends before the deadline."""
+    deadline: float | None = _current_deadline()
+    return deadline is None or _retry_fits(deadline, delay, _transport_budget(client, headers))
+
 
 def _raise_for_upload_status(resp: httpx.Response) -> None:
-    """`_raise_for_status` for an upload, except a 408 raises retryable.
+    """`_raise_for_status` for an upload, except a 408 after its one re-send raises retryable.
 
     WHY: `_raise_for_status` reads every 4xx as permanent, and a stalled body
     (``blob_upload_timeout``, spec 5.8: Permanent no) is a passing failure, so each call waiting
@@ -1016,20 +1202,24 @@ def _raise_for_upload_status(resp: httpx.Response) -> None:
 
 
 async def _case_files_by_reference(
-    http_client: httpx.AsyncClient, headers: dict[str, str], body: dict
+    http_client: httpx.AsyncClient,
+    headers: dict[str, str],
+    body: dict,
+    used: case_file_refs.UploadsUsed | None = None,
 ) -> tuple[dict[str, str], dict]:
     """``headers`` and ``body`` as sent: Case files by reference plus the run token, or unchanged.
 
     Unchanged unless the world sends by reference and a run is bound (`reference_run`), and never
     for a streaming body (the gateway answers a stream carrying a reference with a 422). A run
     the first upload turned inline comes back unchanged too, so the flag-off bytes hold.
+    ``used``, when given, learns the upload each file relied on, for `_post_answered`'s upload anew.
     """
     run: case_file_refs.RunCaseFiles | None = case_file_refs.reference_run()
     messages: object = body.get("messages")
     if run is None or body.get("stream") or not isinstance(messages, list):
         return headers, body
     sent: list[dict[str, Any]] = await case_file_refs.reference_parts(
-        messages, _GatewayUploader(http_client, run.token), run
+        messages, _GatewayUploader(http_client, run.token), run, used
     )
     if run.inline:
         return headers, body

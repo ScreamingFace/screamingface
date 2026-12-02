@@ -5,6 +5,11 @@ FEATURE (OME-1970 PR 7): ``FakeGateway`` stands in for aigateway's upload route
 like them: an upload whose bytes hash to the digest in its path is stored (201, naming the type
 the route read); bytes that do not are refused 422 ``blob_digest_mismatch``; a gateway built
 before the route answers 404; a refusal carries the gateway's own code.
+
+FEATURE (OME-1970 PR 8): ``LosingGateway`` adds the gateway's file store (`core/blob_refs.py`).
+Like the real gateway, an upload puts the file in a store held in memory, and a chat call naming
+a file the store does not hold is answered 503 ``blob_unknown`` before any model call; a test
+empties the store to play an eviction or a restart, and can script the upload route's answers.
 """
 
 from __future__ import annotations
@@ -13,6 +18,8 @@ import asyncio
 import base64
 import hashlib
 import json
+import re
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -35,6 +42,10 @@ PNG_SHA256: str = hashlib.sha256(PNG_BYTES).hexdigest()
 PICTURE_PART: dict[str, Any] = {"type": "image_url", "image_url": {"url": PNG_URI}}
 UPLOAD_PATH_PREFIX = "/v1/blobs/sha256/"
 CHAT_PATH = "/v1/chat/completions"
+_REFERENCE = re.compile(r"blob:sha256/([0-9a-f]{64})")
+
+UploadStep = httpx.Response | BaseException | None
+"""One scripted upload answer: a response, a raised transport error, or ``None`` to store."""
 
 
 def picture_case() -> str:
@@ -184,3 +195,71 @@ async def serve_cases(
         )
         assert asyncio.iscoroutine(served)
         return await served
+
+
+class LosingGateway(FakeGateway):
+    """``FakeGateway`` over a file store a test can empty, with scripted upload answers.
+
+    ``upload_steps``: the answers to successive uploads (``None`` stores the file, as a 201);
+    after the list runs out every upload stores. ``lose_before``: a predicate on the chat call's
+    1-based number; when it holds, the store loses ``lost`` (every file when ``None``) before that
+    call is checked.
+    """
+
+    def __init__(
+        self,
+        *,
+        upload_steps: list[UploadStep] | None = None,
+        lose_before: Callable[[int], bool] = lambda _n: False,
+        lost: frozenset[str] | None = None,
+    ) -> None:
+        super().__init__()
+        self.upload_steps: list[UploadStep] = list(upload_steps or [])
+        self.lose_before: Callable[[int], bool] = lose_before
+        self.lost: frozenset[str] | None = lost
+        self.held: set[str] = set()
+        self.gate: Callable[[], Awaitable[None]] | None = None
+        self._chats_seen: int = 0
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        """Park a chat call at ``gate`` when one is set, then route it as the fake does."""
+        if self.gate is not None and request.url.path == CHAT_PATH:
+            await self.gate()
+        return await super()._handle(request)
+
+    def _upload_answer(self, request: httpx.Request) -> httpx.Response:
+        """The next scripted answer, else store as the fake does and hold the file."""
+        step: UploadStep = self.upload_steps.pop(0) if self.upload_steps else None
+        if isinstance(step, BaseException):
+            raise step
+        if step is not None:
+            return step
+        stored: httpx.Response = super()._upload_answer(request)
+        if stored.status_code == 201:
+            self.held.add(request.url.path.rsplit("/", 1)[1])
+        return stored
+
+    def _chat_answer(self, request: httpx.Request) -> httpx.Response:
+        """``blob_unknown`` for a file not held, else the model's answer, stored by capture."""
+        if self.lose_before(len(self.calls)):
+            if self.lost is None:
+                self.held.clear()
+            else:
+                self.held -= self.lost
+        named: set[str] = set(_REFERENCE.findall(request.content.decode()))
+        if named - self.held:
+            return gateway_error(503, "blob_unknown")
+        answer: httpx.Response = super()._chat_answer(request)
+        answer.headers["X-AIGW-Capture"] = "stored"
+        return answer
+
+    def hold_first_calls(self, count: int) -> None:
+        """Park the first ``count`` chat calls until all arrive, so they overlap for certain."""
+        barrier = asyncio.Barrier(count)
+
+        async def gate() -> None:
+            self._chats_seen += 1
+            if self._chats_seen <= count:
+                await barrier.wait()
+
+        self.gate = gate

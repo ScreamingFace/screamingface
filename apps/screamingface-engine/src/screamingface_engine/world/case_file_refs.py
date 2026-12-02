@@ -33,9 +33,11 @@ gateway), the whole run sends inline, exactly as before this feature.
 INVARIANT: a request in inline form is never changed here; the swap returns new containers, so
 the frozen copy's request digest (`capture_outcomes.request_digest`) keeps hashing the inline form.
 
-AIDEV-NOTE (PR 8 seam): the gateway answers 503 ``blob_unknown`` when it no longer holds a file
-(dropped for room, or a restart). The fix is to drop that digest from `RunCaseFiles._uploads` and
-call again, so the next `stored_type` uploads it anew; that retry lands in OME-1970 PR 8.
+FEATURE (OME-1970 PR 8): the gateway answers 503 ``blob_unknown`` when it no longer holds a file
+(dropped for room, a restart, another pod). The transport then calls `RunCaseFiles.forget` with
+the uploads that call relied on, builds the request again (so `stored_type` uploads each file
+anew, once for every call of the run that met the same loss) and repeats the call once; a second
+``blob_unknown`` fails it as `BLOB_UNKNOWN`.
 AIDEV-NOTE: the Engine never streams a chat call (``stream`` is a Runner-owned field nothing
 sets), so no reference reaches the gateway's streaming 422 (``blob_reference_streaming``); the
 transport still leaves a streaming body inline.
@@ -73,6 +75,16 @@ _HASH_CHUNK_CHARS = 64 * 1024
 # WHY 32 bytes: `token_urlsafe(32)` is 43 characters, 256 bits; the gateway admits 32 to 256
 # URL-safe characters (`routes/blobs.py` `_RUN_TOKEN`).
 _TOKEN_BYTES = 32
+
+BLOB_UNKNOWN = "x.blob_unknown"
+"""The Engine's code for a call the gateway answered ``blob_unknown`` again after an upload anew.
+
+Declared in `benchmarks/contract.py` and the SDK's `_report_primitives.py` (decision 5)."""
+DIGEST_PREFIX = 12
+"""How much of a digest an error names: enough to tell files apart, as the gateway's refusal."""
+
+UploadsUsed = dict[str, asyncio.Future[str | None]]
+"""digest → the upload one call relied on, filled by `reference_parts` for `RunCaseFiles.forget`."""
 
 NOT_STORED = ""
 """What an upload answers when the gateway reads the bytes as none of its file types (its 415).
@@ -117,13 +129,18 @@ class RunCaseFiles:
     _closed: bool = field(default=False, repr=False)
 
     async def stored_type(
-        self, digest: str, decode: Callable[[], bytes], uploader: CaseFileUploader
+        self,
+        digest: str,
+        decode: Callable[[], bytes],
+        uploader: CaseFileUploader,
+        used: UploadsUsed | None = None,
     ) -> str | None:
         """The type the gateway stored ``digest`` as, uploading it first if this run has not.
 
         In one line: the first caller starts the upload, every concurrent or later caller awaits
         that same upload, and a failed upload is forgotten so the next call tries again.
         ``decode`` gives the file's bytes; only the upload calls it, in a worker thread.
+        ``used``, when given, learns which upload this call relied on (for `forget`).
         """
         if self._closed:
             # INVARIANT: no upload starts once the run has ended; a call still running then is
@@ -136,8 +153,22 @@ class RunCaseFiles:
             upload = asyncio.ensure_future(self._decoded_upload(digest, decode, uploader))
             self._uploads[digest] = upload
             upload.add_done_callback(lambda done: self._forget_failure(digest, done))
+        if used is not None:
+            used[digest] = upload
         # WHY shield: one cancelled member must not cancel the upload its siblings await.
         return await asyncio.shield(upload)
+
+    def forget(self, used: UploadsUsed) -> None:
+        """Drop the uploads one call relied on, so its next request uploads those files anew.
+
+        INVARIANT: an upload is dropped only while it is still the exact one ``used`` names. When
+        5 members meet ``blob_unknown`` for one file, the first to forget drops it and the first
+        to rebuild starts the new upload; the other 4 find that new upload, not the stale one,
+        so they await it and the run uploads the file once, not 5 times.
+        """
+        for digest, upload in used.items():
+            if self._uploads.get(digest) is upload:
+                del self._uploads[digest]
 
     def _forget_failure(self, digest: str, done: asyncio.Future[str | None]) -> None:
         """Drop a failed or cancelled upload so the next call uploads the file again."""
@@ -309,7 +340,10 @@ def _reference_part(part: Mapping[str, Any], file: _InlineFile) -> dict[str, Any
 
 
 async def reference_parts(
-    messages: Sequence[Mapping[str, Any]], uploader: CaseFileUploader, scope: RunCaseFiles
+    messages: Sequence[Mapping[str, Any]],
+    uploader: CaseFileUploader,
+    scope: RunCaseFiles,
+    used: UploadsUsed | None = None,
 ) -> list[dict[str, Any]]:
     """``messages`` with each inline file part as a blob reference, each file uploaded once.
 
@@ -322,6 +356,7 @@ async def reference_parts(
         messages: the chat messages of one call, inline form; never modified.
         uploader: puts a file on the gateway (`gateway_transport`'s upload route client).
         scope: this run's holder (`current_run_files`).
+        used: when given, filled with the upload each file of this call relied on.
 
     Raises:
         ResolutionError: an upload the gateway refused or could not take (from ``uploader``).
@@ -342,7 +377,7 @@ async def reference_parts(
             # Stage 2 — measure, off the event loop (a 15 MB file takes tens of milliseconds).
             file: _InlineFile = await asyncio.to_thread(_measured, *found)
             # Stage 3 — once per run.
-            stored: str | None = await scope.stored_type(file.sha256, file.decoded, uploader)
+            stored: str | None = await scope.stored_type(file.sha256, file.decoded, uploader, used)
             if stored is None:
                 scope.inline = True
                 return [dict(message) for message in messages]
@@ -353,11 +388,14 @@ async def reference_parts(
 
 
 __all__ = [
+    "BLOB_UNKNOWN",
     "BLOB_UPLOAD_PATH",
+    "DIGEST_PREFIX",
     "NOT_STORED",
     "RUN_TOKEN_HEADER",
     "CaseFileUploader",
     "RunCaseFiles",
+    "UploadsUsed",
     "current_run_files",
     "reference_parts",
     "reference_run",
