@@ -7,7 +7,7 @@ priority: high
 labels: [bug, aigateway, agentic]
 parent: none
 created: 2026-11-23
-closed: 2026-11-30
+closed: 2026-12-02
 ---
 
 # The production AI Gateway pod is OOM-killed again and again (16 restarts in 3.5 days, 512Mi limit)
@@ -33,3 +33,19 @@ big free; the gateway image now sets `MALLOC_MMAP_THRESHOLD_=1048576`, which pin
 threshold, so large allocations that miss the free list use mmap and go back to the kernel on
 free; it also turns off glibc's dynamic threshold and trim adjustment. Ledger:
 `docs/work/2026-11-30-gateway-malloc-mmap-threshold.md`.
+
+PR 3: the memory total the Case-file pools share is derived from the pod's cgroup limit
+(`core/container_limits.py`), so a pod given more memory gets a larger total without a hand-set
+value.
+
+PR 4 (`OME-2004-pr4-gateway-real-memory-guard`): a guard on the pod's real memory
+(`core/container_usage.py`). Before a resolved Case-file call or an upload is admitted, the gateway
+reads its container's cgroup v2 limit and non-reclaimable use (page cache and reclaimable slab
+subtracted) and holds the request back while that use, plus what was just admitted, plus the
+request's own charge would pass 85% of the limit; it waits in the same line under the same
+deadline, re-checked on every give-back and every 0.25 s, and goes with a warning when nothing is
+in flight. It also measures what each call of 10 MB or more really peaks at (this process's
+`VmHWM`, reset at admission) and charges later calls at least that, starting calls one per second.
+With the call estimate set to 2 x, the 512 Mi image was OOM-killed on main and not on the branch.
+With no readable limit the guard is off. Ledger:
+`docs/work/2026-12-02-gateway-real-memory-guard.md`.
