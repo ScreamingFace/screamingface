@@ -602,7 +602,7 @@ def _decode_node(value: object) -> _RecipeTopology:
     value = {key: field for key, field in value.items() if key != "optional"}
     kind = value.get("kind")
     name = _text(value.get("name"))
-    binding = _binding(value.get("binding"))
+    binding = _binding(value.get("binding"), value)
     decoder = {
         "model": _decode_model,
         "pipeline": _decode_pipeline,
@@ -979,11 +979,28 @@ def _text(value: object) -> str:
     return value
 
 
-def _binding(value: object) -> str:
+class _RouterBelowRootError(ValueError):
+    """The binding check refused a complete Router node below the root (C12 placement).
+
+    INVARIANT: raised only by ``_binding``, with its usual message, so the evaluation and replay
+    readers refuse the node exactly as before; the chat check reads the subtype to refuse the
+    Recipe locally, as a Router runs only at the root until router-placement-v1.
+    """
+
+
+def _binding(value: object, node: Mapping[str, object] | None = None) -> str:
     selected = _text(value)
     if _BINDING.fullmatch(selected) is None:
-        raise ValueError("URL4 Candidate has invalid Recipe topology metadata")
+        error = _RouterBelowRootError if node is not None and _router_node(node) else ValueError
+        raise error("URL4 Candidate has invalid Recipe topology metadata")
     return selected
+
+
+def _router_node(node: Mapping[str, object]) -> bool:
+    # WHY lazy: the Router node reader imports this module.
+    from screamingface._evaluation.router_topology import router_below_root
+
+    return router_below_root(node)
 
 
 __all__: list[str] = []

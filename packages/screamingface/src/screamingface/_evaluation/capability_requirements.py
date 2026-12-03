@@ -1,0 +1,192 @@
+"""The Engine capability IDs one submission needs, from its plan and mode (C12).
+
+FEATURE: the capability gate for the first authored sf.Router (root ``select="one"``, Unit 6).
+Every submitting path derives its IDs here, so a Recipe evaluation, a linked url4, a replay, a
+re-grade and a chat call ask for the same IDs for the same plan. The Engine reader
+(``_engine/capabilities.py``) checks them; this module sends no request.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator
+from typing import Literal
+
+from url4 import (
+    Expression,
+    Iteration,
+    Node,
+    RelExpr,
+    RelUrl,
+    Source,
+    Text,
+    Url4Error,
+    build,
+    walk,
+)
+
+from screamingface._evaluation.router_ir import PREFIX
+from screamingface._evaluation.router_topology import _block
+from screamingface._evaluation.topology import _RouterBelowRootError, _topology_from_expression
+from screamingface._operation_bindings import ROUTER_BLOCK
+from screamingface.errors import PlanningError
+
+ROUTER = "router-v1"
+CLASSIFY_FROZEN_COPY = "classify-frozen-copy-v1"
+_ROUTER_ROUTE = PREFIX + "/"
+
+
+def capabilities_for(kinds: Iterable[str], *, frozen_copy: bool) -> frozenset[str]:
+    """The IDs a plan of these root Candidate kinds needs; ``frozen_copy`` for capture or replay.
+
+    INVARIANT (C12): only a Router needs an ID today, so every other plan is empty and asks the
+    Engine nothing. ``classify-frozen-copy-v1`` is never required without ``router-v1``, the ID it
+    depends on.
+    """
+
+    if "router" not in set(kinds):
+        return frozenset()
+    if frozen_copy:
+        return frozenset({ROUTER, CLASSIFY_FROZEN_COPY})
+    return frozenset({ROUTER})
+
+
+def chat_capabilities(text: str) -> frozenset[str]:
+    """The IDs one chat call of this Candidate url4 text or gateway model id needs.
+
+    WHY the Recipe metadata, not the routes the text calls: an authored Router is recognized by
+    the same topology reader the evaluation paths use, so the two cannot disagree. Text with no
+    readable metadata is not an authored Router; the Engine stays its authority, as for text that
+    does not parse. A chat call is never a frozen-copy replay.
+    """
+
+    return capabilities_for(_root_kinds(text), frozen_copy=False)
+
+
+def _root_kinds(text: str) -> tuple[str, ...]:
+    root = _parsed(text)
+    if root is None:
+        return ()
+    try:
+        return (_topology_from_expression(root).kind,)
+    except (ValueError, RecursionError):
+        return ()
+
+
+def check_chat_placement(text: str) -> None:
+    """Refuse chat text that runs a sf.Router below the root of its Recipe, with no request.
+
+    FEATURE: the C12 root-only rule on the chat route (Unit 6). Until Unit 7 adds
+    router-placement-v1 a Router runs only at the root, and the Engine chat reader would run a
+    nested one, so the SDK refuses it before any capability read, chat send or endpoint handoff.
+    INVARIANT: text that does not parse, and parseable text with no Router below the root, pass
+    unchanged; the Engine stays their authority.
+    """
+
+    if _router_below_root(text) is not None:
+        raise PlanningError(
+            "The chat route cannot run a sf.Router below the root of a recipe: "
+            "a sf.Router runs only at the root",
+            code="recipe_not_supported",
+            permanent=True,
+            hint="Use the sf.Router as the whole recipe.",
+        )
+
+
+def _router_below_root(text: str) -> Literal["metadata", "executable"] | None:
+    """The rule that finds a Router below the root: the Recipe metadata, else the calls.
+
+    WHY two rules: the metadata names an authored Router wherever it sits, and the closed topology
+    reader already refuses one below the root; the Engine runs the calls whatever the metadata
+    says, so a stripped or forged block is found by the routes it calls.
+    """
+
+    root = _parsed(text)
+    if root is None:
+        return None
+    try:
+        _topology_from_expression(root)
+    except _RouterBelowRootError:
+        return "metadata"
+    except (ValueError, RecursionError):
+        pass  # WHY: any other metadata refusal says nothing on placement; the calls still do.
+    return "executable" if _router_call_below_root(root) else None
+
+
+def _router_call_below_root(root: Expression) -> bool:
+    own = _root_router_calls(root)
+    try:
+        return any(_router_call(node) and id(node) not in own for node in _executable(root))
+    except RecursionError:
+        return False  # WHY: as for text that does not parse, the Engine stays the authority.
+
+
+def _root_router_calls(root: Expression) -> frozenset[int]:
+    # WHY the rule 3 lookup: a root Router's own operations are the direct sources of the one
+    # block its result names; a Router call anywhere else runs a Router below the root.
+    intent = root.intent
+    if not isinstance(intent, Text) or not intent.value.startswith("$"):
+        return frozenset()
+    binding = intent.value[1:]
+    block = _block(root, binding) if ROUTER_BLOCK.fullmatch(binding) else None
+    if block is None:
+        return frozenset()
+    return frozenset(id(node.value) for node in block.sources if isinstance(node, Source))
+
+
+def _router_call(node: Node) -> bool:
+    if isinstance(node, RelExpr):
+        return node.path.startswith(_ROUTER_ROUTE)
+    return isinstance(node, RelUrl) and node.value.startswith(_ROUTER_ROUTE)
+
+
+def _executable(node: Node) -> Iterator[Node]:
+    """Static nodes plus the iterate bodies and nested Recipes they carry, as the Engine runs them.
+
+    WHY not the evaluation walker (``url4._executable_nodes``): it refuses a body that does not
+    parse, while the chat route re-parses each body per row at run time, so the other bodies
+    still run; a carrier that does not parse is skipped here, as the Engine reader skips it.
+    """
+
+    for item in walk(node):
+        yield item
+        carried = _carried(item)
+        if carried is not None:
+            yield from _executable(carried)
+
+
+def _carried(node: Node) -> Node | None:
+    # WHY lazy: that module imports the evaluation readers, which import this one.
+    from screamingface.url4 import _NESTED_RECIPE_ROUTES
+
+    if isinstance(node, Iteration):
+        text = f"({node.body})!{node.intent}" if node.intent else f"({node.body})"
+    elif (
+        isinstance(node, RelExpr)
+        and node.path in _NESTED_RECIPE_ROUTES
+        and isinstance(node.intent, Text)
+    ):
+        text = node.intent.value
+    else:
+        return None
+    try:
+        return build(text)
+    except Url4Error:
+        return None
+
+
+def _parsed(text: str) -> Expression | None:
+    # WHY "(" first: the chat rule of the Engine; any other text is a gateway model id.
+    try:
+        root = build(text) if text.lstrip().startswith("(") else None
+    except (Url4Error, RecursionError):
+        return None
+    return root if isinstance(root, Expression) else None
+
+
+__all__ = [
+    "CLASSIFY_FROZEN_COPY",
+    "ROUTER",
+    "capabilities_for",
+    "chat_capabilities",
+    "check_chat_placement",
+]

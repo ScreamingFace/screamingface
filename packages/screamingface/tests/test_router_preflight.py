@@ -41,6 +41,13 @@ _BENCHMARK = {
         )
     ),
 }
+# WHY (C12): a Router evaluation reads the Engine capabilities before this preflight; the fake
+# Engine advertises the Router ID, so each test still reaches the preflight it is about.
+_CAPABILITIES = {
+    "object": "engine_capabilities",
+    "contract": "engine-capabilities-v1",
+    "capabilities": ["router-v1"],
+}
 
 
 class _Transport(ScriptedRun):
@@ -74,6 +81,8 @@ def _engine(
         response = httpx.Response(404)
         if request.url.path == "/v1/benchmarks/fixture":
             response = httpx.Response(200, json=_BENCHMARK)
+        elif request.url.path == "/v1/capabilities":
+            response = httpx.Response(200, json=_CAPABILITIES)
         elif request.url.path == "/v1/models":
             response = httpx.Response(
                 200, json={"object": "list", "data": [_summary(m) for m in listed]}

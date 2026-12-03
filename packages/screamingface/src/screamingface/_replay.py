@@ -275,6 +275,8 @@ def _run_sync(
             # The Engine refuses X-Capture with X-Replay-Frozen-Copy (S6).
             capture=False,
             replay_frozen_copy=plan.pinned_cache,
+            # FEATURE (C12): a Router replay from the copy is checked against the Engine first.
+            require_capabilities=client._capabilities.require,
         )
     except ExecutionError as exc:
         if exc.code != "replay_unsupported":
@@ -307,6 +309,8 @@ async def _run_async(
             answer_seed=plan.answer_seed,
             capture=False,
             replay_frozen_copy=plan.pinned_cache,
+            # FEATURE (C12): a Router replay from the copy is checked against the Engine first.
+            require_capabilities=client._capabilities.require,
         )
     except ExecutionError as exc:
         if exc.code != "replay_unsupported":

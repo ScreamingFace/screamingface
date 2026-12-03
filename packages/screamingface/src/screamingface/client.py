@@ -514,6 +514,7 @@ class Client:
                 load_operators=self._operator_catalog.load,
                 detach=detach,
                 deadline_s=deadline_s,
+                require_capabilities=self._capabilities.require,
             )
             return self._evaluated(evaluated)
         if benchmark is None:
@@ -535,7 +536,8 @@ class Client:
             cases=cases,
             detach=detach,
             deadline_s=deadline_s,
-            # WHY no requirement: no public Recipe needs a capability yet, so nothing is read.
+            # WHY no requirement here: the runner derives it from the compiled plan (C12), so a
+            # Router reads the capabilities and every other plan reads nothing.
             require_capabilities=self._capabilities.require,
         )
         return self._evaluated(evaluated)
@@ -1290,6 +1292,7 @@ class AsyncClient:
                 load_operators=self._operator_catalog.load,
                 detach=detach,
                 deadline_s=deadline_s,
+                require_capabilities=self._capabilities.require,
             )
             return await self._evaluated(evaluated)
         if benchmark is None:
