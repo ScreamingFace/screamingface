@@ -12,7 +12,7 @@ function harness(native = true) {
     const handlers = {};
     const n = { tag, children: [], attrs: {}, style: {}, hidden: false, isConnected: true,
       textContent: "", className: "", disabled: false, offsetWidth: 400, offsetHeight: 180,
-      appendChild(c) { this.children.push(c); c.parentNode = this; return c; },
+      appendChild(c) { if(c.parentNode) c.parentNode.removeChild(c); this.children.push(c); c.parentNode = this; return c; },
       removeChild(c) { this.children.splice(this.children.indexOf(c), 1); },
       setAttribute(k,v) { this.attrs[k] = String(v); },
       getAttribute(k) { return this.attrs[k] ?? null; },
@@ -22,7 +22,8 @@ function harness(native = true) {
       bounds: {right:375,bottom:750},
       getBoundingClientRect() { return {...this.bounds}; },
       focus() { focused=this; },
-      querySelector() { return walk(this).find(n=>n.tag==='button' && !n.disabled); },
+      querySelector() { return this.querySelectorAll()[0]; },
+      querySelectorAll() { return walk(this).filter(n=>n.tag==='button' && !n.disabled); },
     };
     if(native) { n.showPopover=()=>{n.shown=true;}; n.hidePopover=()=>{n.shown=false;}; }
     return n;
@@ -42,6 +43,8 @@ function harness(native = true) {
   return {api:window.SFRunMenu,document,writes,node,
     emit(k,e={}) {for(const f of [...(listeners[k]||[])]) f(e);},
     resize() {for(const f of [...(windowListeners.resize||[])]) f();},
+    blur() {for(const f of [...(windowListeners.blur||[])]) f();},
+    blurListenerCount() {return (windowListeners.blur||[]).length;},
     listenerCount() {return (windowListeners.resize||[]).length;},
   };
 }
@@ -105,4 +108,55 @@ test('a queued scroll that already positioned the trigger does not close the new
  assert.equal(p.trigger.attrs['aria-expanded'],'true');
  p.trigger.bounds.right-=10;h.emit('scroll',{target:h.document});
  assert.equal(p.trigger.attrs['aria-expanded'],'false');
+});
+
+for(const captured of [true,false]) test(`fallback Tab boundaries return to the trigger's page position (captured ${captured})`,()=>{
+ const h=harness(false),p=parts(h,{...entry,pinned_cache:captured?'cache':null});
+ h.document.body.appendChild(p.cell);
+ p.trigger.fire('click');
+ assert.equal(p.panel.parentNode,h.document.body);
+ let prevented=false;
+ const tab=(shiftKey=false)=>h.emit('keydown',{key:'Tab',shiftKey,preventDefault(){prevented=true;}});
+ if(captured) {
+  tab();
+  assert.equal(p.trigger.attrs['aria-expanded'],'true');
+  assert.equal(prevented,false);
+ }
+ p.raw.focus();
+ tab();
+ assert.equal(p.trigger.attrs['aria-expanded'],'false');
+ assert.equal(p.panel.parentNode,p.cell);
+ assert.equal(p.panel.hidden,true);
+ assert.equal(h.document.activeElement,p.trigger);
+ assert.equal(prevented,false,'forward Tab must continue from the restored trigger');
+ assert.equal(h.listenerCount(),0);
+ assert.equal(h.blurListenerCount(),0);
+ p.trigger.fire('click');
+ tab(true);
+ assert.equal(p.trigger.attrs['aria-expanded'],'false');
+ assert.equal(h.document.activeElement,p.trigger);
+ assert.equal(prevented,true,'backward Tab ends at the trigger instead of skipping it');
+});
+test('fallback internal backward Tab is not intercepted and page blur dismisses without refocusing',()=>{
+ const h=harness(false),p=parts(h);
+ p.trigger.fire('click');p.raw.focus();
+ let prevented=false;
+ h.emit('keydown',{key:'Tab',shiftKey:true,preventDefault(){prevented=true;}});
+ assert.equal(prevented,false);
+ assert.equal(p.trigger.attrs['aria-expanded'],'true');
+ assert.equal(h.blurListenerCount(),1);
+ h.blur();
+ assert.equal(p.trigger.attrs['aria-expanded'],'false');
+ assert.notEqual(h.document.activeElement,p.trigger);
+ assert.equal(h.listenerCount(),0);
+ assert.equal(h.blurListenerCount(),0);
+});
+test('native popover Tab stays browser-managed without a fallback blur listener',()=>{
+ const h=harness(),p=parts(h);p.trigger.fire('click');p.raw.focus();
+ let prevented=false;
+ h.emit('keydown',{key:'Tab',preventDefault(){prevented=true;}});
+ assert.equal(prevented,false);
+ assert.equal(p.trigger.attrs['aria-expanded'],'true');
+ assert.equal(h.document.activeElement,p.raw);
+ assert.equal(h.blurListenerCount(),0);
 });

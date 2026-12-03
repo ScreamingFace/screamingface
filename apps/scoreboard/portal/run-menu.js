@@ -16,8 +16,13 @@
     }
     item.trigger.setAttribute("aria-expanded", "false");
     window.removeEventListener("resize", moved);
+    window.removeEventListener("blur", blurred);
     document.removeEventListener("scroll", scrolled, true);
     if (restoreFocus && item.trigger.isConnected) item.trigger.focus({ preventScroll: true });
+  }
+
+  function blurred() {
+    close(false);
   }
 
   function moved() {
@@ -40,6 +45,7 @@
     else {
       document.body.appendChild(item.panel);
       item.panel.hidden = false;
+      window.addEventListener("blur", blurred);
     }
     var box = item.trigger.getBoundingClientRect();
     item.anchor = box;
@@ -121,6 +127,15 @@
     if (active && !active.panel.contains(event.target) && !active.trigger.contains(event.target)) close(false);
   });
   document.addEventListener("keydown", function (event) {
+    if (active && !active.native && event.key === "Tab") {
+      var buttons = active.panel.querySelectorAll("button:not(:disabled)");
+      var boundary = event.shiftKey ? buttons[0] : buttons[buttons.length - 1];
+      if (document.activeElement === boundary) {
+        // The fallback lives at body end. Resume tab order beside its trigger.
+        close(true);
+        if (event.shiftKey) event.preventDefault();
+      }
+    }
     if (active && event.key === "Escape") {
       event.preventDefault();
       close(true);
