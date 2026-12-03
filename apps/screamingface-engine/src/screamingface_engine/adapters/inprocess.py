@@ -25,7 +25,7 @@ import contextlib
 import logging
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
 from typing import cast
@@ -154,6 +154,25 @@ def _with_driver_start(env: dict[str, str], result_prefix: str | None) -> dict[s
     env.pop(job_env.EXCLUSIVE, None)
     env.update(job_env.driver_start_env(result_prefix, exclusive=False))
     return env
+
+
+def _with_deadline_at(env: dict[str, str], deadline_at: datetime | None) -> dict[str, str]:
+    """``env`` with THIS run's deadline (OME-2085 spec C3, plan P7), after the same reset as the
+    run's other keys. The key is written only when given."""
+    # INVARIANT: same reset as identity and cache policy. A leftover deadline in the shared
+    # `_base_env` would end another caller's run at it.
+    env.pop(job_env.JOB_DEADLINE_AT, None)
+    env.update(job_env.deadline_at_to_env(deadline_at))
+    return env
+
+
+def _run_deadline_s(deadline_s: int, deadline_at: datetime | None) -> int:
+    """The limit a local run gets (OME-2085 spec C4, section 4.3): the time left to its
+    `deadline_at` by the worker's rule (`job_env.child_deadline_s`); ``deadline_s`` when no
+    deadline is given."""
+    if deadline_at is None:
+        return deadline_s
+    return job_env.child_deadline_s((deadline_at - datetime.now(UTC)).total_seconds())
 
 
 class InProcessJobRunner(IdentityAwareJobRunner):
@@ -295,6 +314,7 @@ class InProcessJobRunner(IdentityAwareJobRunner):
         replay_frozen_copy: str | None = None,
         result_prefix: str | None = None,
         chat_input: str | None = None,
+        deadline_at: datetime | None = None,
     ) -> dict[str, str]:
         """The environment this run's `Executor` is built from.
 
@@ -351,7 +371,7 @@ class InProcessJobRunner(IdentityAwareJobRunner):
         env.pop(job_env.CHAT_INPUT, None)
         env[job_env.SPEC_VERSION] = job_env.CURRENT_SPEC_VERSION
         env.update(job_env.shape_env(shape, chat_input))
-        return _with_driver_start(env, result_prefix)
+        return _with_deadline_at(_with_driver_start(env, result_prefix), deadline_at)
 
     # --- the JobRunner port -----------------------------------------------------------------
 
@@ -374,6 +394,7 @@ class InProcessJobRunner(IdentityAwareJobRunner):
         enqueued_at: datetime | None = None,
         result_prefix: str | None = None,
         exclusive: bool = False,
+        deadline_at: datetime | None = None,
     ) -> str:
         """Spawn the run as a task and return its job name.
 
@@ -415,6 +436,7 @@ class InProcessJobRunner(IdentityAwareJobRunner):
                 replay_frozen_copy=replay_frozen_copy,
                 result_prefix=result_prefix,
                 chat_input=chat_input,
+                deadline_at=deadline_at,
             )
             return self._factory(env)
 
@@ -446,7 +468,7 @@ class InProcessJobRunner(IdentityAwareJobRunner):
                     topic,
                     url4,
                     traceparent=run_traceparent,
-                    deadline_s=deadline_s,
+                    deadline_s=_run_deadline_s(deadline_s, deadline_at),
                 ),
                 name=f"url4-run:{name}",
             )

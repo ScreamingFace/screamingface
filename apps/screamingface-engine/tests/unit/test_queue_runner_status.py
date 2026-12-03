@@ -227,3 +227,19 @@ async def test_an_unreadable_tail_is_an_error_not_a_state() -> None:
         await runner.status("t-unreadable")
     with pytest.raises(QueueReadError):
         await runner.exists("t-unreadable")
+
+
+async def test_a_run_with_a_later_deadline_stays_scheduled_until_an_hour_after_it() -> None:
+    """OME-2085 spec C10: the record is valid until the later of the capability lifetime and
+    the deadline plus 1 h."""
+    clock = _FakeClock()
+    runner = _runner(clock, _FakePublisher(last_frame=None))
+    start = clock.now
+    await runner.schedule("t", "'hi'", 60, deadline_at=start + timedelta(days=2))
+
+    clock.advance(CAPABILITY_LIFETIME_S)
+    assert await runner.status("t") == "scheduled"
+    clock.now = start + timedelta(days=2, hours=1) - timedelta(milliseconds=1)
+    assert await runner.status("t") == "scheduled"
+    clock.now = start + timedelta(days=2, hours=1)
+    assert await runner.status("t") == "not_found"

@@ -111,3 +111,14 @@ async def test_the_snapshot_is_a_copy_the_caller_cannot_mutate_into_the_runner()
     runner.accepted_ages().clear()
 
     assert "t" in runner.accepted_ages()
+
+
+async def test_the_age_counts_from_the_accept_when_a_deadline_is_given() -> None:
+    """OME-2085 plan P6: the record keeps the accept time beside its end time."""
+    queue, clock = _Queue(), _Clock()
+    runner = _runner(queue, clock)
+    await runner.schedule("t1", "'hi'", 60, deadline_at=clock() + timedelta(days=3))
+
+    clock.now += timedelta(seconds=90)
+
+    assert runner.accepted_ages() == {"t1": 90.0}

@@ -1,10 +1,10 @@
 {
   "issue": "OME-2085",
-  "branch": "OME-2085-detached-candidate-deadline",
+  "branch": "OME-2085-detached-candidate-enable",
   "approver": "owner - approved the plan docs/plan/2026-12-03-detached-candidate-deadline.md on 2026-12-03 in plan mode; its section \"Existing tests that must change\" is the approval (PR 1 items)",
   "date": "2026-12-03",
-  "scope": "PR 1 only. Chart fixtures: drainGraceS 57600 -> 605100 and terminationGracePeriodSeconds 57625 -> 605125 in the autoscaling fixtures of four chart test files. test_chart_render_runner_scaleup_tolerance_and_drain.py: test_a_shorter_run_deadline_allows_a_shorter_drain is replaced by its opposite, test_a_shorter_run_deadline_does_not_shorten_the_drain. test_run_queue_stream_config.py: the queue default max_age is 8 days, not 86400. test_topic_claims_contract.py: for_events takes longest_run_s, and the pool bucket keeps run_detached_deadline_max_s + 3600. test_supervisor_terminal_root_source.py: a second delivery past the start window reads worker_lost. test_terminal_error_detail.py: the control-plane set includes supervisor.WORKER_LOST. New tests are added beside them; nothing else changes.",
-  "reason": "OME-2085 (docs/spec/2026-11-30-detached-candidate-deadline.md): a detached Run Candidate can run up to 7 days. The run queue keeps a message 8 days (C7), the claims bucket outlives the longest run (C9), a lost worker after the start window reads worker_lost (C8), and with autoscaling on the runner drain must cover 7 days + 300 s (C12). These old assertions pinned the 16 h and 24 h limits.",
+  "scope": "PR 1: Chart fixtures: drainGraceS 57600 -> 605100 and terminationGracePeriodSeconds 57625 -> 605125 in the autoscaling fixtures of four chart test files. test_chart_render_runner_scaleup_tolerance_and_drain.py: test_a_shorter_run_deadline_allows_a_shorter_drain is replaced by its opposite, test_a_shorter_run_deadline_does_not_shorten_the_drain. test_run_queue_stream_config.py: the queue default max_age is 8 days, not 86400. test_topic_claims_contract.py: for_events takes longest_run_s, and the pool bucket keeps run_detached_deadline_max_s + 3600. test_supervisor_terminal_root_source.py: a second delivery past the start window reads worker_lost. test_terminal_error_detail.py: the control-plane set includes supervisor.WORKER_LOST. New tests are added beside them; nothing else changes. PR 2 (branch OME-2085-detached-candidate-enable, stacked on PR 1): six test fakes of the JobRunner port gain one parameter line, `deadline_at: Any = None`, in their `schedule` signature; nothing else in those files changes.",
+  "reason": "OME-2085 (docs/spec/2026-11-30-detached-candidate-deadline.md): a detached Run Candidate can run up to 7 days. The run queue keeps a message 8 days (C7), the claims bucket outlives the longest run (C9), a lost worker after the start window reads worker_lost (C8), and with autoscaling on the runner drain must cover 7 days + 300 s (C12). These old assertions pinned the 16 h and 24 h limits. PR 2: `schedule_run` forwards the new keyword `deadline_at` to `JobRunner.schedule` (spec C3, section 4.2), so a fake with the full explicit signature must accept it or it raises TypeError.",
   "files": {
     "apps/screamingface-engine/tests/unit/test_chart_render_runner_autoscaling.py": {
       "base_blob": "051d121cead749cbe60be108b23408c479b21d48",
@@ -37,6 +37,30 @@
     "apps/screamingface-engine/tests/unit/test_terminal_error_detail.py": {
       "base_blob": "1f5dc3f35d62325328be7b7de81ef8c450ed3287",
       "approved_blob": "dba447d76ec6040b081f1eccb94a2f5940a8b402"
+    },
+    "apps/screamingface-engine/tests/unit/_fakes.py": {
+      "base_blob": "851336750da4f9977e36bba1c41924eda2f1f1eb",
+      "approved_blob": "91a2acfe7f543c05c83800aed985c20f278b0a3c"
+    },
+    "apps/screamingface-engine/tests/unit/test_answer_seed_threading.py": {
+      "base_blob": "3ccc3fa5b08128ad8ba201bcff56476da118ece0",
+      "approved_blob": "f5c8b807fc60aa679f24f5ed901827a7accf2511"
+    },
+    "apps/screamingface-engine/tests/unit/test_cache_policy_threading.py": {
+      "base_blob": "341479a479c7bd302d3623915f421a374cbba712",
+      "approved_blob": "0a57968d6808b31fb49fb5ffeea9aef3bcd7e5ac"
+    },
+    "apps/screamingface-engine/tests/unit/test_queue_admission.py": {
+      "base_blob": "d120820cec7f58ea2dc1c3fd06c5ba9038901ba3",
+      "approved_blob": "c7ea0566392cd152641c6e41fc527036d4bfd3be"
+    },
+    "apps/screamingface-engine/tests/integration/test_e2e_compose_flow.py": {
+      "base_blob": "67dbe5093205a7e57a63c73c56032ec65891a8b7",
+      "approved_blob": "bf64afa65d3422f56eda614a99118740a52353de"
+    },
+    "apps/screamingface-engine/tests/integration/test_run_control_resilience.py": {
+      "base_blob": "58f31f0dfa28ca609f2158ffa555a04766d99319",
+      "approved_blob": "f32df7e899bff1b2bfe1bd750cd26c4fae3e80e2"
     }
   }
 }
