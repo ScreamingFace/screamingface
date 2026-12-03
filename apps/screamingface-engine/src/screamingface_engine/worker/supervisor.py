@@ -1071,14 +1071,19 @@ class RunSupervisor:
         on the message (`subjects.ENQUEUED_AT_HEADER`); a message without the stamp (published
         before it existed) falls back to the delivery timestamp — the pre-stamp semantics,
         never worse.
+
+        A message whose `deadline_at` has passed is refused the same way (OME-2085 spec C5); the
+        start window itself does not change.
         """
+        env = decode_message(msg.data)
+        left = job_env.deadline_left_s(env, datetime.now(UTC))
+        if left is not None and left <= 0:
+            return True
         published_at = self._published_at(msg)
-        if published_at is None:
-            return False
         # An unreadable deadline reads as an ABSENT one — "treated as not expired, the safe
         # direction" this docstring already states, now true of a malformed value too.
-        deadline_s = _float_or_none(decode_message(msg.data).get(job_env.JOB_DEADLINE_S))
-        if deadline_s is None:
+        deadline_s = _float_or_none(env.get(job_env.JOB_DEADLINE_S))
+        if published_at is None or deadline_s is None:
             return False
         return (datetime.now(UTC) - published_at).total_seconds() >= deadline_s
 
@@ -1102,10 +1107,17 @@ class RunSupervisor:
 
         This is what reaches a warm child in its RUN_SPEC, and what a cold child's environment
         is merged from (`cold_child_env`).
+
+        OME-2085 spec C4: for a message with `deadline_at`, the child's ``JOB_DEADLINE_S`` is the
+        time left to it, never below ``job_env.MIN_DEADLINE_LEFT_S``. The hard wall reads the
+        same mapping (`_hard_wall_s`), so the two timers agree.
         """
         env = dict(decode_message(msg.data))
         # INVARIANT: an incoming queue message cannot escalate deployment privacy policy.
         env[job_env.ACTIVITY_LEVEL] = os.environ.get(job_env.ACTIVITY_LEVEL, "full")
+        left = job_env.deadline_left_s(env, datetime.now(UTC))
+        if left is not None:
+            env[job_env.JOB_DEADLINE_S] = str(job_env.child_deadline_s(left))
         return env
 
     def _child_env(self, msg: ClaimedMessage) -> dict[str, str]:
