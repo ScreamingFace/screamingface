@@ -3,7 +3,7 @@ ticket: OME-1741
 stack: screamingface
 status: done
 started: 2026-11-30
-finished: 2026-11-30
+finished: 2026-12-03
 ---
 
 # OME-1741-nested-fusion-sdk — the SDK compiles a nested Fusion's input as JSON text
@@ -47,7 +47,7 @@ JSON string. Single-level Fusions and every other recipe keep their bytes. Spec:
   `to_python` still round-trips), `CHANGELOG.md`; tests `test_nested_fusion_context.py`,
   `_ome1741_shapes.py`, `data/ome1741_compiled_before.json` (pinned from `origin/main` 7cf0c3cc5
   before any change).
-- **Commits:** see PR (single commit, `OME-1741` in the first line).
+- **Commits:** [PR #2140](https://github.com/ScreamingFace/screamingface/pull/2140), squash-merged on 2026-12-03 as `caeb0e84f`; every CI check on head `508db14db` passed or was skipped.
 - **Gates:** `run_gates.py screamingface` ALL GREEN; `run_gates.py repo` ALL GREEN. Notebooks
   unchanged.
 - **Deviations:** the decoder (`url4.py`) needed the change too, or `Url4.to_python` refused a

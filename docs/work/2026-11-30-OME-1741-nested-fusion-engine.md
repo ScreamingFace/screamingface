@@ -3,7 +3,7 @@ ticket: OME-1741
 stack: screamingface-engine
 status: done
 started: 2026-11-30
-finished: 2026-11-30
+finished: 2026-12-03
 ---
 
 # OME-1741-nested-fusion-engine — the engine reads nested Fusion contexts down to the Case
@@ -47,7 +47,7 @@ Spec: `docs/spec/2026-11-30-OME-1741-nested-fusion-pictures.md`.
 - **Actual files:** as planned — `world/fusion_context.py` (`_fusion_layers`, `_rebuilt`,
   `MAX_FUSION_LAYERS = 8`), `tests/unit/test_nested_fusion_context.py` (20 cases), spec, plan,
   mirror. No prior test edited.
-- **Commits:** `feat(engine): OME-1741 read nested Fusion contexts down to the Case's pictures`
+- **Commits:** [PR #2139](https://github.com/ScreamingFace/screamingface/pull/2139), squash-merged on 2026-12-03 as `f05b5d14e`; every CI check on head `95a2b5623` passed or was skipped.
 - **Gates:** `run_gates.py screamingface-engine` ALL GATES GREEN (13733 passed, 577 skipped);
   `run_gates.py repo` ALL GATES GREEN.
 - **Follow-up (owner decision 2026-11-30, "Send text as written"):** past the bound the
