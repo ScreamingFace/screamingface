@@ -1,0 +1,130 @@
+/* Shared Run entry point. User content is always inserted as text. */
+(function (P, L) {
+  "use strict";
+  var nextId = 0;
+  var active = null;
+  var replayHint = "Replays recorded answers and checks the published score; requires a replay-capable Engine and Gateway";
+
+  function close(restoreFocus) {
+    if (!active) return;
+    var item = active;
+    active = null;
+    if (item.native) item.panel.hidePopover();
+    else {
+      item.panel.hidden = true;
+      item.cell.appendChild(item.panel);
+    }
+    item.trigger.setAttribute("aria-expanded", "false");
+    window.removeEventListener("resize", moved);
+    document.removeEventListener("scroll", scrolled, true);
+    if (restoreFocus && item.trigger.isConnected) item.trigger.focus({ preventScroll: true });
+  }
+
+  function moved() {
+    close(active && active.panel.contains(document.activeElement));
+  }
+
+  function scrolled(event) {
+    // Scrolling inside a short viewport's popup must not dismiss its own controls.
+    if (!active || active.panel.contains(event.target)) return;
+    var box = active.trigger.getBoundingClientRect();
+    // A click can scroll the trigger into view before opening, then deliver that scroll later.
+    if (box.right !== active.anchor.right || box.bottom !== active.anchor.bottom) moved();
+  }
+
+  function open(item) {
+    if (active === item) { close(true); return; }
+    close(false);
+    active = item;
+    if (item.native) item.panel.showPopover();
+    else {
+      document.body.appendChild(item.panel);
+      item.panel.hidden = false;
+    }
+    var box = item.trigger.getBoundingClientRect();
+    item.anchor = box;
+    item.panel.style.left = Math.max(12, Math.min(box.right - item.panel.offsetWidth,
+      window.innerWidth - item.panel.offsetWidth - 12)) + "px";
+    item.panel.style.top = Math.max(12, Math.min(box.bottom + 8,
+      window.innerHeight - item.panel.offsetHeight - 12)) + "px";
+    item.trigger.setAttribute("aria-expanded", "true");
+    item.panel.querySelector("button:not(:disabled)").focus({ preventScroll: true });
+    window.addEventListener("resize", moved);
+    document.addEventListener("scroll", scrolled, true);
+  }
+
+  function copyPython(entry, cache, reason) {
+    var button;
+    if (cache !== null) {
+      button = P.createCopyButton(entry.spec_id, L.reproduceSnippet(cache), {
+        compact: true, label: "Copy Python", title: replayHint,
+        ariaLabel: "Copy Python to replay " + entry.spec_id,
+      });
+    } else {
+      button = P.el("button");
+      button.type = "button";
+      button.disabled = true;
+      button.title = reason;
+      button.setAttribute("aria-label", "Copy Python to replay " + entry.spec_id);
+      button.appendChild(P.el("span", "run-menu-copy-label", "Copy Python"));
+      button.appendChild(P.el("span", "run-menu-unavailable-caption", "Unavailable"));
+    }
+    button.className = "run-menu-copy";
+    return button;
+  }
+
+  function createCell(entry, showReproduce) {
+    var cell = P.el("td", "col-run");
+    if (!entry.url4_expression) { cell.textContent = P.EM_DASH; return cell; }
+    var id = "run-menu-" + (++nextId);
+    var trigger = P.el("button", "btn run-menu-trigger", "Run");
+    trigger.type = "button";
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-controls", id);
+    trigger.setAttribute("aria-label", "Run " + entry.spec_id);
+    var panel = P.el("div", "run-menu-panel");
+    panel.id = id;
+    panel.setAttribute("role", "group");
+    panel.setAttribute("aria-label", "Run options for " + entry.spec_id);
+    var native = typeof panel.showPopover === "function";
+    if (native) panel.setAttribute("popover", "manual");
+    else panel.hidden = true;
+    var cache = L.reproduceCache(entry, showReproduce);
+    var reason = showReproduce ? "Not captured" : "Replay unavailable";
+    var grid = P.el("div", "run-menu-grid");
+    var text = P.el("div");
+    text.appendChild(P.el("strong", "", "Replay eval"));
+    var description = P.el("div", "meta", cache !== null ? "From pinned cache" : reason);
+    description.id = id + "-description";
+    text.appendChild(description);
+    grid.appendChild(text);
+    var python = copyPython(entry, cache, reason);
+    python.setAttribute("aria-describedby", description.id);
+    grid.appendChild(python);
+    panel.appendChild(grid);
+    var raw = P.createCopyButton(entry.spec_id, entry.url4_expression, {
+      compact: true, label: "Copy raw url4", ariaLabel: "Copy raw url4 for " + entry.spec_id,
+    });
+    raw.className = "run-menu-raw";
+    panel.appendChild(raw);
+    cell.appendChild(trigger);
+    cell.appendChild(panel);
+    var item = { cell: cell, trigger: trigger, panel: panel, native: native };
+    trigger.addEventListener("click", function () { open(item); });
+    return cell;
+  }
+
+  document.addEventListener("click", function (event) {
+    if (active && !active.panel.contains(event.target) && !active.trigger.contains(event.target)) close(false);
+  });
+  document.addEventListener("focusin", function (event) {
+    if (active && !active.panel.contains(event.target) && !active.trigger.contains(event.target)) close(false);
+  });
+  document.addEventListener("keydown", function (event) {
+    if (active && event.key === "Escape") {
+      event.preventDefault();
+      close(true);
+    }
+  });
+  window.SFRunMenu = { createCell: createCell, close: close };
+})(window.ScorePortal, window.SFLeaderboardLogic);
