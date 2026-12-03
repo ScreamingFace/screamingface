@@ -322,3 +322,51 @@ def test_a_candidates_file_whose_hash_moved_is_refused(
 
     with pytest.raises(ValueError, match="candidates.jsonl has sha256 .* expected 0000"):
         load_candidates()
+
+
+def test_a_wrong_hash_is_refused_before_any_row_is_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # INVARIANT: the hash check comes first, so a file that is not the pinned one is named
+    # as such, not reported as one damaged row.
+    _serve(monkeypatch, tmp_path, b"this is not json\n")
+    monkeypatch.setattr(bright_rerank, "CANDIDATES_SHA256", "0" * 64)
+
+    with pytest.raises(ValueError, match="candidates.jsonl has sha256 .* expected 0000"):
+        load_candidates()
+
+
+def test_the_loader_never_holds_the_whole_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # WHY: with 100 passages a row the file is 246 MB, and reading it whole (then decoding
+    # and splitting it) cost about 3 GB, which killed Case Preparation on a small machine.
+    data: bytes = _jsonl(_row(query_id="0"), _row(query_id="1"))
+    _serve(monkeypatch, tmp_path, data)
+    monkeypatch.setattr(bright_rerank, "CANDIDATES_SHA256", hashlib.sha256(data).hexdigest())
+
+    def refuse(self: Path) -> bytes:
+        raise AssertionError(f"{self.name} was read whole")
+
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+    monkeypatch.setattr(Path, "read_text", refuse)
+
+    assert [sample.id for sample in load_candidates()] == ["biology-0", "biology-1"]
+
+
+def test_rows_are_split_on_newlines_only() -> None:
+    # A passage may hold U+2028 or a form feed unescaped; JSON allows both inside a string,
+    # and neither ends a JSONL row.
+    row = _row()
+    row["query"] = "line separator and form\x0cfeed"
+    line: bytes = json.dumps(row, ensure_ascii=False).encode("utf-8") + b"\n"
+
+    (sample,) = samples_from(line, shown=3)
+
+    assert "line separator and form\x0cfeed" in str(sample.input)
+
+
+def test_samples_can_be_built_from_lines_read_one_at_a_time() -> None:
+    lines = iter(_jsonl(_row(query_id="0"), _row(query_id="1")).splitlines(keepends=True))
+
+    assert [sample.id for sample in samples_from(lines, shown=3)] == ["biology-0", "biology-1"]
