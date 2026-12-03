@@ -1,4 +1,4 @@
-"""Exact, number, pattern and overlap scorers (21 rows).
+"""Exact, number, pattern and overlap scorers (19 rows).
 
 paws/boolq Yes/No, aime, math, match, f1, musique, contracteval, infinite_bench, arc_agi_2,
 ifeval, mathvista, zerobench, mitre_frr, futurex_past_study, btf3, enigmaeval.
@@ -327,8 +327,9 @@ EXACT: Mapping[str, AnswerFormat] = {
         AnswerFormat(
             sentence=(
                 "Answer format: end the reply with the answer in tags, as the prompt asks: "
-                "'<answer>sun, moon</answer>'. Only the first <answer> box is read, ignoring "
-                "case, spaces and punctuation, and an answer with commas is compared as the set "
+                "'<answer>sun, moon</answer>'. Only the first <answer> box is read, and only "
+                "the letters a-z and digits count (case is ignored; spaces, punctuation and "
+                "accented letters are dropped), and an answer with commas is compared as the set "
                 "of its parts, in any order, so '<answer>Moon, Sun!</answer>' also counts. A pair "
                 "written without its comma, as in '<answer>sun moon</answer>', a reply with no "
                 "box, as in 'SUN, MOON', and a first box that is not the final answer, as in "

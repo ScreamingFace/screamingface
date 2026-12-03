@@ -22,6 +22,7 @@ step it cannot read the way bash would is a reason to simplify the step, not the
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -33,8 +34,13 @@ _REPO: Path = Path(__file__).resolve().parents[4]
 _WORKFLOWS: Path = _REPO / ".github" / "workflows"
 
 #: `set -o pipefail`, `set -eo pipefail`, `set -euo pipefail`: a `set` whose last short option
-#: is `o`, followed by `pipefail`.
-_SETS_PIPEFAIL: re.Pattern[str] = re.compile(r"^\s*set\s+-[a-zA-Z]*o\s+pipefail\b")
+#: is `o`, followed by `pipefail`, at the start of an unindented line.
+#: WHY unindented: a `run:` block's top level starts at column 0, so an indented `set` sits
+#: inside an `if`, a loop or a function, which may never run (review of #2221).
+_SETS_PIPEFAIL: re.Pattern[str] = re.compile(r"^set\s+-[a-zA-Z]*o\s+pipefail\b")
+#: `set +o pipefail` (or `+eo`, …) anywhere: it turns pipefail off again from that line on.
+#: WHY any indent: a line that may turn the guard off is read as turning it off.
+_UNSETS_PIPEFAIL: re.Pattern[str] = re.compile(r"^\s*set\s+\+[a-zA-Z]*o\s+pipefail\b")
 #: A single- or double-quoted string, whose `|` and `#` are text, not shell syntax.
 _QUOTED: re.Pattern[str] = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 #: A pipe `|` (and `|&`), never the `||` of "or else" nor the `>|` of a forced redirect.
@@ -76,8 +82,9 @@ def unguarded_pipes(script: str, shell: str | None) -> list[str]:
 
     Stages, in execution order:
         1. A shell that sets pipefail itself guards every line: nothing to report.
-        2. Walk the logical lines top to bottom; a `set … pipefail` line guards every line
-           after it (not before: bash applies it from that point on).
+        2. Walk the logical lines top to bottom; an unindented `set -o pipefail` line guards
+           every line after it (not before: bash applies it from that point on), and a
+           `set +o pipefail` line, at any indent, ends the guard.
         3. Report each unguarded line that pipes a test run or pipes into tee.
 
     Worked example: ``"uv run pytest -q | tee out.txt"`` under no shell → that line is
@@ -90,9 +97,11 @@ def unguarded_pipes(script: str, shell: str | None) -> list[str]:
     guarded: bool = False
     reported: list[str] = []
     for line in _logical_lines(script):
-        # Stage 2 — pipefail holds from its `set` line on.
+        # Stage 2 — pipefail holds from its top-level `set` line on, until a `set +o`.
         if _SETS_PIPEFAIL.search(line):
             guarded = True
+        elif _UNSETS_PIPEFAIL.search(line):
+            guarded = False
         # Stage 3 — a pipe that can hide a failure, with nothing guarding it.
         elif not guarded and _hides_a_failure(line):
             reported.append(" ".join(line.split()))
@@ -117,11 +126,24 @@ def _run_steps() -> list[tuple[str, str, str | None]]:
     return steps
 
 
+def _require_workflows() -> None:
+    """Skip when the workflows folder is absent outside CI; fail when it is absent in CI.
+
+    WHY fail in CI (review of #2221): a guard that skips green when it cannot find what it
+    guards is the same shape as the bug it pins. GitHub sets ``GITHUB_ACTIONS=true`` on every run.
+    """
+
+    if _WORKFLOWS.is_dir():
+        return
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        pytest.fail(f"workflows folder not found at {_WORKFLOWS}; the pipefail guard cannot run")
+    pytest.skip("engine checked out apart from the monorepo; the workflows are absent")
+
+
 def test_no_workflow_step_pipes_a_test_run_without_pipefail() -> None:
     """INVARIANT: a failing test fails its CI step, piped or not."""
 
-    if not _WORKFLOWS.is_dir():
-        pytest.skip("engine checked out apart from the monorepo; the workflows are absent")
+    _require_workflows()
     unguarded: dict[str, list[str]] = {
         where: lines
         for where, script, shell in _run_steps()
@@ -141,8 +163,7 @@ def test_the_scan_sees_the_piped_test_runs() -> None:
     WHY: a reader that found no pipe anywhere would pass the test above on every workflow.
     """
 
-    if not _WORKFLOWS.is_dir():
-        pytest.skip("engine checked out apart from the monorepo; the workflows are absent")
+    _require_workflows()
     piped: list[str] = [
         where
         for where, script, _shell in _run_steps()
@@ -205,9 +226,33 @@ def test_the_scan_sees_the_piped_test_runs() -> None:
         pytest.param('echo "$rendered" | grep -q kind', None, [], id="a-pipe-into-a-check"),
         pytest.param("uv run pytest -q || true", None, [], id="or-else-is-no-pipe"),
         pytest.param("# uv run pytest -q | tee out.txt", None, [], id="a-comment"),
+        pytest.param(
+            "if false; then\n  set -o pipefail\nfi\nuv run pytest -q | tee out.txt",
+            None,
+            ["uv run pytest -q | tee out.txt"],
+            id="pipefail-inside-a-branch-that-may-never-run",
+        ),
+        pytest.param(
+            "set -o pipefail\nset +o pipefail\nuv run pytest -q | tee out.txt",
+            None,
+            ["uv run pytest -q | tee out.txt"],
+            id="pipefail-turned-off-again",
+        ),
     ],
 )
 def test_the_reader_reports_exactly_the_unguarded_pipes(
     script: str, shell: str | None, reported: list[str]
 ) -> None:
     assert unguarded_pipes(script, shell) == reported
+
+
+def test_a_missing_workflows_folder_fails_in_ci_and_skips_elsewhere(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(f"{__name__}._WORKFLOWS", tmp_path / "absent")
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with pytest.raises(pytest.fail.Exception, match="workflows folder not found"):
+        _require_workflows()
+    monkeypatch.delenv("GITHUB_ACTIONS")
+    with pytest.raises(pytest.skip.Exception):
+        _require_workflows()

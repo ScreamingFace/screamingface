@@ -67,3 +67,9 @@ test run without `pipefail`.
   (Case-phase slope 3.94 KiB per Case against a 3.5 bound), fails the same way on upstream/main
   on this Mac (3.93) and passed in CI's logs; left alone as unrelated. Owner to verify: CI green
   on the PR, the first run that enforces the inspect lane.
+- **Added after review (owner, 2026-12-03):** the guard fails, not skips, when the workflows
+  folder is missing in CI (`GITHUB_ACTIONS=true`); a `set -o pipefail` counts only at the
+  script's top level (unindented), and `set +o pipefail` ends the guard; two new reader cases
+  for those, red on the old reader. The answer-format module's row count is 19 (`len(EXACT)`),
+  and EnigmaEval's page sentence says only the letters a-z and digits count. 18 passed in the
+  guard test; 283 passed in the two answer-format test files (inspect extra).
