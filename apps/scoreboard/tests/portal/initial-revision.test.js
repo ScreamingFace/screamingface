@@ -199,7 +199,7 @@ function openPage(search, initialRevision = PREVIOUS) {
   context.window = context;
   context.self = context;
   vm.createContext(context);
-  for (const file of ["leaderboard-logic.js", "main.js", "revision-selector.js", "external-results.js", "benchmark.js"]) {
+  for (const file of ["leaderboard-logic.js", "main.js", "revision-selector.js", "external-results.js", "run-menu.js", "benchmark.js"]) {
     vm.runInContext(fs.readFileSync(path.join(PORTAL, file), "utf8"), context, { filename: file });
   }
 

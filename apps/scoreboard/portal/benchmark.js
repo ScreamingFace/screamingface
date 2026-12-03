@@ -46,7 +46,6 @@
   // the copied snippet. WHY a constant and not a server setting: the page cannot read server
   // settings, and this flips exactly once.
   var SHOW_REPRODUCE_BUTTON = true;
-  var REPRODUCE_HOVER = "Replays recorded answers and checks the published score; requires a replay-capable Engine and Gateway";
 
   function compare(a, b, key, type, dir) {
     // Cost never reaches the generic numeric branch below. That branch is
@@ -203,38 +202,13 @@
     return td;
   }
 
-  // The Run column: Copy url4 for reusing the recipe live, and, for a fully captured run when the
-  // switch is on, Reproduce stacked under it, copying the replay snippet. Same button recipe and
-  // the same copied/failed feedback for both; no new colour.
+  // Keep the table's action cell separate from score/ranking rendering.
   function renderRunCell(entry, showReproduce) {
-    var runTd = document.createElement("td");
-    runTd.className = "col-run";
-    // Guard like spec.js: a missing expression renders as absence, never as
-    // a Copy button that would put "undefined" on the clipboard.
-    if (!entry.url4_expression) {
-      runTd.textContent = P.EM_DASH;
-      return runTd;
-    }
-    var copy = P.createCopyButton(entry.spec_id, entry.url4_expression, { compact: true });
-    var cache = L.reproduceCache(entry, showReproduce);
-    if (cache === null) {
-      runTd.appendChild(copy);
-      return runTd;
-    }
-    var stack = P.el("div", "run-actions");
-    stack.appendChild(copy);
-    stack.appendChild(P.createCopyButton(entry.spec_id, L.reproduceSnippet(cache), {
-      compact: true,
-      label: "Reproduce",
-      // The accessible name starts with the visible label (WCAG 2.5.3), so "click Reproduce" works.
-      ariaLabel: "Reproduce " + entry.spec_id + ": copy the replay code",
-      title: REPRODUCE_HOVER,
-    }));
-    runTd.appendChild(stack);
-    return runTd;
+    return window.SFRunMenu.createCell(entry, showReproduce);
   }
 
   function renderBody(bodyNode) {
+    window.SFRunMenu.close();
     P.clear(bodyNode);
     var barMax = bestScore(state.rows);
     var barMin = lowestScore(state.rows);
@@ -553,6 +527,7 @@
     // Everything a board fills in, back to its state before any board loaded. A switch, or a switch
     // that fails, must not leave the previous revision's numbers under the new selection.
     function clearBoard() {
+      window.SFRunMenu.close();
       wrap.hidden = true;
       legend.hidden = true;
       var summary = document.getElementById("leaderboard-summary");
