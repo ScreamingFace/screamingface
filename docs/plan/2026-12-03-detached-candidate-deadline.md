@@ -117,8 +117,10 @@ comment. One test pins the largest bucket.
   for byte without it), `tests/unit/test_run_queue_codec.py`, `tests/unit/test_job_env_contract.py`.
 
 **U9 · Worker (spec §4.3, C4, C5)**
-- `job_env.deadline_left_s(env, now) -> float | None`: the new field first, else `JOB_DEADLINE_S`.
-  It never raises, like `io_concurrency_from_env`; a naive time reads as UTC, like `_published_at`.
+- `job_env.deadline_left_s(env, now) -> float | None`: the time left to the new field; None for a
+  message without it, which keeps its `JOB_DEADLINE_S` (changed after the design review: no caller
+  used a fallback). It never raises, like `io_concurrency_from_env`; a naive time reads as UTC,
+  like `_published_at`. `job_env.child_deadline_s` is the one rule for the child's limit.
 - `worker/supervisor.py`: `_capability_expired` (1049-1074) also refuses when the time left is 0 or
   less. `_run_env` (1091-1100) writes the time left into `JOB_DEADLINE_S` for a message with the new
   field, never below a small positive floor (the child refuses 0). `_hard_wall_s` reads that same
@@ -131,8 +133,9 @@ comment. One test pins the largest bucket.
 **U10 · Queue runner record (C10, P6)**
 - `adapters/queue_runner.py`: a small record per topic (like `_Hold`, 128); valid until the later of
   accept + `capability_lifetime_s` and `deadline_at` + 1 h. Readers: 457, 616, 684, 716, 946,
-  1142-1177. The hold of an uncertain publish (`_settle_failed_publish`, 460-481) takes the same end
-  time when a deadline is given.
+  1142-1177. The hold of an uncertain publish (`_settle_failed_publish`, 460-481) does not change
+  (decided after the design review): a hold ends at the reservation lease of 1 h, so a later end
+  time has no effect.
 - Tests: `tests/unit/test_queue_lease_keeps_live_runs.py`, `tests/unit/test_queue_runner_status.py`;
   `tests/unit/test_queue_runner_accepted_ages.py` stays true.
 
