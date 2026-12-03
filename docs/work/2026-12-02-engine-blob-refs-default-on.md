@@ -51,10 +51,13 @@ cache key (OME-1970 decision 2).
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:** as planned (`world/config.py`, `job_env.py`, gateway `core/blob_limits.py`,
-  new `tests/unit/test_connector_case_file_refs_default_on.py`), plus an `AIDEV-NOTE` on the
-  connector's own `AigatewayConfig.blob_refs` default (still off; no run takes it, only a
-  connector built directly) and two explicit-off test edits with their entries in
+- **Actual files (11 at d449fab38):** as planned (`world/config.py`, `job_env.py`, gateway
+  `core/blob_limits.py`, new `tests/unit/test_connector_case_file_refs_default_on.py`, this
+  ledger), plus an `AIDEV-NOTE` in `world/connector.py` on the connector's own
+  `AigatewayConfig.blob_refs` default (still off; no run takes it, only a connector built
+  directly), the approved default-on edit of `test_connector_case_file_refs.py`, three
+  explicit-off edits (`test_world_golden_parity.py`, `test_fair_share_fetch_bytes.py`, the
+  integration helper `tests/integration/_chat_sdk_stack.py`) and their entries in
   `.claude/test-change-approvals/OME-1970.json` (branch moved to this one, earlier entries kept).
 - **Commits:** `feat(screamingface-engine): send Case files by blob reference by default in the
   Engine's world config (OME-1970)`; this ledger in a `docs(screamingface-engine)` commit; the
@@ -83,3 +86,14 @@ cache key (OME-1970 decision 2).
   installs `zstandard`, which adds `zstd` to httpx's `accept-encoding` and fails
   `test_connector_case_file_refs_review.py::test_flag_off_sends_the_request_upstream_main_sends`
   (unrelated to this change; CI runs the inspect lane after the main one).
+- **Added after review (owner, 2026-12-03):** PR 9's branch merged in (its turned-inline refusal
+  covers this PR's N1; a new test here pins it on a parsed default world: refused by name, one
+  upload try, zero chat calls). A replay now sends Case files by reference with one upload anew
+  on `blob_unknown` (`gateway_transport._fetch_replay`, new
+  `tests/unit/test_replay_sends_case_files_by_reference.py`: 3 of 4 red on the merged tip before
+  the change, all green after). An empty `AIGATEWAY_BLOB_REFS=` is a config error, not the new
+  default (new test). Default-on run-level twins appended to `test_world_golden_parity.py` and
+  `test_fair_share_fetch_bytes.py` (both red with the default flipped back off), so the default
+  wire is pinned at run level, not only at connector level; the explicit-off tests stay, since
+  the inline path is still supported. The spec gets a dated default-on amendment and its "stays
+  off" line fixed; the mirror gets this PR's line and closes OME-1970 here (moved from #2212).

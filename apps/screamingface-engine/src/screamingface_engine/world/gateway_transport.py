@@ -1408,6 +1408,14 @@ async def _fetch_replay(
     No cache field and no `max-age` re-issue: a second round trip is not a thing a replay does. The
     occurrence is taken like a capture call's (design §5.4), so the same logical call reads the same
     entry the capture stored.
+
+    FEATURE (OME-1970, review of #2222): a replay sends its Case files the way a live call does
+    (spec §5): by reference when the world says so (`_ReferencedPost`), so a Case over the inline
+    cap (EnigmaEval's Case 283, 20,549,694 bytes) replays under the gateway's 12 MiB body cap. The
+    digest stays the inline request's (decision 2), as the gateway keys a reference request. A
+    503 ``blob_unknown`` uploads the files anew and repeats the same post once, at the same
+    occurrence (the gateway answers it before reading the copy); a second raises
+    ``x.blob_unknown``. WHY no deadline check before the repeat: a replay never bills a model.
     """
     digest = request_digest(body)
     tally = current_capture_tally()
@@ -1417,18 +1425,22 @@ async def _fetch_replay(
         raise RuntimeError("a frozen-copy replay call needs the run's capture tally bound")
     case_key = current_case_key()
     occurrence = tally.next_occurrence(case_key, "chat", digest)
-    try:
-        resp, _retried = await _post_completion(
-            http_client,
-            headers={**headers, **call_key_headers(case_key, occurrence)},
-            body=body,
-            path=replay_chat_path(copy_id),
-            observer=observer,
-        )
-    except ResolutionError as exc:
-        # Design §5.3 item 2a: every transport attempt failed, and the copy served nothing. A retry
-        # would read the next occurrence (§5.4), so the failure is permanent, with no retry.
-        raise _replay_unavailable() from exc
+    sent: _ReferencedPost = await _ReferencedPost.swapped(http_client, headers, body)
+    while True:
+        try:
+            resp, _retried = await _post_completion(
+                http_client,
+                headers={**sent.headers, **call_key_headers(case_key, occurrence)},
+                body=sent.body,
+                path=replay_chat_path(copy_id),
+                observer=observer,
+            )
+        except ResolutionError as exc:
+            # Design §5.3 item 2a: every transport attempt failed, and the copy served nothing. A
+            # retry would read the next occurrence (§5.4), so the failure is permanent, no retry.
+            raise _replay_unavailable() from exc
+        if not await sent.repeat_after(http_client, resp):
+            break
     refusal = _replay_refusal(resp)
     if refusal is not None:
         raise refusal

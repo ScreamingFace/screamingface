@@ -660,7 +660,9 @@ def _apply_env(section: AigatewaySection, env: Mapping[str, str]) -> AigatewaySe
         section = replace(section, base_url=env[job_env.AIGATEWAY_BASE_URL])
     if env.get(job_env.AIGATEWAY_MODEL):
         section = replace(section, default_model=_normalize_id(env[job_env.AIGATEWAY_MODEL]))
-    if env.get(job_env.AIGATEWAY_BLOB_REFS):
+    # WHY present, not truthy: an empty value meant off when off was the default; it is now a
+    # config error (`_env_flag`) rather than silently the new default, on.
+    if job_env.AIGATEWAY_BLOB_REFS in env:
         section = replace(section, blob_refs=_env_flag(env, job_env.AIGATEWAY_BLOB_REFS))
     return section
 

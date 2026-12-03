@@ -28,15 +28,18 @@ from case_file_gateway_support import (
 )
 
 from screamingface_engine import job_env
+from screamingface_engine.benchmarks import picture_admission
 from screamingface_engine.world.case_file_refs import run_case_files
 from screamingface_engine.world.config import (
     AigatewaySection,
     WorldConfig,
+    WorldConfigError,
     parse_config,
     routes_for,
 )
 from screamingface_engine.world.connector import AigatewayConfig, _ModelEndpoint
 from screamingface_engine.world.factory import _aigateway_config
+from url4.core.errors import ResolutionError
 
 pytestmark = pytest.mark.asyncio
 
@@ -103,8 +106,9 @@ async def test_an_explicit_false_still_sends_todays_inline_request_byte_for_byte
     table: dict[str, object], env: dict[str, str]
 ) -> None:
     # INVARIANT: turning references off by file or by env gives exactly the inline request the
-    # connector sends with its own flag off (`test_flag_off_sends_todays_request_byte_for_byte`
-    # pins that one to the pre-PR 7 wire): no upload, no token header, the file inline.
+    # connector sends with its own flag off (`test_flag_off_sends_the_request_upstream_main_sends`,
+    # in test_connector_case_file_refs_review.py, pins that one to a request recorded from main's
+    # connector): no upload, no token header, the file inline.
     today = FakeGateway()
     async with today.client() as client:
         with run_case_files():
@@ -121,3 +125,30 @@ async def test_an_explicit_false_still_sends_todays_inline_request_byte_for_byte
     assert dict(after.headers) == dict(before.headers)
     assert TOKEN_HEADER not in after.headers
     assert PNG_URI in after.content.decode()
+
+
+async def test_a_default_world_whose_gateway_has_no_upload_route_refuses_an_oversize_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # STORY (review of #2222): before this PR a local run with no setting refused a Case over the
+    # inline cap by name at admission. With the default on, its Cases are served unchecked; if the
+    # gateway has no upload route the run turns inline, and the call is refused by name instead
+    # of meeting the gateway's 413, with no chat call made.
+    monkeypatch.setattr(picture_admission, "INLINE_CASE_LIMIT_BYTES", len(PNG_URI) - 1)
+    gateway = FakeGateway(upload_status=404)
+    async with gateway.client() as client:
+        handler: _ModelEndpoint = _parsed_endpoint(client, _TABLE, {})
+        with run_case_files(), pytest.raises(ResolutionError) as refused:
+            await call_model(handler, picture_case())
+
+    assert refused.value.code == "intent_error"
+    assert refused.value.permanent is True
+    assert len(gateway.uploads) == 1
+    assert gateway.calls == []
+
+
+def test_an_empty_env_value_is_a_config_error_not_the_default() -> None:
+    # WHY: an empty AIGATEWAY_BLOB_REFS meant off when off was the default; reading it as the new
+    # default would turn references on silently. Like "yes" or "0", it is refused.
+    with pytest.raises(WorldConfigError, match="AIGATEWAY_BLOB_REFS"):
+        parse_config({"aigateway": _TABLE}, {job_env.AIGATEWAY_BLOB_REFS: ""})
