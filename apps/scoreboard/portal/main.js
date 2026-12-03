@@ -205,14 +205,92 @@ window.ScorePortal = (function () {
     if (typeof total !== "number" || isNaN(total)) return EM_DASH;
     return total.toLocaleString(PORTAL_LOCALE);
   }
-  function formatDate(value) {
+  function formatDate(value, dateOnly) {
+    if (!value) return EM_DASH;
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return EM_DASH;
+    var options = { year: "numeric", month: "short", day: "numeric" };
+    if (!dateOnly) {
+      options.hour = "2-digit";
+      options.minute = "2-digit";
+    }
+    return d.toLocaleString(PORTAL_LOCALE, options);
+  }
+  function formatTimestamp(value) {
     if (!value) return EM_DASH;
     var d = new Date(value);
     if (isNaN(d.getTime())) return EM_DASH;
     return d.toLocaleString(PORTAL_LOCALE, {
       year: "numeric", month: "short", day: "numeric",
-      hour: "2-digit", minute: "2-digit",
+      hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset",
     });
+  }
+  // One page-level tooltip avoids clipping inside the horizontally scrolling table.
+  var dateTooltip = null;
+  var dateTooltipTarget = null;
+  function hideDateTooltip() {
+    if (dateTooltip) dateTooltip.hidden = true;
+    if (dateTooltipTarget) dateTooltipTarget.removeAttribute("aria-describedby");
+    dateTooltipTarget = null;
+  }
+  function positionDateTooltip() {
+    var rect = dateTooltipTarget.getBoundingClientRect();
+    var width = dateTooltip.offsetWidth, height = dateTooltip.offsetHeight;
+    dateTooltip.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
+    // Touch the trigger so the pointer can move onto the tooltip without crossing a gap.
+    var top = rect.top >= height + 8 ? rect.top - height + 1 : rect.bottom - 1;
+    dateTooltip.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + "px";
+  }
+  function handleDateTooltipScroll() {
+    // Tab can scroll the date into view after focus has already opened its tooltip.
+    if (dateTooltipTarget && dateTooltipTarget === document.activeElement) positionDateTooltip();
+    else hideDateTooltip();
+  }
+  function showDateTooltip(target) {
+    if (!dateTooltip) {
+      dateTooltip = el("div", "added-date-tooltip");
+      dateTooltip.id = "added-date-tooltip";
+      dateTooltip.setAttribute("role", "tooltip");
+      document.body.appendChild(dateTooltip);
+      dateTooltip.addEventListener("pointerleave", function (event) {
+        if (dateTooltipTarget !== document.activeElement && event.relatedTarget !== dateTooltipTarget) hideDateTooltip();
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") hideDateTooltip();
+      });
+      document.addEventListener("pointerdown", function (event) {
+        if (dateTooltipTarget && !dateTooltipTarget.contains(event.target) && !dateTooltip.contains(event.target)) hideDateTooltip();
+      });
+      window.addEventListener("scroll", handleDateTooltipScroll, true);
+      window.addEventListener("resize", hideDateTooltip);
+    }
+    hideDateTooltip();
+    dateTooltipTarget = target;
+    dateTooltip.textContent = target.getAttribute("data-timestamp");
+    dateTooltip.hidden = false;
+    target.setAttribute("aria-describedby", dateTooltip.id);
+    positionDateTooltip();
+  }
+  function createAddedDateCell(value, prefix) {
+    var label = formatDate(value, true);
+    var cell = el("td", "added-date");
+    if (label === EM_DASH) {
+      cell.textContent = EM_DASH;
+      return cell;
+    }
+    var date = el("time", "added-date__value", label);
+    date.setAttribute("datetime", new Date(value).toISOString());
+    date.setAttribute("data-timestamp", (prefix || "") + formatTimestamp(value));
+    date.tabIndex = 0;
+    date.addEventListener("pointerenter", function () { showDateTooltip(date); });
+    date.addEventListener("focus", function () { showDateTooltip(date); });
+    date.addEventListener("click", function () { showDateTooltip(date); });
+    date.addEventListener("blur", hideDateTooltip);
+    date.addEventListener("pointerleave", function (event) {
+      if (document.activeElement !== date && (!dateTooltip || !dateTooltip.contains(event.relatedTarget))) hideDateTooltip();
+    });
+    cell.appendChild(date);
+    return cell;
   }
   function formatProviders(list) {
     if (!Array.isArray(list) || list.length === 0) return EM_DASH;
@@ -516,6 +594,8 @@ window.ScorePortal = (function () {
     formatScore: formatScore,
     formatQuestions: formatQuestions,
     formatDate: formatDate,
+    formatTimestamp: formatTimestamp,
+    createAddedDateCell: createAddedDateCell,
     formatProviders: formatProviders,
     formatSubmitter: formatSubmitter,
     formatAuthors: formatAuthors,

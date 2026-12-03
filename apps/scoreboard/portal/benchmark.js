@@ -290,7 +290,7 @@
       var costTd = P.el("td", "num", L.formatCost(entry));
       if (L.costNumber(entry) !== null) costTd.title = "$" + entry.run_cost_usd;
       tr.appendChild(costTd);
-      tr.appendChild(P.el("td", null, P.formatDate(entry.submitted_at)));
+      tr.appendChild(P.createAddedDateCell(entry.submitted_at));
 
       tr.appendChild(renderRunCell(entry, SHOW_REPRODUCE_BUTTON));
 
