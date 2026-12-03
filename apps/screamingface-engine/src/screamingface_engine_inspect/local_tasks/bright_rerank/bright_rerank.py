@@ -39,9 +39,10 @@ References:
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +73,8 @@ CANDIDATES_REPO = "shubham3121/bright-bm25-top100"
 CANDIDATES_REVISION = "9c43d743859d706f448e87fed9ca6550eeb86da7"
 CANDIDATES_FILE = "candidates.jsonl"
 CANDIDATES_SHA256 = "96680ec95fd27c7586ce84239a97e2e20d1a1ac3d279f1b9107789fdd00878ea"
+#: How much of the file one hashing read takes.
+_HASH_CHUNK_BYTES = 1 << 20
 
 # ── how many candidates the Candidate sees ──────────────────────────────────────────────────
 #: The file holds BM25's top 100 per question, best first; the prompt shows the first this
@@ -132,30 +135,47 @@ def load_candidates() -> MemoryDataset:
         revision=CANDIDATES_REVISION,
         repo_type="dataset",
     )
-    data: bytes = Path(path).read_bytes()
-    actual: str = hashlib.sha256(data).hexdigest()
+    actual: str = _sha256_of(Path(path))
     if actual != CANDIDATES_SHA256:
         raise ValueError(
             f"{CANDIDATES_REPO}/{CANDIDATES_FILE} has sha256 {actual}, expected {CANDIDATES_SHA256}"
         )
-    return MemoryDataset(samples=samples_from(data, shown=CANDIDATES_SHOWN), name="bright_rerank")
+    # WHY read twice (hash, then rows) and never whole: the file is 246 MB, and holding it as
+    # bytes, as text and as a list of lines at once cost about 3 GB, which got Case
+    # Preparation killed on a 3 GB machine. Hashing first keeps the refusal ahead of parsing.
+    with Path(path).open("rb") as lines:
+        samples: list[Sample] = samples_from(lines, shown=CANDIDATES_SHOWN)
+    return MemoryDataset(samples=samples, name="bright_rerank")
 
 
-def samples_from(candidates: bytes, *, shown: int) -> list[Sample]:
+def _sha256_of(path: Path) -> str:
+    """The file's sha256, read a megabyte at a time."""
+
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        while chunk := file.read(_HASH_CHUNK_BYTES):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def samples_from(candidates: bytes | Iterable[bytes], *, shown: int) -> list[Sample]:
     """One Sample per JSONL row, in file order (subjects in the builder's fixed order).
 
     Args:
-        candidates: the candidates file's bytes.
+        candidates: the candidates file, as its bytes or as its lines read one at a time
+            (an open binary file).
         shown: how many of each row's candidates, best first, the prompt shows.
 
     INVARIANT: a row with no gold ids, fewer candidates than `shown`, a repeated candidate or
     a repeated question id is refused by name; a damaged row never becomes a Case that scores.
+    INVARIANT: only a newline ends a row. A passage may hold U+2028 or a form feed unescaped.
     """
 
+    lines: Iterable[bytes] = io.BytesIO(candidates) if isinstance(candidates, bytes) else candidates
     samples: list[Sample] = []
     seen: set[str] = set()
-    for line in candidates.decode("utf-8").splitlines():
-        if not line:
+    for line in lines:
+        if not line.strip():
             continue
         sample: Sample = record_to_sample(json.loads(line), shown=shown)
         if sample.id in seen:

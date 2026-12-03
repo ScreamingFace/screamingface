@@ -101,4 +101,18 @@ Feasibility report: https://claude.ai/artifact/YSu8KdhALZuEsHjsFJUjFB.
   `e7b45d42fc12…`. The "top 30" Named Deviation is gone, and `frontier_score` now carries the
   paper's Table 3 value for GPT-4 on BM25's top 100, 17.0 (read from arXiv v4 the same day).
   Row description, README, notebook and mirror updated. Revision `3dafd65f977c7d99` -> `9fec35465a58ec5b`.
+- 2026-12-03: Case Preparation was killed (exit -9) on the requester's 3.3 GB VM. Measured on
+  macOS: `prepare bright_rerank` peaked at 5.5 GB, of which the Task's loader was 2.97 GB (the
+  file held as bytes, as text and as a list of lines at once). Requester's decision: the
+  loader hashes the file in chunks and reads rows one line at a time; `samples_from` also
+  takes an iterable of lines, and only a newline ends a row. No Case changed (same Case
+  Digest). Code in the Task package changed, so the id moved: `9fec35465a58ec5b` ->
+  `bd0184b8a241a4aa`. The two literal test files were re-pinned in the approval file.
+  Measured after the change: loader 2.97 GB -> 0.81 GB; the replay child's peak 2.65 GB
+  (0.82 task built, 1.45 captured, 2.36 JSON text, 2.65 written). The whole `prepare` still
+  peaks at 5.5 GB: that peak is the parent, which reads the 239 MB result back and seals it
+  through several whole copies (`case_digest` in `prepare.py`). Shared code, not this unit;
+  a 3.3 GB machine still needs swap to prepare this Benchmark.
+  Gates: `run_gates.py screamingface-engine --base <merge-base>` all green; with the inspect
+  extra, `tests/unit/inspect`: 3,965 passed, 2 failed, both naming `enigmaeval` (not this unit).
 - OPEN: Fidelity Record; a paid run at 100 candidates.
