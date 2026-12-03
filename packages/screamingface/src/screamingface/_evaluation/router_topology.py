@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from url4 import Expression, RelExpr, Source, Text
 
@@ -67,6 +67,45 @@ def read_router_node(payload: Mapping[str, Any]) -> _RecipeTopology:
     except (KeyError, TypeError, ValueError):
         raise ValueError(_NODE) from None
     return _RecipeTopology(kind="router", name=name, binding=payload["binding"], router=calls)
+
+
+def router_below_root(node: Mapping[str, object]) -> bool:
+    """C12: a node the binding check refused is a complete Router node, or ends in one.
+
+    WHY the result position: a Pipeline's last stage and a Fusion's synthesizer share the
+    parent's binding, so a Router there makes the parent's binding a Router block and the parent
+    is refused first. INVARIANT: only a node ``read_router_node`` accepts counts, so a
+    Router-shaped node it refuses stays an ordinary metadata refusal; a loop, not recursion, so
+    the binding check that calls it never raises anything but its ValueError.
+    """
+
+    current: Mapping[str, object] | None = node
+    while current is not None:
+        if current.get("kind") == "router":
+            return _complete_router(current)
+        current = _result_child(current)
+    return False
+
+
+def _result_child(node: Mapping[str, object]) -> Mapping[str, object] | None:
+    kind = node.get("kind")
+    if kind == "pipeline":
+        stages = node.get("stages")
+        child = cast("list[object]", stages)[-1] if isinstance(stages, list) and stages else None
+    else:
+        child = node.get("synthesizer") if kind == "fusion" else None
+    if not isinstance(child, Mapping):
+        return None
+    selected = cast("Mapping[str, object]", child)
+    return selected if selected.get("binding") == node.get("binding") else None
+
+
+def _complete_router(node: Mapping[str, object]) -> bool:
+    try:
+        read_router_node(node)
+    except ValueError:
+        return False
+    return True
 
 
 def _node_calls(payload: Mapping[str, Any]) -> _RouterCalls:
@@ -227,5 +266,6 @@ __all__ = [
     "checked_router",
     "read_router_node",
     "rebuilt_router",
+    "router_below_root",
     "router_final_binding",
 ]

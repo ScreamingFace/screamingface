@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal, overload
 from url4 import Expression, Source, Text, build
 
 from screamingface._core.ports import AsyncRunTransport, SyncRunTransport, _RunOutcome
+from screamingface._evaluation.capability_requirements import capabilities_for
 from screamingface._evaluation.combine_spec import COMBINE_MODEL
 from screamingface._evaluation.model import (
     Candidate,
@@ -52,8 +53,10 @@ from screamingface.url4 import _calls as _url4_calls
 if TYPE_CHECKING:
     from screamingface._evaluation.outcome import _Settled
     from screamingface._evaluation.runner import (
+        _AsyncCapabilityCheck,
         _AsyncEventObserver,
         _AsyncOperatorLoading,
+        _SyncCapabilityCheck,
         _SyncEventObserver,
         _SyncOperatorLoading,
     )
@@ -72,6 +75,7 @@ def evaluate_url4_sync(
     use_cache: bool = True,
     detach: Literal[False] = False,
     deadline_s: int | None = None,
+    require_capabilities: _SyncCapabilityCheck | None = None,
 ) -> Report: ...
 
 
@@ -88,6 +92,7 @@ def evaluate_url4_sync(
     use_cache: bool = True,
     detach: Literal[True] = ...,
     deadline_s: int | None = None,
+    require_capabilities: _SyncCapabilityCheck | None = None,
 ) -> str: ...
 
 
@@ -104,6 +109,7 @@ def evaluate_url4_sync(
     use_cache: bool = True,
     detach: bool = False,
     deadline_s: int | None = None,
+    require_capabilities: _SyncCapabilityCheck | None = None,
 ) -> Report | str: ...
 
 
@@ -119,6 +125,7 @@ def evaluate_url4_sync(
     use_cache: bool = True,
     detach: bool = False,
     deadline_s: int | None = None,
+    require_capabilities: _SyncCapabilityCheck | None = None,
 ) -> Report | str:
     """Execute one already-linked evaluation expression unchanged; with ``detach``, register its
     Run and return the Run's id instead."""
@@ -127,12 +134,18 @@ def evaluate_url4_sync(
         _abort_event_observer,
         _conclude_evaluation,
         _evaluation_options,
+        _require_capabilities_sync,
         _sync_event_observer,
     )
 
     _evaluation_options(on_event, progress)
     replay = _replayed_url4(url4)
     candidate = replay.candidate
+    # FEATURE (C12): the decoded plan reads the Engine capabilities once, fresh, before the
+    # operator catalog, the mint and registration; a replay from a frozen copy counts as capture.
+    _require_capabilities_sync(
+        _replay_capabilities(replay, capture, replay_frozen_copy), require_capabilities
+    )
     if replay.pinned and load_operators is not None:
         _require_known_operators(load_operators(), replay.pinned)
     if answer_seed is not None:
@@ -199,6 +212,15 @@ def _lone(settled: _Settled) -> _RunOutcome:
     return outcome
 
 
+def _replay_capabilities(
+    replay: _Replay, capture: bool, replay_frozen_copy: str | None
+) -> frozenset[str]:
+    """The IDs the decoded Candidate needs, in this mode (C12)."""
+
+    frozen_copy = capture or replay_frozen_copy is not None
+    return capabilities_for((replay.candidate.kind,), frozen_copy=frozen_copy)
+
+
 def _cache_intent(candidate: Candidate, use_cache: bool) -> Candidate:
     """The Candidate opted out of the request cache, or unchanged (OME-1311)."""
     return candidate if use_cache else _without_cache(candidate)
@@ -217,6 +239,7 @@ async def evaluate_url4_async(
     use_cache: bool = True,
     detach: Literal[False] = False,
     deadline_s: int | None = None,
+    require_capabilities: _AsyncCapabilityCheck | None = None,
 ) -> Report: ...
 
 
@@ -233,6 +256,7 @@ async def evaluate_url4_async(
     use_cache: bool = True,
     detach: Literal[True] = ...,
     deadline_s: int | None = None,
+    require_capabilities: _AsyncCapabilityCheck | None = None,
 ) -> str: ...
 
 
@@ -249,6 +273,7 @@ async def evaluate_url4_async(
     use_cache: bool = True,
     detach: bool = False,
     deadline_s: int | None = None,
+    require_capabilities: _AsyncCapabilityCheck | None = None,
 ) -> Report | str: ...
 
 
@@ -264,6 +289,7 @@ async def evaluate_url4_async(
     use_cache: bool = True,
     detach: bool = False,
     deadline_s: int | None = None,
+    require_capabilities: _AsyncCapabilityCheck | None = None,
 ) -> Report | str:
     """Asynchronously execute one already-linked evaluation expression unchanged."""
 
@@ -272,11 +298,16 @@ async def evaluate_url4_async(
         _async_event_observer,
         _conclude_evaluation,
         _evaluation_options,
+        _require_capabilities_async,
     )
 
     _evaluation_options(on_event, progress)
     replay = _replayed_url4(url4)
     candidate = replay.candidate
+    # FEATURE (C12): see the sync twin.
+    await _require_capabilities_async(
+        _replay_capabilities(replay, capture, replay_frozen_copy), require_capabilities
+    )
     if replay.pinned and load_operators is not None:
         _require_known_operators(await load_operators(), replay.pinned)
     if answer_seed is not None:
