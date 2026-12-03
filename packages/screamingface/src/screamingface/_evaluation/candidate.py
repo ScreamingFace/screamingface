@@ -20,6 +20,7 @@ from screamingface._evaluation.combine_spec import (
     accounting_signal,
     combine_spec_text,
 )
+from screamingface._evaluation.fusion_layers import FusionLayers
 from screamingface._evaluation.model import (
     _compiled_operation,
     _member_projection,
@@ -274,6 +275,8 @@ class _CandidateCompiler:
         self._skip_member: int | None = None
         # E4c budget: the candidate's sf.WithBudget (every call then carries its binding param).
         self._budget: WithBudget | None = None
+        # OME-1741: the Fusion contexts that reach a nested Fusion, bound as `context_N` sources.
+        self._layers = FusionLayers()
 
     @property
     def claims(self) -> Mapping[CallFingerprint, int]:
@@ -490,6 +493,14 @@ class _CandidateCompiler:
     def _compile_fusion(  # noqa: PLR0911
         self, fusion: FusionNode, input_context: str, input_dependencies: tuple[str, ...]
     ) -> _ResolvedRecipe:
+        # WHY first (OME-1741): a Fusion used as another Fusion's synthesizer reads the outer
+        # context by reference, so its members and its own context see JSON text, never quoted
+        # url4 text; the source goes before its members, which read it.
+        input_context, bound = self._layers.bind(input_context)
+        if bound is not None:
+            self._sources.append(bound)
+        # INVARIANT: refused here, past the engine's 8 layers, before any call of it compiles.
+        self._layers.layers(input_context)
         member_params = injected_member_params(fusion.signals)
         if any(_is_skip_member(member) for member in fusion.members):
             from screamingface._evaluation.branch import compile_skip_fusion
@@ -669,6 +680,9 @@ class _CandidateCompiler:
                 reuse=reuse,
             )
         context = context if context is not None else _fusion_context(input_context, members)
+        if not isinstance(synthesizer, Model):
+            # A recipe synthesizer may open with a Fusion, which then binds this context.
+            self._layers.record(context, input_context)
         if isinstance(synthesizer, Model):
             return self._model_synthesizer(
                 fusion,
