@@ -120,10 +120,37 @@ Red on upstream/main (module missing), green on the branch. Related files only.
   gate ignoring the guard; uploads passing a call short of real memory; the budget ignoring the
   guard; a bad read leaving the guard on). No mutation tool is set up in this app.
 - **Gates:** relevant files only, per the owner rule; CI runs the full suite.
+- **Added after review (owner, 2026-12-03)** (review of #2231; supersedes "Pending", "Learning"
+  and "Calls start one per second" above):
+  - **A call counts until its slot plus the ramp.** The budget's hold hands `_admitted` a
+    `building` hook, called once the call has its provider slot; a call's charge counts on top of
+    real use from its bytes until `RAMP_SECONDS` after that, and its peak is reset there. Before,
+    it stopped counting 1 s after its bytes, so with slots busy every later call was checked
+    against real use that showed none of the waiting ones.
+  - **Only calls of 10 MB or more (`LEARN_MIN_RESOLVED_BYTES`) are ramped**, one at a time: the
+    next waits until the last has had its slot for 1 s or has ended. That wait is its own reason
+    (not "short of memory"), so uploads do not wait behind it, and it is logged. Smaller calls
+    start at once. At ~20 s per call, one large call a second still allows ~20 in flight, above
+    the 7 cap calls the 2 Gi byte budget holds.
+  - **The peak is read on a timer at the ramp's end, or when the call ends**, never at the next
+    request: a later rise is not billed to it.
+  - The limit is read with PR 3's `read_memory_limit_bytes` from the directory of
+    `CGROUP_V2_MEMORY_MAX_PATH` (one parser, one test knob; 0 or negative is no limit); a conftest
+    fixture also points `PROC_SELF` at a missing path; one holding-back log state per pool; the
+    over-the-mark warning is logged only once the pool has really admitted the request.
+  - Declared, not covered: an overload retry re-encodes the body inside the same slot, usually
+    after the ramp; its spike is not pending or measured (`core/admission.py`, AIDEV-NOTE).
+  - Tests: 8 new (26 in the file), each red on `ff27f2fd4` and green here; two wiring mutants
+    (no `guard=` on the gate; the gate's own guard) red. Changed in this PR's own tests: the
+    `_held` helper calls `building()`, and the wiring test points PR 3's path at the fake cgroup
+    instead of the removed `CGROUP_ROOT`. Relevant run: 176 passed in the 13 budget, gate,
+    admission, sizing and guard test files.
 - **Owner-verify:** after deploy, the prod pod's restart count (`sf-aigw`, OOMKilled) stays at 0
   under reference runs, and the gateway's logs show `real-memory guard` lines (on AKS cgroup v2:
-  no "guard off" line; on cgroup v1 the guard is off and logs it once). Not checked here: prod's
-  kernel exposes `clear_refs` to the non-root gateway user (it did in the Docker image).
+  no "guard off" line; on cgroup v1 the guard is off and logs it once). Still pending: the Docker
+  table above is arm64 Docker with a stub provider only, so an amd64 run; `clear_refs` writable
+  by the non-root gateway user on AKS (it was in the Docker image); CI green on the new head;
+  and PR 3 (#2223), which this PR is stacked on, merged first.
 - **Deviations:** the learned factor and the one-call-per-second ramp were not in the brief; added
   because the brief's own check (B) failed without them. Ramp cost: reference calls start at most
   one per second. At 512 Mi every call at the cap logs the over-the-mark warning (272 + 220 MiB >

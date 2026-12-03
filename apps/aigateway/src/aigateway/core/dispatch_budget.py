@@ -24,20 +24,25 @@ wait behind it. Without the total (``memory=None``) only ``max_bytes`` bounds it
 FEATURE (OME-2004, PR 4): given the real-memory guard (`core/container_usage.py`), a call also
 needs the pod's real memory plus its 7.7 x charge to stay under the guard's high-water mark. Short
 of it, the call waits in the same FIFO line (uploads behind it) and is re-checked on every
-give-back and on the guard's poll. Without the guard (``guard=None``) nothing changes.
+give-back and on the guard's poll. A call of 10 MB or more also waits its turn while the last such
+call is still being measured (the guard's ramp); uploads do not wait behind that. The hold hands
+its caller a ``building`` hook to call once the call has its provider slot: until then, and for
+the guard's ramp after it, the call's charge counts on top of real use (review of #2231). Without
+the guard (``guard=None``) nothing changes.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections import deque
-from collections.abc import AsyncIterator, Hashable
+from collections.abc import AsyncIterator, Callable, Hashable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 
 from .blob_limits import DISPATCH_MEMORY_FACTOR, dispatch_memory_bytes
 from .blob_memory import BlobMemoryBudget
-from .container_usage import RealMemoryGuard
+from .container_usage import GuardedCall, RealMemoryGuard
 
 __all__ = ["DispatchByteBudget", "DispatchHold"]
 
@@ -45,6 +50,13 @@ __all__ = ["DispatchByteBudget", "DispatchHold"]
 _SHORT_OF_BYTES: str = "max_bytes"
 _SHORT_OF_MEMORY: str = "memory"
 _SHORT_OF_REAL_MEMORY: str = "real memory"
+_SHORT_OF_RAMP: str = "ramp"
+# The shortfalls uploads wait behind (`BlobMemoryBudget.call_waiting`): memory, not bytes or turn.
+_SHORT_OF_ANY_MEMORY: frozenset[str] = frozenset({_SHORT_OF_MEMORY, _SHORT_OF_REAL_MEMORY})
+
+
+def _no_guard() -> None:
+    """The ``building`` hook of a hold with no real-memory guard: nothing to note."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,8 +78,8 @@ class DispatchHold:
 class DispatchByteBudget:
     """Admits a resolved call's bytes only while every call in flight fits the budget, in order.
 
-    In one line: ``async with budget.hold(n):`` holds ``n`` bytes for the block, after every call
-    that asked before it has been served.
+    In one line: ``async with budget.hold(n) as building:`` holds ``n`` bytes for the block, after
+    every call that asked before it has been served; ``building()`` once the call has its slot.
 
     Worked example, budget 60,000,000: calls of 18,346,668 (GDP.pdf resolved) and 30,000,000 are
     in flight, 48,346,668 held. A third call of 18,346,668 would make 66,693,336: it waits. An
@@ -101,9 +113,11 @@ class DispatchByteBudget:
         self._max_bytes: int = max_bytes
         self._held: int = 0
         self._memory: BlobMemoryBudget | None = memory
-        # The calls waiting, oldest first: (bytes asked, files to keep, the future set once they
-        # are granted).
-        self._waiters: deque[tuple[int, frozenset[Hashable], asyncio.Future[None]]] = deque()
+        # The calls waiting, oldest first: (bytes asked, files to keep, the guard's record of the
+        # call or None, the future set once they are granted).
+        self._waiters: deque[
+            tuple[int, frozenset[Hashable], GuardedCall | None, asyncio.Future[None]]
+        ] = deque()
         if memory is not None:
             memory.on_room(self._grant)
         self._guard: RealMemoryGuard | None = guard
@@ -142,8 +156,11 @@ class DispatchByteBudget:
     @asynccontextmanager
     async def hold(
         self, nbytes: int, *, keep: frozenset[Hashable] = frozenset()
-    ) -> AsyncIterator[None]:
+    ) -> AsyncIterator[Callable[[], None]]:
         """Hold ``nbytes`` of the budget for the ``async with`` block, waiting in line for room.
+
+        The block gets ``building``: call it once the call has its provider slot and builds its
+        body (`core/admission.py::_admitted`), so the guard starts its ramp there, not here.
 
         Stages, in execution order:
 
@@ -153,7 +170,7 @@ class DispatchByteBudget:
         2. Take the bytes now if nobody is waiting and they fit (with a memory total: there too,
            the store dropping files not in ``keep`` if that is enough); else queue behind the
            calls already waiting and sleep until a release grants them.
-        3. Run the block.
+        3. Run the block, handing it the ``building`` hook.
         4. Give the bytes back (and the memory), then grant the calls at the head of the queue
            that now fit.
 
@@ -173,15 +190,26 @@ class DispatchByteBudget:
                 f"{self.largest_hold:,} bytes"
             )
         # Stage 2 — take the bytes, in turn.
-        await self._acquire(nbytes, keep)
+        guard: RealMemoryGuard | None = self._guard
+        call: GuardedCall | None = (
+            None
+            if guard is None
+            else GuardedCall(resolved=nbytes, charge=dispatch_memory_bytes(nbytes))
+        )
+        await self._acquire(nbytes, keep, call)
         # Stage 3 — the block runs holding them.
+        building: Callable[[], None] = (
+            _no_guard if guard is None or call is None else partial(guard.call_building, call)
+        )
         try:
-            yield
+            yield building
         finally:
             # Stage 4. INVARIANT: synchronous, so a cancellation arriving here cannot skip it.
-            self._release(nbytes)
+            self._release(nbytes, call)
 
-    async def _acquire(self, nbytes: int, keep: frozenset[Hashable]) -> None:
+    async def _acquire(
+        self, nbytes: int, keep: frozenset[Hashable], call: GuardedCall | None
+    ) -> None:
         """Hold ``nbytes`` now if nobody is ahead and they fit; else wait in line until granted.
 
         A cancellation while waiting (a client disconnect, the queue budget's timeout) leaves no
@@ -190,20 +218,25 @@ class DispatchByteBudget:
         """
         # WHY "nobody waiting": FIFO. A call that fits must still not pass one already waiting.
         if not self._waiters:
-            short: str | None = self._try_take(nbytes, keep)
+            short: str | None = self._try_take(nbytes, keep, call)
             if short is None:
                 return
             # This call now heads the line; uploads wait behind it if memory is what it lacks.
-            self._note_head_waiting(short != _SHORT_OF_BYTES)
+            self._note_head_waiting(short in _SHORT_OF_ANY_MEMORY)
         turn: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        entry: tuple[int, frozenset[Hashable], asyncio.Future[None]] = (nbytes, keep, turn)
+        entry: tuple[int, frozenset[Hashable], GuardedCall | None, asyncio.Future[None]] = (
+            nbytes,
+            keep,
+            call,
+            turn,
+        )
         self._waiters.append(entry)
         try:
             await turn
         except asyncio.CancelledError:
             if turn.done() and not turn.cancelled():
                 # Granted by `_grant` (its bytes counted in `_held`) before this task resumed.
-                self._release(nbytes)
+                self._release(nbytes, call)
             else:
                 # `_grant` may already have dropped it (its future was cancelled first).
                 if entry in self._waiters:
@@ -212,27 +245,34 @@ class DispatchByteBudget:
                 self._grant()
             raise
 
-    def _try_take(self, nbytes: int, keep: frozenset[Hashable]) -> str | None:
-        """Take ``nbytes`` (and their memory) if they fit all three: ``None``; else take nothing.
+    def _try_take(
+        self, nbytes: int, keep: frozenset[Hashable], call: GuardedCall | None
+    ) -> str | None:
+        """Take ``nbytes`` (and their memory) if they fit everything: ``None``; else take nothing.
 
-        Returns what the call is short of when it does not fit: ``max_bytes``, the pod's real
-        memory, or the memory total (only for the last two do uploads wait behind it,
-        `BlobMemoryBudget.call_waiting`).
+        Returns what the call is short of when it does not fit: ``max_bytes``, its turn behind the
+        guard's ramp, the pod's real memory, or the memory total (only for the last two do
+        uploads wait behind it, `BlobMemoryBudget.call_waiting`).
         WHY the guard before the total: the total may make the store drop files for this call,
         which must not happen for a call that then waits anyway.
+        WHY the ramp is its own reason: a call waiting its turn is not short of memory, and
+        uploads held behind it would starve far under the mark (review of #2231).
         """
         if self._held + nbytes > self._max_bytes:
             return _SHORT_OF_BYTES
         charge: int = dispatch_memory_bytes(nbytes)
         guard: RealMemoryGuard | None = self._guard
-        if guard is not None and not guard.admits(charge, resolved=nbytes):
-            return _SHORT_OF_REAL_MEMORY
+        if guard is not None:
+            if guard.call_waits_for_ramp(nbytes):
+                return _SHORT_OF_RAMP
+            if not guard.admits(charge, resolved=nbytes):
+                return _SHORT_OF_REAL_MEMORY
         memory: BlobMemoryBudget | None = self._memory
         if memory is not None and not memory.take_giving_way(charge, keep):
             return _SHORT_OF_MEMORY
         self._held += nbytes
-        if guard is not None:
-            guard.call_admitted(charge, resolved=nbytes)
+        if guard is not None and call is not None:
+            guard.call_admitted(call)
         return None
 
     def _note_head_waiting(self, short_of_memory: bool) -> None:
@@ -240,11 +280,11 @@ class DispatchByteBudget:
         if self._memory is not None:
             self._memory.set_call_waiting(short_of_memory)
 
-    def _release(self, nbytes: int) -> None:
+    def _release(self, nbytes: int, call: GuardedCall | None) -> None:
         """Give ``nbytes`` (and their memory) back, then let in whoever heads the line and fits."""
         self._held -= nbytes
-        if self._guard is not None:
-            self._guard.call_ended(dispatch_memory_bytes(nbytes))
+        if self._guard is not None and call is not None:
+            self._guard.call_ended(call)
         if self._memory is not None:
             self._memory.give(dispatch_memory_bytes(nbytes))
         self._grant()
@@ -257,15 +297,15 @@ class DispatchByteBudget:
         """
         short: str | None = None
         while self._waiters:
-            nbytes, keep, turn = self._waiters[0]
+            nbytes, keep, call, turn = self._waiters[0]
             if turn.done():
                 # WHY: a cancelled waiter's future is cancelled at once, but it leaves the line
                 # only when its task runs again; it must not block the line or be granted.
                 self._waiters.popleft()
                 continue
-            short = self._try_take(nbytes, keep)
+            short = self._try_take(nbytes, keep, call)
             if short is not None:
                 break
             self._waiters.popleft()
             turn.set_result(None)
-        self._note_head_waiting(short is not None and short != _SHORT_OF_BYTES)
+        self._note_head_waiting(short in _SHORT_OF_ANY_MEMORY)

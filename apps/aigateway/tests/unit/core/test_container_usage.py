@@ -16,7 +16,9 @@ mark a request is admitted as today; over it, a call waits in the same FIFO line
 at its gate, and each is re-checked when memory is given back and on a short poll; a request
 admitted in this loop turn counts until its memory can show; the caller's deadline still fires;
 with nothing in flight the request is admitted with a warning (no deadlock); with no readable
-limit the guard is off and nothing changes.
+limit the guard is off and nothing changes. Review of #2231: a call counts until it has its
+slot plus the ramp; only calls of 10 MB or more are ramped, and their ramp never holds uploads; a
+call's peak is read when its ramp ends or it ends, never later.
 
 The fake cgroup files live in a temp dir that each test writes and rewrites, as the kernel would.
 """
@@ -34,9 +36,11 @@ import pytest
 from fastapi import HTTPException, Request
 
 from aigateway.config import Settings
-from aigateway.core import container_usage
+from aigateway.core import container_limits, container_usage
+from aigateway.core.admission import _admitted
 from aigateway.core.blob_limits import dispatch_memory_bytes
 from aigateway.core.blob_memory import BlobMemoryBudget
+from aigateway.core.concurrency import provider_slot
 from aigateway.core.container_usage import ContainerMemory, RealMemoryGuard, read_container_memory
 from aigateway.core.dispatch_budget import DispatchByteBudget, DispatchHold
 from aigateway.core.upload_gate import UploadByteGate, UploadGateBusy
@@ -130,9 +134,27 @@ async def _until(condition: Callable[[], bool]) -> None:
 
 
 async def _held(budget: DispatchByteBudget, nbytes: int, release: asyncio.Event) -> None:
-    """Hold ``nbytes`` of the dispatch budget until ``release`` is set."""
-    async with budget.hold(nbytes):
+    """Hold ``nbytes`` of the dispatch budget until ``release`` is set; its slot is free at once."""
+    async with budget.hold(nbytes) as building:
+        building()  # the call has its provider slot and builds its body now
         await release.wait()
+
+
+def _app(budget: DispatchByteBudget) -> Any:
+    """The app state `_admitted` reads: the byte budget (provider slots are added on first use)."""
+    return SimpleNamespace(state=SimpleNamespace(blob_dispatch_budget=budget))
+
+
+async def _slot_held(app: Any, free: asyncio.Event) -> None:
+    """Hold the provider's only slot until ``free`` is set (a text-only call in flight)."""
+    async with provider_slot(app, PROVIDER, 1):
+        await free.wait()
+
+
+async def _reference_call(app: Any, resolved: int, done: asyncio.Event) -> None:
+    """One reference call through admission (bytes, then the slot), running until ``done``."""
+    async with _admitted(app, PROVIDER, 1, queue_s=5.0, hold=DispatchHold(resolved)):
+        await done.wait()
 
 
 def test_real_use_is_what_reclaim_cannot_free_so_page_cache_does_not_count(
@@ -152,6 +174,10 @@ def test_no_limit_or_no_cgroup_v2_files_means_no_reading(tmp_path: Path) -> None
         read_container_memory(_cgroup(tmp_path / "unlimited", in_use=AT_REST, limit="max")) is None
     )
     assert read_container_memory(tmp_path / "cgroup-v1-host") is None
+    # WHY (review of #2231): the same rules as the startup sizing (`container_limits`): a limit
+    # of 0 or below is no limit, not a mark at 0 that holds every request back.
+    assert read_container_memory(_cgroup(tmp_path / "zero", in_use=AT_REST, limit=0)) is None
+    assert read_container_memory(_cgroup(tmp_path / "negative", in_use=AT_REST, limit=-1)) is None
     broken: Path = _cgroup(tmp_path / "broken", in_use=AT_REST)
     (broken / "memory.stat").write_text("anon 1\n")
     assert read_container_memory(broken) is None, "a stat file without the file lists"
@@ -516,13 +542,17 @@ async def test_create_app_gives_both_pools_one_guard_on_the_containers_cgroup(
     from aigateway.main import create_app
 
     root: Path = _cgroup(tmp_path, in_use=AT_REST)
-    monkeypatch.setattr(container_usage, "CGROUP_ROOT", root)
+    # WHY one knob: the guard reads the directory of the path the startup sizing reads (PR 3).
+    monkeypatch.setattr(container_limits, "CGROUP_V2_MEMORY_MAX_PATH", root / "memory.max")
     monkeypatch.setattr(container_usage, "PROC_SELF", tmp_path / "no-proc")
     app: Any = create_app()
     guard: RealMemoryGuard = app.state.real_memory_guard
     budget: DispatchByteBudget = app.state.blob_dispatch_budget
     gate: UploadByteGate = app.state.blob_upload_gate
     assert guard.enabled
+    # WHY one guard (review of #2231): with none on the gate uploads go unguarded; with one each,
+    # "nothing in flight" is judged per pool and calls stop counting uploads as pending.
+    assert gate._guard is guard and budget._guard is guard  # noqa: SLF001 - the wiring itself
 
     release = asyncio.Event()
     first = asyncio.create_task(_held(budget, CALL, release))
@@ -536,3 +566,222 @@ async def test_create_app_gives_both_pools_one_guard_on_the_containers_cgroup(
     await _until(lambda: budget.held_bytes == CALL)  # alone now: admitted with a warning
     second.cancel()
     await asyncio.gather(second, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("resolved", "in_use"),
+    [
+        # The review's recipe: one 10 MB call fits (387.4 MiB), two do not (461.8 MiB > 435.2).
+        (CALL, 300 * MIB),
+        # Under the ramp's size, so only its pending charge can hold the next one back:
+        # 320 MiB + 69,300,000 fits (404.8 MB), two do not (474.1 MB > 456.3 MB).
+        (9_000_000, 320 * MIB),
+    ],
+)
+async def test_a_call_waiting_for_its_slot_still_counts_so_the_next_gets_no_bytes(
+    tmp_path: Path, resolved: int, in_use: int
+) -> None:
+    # WHY (review of #2231): a call builds its body only once it has its provider slot. When its
+    # charge stopped counting a ramp after its BYTES, a busy slot let every later call be checked
+    # against real use that showed none of the earlier ones, and all built at once when slots
+    # freed. Here the provider's only slot is taken: the first call gets its bytes and waits for
+    # it; the next two must get no bytes however long that lasts (six ramps here).
+    root: Path = _cgroup(tmp_path, in_use=in_use)
+    budget = DispatchByteBudget(max_bytes=4 * CALL, guard=_guard(root, ramp_seconds=0.05))
+    app: Any = _app(budget)
+    slot_free = asyncio.Event()
+    holder = asyncio.create_task(_slot_held(app, slot_free))
+    await asyncio.sleep(0)
+    done = asyncio.Event()
+    calls: list[asyncio.Task[None]] = [
+        asyncio.create_task(_reference_call(app, resolved, done)) for _ in range(3)
+    ]
+
+    await _until(lambda: budget.held_bytes == resolved and budget.waiting == 2)
+    await asyncio.sleep(0.3)
+    assert budget.held_bytes == resolved and budget.waiting == 2, "no bytes while it has no slot"
+
+    slot_free.set()  # the first call builds its body; its ramp ends; real use never rose
+    await _until(lambda: budget.held_bytes == 2 * resolved)
+    done.set()
+    await asyncio.gather(holder, *calls)
+    assert budget.held_bytes == 0 and budget.waiting == 0
+
+
+@pytest.mark.asyncio
+async def test_a_calls_peak_is_reset_when_it_gets_its_slot_not_its_bytes(tmp_path: Path) -> None:
+    # WHY: the body is built in the slot. A peak reset at admission measured the wait for a slot,
+    # and the call's own spike could land after its sample had closed.
+    root: Path = _cgroup(tmp_path / "cgroup", in_use=AT_REST)
+    proc: Path = _proc(tmp_path / "proc", resident=AT_REST, peak=AT_REST)
+    budget = DispatchByteBudget(max_bytes=4 * CALL, guard=_guard(root, ramp_seconds=5.0, proc=proc))
+    (proc / "clear_refs").write_text("")  # the guard's own check at build time wrote it
+    app: Any = _app(budget)
+    slot_free = asyncio.Event()
+    holder = asyncio.create_task(_slot_held(app, slot_free))
+    await asyncio.sleep(0)
+    done = asyncio.Event()
+    call = asyncio.create_task(_reference_call(app, CALL, done))
+
+    await _until(lambda: budget.held_bytes == CALL)
+    await asyncio.sleep(0.05)
+    assert (proc / "clear_refs").read_text() == "", "no reset while it waits for its slot"
+    slot_free.set()
+    await _until(lambda: (proc / "clear_refs").read_text() == "5")
+
+    done.set()
+    await asyncio.gather(holder, call)
+    assert budget.held_bytes == 0
+
+
+@pytest.mark.asyncio
+async def test_a_peak_after_the_call_ended_is_not_learned_from_it(tmp_path: Path) -> None:
+    # WHY (review of #2231): the sample stayed open until the next guarded request, so a 300 MB
+    # rise a second after a 10 MB call ended (an inline call, a cache load) taught a factor of
+    # 33, charging every later 30 MB call ~1 GB until a restart. The call's own peak: +30 MB,
+    # 3.0 per resolved byte.
+    root: Path = _cgroup(tmp_path / "cgroup", in_use=AT_REST)
+    proc: Path = _proc(tmp_path / "proc", resident=AT_REST, peak=AT_REST)
+    guard: RealMemoryGuard = _guard(root, ramp_seconds=0.05, proc=proc)
+    budget = DispatchByteBudget(max_bytes=4 * CALL, guard=guard)
+
+    async with budget.hold(CALL) as building:
+        building()
+        _proc(proc, resident=AT_REST, peak=AT_REST + 30_000_000)
+    await asyncio.sleep(0.06)
+    _proc(proc, resident=AT_REST, peak=AT_REST + 330_000_000)  # something else, later
+    await asyncio.sleep(0.06)
+    async with budget.hold(1_000_000) as building:  # the next guarded request
+        building()
+
+    assert guard.learned_factor == pytest.approx(3.0, rel=1e-3)  # status counts in kB
+
+
+@pytest.mark.asyncio
+async def test_small_calls_are_not_ramped_and_an_upload_beside_them_goes(tmp_path: Path) -> None:
+    # WHY (review of #2231): the one-per-second ramp held every reference call, at any size and
+    # any memory level, and its wait read as "short of memory", so uploads waited behind it: 14
+    # calls of 1 MB took 13 s to start, and an upload sent meanwhile got a 503. With the
+    # production ramp (1 s) on a 2 Gi pod at 300 MiB, all 14 start at once and the upload goes.
+    root: Path = _cgroup(tmp_path, in_use=300 * MIB, limit=2048 * MIB)
+    guard = RealMemoryGuard(root=root, proc=tmp_path / "no-proc", poll_seconds=POLL_S)
+    memory = BlobMemoryBudget(max_bytes=1_000_000_000)
+    budget = DispatchByteBudget(max_bytes=40_000_000, memory=memory, guard=guard)
+    gate = UploadByteGate(max_bytes=60_000_000, wait_seconds=0.5, memory=memory, guard=guard)
+    release = asyncio.Event()
+    calls: list[asyncio.Task[None]] = [
+        asyncio.create_task(_held(budget, 1_000_000, release)) for _ in range(14)
+    ]
+    await _until(lambda: budget.held_bytes >= 1_000_000)
+
+    async with asyncio.timeout(0.4):
+        async with gate.reserve(276_536):  # a 100,000-byte file's reservation
+            pass
+    await asyncio.sleep(0.05)
+    assert budget.held_bytes == 14_000_000 and budget.waiting == 0, "not spaced a second apart"
+
+    release.set()
+    await asyncio.gather(*calls)
+    assert budget.held_bytes == 0
+
+
+@pytest.mark.asyncio
+async def test_a_large_call_still_waits_its_turn_but_uploads_do_not_wait_behind_it(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # WHY: a 10 MB call must be checked after the one before it has been measured, so the second
+    # waits out the first's ramp, though both fit. That wait is not "short of memory": an upload
+    # passes, and on-call can see the wait in the log.
+    root: Path = _cgroup(tmp_path, in_use=AT_REST, limit=2048 * MIB)
+    guard: RealMemoryGuard = _guard(root, ramp_seconds=0.2)
+    memory = BlobMemoryBudget(max_bytes=1_000_000_000)
+    budget = DispatchByteBudget(max_bytes=4 * CALL, memory=memory, guard=guard)
+    gate = UploadByteGate(max_bytes=60_000_000, wait_seconds=0.1, memory=memory, guard=guard)
+    releases: list[asyncio.Event] = [asyncio.Event(), asyncio.Event()]
+
+    with caplog.at_level(logging.INFO, logger=container_usage.__name__):
+        first = asyncio.create_task(_held(budget, CALL, releases[0]))
+        await _until(lambda: budget.held_bytes == CALL)
+        second = asyncio.create_task(_held(budget, CALL, releases[1]))
+        await _until(lambda: budget.waiting == 1)
+        assert not memory.call_waiting, "waiting its turn is not waiting for memory"
+        async with gate.reserve(2_765_536):
+            assert gate.held_bytes == 2_765_536
+        await _until(lambda: budget.held_bytes == 2 * CALL)  # the ramp's timer let it in
+
+    assert any("ramp" in r.getMessage() for r in caplog.records), "the ramp wait is logged"
+    for release in releases:
+        release.set()
+    await asyncio.gather(first, second)
+    assert budget.held_bytes == 0
+
+
+@pytest.mark.asyncio
+async def test_the_over_the_mark_warning_waits_until_the_call_is_really_admitted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # WHY (review of #2231): the guard passes a request over the mark with nothing in flight,
+    # but the memory total checks after it and can still refuse; the warning then claimed an
+    # admission that never happened, every time the waiter was re-checked.
+    root: Path = _cgroup(tmp_path, in_use=BUSY)
+    memory = BlobMemoryBudget(max_bytes=10 * CALL_CHARGE)
+    taken: int = 9 * CALL_CHARGE + 1  # room for less than one call
+    memory.take(taken)
+    budget = DispatchByteBudget(max_bytes=4 * CALL, memory=memory, guard=_guard(root))
+    release = asyncio.Event()
+
+    with caplog.at_level(logging.WARNING, logger=container_usage.__name__):
+        call = asyncio.create_task(_held(budget, CALL, release))
+        await _until(lambda: budget.waiting == 1)
+        await asyncio.sleep(5 * POLL_S)
+        assert not [r for r in caplog.records if "nothing in flight" in r.getMessage()]
+        memory.give(taken)
+        await _until(lambda: budget.held_bytes == CALL)
+
+    warned: list[str] = [
+        r.getMessage() for r in caplog.records if "nothing in flight" in r.getMessage()
+    ]
+    assert len(warned) == 1
+    release.set()
+    await call
+
+
+@pytest.mark.asyncio
+async def test_an_upload_held_back_beside_admitted_calls_logs_one_line_not_a_flip(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # WHY (review of #2231): one holding-back state for both pools flipped on every check: the
+    # upload held back ("holding"), a small call admitted ("admitting again"), the poll re-checked
+    # the upload ("holding"), several INFO lines a second. 400 MiB + 40,565,536 passes the mark;
+    # 400 MiB + a 1 MB call's 7,700,000 does not.
+    root: Path = _cgroup(tmp_path, in_use=BUSY)
+    guard: RealMemoryGuard = _guard(root)
+    gate = UploadByteGate(max_bytes=60_000_000, wait_seconds=0.3, guard=guard)
+    budget = DispatchByteBudget(max_bytes=4 * CALL, guard=guard)
+    release = asyncio.Event()
+    in_flight = asyncio.create_task(_held(budget, 1_000_000, release))
+    await _until(lambda: budget.held_bytes == 1_000_000)
+
+    async def upload() -> None:
+        """The largest upload, held back for its whole bounded wait."""
+        async with gate.reserve(40_565_536):
+            pass
+
+    with caplog.at_level(logging.INFO, logger=container_usage.__name__):
+        waiting = asyncio.create_task(upload())
+        for _ in range(5):
+            async with budget.hold(1_000_000) as building:
+                building()
+                await asyncio.sleep(3 * POLL_S)
+        with pytest.raises(UploadGateBusy):
+            await waiting
+
+    states: list[str] = [
+        r.getMessage()
+        for r in caplog.records
+        if r.getMessage().startswith(("real-memory guard holding", "real-memory guard admitting"))
+    ]
+    assert len(states) == 1 and states[0].startswith("real-memory guard holding uploads back")
+    release.set()
+    await in_flight

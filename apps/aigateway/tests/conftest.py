@@ -25,6 +25,8 @@ from aigateway.db import build_tortoise_config
 TEST_SECRET_KEY = b"k" * 32
 # A memory.max that never exists, so no test sizes the gateway from the host's cgroup (OME-2004).
 NO_CGROUP_MEMORY_MAX = Path("/nonexistent/aigateway-tests/memory.max")
+# A /proc/self that never exists, so no test resets or reads this process's peak (OME-2004, PR 4).
+NO_PROC_SELF = Path("/nonexistent/aigateway-tests/proc-self")
 _TEST_AESGCM = AESGCM(TEST_SECRET_KEY)
 
 
@@ -272,3 +274,18 @@ def _no_host_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
 
     # WHY a fixed path and not `tmp_path`: every test runs this; a directory each would be waste.
     monkeypatch.setattr(container_limits, "CGROUP_V2_MEMORY_MAX_PATH", NO_CGROUP_MEMORY_MAX)
+
+
+@pytest.fixture(autouse=True)
+def _no_host_real_memory_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the real-memory guard off the host's cgroup and off this process's ``/proc/self``.
+
+    INVARIANT (OME-2004, PR 4): the guard reads its limit through the same
+    `CGROUP_V2_MEMORY_MAX_PATH` the fixture above points at a missing file, so every
+    `create_app()` builds it off: no ramp, no ``clear_refs`` write, as on a laptop. A test that
+    turns it on with a fake cgroup still gets no peak probe on the test process's own memory
+    unless it points `PROC_SELF` at a fake directory itself.
+    """
+    from aigateway.core import container_usage
+
+    monkeypatch.setattr(container_usage, "PROC_SELF", NO_PROC_SELF)
