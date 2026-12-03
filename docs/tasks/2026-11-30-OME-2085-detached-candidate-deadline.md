@@ -1,7 +1,7 @@
 ---
 id: OME-2085
 linear_url: https://linear.app/openmined/issue/OME-2085/give-a-detached-runs-candidates-the-runs-deadline-instead-of-the-fixed
-status: Backlog
+status: In Review
 type: task
 priority: high
 labels: [screamingface-engine, design-session, agentic]
@@ -25,6 +25,7 @@ spec's §9 on 2026-11-30: accept the spend for now; a Candidate that loses its w
 ends `failed` with the new code `worker_lost`; a deploy keeps an old runner pod for up to a week
 while a run is on it; no new settings.
 
-Spec: `docs/spec/2026-11-30-detached-candidate-deadline.md` (draft).
+Spec: `docs/spec/2026-11-30-detached-candidate-deadline.md` (approved by the owner on 2026-12-03).
+Plan: `docs/plan/2026-12-03-detached-candidate-deadline.md`.
 Ledger: `docs/work/2026-11-30-detached-candidate-deadline.md`.
 Branch: `OME-2085-detached-candidate-deadline`.

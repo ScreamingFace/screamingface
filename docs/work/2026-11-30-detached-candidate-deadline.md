@@ -94,9 +94,10 @@ The owner approved the spec and the plan on 2026-12-03. This ledger covers the E
   `tests/integration/test_run_queue_max_age_update_nats.py` (both in the CI `conformance` list);
   `.claude/test-change-approvals/OME-2085.json` (8 old test files, each only at the lines the plan
   lists).
-- **Commits:** `20959fdae` docs; `d05271095` broker fact test; `c2d151903` U1 + U2 (queue
-  retention, 8 days, applied to the live stream); `631f9f44f` U3 (claims bucket); `6c8fd8ddb` U4
-  (`worker_lost`); `a4f5f968e` U5 (metrics buckets); `b7fdfbe77` U6 (chart and drain).
+- **Commits:** one for each unit, in this order: docs; the broker fact test; U1 + U2 (queue
+  retention, 8 days, applied to the live stream); U3 (claims bucket); U4 (`worker_lost`); U5
+  (metrics buckets); U6 (chart and drain); the ledger outcome; the code review fixes. The branch
+  was rebased on `origin/main` (`2c162cd49`) before the push, so see `git log` for the ids.
 - **Gates:** `uv run .claude/scripts/run_gates.py screamingface-engine` green on 2026-12-03:
   approved test transitions (8), append-only check, ruff check, ruff format, pyright, layering,
   pytest with coverage. The gate ran with the broker unreachable, as on a machine with no NATS.
