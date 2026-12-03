@@ -359,3 +359,7 @@ class StartPlan:
     # counts every `pending` Candidate that has a start.
     pending: tuple[PendingStart, ...] = field(default=())
     waiting: int = 0
+    # WHY (OME-2085 spec C1): a detached Run's Candidates end at the Run's `deadline_at`. The
+    # driver reads both fields and sends the deadline, with a backstop, on each start.
+    detached: bool = False
+    deadline_at: datetime | None = None
