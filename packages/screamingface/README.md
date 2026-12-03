@@ -2355,11 +2355,20 @@ it reads `interrupted`. A detached Run runs until it ends or its `deadline` (48 
 `"orphaned"` or `"deadline"`).
 
 Each Candidate of a detached Run can run until the Run's `deadline`. A Candidate of an attached Run
-ends after 16 hours. An older Engine ends every Candidate after 16 hours. A Candidate that loses
-its worker more than 16 hours after its start was queued fails with the code `worker_lost`, and the
-Engine does not start it again. Known limit: when the Engine sends Case files (pictures, PDFs) by
-reference, the gateway keeps them for 17 hours after the Candidate's first upload, so a longer
-Candidate with such files can fail after that time.
+ends after 16 hours. An older Engine ends every Candidate after 16 hours. A Candidate must start
+within 16 hours of the time the Engine queued it; one that does not start fails with the code
+`queue_expired`.
+
+A Candidate can lose its worker, for example when a machine fails. The Engine then starts the
+Candidate again from zero. It does not do so when it finds the loss more than 16 hours after it
+queued the Candidate, or after the Run's `deadline`: that Candidate fails with the code
+`worker_lost`. This is true for every kind of run, not only for a detached Run. An older Engine
+reports `queue_expired` for this case, so code that reads `queue_expired` must also read
+`worker_lost`.
+
+Known limit: when the Engine sends Case files (pictures, PDFs) by reference, the gateway keeps them
+for 16 hours 20 minutes after the Candidate's first upload, so a longer Candidate with such files
+can fail after that time.
 
 A `Run` is a snapshot: `refresh()`, `progress()` and `wait()` read the Engine again. An unknown
 id, or another person's, raises `KeyError`. `run.report()` builds the Report from the Engine,

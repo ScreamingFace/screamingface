@@ -12,8 +12,7 @@ finished:
 
 The Engine change of `OME-2085` lets a Candidate of a detached Run run until the Run's deadline
 (up to 7 days), not for 16 hours at most. The SDK's README, docstrings, notebook `21_runs` and
-CHANGELOG must say this, name the new failure code `worker_lost`, and name the 17-hour limit of
-files in the gateway. This is PR 3 of `docs/plan/2026-12-03-detached-candidate-deadline.md` (the
+CHANGELOG must say this, name the new failure code `worker_lost`, and name the limit of files in the gateway (16 h 20 min). This is PR 3 of `docs/plan/2026-12-03-detached-candidate-deadline.md` (the
 plan and its spec are on the Engine branch `OME-2085-detached-candidate-deadline`).
 
 ## Planned changes
@@ -60,3 +59,15 @@ plan and its spec are on the Engine branch `OME-2085-detached-candidate-deadline
 - **Deviations:** the test is a new function, not a new row of the old parametrized test, so no
   old test changes. Status stays `in_progress`: the PR waits for the Engine's PR 2 and for the
   owner's word, and the issue is filed at PR-open.
+- **Code review round (2026-12-03; owner: "yeah, do it"):**
+  - "17 hours" was false. The gateway keeps the files for 58 800 s, which is 16 h 20 min
+    (`apps/aigateway/src/aigateway/config.py`, `blob_scope_ttl_seconds`). The README, the
+    CHANGELOG and this ledger say 16 h 20 min now.
+  - The `worker_lost` text was too narrow. It now names both limits (16 h after the queue time,
+    or the Run's deadline), says that the code is for every kind of run, and says that an older
+    Engine reports `queue_expired` for this case.
+  - The README names the start limit: a Candidate must start within 16 h of its queue time.
+  - The docstrings and the notebook say what an older Engine does.
+  - The new test covers the real path: the Engine stores a `worker_lost` Candidate with a bare
+    `error_code` and no record (traced in `worker/supervisor.py` `_publish_terminal` and
+    `runs/store.py` `settle`), which is the branch the test runs. No test was added.
