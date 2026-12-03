@@ -3,7 +3,7 @@
   "branch": "OME-2083-run-menu",
   "approver": "Filip Boltuzic",
   "date": "2026-12-03",
-  "reason": "Owner explicitly approved replacing Copy/Reproduce with the reviewed Run menu and proceeding with implementation. Update stack-specific assertions to that new UI contract while preserving exact clipboard and capability checks; integration harnesses load the extracted Run module just like benchmark.html, with a close stub in the description-only harness. Update the two existing About-note assertions because they described the removed Copy button; the new wording points to Run. The owner subsequently authorized fixing accepted review findings and regression coverage. Extend the Run-menu harness with accurate DOM reparenting, button queries and window blur events; append fallback Tab/Shift+Tab and page-blur regressions without removing or weakening existing assertions.",
+  "reason": "Owner explicitly approved replacing Copy/Reproduce with the reviewed Run menu and proceeding with implementation. Update stack-specific assertions to that new UI contract while preserving exact clipboard and capability checks; integration harnesses load the extracted Run module just like benchmark.html, with a close stub in the description-only harness. Update the two existing About-note assertions because they described the removed Copy button; the new wording points to Run. The owner subsequently authorized fixing accepted review findings and regression coverage. Extend the Run-menu harness with accurate DOM reparenting, button queries and window blur events; append fallback Tab/Shift+Tab and page-blur regressions without removing or weakening existing assertions. The owner authorized rebasing onto the merged initial-render and date-cell changes. Preserve their assertions, refresh the external-results approval blobs for the combined harness, and load run-menu.js in the new initial-revision harness to match benchmark.html.",
   "files": {
     "apps/scoreboard/tests/portal/benchmark-chart-isolation.test.js": {
       "base_blob": "8c081fdfc81c172a83e2ea2f6bc7677565fb7ded",
@@ -26,8 +26,8 @@
       "approved_blob": "fce912f0183be78db475c61957c807002f378e88"
     },
     "apps/scoreboard/tests/portal/external-results.test.js": {
-      "base_blob": "72343fa3774ce38c75817231dc39d7a49149b7ff",
-      "approved_blob": "48e9dfca6b596689fbb3644542052207f929a4bd"
+      "base_blob": "f44459da7f22092a33fe9a8b6ec18687d05cfdc4",
+      "approved_blob": "eff9bdf933514466d11cf2cf6342231cfb923e38"
     },
     "apps/scoreboard/tests/portal/graded-note.test.js": {
       "base_blob": "01911974532591cfd7ed67269b56146638905686",
@@ -48,6 +48,10 @@
     "apps/scoreboard/tests/portal/run-menu.test.js": {
       "base_blob": "18b7fe5299c0f3e5dd4cf3779562ef75bfaedf10",
       "approved_blob": "75f61efa897974a29e2bdd02fc5bbd30ade9be7f"
+    },
+    "apps/scoreboard/tests/portal/initial-revision.test.js": {
+      "base_blob": "380f05c28cc622238d76e3b1b1bbd27103f79b52",
+      "approved_blob": "447b482419f45c486882d2103232b9a9e9c08dd1"
     }
   }
 }
