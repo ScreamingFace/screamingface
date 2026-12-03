@@ -137,11 +137,14 @@ Engine paths are relative to `apps/screamingface-engine/src/screamingface_engine
   absent, as the other fields do. `job_env.child_deadline_s` is the one rule for the child's limit:
   whole seconds, rounded up, never below 1 s.
 - **Start check** (`_capability_expired`): refuse when the enqueue age is at least `JOB_DEADLINE_S`
-  (as today) or when `deadline_left_s` is 0 or less. The error code follows C8.
+  (as today) or when `deadline_left_s` is 0 or less. The error code follows C8. The error text
+  names the limit that ended the run: the start window or the Run's deadline.
 - **Child environment** (`_run_env`): for a message with the new field, `JOB_DEADLINE_S` becomes
   `deadline_left_s`.
 - **Hard wall** (`_hard_wall_s`): reads the child's `JOB_DEADLINE_S`, as today.
-- The in-process adapter applies the same reader before it starts its task.
+- The in-process adapter applies the same reader before it starts its task. A local run whose
+  deadline has passed does not start: it ends `failed` / `queue_expired` and builds no executor,
+  as the worker's refusal does.
 - The worker reads no setting for any of this. The backstop is in the value the driver sent.
 
 ### 4.4 Settings and guards

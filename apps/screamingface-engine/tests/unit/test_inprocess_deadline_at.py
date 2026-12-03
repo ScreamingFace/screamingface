@@ -13,7 +13,9 @@ import pytest
 from screamingface_engine.adapters import inprocess
 from screamingface_engine.adapters.inprocess import InProcessJobRunner
 from screamingface_engine.adapters.memory import InMemoryEventStream
+from screamingface_engine.worker.supervisor import QUEUE_EXPIRED
 from url4.streaming.interfaces import ExecStep, Executor, TraceContext
+from url4.streaming.protocol import TerminatedEvent
 
 pytestmark = pytest.mark.asyncio
 
@@ -60,7 +62,28 @@ async def test_a_local_run_without_a_deadline_keeps_its_job_deadline(
     assert await _deadline_given(monkeypatch, None) == 57_600
 
 
-async def test_a_local_run_past_its_deadline_gets_the_floor(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    assert await _deadline_given(monkeypatch, datetime.now(UTC) - timedelta(seconds=5)) == 1.0
+async def test_a_local_run_past_its_deadline_is_refused_and_never_built() -> None:
+    """INVARIANT (OME-2085 spec C5, section 4.3): local mode follows the worker's rule. A run
+    whose deadline has passed does not start: no executor is built, so no model call is sent,
+    and the run ends `failed` with the worker's `queue_expired` code."""
+    built: list[object] = []
+    stream = InMemoryEventStream()
+
+    def factory(env: object) -> Executor:
+        built.append(env)
+        return _IdleExecutor()
+
+    runner = InProcessJobRunner(stream=stream, executor_factory=factory)
+    await runner.schedule(
+        "t-local-past", "'hi'", 57_600, deadline_at=datetime.now(UTC) - timedelta(seconds=5)
+    )
+    await asyncio.wait_for(asyncio.gather(*runner._tasks.values()), timeout=2)  # noqa: SLF001
+
+    frame = await runner.last_frame("t-local-past")
+    await runner.aclose()
+    assert built == []
+    assert isinstance(frame, TerminatedEvent)
+    assert frame.data.status == "failed"
+    assert frame.data.error is not None
+    assert frame.data.error.code == QUEUE_EXPIRED
+    assert frame.data.error.message == "the Run's deadline passed before the run started"
