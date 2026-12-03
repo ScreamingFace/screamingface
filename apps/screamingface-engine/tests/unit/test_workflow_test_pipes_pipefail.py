@@ -136,7 +136,9 @@ def _require_workflows() -> None:
     if _WORKFLOWS.is_dir():
         return
     if os.environ.get("GITHUB_ACTIONS") == "true":
-        pytest.fail(f"workflows folder not found at {_WORKFLOWS}; the pipefail guard cannot run")
+        # WHY no path in the text: printing `_WORKFLOWS` counts as reading the folder for the CI
+        # path-filter guard (`test_engine_ci_path_filters.py`); the existence check does not.
+        pytest.fail("workflows folder not found; the pipefail guard cannot run")
     pytest.skip("engine checked out apart from the monorepo; the workflows are absent")
 
 
