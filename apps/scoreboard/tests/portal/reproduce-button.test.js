@@ -200,7 +200,7 @@ test("the shipped board groups replay and raw copy behind Run", async () => {
   const { body } = await renderBoard([entry("captured", { pinned_cache: COPY })]);
 
   const cell = runCell(body.children[0]);
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "Copy Python", "Copy raw url4"]);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "Copy Python", "Copy raw url4", "Copy prompt"]);
 });
 
 test("with the switch off replay is unavailable and raw copy remains", async () => {
@@ -208,7 +208,7 @@ test("with the switch off replay is unavailable and raw copy remains", async () 
 
   // OME-1655: the switch is passed off explicitly, now that the shipped value is on.
   const cell = page.renderRunCell(entry("captured", { pinned_cache: COPY }), false);
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "", "Copy raw url4"]);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "", "Copy raw url4", "Copy prompt"]);
 });
 
 test("with the switch on, Run groups replay and raw copy and preserves the hover line", async () => {
@@ -217,7 +217,7 @@ test("with the switch on, Run groups replay and raw copy and preserves the hover
   const cell = page.renderRunCell(entry("captured", { pinned_cache: COPY }), true);
 
   const [trigger, reproduce, copy] = buttons(cell);
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "Copy Python", "Copy raw url4"]);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "Copy Python", "Copy raw url4", "Copy prompt"]);
   // Replay is in the action row; raw copy is the popup footer.
   assert.equal(cell.children.length, 2);
   assert.equal(cell.children[1].className, "run-menu-panel");
@@ -237,7 +237,7 @@ test("with the switch on, uncaptured replay is disabled and raw copy remains", a
 
   const cell = page.renderRunCell(entry("uncaptured", {}), true);
 
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "", "Copy raw url4"]);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "", "Copy raw url4", "Copy prompt"]);
   assert.equal(cell.children[0].tag, "button");
   assert.equal(buttons(cell)[1].disabled, true);
 });
