@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ import pytest
 
 pytest.importorskip("inspect_ai")
 
+from inspect_ai.dataset import Sample  # noqa: E402
 from inspect_ai.model import ChatMessageUser, ModelOutput  # noqa: E402
 from inspect_ai.scorer import SampleScore, Score, Target  # noqa: E402
 from inspect_ai.solver import TaskState  # noqa: E402
@@ -138,8 +140,7 @@ def test_a_repeated_question_is_refused() -> None:
 # ── how many candidates the Candidate sees ──────────────────────────────────────────────────
 def test_all_hundred_published_candidates_are_shown() -> None:
     # WHY pinned: this number is in every prompt, so changing it is a new Benchmark whose
-    # scores do not sit beside the old ones. 100 is the paper's larger setting (spec D4,
-    # raised from 30 by the requester on 2026-12-02, before first publication).
+    # scores do not sit beside the old ones. 100 is the paper's larger setting (spec D4).
     assert CANDIDATES_SHOWN == 100
 
 
@@ -167,7 +168,7 @@ async def _mark(reply: str, gold: list[str], metadata: dict[str, Any] | None) ->
     """inspect's own (state, target) → Score call, as the scorer adapter makes it."""
 
     state = TaskState(
-        model="screamingface/candidate",  # type: ignore[arg-type]
+        model="screamingface/candidate",  # type: ignore[arg-type]  # ModelName is a str alias at runtime
         sample_id="biology-0",
         epoch=1,
         input="q",
@@ -339,8 +340,8 @@ def test_a_wrong_hash_is_refused_before_any_row_is_read(
 def test_the_loader_never_holds_the_whole_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # WHY: with 100 passages a row the file is 246 MB, and reading it whole (then decoding
-    # and splitting it) cost about 3 GB, which killed Case Preparation on a small machine.
+    # INVARIANT: the 246 MB file is hashed in chunks and parsed a line at a time; the loader
+    # says why.
     data: bytes = _jsonl(_row(query_id="0"), _row(query_id="1"))
     _serve(monkeypatch, tmp_path, data)
     monkeypatch.setattr(bright_rerank, "CANDIDATES_SHA256", hashlib.sha256(data).hexdigest())
@@ -351,7 +352,18 @@ def test_the_loader_never_holds_the_whole_file(
     monkeypatch.setattr(Path, "read_bytes", refuse)
     monkeypatch.setattr(Path, "read_text", refuse)
 
+    handed: list[object] = []
+    build = bright_rerank.samples_from
+
+    def watch(candidates: bytes | Iterable[bytes], *, shown: int) -> list[Sample]:
+        handed.append(candidates)
+        return build(candidates, shown=shown)
+
+    monkeypatch.setattr(bright_rerank, "samples_from", watch)
+
     assert [sample.id for sample in load_candidates()] == ["biology-0", "biology-1"]
+    # A file opened and `.read()` whole would arrive here as bytes.
+    assert handed and not isinstance(handed[0], bytes | str)
 
 
 def test_rows_are_split_on_newlines_only() -> None:

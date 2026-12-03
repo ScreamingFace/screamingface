@@ -1,5 +1,5 @@
 ---
-ticket: OME-2012   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2012
 stack: screamingface-engine
 status: in_progress
 started: 2026-11-20
@@ -43,26 +43,29 @@ Feasibility report: https://claude.ai/artifact/YSu8KdhALZuEsHjsFJUjFB.
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files (so far):** `local_tasks/bright_rerank/` (`__init__.py`, `scoring.py`,
-  `bright_rerank.py`, `README.md`), `tests/unit/inspect/test_local_task_bright_rerank.py`,
-  `tests/unit/inspect/test_local_task_bright_rerank_scoring.py`, the spec and the plan.
-- **Commits:** on branch `bright-rerank-task`; see the PR.
-- **Gates:** 2026-11-20, `run_gates.py screamingface-engine`: ALL GATES GREEN in the default
-  (extra-less) environment. With the `inspect` extra installed the two new test files give 44
-  passed. In that environment pyright reports 16 errors in the untouched
-  `tests/unit/inspect/test_whole_run_metric.py`; the gate is defined against the extra-less
-  install, so this is noted, not fixed here.
+State on 2026-12-03; the dated entries below say how it got here.
+
+- **Actual files:**
+  - Task package `apps/screamingface-engine/src/screamingface_engine_inspect/local_tasks/bright_rerank/`:
+    `__init__.py`, `scoring.py`, `bright_rerank.py`, `README.md`.
+  - Rows: `prepare.py` (Cases), `benchmarks.py` (catalogue), `answer_formats/_exact.py`.
+  - Tests: `tests/unit/inspect/test_local_task_bright_rerank.py` and
+    `test_local_task_bright_rerank_scoring.py` (52 tests), `STAND_IN_METADATA`, and a row in
+    seven by-name test tables (approved in `.claude/test-change-approvals/OME-2012.json`).
+  - SDK: `packages/screamingface/scripts/build_notebooks.py` and
+    `examples/24_bright_rerank.ipynb`.
+  - Docs: the spec, the plan, this ledger, the mirror in `docs/tasks/`, and the Fidelity
+    Record `apps/screamingface-engine/docs/benchmarks-fidelity/bright_rerank.md`.
+- **Commits:** on branch `OME-2012-bright-rerank-task`; see PR #2177.
+- **Gates:** see the latest dated entry.
 - **Builder check (outside this repo, `~/Repos/OpenMined/bright-bm25-candidates/`):** full
   build at K=100 on `xlangai/BRIGHT@c12d4458`: 1,384 questions, 246 MB, BM25 nDCG@10 mean over
-  subjects 14.6 (paper 14.5). The same file through this Task's loader and `ndcg_at_10` gives
-  the same twelve subject numbers as `pytrec_eval`. 543 questions have no gold document among
-  the 100 candidates. Prompts: median 65k to 338k characters by subject, largest 778k.
-- **Deviations:** the pins in `bright_rerank.py` are empty and the loader refuses to run until
-  the dataset is published, so the importer rows, catalogue entry, stand-in metadata,
-  fingerprint literals, notebook and Fidelity Record are not done. K (spec D4) was settled by
-  the requester on 2026-11-20: the file keeps 100, the Task shows `CANDIDATES_SHOWN = 30`
-  (47 tests with the inspect extra). The prompt asks for 10 ids (`topk`); the paper's own `--k` is not
-  stated in its repo.
+  subjects 14.6 (the paper's Table 2 prints 14.5; its reranking Table 3 starts from 14.3). The same file through this Task's loader
+  and `ndcg_at_10` gives the same twelve subject numbers as `pytrec_eval`. 543 questions have
+  no gold document among the 100 candidates. Prompts: median 145k characters, largest 778k.
+- **Deviations from the plan:** the Task shows all 100 candidates (the plan started at 30);
+  digit strings are read as passage numbers; the loader reads the file a line at a time. The
+  prompt asks for 10 ids (`topk`); the paper's own `--k` is not stated in its repo.
 
 ## Update 2026-11-24
 
@@ -75,13 +78,14 @@ Feasibility report: https://claude.ai/artifact/YSu8KdhALZuEsHjsFJUjFB.
 - Importer run (`--whole-run-metric honour`): 1,384 Cases, Case Digest `0afb5ddc06b9…`.
   Row filled; `published_revision` and fingerprint `0b7197401119990f`.
 - Added: answer format (`answer_formats/_exact.py`), `STAND_IN_METADATA`, example notebook
-  `23_bright_rerank`, rows in the by-name test tables.
+  `23_bright_rerank` (renamed `24_bright_rerank` later; 23 was taken by btf3), rows in the
+  by-name test tables.
 - Gates: `run_gates.py screamingface-engine --skip-append-only` all green (10,391 passed).
   With the inspect extra, `tests/unit/inspect`: 3,864 passed, 2 failed, both naming
   `enigmaeval` only (no answer format on main; not this unit).
-- RESOLVED 2026-11-24 (approval file `.claude/test-change-approvals/OME-2012.json`, approver: the requester): the append-only check rejected the seven prior test files that gained a row. It needs
-  an approval manifest (`.claude/test-change-approvals/OME-N.json`), which needs the issue
-  number and a named approver, so it waits for PR-open.
+- The append-only check rejected the seven prior test files that gained a row. Resolved at
+  PR-open with the approval file `.claude/test-change-approvals/OME-2012.json` (approver: the
+  requester).
 - 2026-12-02, first real run (requester, local stack, `gemini-3-flash-preview`, the first 20
   Cases of each subject): 240 of 240 scored, headline 17.56 against BM25's 12.18, $2.31,
   23.7 minutes. Finding: 35 replies listed passage numbers as digit strings (`["3", "4"]`);
@@ -115,4 +119,26 @@ Feasibility report: https://claude.ai/artifact/YSu8KdhALZuEsHjsFJUjFB.
   a 3.3 GB machine still needs swap to prepare this Benchmark.
   Gates: `run_gates.py screamingface-engine --base <merge-base>` all green; with the inspect
   extra, `tests/unit/inspect`: 3,965 passed, 2 failed, both naming `enigmaeval` (not this unit).
-- OPEN: Fidelity Record; a paid run at 100 candidates.
+- 2026-12-03, first run at 100 candidates (requester, VM with swap added, local stack,
+  `gemini-3-flash-preview`, the first 20 Cases of each subject, revision `bd0184b8a241a4aa`):
+  240 of 240 scored, headline 28.11 against BM25's 12.18 on the same Cases (best possible from
+  these candidates: 43.15), $6.05, 27 minutes, largest prompt 155,794 tokens. One reply gave
+  no list and scored 0. The same Cases at 30 candidates scored 22.04. This is a sample, so it
+  does not sit beside the paper's 17.0; the full set is estimated at $35 and 2.5 hours.
+- 2026-12-03, review of the branch (`sf-code-review`): the notebook's "30 shown" and "73M
+  characters" lines, the spec header, this ledger's Outcome and the plan's checkboxes
+  described earlier states and were corrected; the Task card was laid out like its siblings
+  (Dataset, The prompt, Scoring, Baselines, Identity, Running it locally); the whole-file test
+  now also checks what the loader hands on.
+- 2026-12-03, Fidelity Record written (`sf-benchmark-fidelity`, audited at `550fefc25`):
+  verdict `not-comparable`. The metric, the roll-up, the prompt text and the candidates agree
+  with the authors' harness. The verdict rests on how replies are read (digit strings read,
+  no fallback to BM25's order) and on the paper's 17.0 coming from an unpublished BM25 run.
+  It lists eleven deviations; four were not declared on the card at that commit (repeats,
+  floats, the system message arriving as user text, failed Cases).
+  Gates after the review fixes and the record: `run_gates.py screamingface-engine --base
+  <merge-base>` all green; the two BRIGHT test files give 52 passed with the inspect extra;
+  `scripts/fidelity_check.py` lists `bright_rerank` as fresh.
+- OPEN: a full-set paid run; the owner's decisions on the review's scorer points (a broken
+  final list falling back to an earlier draft list; repeats and `2.0` read differently from
+  `rerank.py`); whether a full run fits the Engine's run-time memory limit (not measured).

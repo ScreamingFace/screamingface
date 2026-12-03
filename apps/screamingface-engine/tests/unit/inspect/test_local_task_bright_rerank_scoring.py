@@ -46,11 +46,13 @@ def _fenced(body: str) -> str:
         ),
     ],
 )
-def test_ndcg_at_10_matches_pytrec_eval(ranked: list[str], gold: list[str], expected: float):
+def test_ndcg_at_10_matches_pytrec_eval(
+    ranked: list[str], gold: list[str], expected: float
+) -> None:
     assert ndcg_at_10(ranked, gold) == pytest.approx(expected, abs=1e-12)
 
 
-def test_ndcg_at_10_refuses_a_question_with_no_gold_documents():
+def test_ndcg_at_10_refuses_a_question_with_no_gold_documents() -> None:
     # INVARIANT: every BRIGHT question has at least one gold id; none means a broken Case, and
     # a default here would be a score nobody earned.
     with pytest.raises(ValueError, match="no gold"):
@@ -58,50 +60,50 @@ def test_ndcg_at_10_refuses_a_question_with_no_gold_documents():
 
 
 # ── parse_ranking ───────────────────────────────────────────────────────────────────────────
-def test_reads_a_fenced_json_list():
+def test_reads_a_fenced_json_list() -> None:
     assert parse_ranking(_fenced("[3, 1, 2]"), candidates=3) == [3, 1, 2]
 
 
-def test_reads_the_list_after_step_by_step_reasoning():
+def test_reads_the_list_after_step_by_step_reasoning() -> None:
     reply = "The essential problem is X.\n[2] is relevant because...\n\n" + _fenced("[2, 1]")
     assert parse_ranking(reply, candidates=3) == [2, 1]
 
 
-def test_takes_the_last_fenced_list_when_the_reply_has_two():
+def test_takes_the_last_fenced_list_when_the_reply_has_two() -> None:
     reply = _fenced("[1, 2]") + "\nOn reflection:\n" + _fenced("[2, 1]")
     assert parse_ranking(reply, candidates=2) == [2, 1]
 
 
-def test_skips_a_later_fence_that_is_not_a_list():
+def test_skips_a_later_fence_that_is_not_a_list() -> None:
     reply = _fenced("[2, 1]") + "\n" + _fenced('{"note": "done"}')
     assert parse_ranking(reply, candidates=2) == [2, 1]
 
 
-def test_drops_numbers_outside_the_candidates_and_repeats():
+def test_drops_numbers_outside_the_candidates_and_repeats() -> None:
     # 0 and 4 name no passage; the second 2 is a repeat and the first position stands.
     assert parse_ranking(_fenced("[2, 0, 4, 2, 1]"), candidates=3) == [2, 1]
 
 
-def test_drops_entries_that_are_not_whole_numbers():
+def test_drops_entries_that_are_not_whole_numbers() -> None:
     # WHY booleans are named: `True == 1` in Python, so an unguarded check reads `true` as
     # passage 1. 2.0, null, a nested list and text that is not all digits name no passage.
     reply = _fenced('[true, 2.0, null, [1], "two", "[2]", "2.0", "-1", "", 3]')
     assert parse_ranking(reply, candidates=3) == [3]
 
 
-def test_reads_a_passage_number_written_as_a_digit_string():
+def test_reads_a_passage_number_written_as_a_digit_string() -> None:
     # WHY (Named Deviation, owner decision 2026-12-02): the prompt asks for "a list of ids in
     # a json format" and shows no example, so `["3", "1"]` is a fair reading of it. In the
     # first 240-Case run, 35 replies were written this way and each had scored 0.
     assert parse_ranking(_fenced('["3", "1", "2"]'), candidates=3) == [3, 1, 2]
 
 
-def test_digit_strings_obey_the_same_range_and_repeat_rules_as_numbers():
+def test_digit_strings_obey_the_same_range_and_repeat_rules_as_numbers() -> None:
     # "0" and "4" name no passage; "2" repeats the number 2 and the first position stands.
     assert parse_ranking(_fenced('[2, "0", "4", "2", "1"]'), candidates=3) == [2, 1]
 
 
-def test_an_empty_list_is_a_ranking_of_nothing():
+def test_an_empty_list_is_a_ranking_of_nothing() -> None:
     assert parse_ranking(_fenced("[]"), candidates=3) == []
 
 
@@ -117,6 +119,6 @@ def test_an_empty_list_is_a_ranking_of_nothing():
         pytest.param("```json\n[3, 1, 2]", id="unclosed-fence"),
     ],
 )
-def test_no_readable_list_is_no_ranking(reply: str):
+def test_no_readable_list_is_no_ranking(reply: str) -> None:
     # INVARIANT: `None`, never a default order. The scorer turns it into a 0 that says why.
     assert parse_ranking(reply, candidates=3) is None
