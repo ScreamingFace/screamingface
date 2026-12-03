@@ -179,7 +179,8 @@ class Settings(BaseSettings):
     # INVARIANT: Secret only. A holder can mint a fetch credential for any artifact id.
     artifact_signing_key: str = ""
     # WHY 48h: long enough for any client that survived its run to come back for the parcel
-    # (a run itself is bounded by job_deadline_s = 16h), short enough that crashed runs
+    # (a run itself is bounded by job_deadline_s = 16h, or by its Run's deadline for a detached
+    # Run's Candidate), short enough that crashed runs
     # cannot pool disk for more than two days. Swept at App startup AND periodically.
     artifact_ttl_s: int = 172_800
     # WHY periodic and not startup-only: a hosted Engine pod can stay up for weeks, and a
@@ -353,7 +354,8 @@ class Settings(BaseSettings):
     #
     # WHY 32 and not a tighter number: a ceiling at one caller's fan-out leaves no headroom — one
     # ordinary Evaluation fills the runner exactly and the next start 503s — and an abandoned run
-    # holds its slot until `job_deadline_s` (16h). INVARIANT (pinned by
+    # holds its slot until `job_deadline_s` (16h), or until its Run's deadline when the Run is
+    # detached (OME-2085). INVARIANT (pinned by
     # `tests/unit/test_local_capacity_contract.py`): this stays strictly above the per-caller
     # in-flight cap (`run_queue_caller_inflight_cap`), and equal to `DEFAULT_MAX_CONCURRENT_RUNS`
     # so capacity does not depend on which path built the runner.
