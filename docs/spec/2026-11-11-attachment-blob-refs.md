@@ -199,7 +199,8 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
   1,024 bytes, so a flood of tiny files or fresh tokens fills the budget instead of growing
   memory past it. One least-recently-used order spans every scope: making room drops the file
   used longest ago, whichever run it belongs to. A file in use by a call in flight can be
-  dropped too; the call already holds its own copy of the text.
+  dropped too, but the call still holds its text, so (amended 2026-12-01, review of #2164) the
+  file keeps its charge in the memory total below until that call ends.
 - Uploads in flight have their own budget (5.3): each reserves 2.7 × its declared size before
   its body is read and gives it back when it is stored or refused, so the upload path holds at
   most the store's budget plus the in-flight budget (about 100 MB by default), however many
@@ -207,10 +208,27 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
 - A gateway-wide byte budget admits upstream dispatches by their resolved size: a request whose
   attachments would push in-flight bytes past the budget waits for room. It never fails for
   memory alone; a request larger than the whole budget is refused as permanent `request_too_large`.
-  The budget and the pod's memory limit are set together. Sizing for 20 MB files: 4 providers × 4
-  slots × ~27 MB serialised body is about 430 MB at worst, which does not fit 512 Mi with the
-  process baseline. The builder either raises the gateway's memory limit or sets the budget below
-  that worst case, and records the numbers.
+  (Amended 2026-12-01, review of #2164, replacing a "4 providers × 4 slots" sizing that predated
+  prod's 50 OpenRouter slots.) The budget is taken before the upstream slot, and a failed call
+  keeps it until its failure has become the gateway's own error and the provider's exception,
+  which holds the resolved body, is gone.
+- (Amended 2026-12-01, review of #2164.) The store, the uploads in flight and the resolved calls
+  draw from **one memory total**, `AIGW_BLOB_MEMORY_MAX_BYTES`, counted in estimated memory above
+  the process at rest: a stored file its charge (about 1 × its base64), an upload its 2.7 ×
+  reservation, a resolved call 7.7 × its resolved size (the worst measured, a call at the cap:
+  213.5 MiB above rest for 29,333,782 resolved bytes). Each pool keeps its own cap as a ceiling.
+  When the total is full, a call waits in its first-come-first-served line and the store drops
+  its least recently used files for it (never the call's own, never one a call in flight holds);
+  an upload waits behind a waiting call and is refused 503 `blob_upload_busy` after 10 s. The
+  default, 262,000,000, is the least that holds one call at the 30,000,000 cap with its file
+  stored (231,000,000 + 30,002,048), for the chart's 512 Mi pod; a total below that is refused at
+  start-up. The total and the pod's memory limit are set together: a pod given more memory needs
+  a larger total, or the extra memory goes unused. Recorded 2026-12-01 (container peaks, cgroup
+  `memory.peak`, arm64 Docker, stub provider; the PR 6 ledger has every run): at 512 Mi, a call
+  at the cap peaked at 451.5 MiB, one GDP.pdf call at a time 359.5 MiB, the store full plus the
+  largest upload plus a call at the cap 433.2 MiB; the amd64 image under emulation, a call at the
+  cap 485.1 MiB; at 2 Gi with a total of 1,700,000,000 (and a dispatch cap of 220,000,000), seven
+  calls at the cap at once peaked at 924.3 MiB.
 - `AIGW_MAX_REQUEST_BYTES` (12 MiB) applies to the body the caller sends. A reference request is a
   few KB, so it passes the body cap. (Amended 2026-11-30, review of #2069; owner, 2026-11-30.)
   Its **resolved size**, the body's own bytes plus, for every reference occurrence, its `data:`

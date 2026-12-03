@@ -262,10 +262,11 @@ def _as_body(result: CandidateResult | result_body.ResultBody) -> result_body.Re
 
 
 def _whole_text(result: Deliverable) -> str:
+    # C15: a payload's `schema` names its encoder, so a v2 result is strict on every lane.
     if isinstance(result, Mapping):
-        return compact_json(result)
+        return result_body.payload_json(result)
     if isinstance(result, CandidateResult):
-        return compact_json(result.as_payload())
+        return result_body.payload_json(result.as_payload())
     return result_body.encode_result_body(result)
 
 

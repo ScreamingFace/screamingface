@@ -134,6 +134,10 @@ DECLARED_FAILURE_CODES: frozenset[str] = frozenset(
         # that is missing (a reply with no log-probability), so it neither keeps the answer nor
         # escalates. Engine-authored fixed text naming only the gate id, permanent.
         "signal_missing",
+        # WHY declared (OME-1970 PR 8, decision 5): a call sent a Case file by reference and the
+        # gateway answered `blob_unknown` again after the Engine uploaded the file anew and
+        # repeated the call once. Engine-authored fixed text naming digest prefixes, retryable.
+        "x.blob_unknown",
     }
 )
 # WHY a pattern beside the set: the engine's connector mints one code per HTTP status

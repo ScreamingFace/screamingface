@@ -199,7 +199,7 @@ def _sync(
             "Could not reach the SF Engine provider connections",
             engine_url=engine_url,
         ) from exc
-    return _response(response)
+    return _response(response, engine_url)
 
 
 async def _async(
@@ -217,7 +217,7 @@ async def _async(
             "Could not reach the SF Engine provider connections",
             engine_url=engine_url,
         ) from exc
-    return _response(response)
+    return _response(response, engine_url)
 
 
 def _start_oauth_sync(
@@ -254,16 +254,53 @@ def _raise_oauth_failure(exc: ProviderConnectionError, provider: str) -> NoRetur
     ) from exc
 
 
-def _response(response: httpx.Response) -> object:
+def _response(response: httpx.Response, engine_url: str) -> object:
     if not response.is_success:
-        _raise_engine_failure(response.status_code)
+        _raise_engine_failure(
+            response.status_code,
+            hint=_https_redirect_hint(response, engine_url),
+        )
     try:
         return response.json()
     except ValueError as exc:
         _invalid("provider connection response must be JSON", cause=exc)
 
 
-def _raise_engine_failure(status: int) -> NoReturn:
+def _https_redirect_hint(response: httpx.Response, engine_url: str) -> str | None:
+    """The HTTPS origin to configure when the Engine redirected plain HTTP to it, else None."""
+
+    # FEATURE: provider connections (`sf.connect`).
+    # STORY: as a user who set `engine_url` to http:// for a hosted SF Engine, I am told which
+    # address to set instead of reading a bare "failed with HTTP 301" (OME-2090).
+    # WHY: the redirect is reported, never followed. Following it would resend the request,
+    # and on a PUT the provider API key, to an address the caller did not configure.
+    configured = urlsplit(engine_url)
+    host = configured.hostname
+    try:
+        target = urlsplit(response.headers.get("location", ""))
+        port = target.port
+    except ValueError:
+        return None
+    # INVARIANT: the hint names only HTTPS on the host the caller already configured.
+    # `Location` is server-controlled, and on plain HTTP anyone on the path can set it, so it
+    # must never steer the caller to another host. Only its port is copied into the hint.
+    if (
+        not response.has_redirect_location
+        or host is None
+        or configured.scheme != "http"
+        or target.scheme != "https"
+        or target.hostname != host
+        or target.username is not None
+        or target.password is not None
+    ):
+        return None
+    authority = f"[{host}]" if ":" in host else host
+    if port not in (None, 443):
+        authority = f"{authority}:{port}"
+    return f"The SF Engine redirected to https://{authority}. Set `engine_url` to that address."
+
+
+def _raise_engine_failure(status: int, *, hint: str | None = None) -> NoReturn:
     known = _ENGINE_FAILURES.get(status)
     if known is None:
         message = f"SF Engine provider connection failed with HTTP {status}"
@@ -276,6 +313,7 @@ def _raise_engine_failure(status: int) -> NoReturn:
         code=code,
         status=status,
         permanent=permanent,
+        hint=hint,
     )
 
 

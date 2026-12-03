@@ -23,14 +23,20 @@ if TYPE_CHECKING:
 # carry it itself. `test_panel_models.py` pins this for free.
 # WHY one reasoning member and one that answers without thinking: a Fusion Case needs
 # EVERY member's answer, so one member burning its whole budget on thinking kills the
-# Case. deepseek-v4-flash did that on 4 of 48 Cases in one press, zeroing both lab_bench
-# DNA boards (cloning_scenarios, seqqa) and so leaving their grading unproven. Haiku
-# answers without thinking, so it always finishes; qwen stays as the reasoning member,
-# because the engine's reasoning-only code (reasoning-field parsing, the token-cap and
+# Case. Two uncapped deepseek-v4-flash members did that on 4 of 48 Cases in one press,
+# zeroing both lab_bench DNA boards (cloning_scenarios, seqqa) and so leaving their grading
+# unproven. Haiku answers without thinking, so it always finishes; deepseek-v4-flash is the
+# one reasoning member, with its thinking bounded in MEMBER_PARAMS below, because the
+# engine's reasoning-only code (reasoning-field parsing, the token-cap and
 # reasoning-only-reply codes, reasoning-token accounting) is proven only by a live
 # reasoning model.
+# WHY deepseek-v4-flash and no longer qwen3.7-flash (run 46635339913, 2026-12-01): the
+# reasoning member's thinking is bounded by `reasoning_effort`, and OpenRouter's model
+# catalogue stopped vouching for that parameter on qwen (its row lists `reasoning` only), so
+# the SDK's free parameter check refused every board before any spend. deepseek-v4-flash's
+# row lists `reasoning_effort`.
 MEMBER_MODELS: Final[tuple[str, str]] = (
-    "openrouter/qwen/qwen3.7-flash",
+    "openrouter/deepseek/deepseek-v4-flash",
     "openrouter/anthropic/claude-haiku-4.5",
 )
 SYNTHESIZER_MODEL: Final[str] = "openrouter/google/gemini-3-flash-preview"
@@ -44,21 +50,22 @@ SYNTHESIZER_MODEL: Final[str] = "openrouter/google/gemini-3-flash-preview"
 # for all of them costs nothing, and there is no list of reasoning boards to maintain.
 PANEL_PARAMS: Final[dict[str, int | float]] = {"max_tokens": 32768, "temperature": 0.0}
 
-# WHY qwen alone reasons at "low" (run 37442602029, 2026-10-06): after #1254's Task replay
-# changed inspect's shuffle, `slice=0:2` on lab_bench cloning_scenarios picks two longer DNA
-# Cases. qwen spent the whole 32768-token cap on reasoning on both (65536 reasoning tokens)
-# and wrote no answer, so both Fusion Cases died with `model_token_cap`; on 2026-10-02 the
-# old pair passed at ~15k output tokens. `reasoning_effort="low"` bounds the thinking while
-# keeping qwen a live reasoning member. Only qwen gets it: haiku and the synthesizer keep
-# PANEL_PARAMS, so only qwen's calls re-key the cache. The gateway's OpenRouter plugin
-# forwards the field verbatim (OME-993, enum low/medium/high).
-# WHY qwen alone also gets 65536 (paid run 37453343696): "low" did not stop it — one of the
-# two cloning Cases still spent all 32768 tokens on reasoning (57.8k reasoning over the pair),
-# so the board passed on 1/2 graded, one capped Case from red. 65536 is qwen3.7-flash's own
-# max_completion_tokens on OpenRouter, so there is no higher cap to fall back on.
+# WHY the reasoning member alone reasons at "low" (run 37442602029, 2026-10-06, measured on
+# the previous reasoning member, qwen3.7-flash): after #1254's Task replay changed inspect's
+# shuffle, `slice=0:2` on lab_bench cloning_scenarios picks two longer DNA Cases. The
+# reasoning member spent the whole 32768-token cap on reasoning on both (65536 reasoning
+# tokens) and wrote no answer, so both Fusion Cases died with `model_token_cap`.
+# `reasoning_effort="low"` bounds the thinking while keeping a live reasoning member. Only
+# that member gets it: haiku and the synthesizer keep PANEL_PARAMS, so only its calls re-key
+# the cache. The gateway's OpenRouter plugin forwards the field verbatim (OME-993, enum
+# low/medium/high).
+# WHY it alone also gets 65536 (paid run 37453343696, also measured on qwen): "low" did not
+# stop it — one of the two cloning Cases still spent all 32768 tokens on reasoning, so the
+# board passed on 1/2 graded, one capped Case from red. deepseek-v4-flash keeps the same
+# doubled cap as headroom (its own OpenRouter maximum is 393216 completion tokens).
 # INVARIANT: every other call keeps PANEL_PARAMS (32768) — `test_panel_models.py` pins it.
 MEMBER_PARAMS: Final[dict[str, Mapping[str, int | float | str]]] = {
-    "openrouter/qwen/qwen3.7-flash": {
+    "openrouter/deepseek/deepseek-v4-flash": {
         **PANEL_PARAMS,
         "max_tokens": 65536,
         "reasoning_effort": "low",

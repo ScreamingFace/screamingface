@@ -1,8 +1,13 @@
 """Member totals retain nullable semantics with memory independent of case count."""
 
+import inspect
+import json
+import subprocess
+import sys
 import tracemalloc
 from dataclasses import replace
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from test_accounting_breakdown import accounting
@@ -37,8 +42,16 @@ def generated(count):
         yield case(index, sf.Usage(input_tokens=10, output_tokens=2, cost_usd="0.1"))
 
 
-def test_member_usage_memory_does_not_grow_with_lazy_cases():
+def _origin():
+    # INVARIANT: the child measures the very sources this test imported, never another install.
+    return [
+        str(Path(inspect.getfile(source)).resolve()) for source in (sf, member_usage, accounting)
+    ]
+
+
+def _measured():
     peaks = []
+    summaries = []
     for count in (1000, 20000):
         tracemalloc.start()
         try:
@@ -48,6 +61,24 @@ def test_member_usage_memory_does_not_grow_with_lazy_cases():
             tracemalloc.stop()
         assert summary is not None and summary.input_tokens == count * 10
         assert summary.cost_usd == Decimal("0.1") * count
+        summaries.append([count, summary.input_tokens, str(summary.cost_usd)])
+    return {"origin": _origin(), "peaks": peaks, "summaries": summaries}
+
+
+def test_member_usage_memory_does_not_grow_with_lazy_cases():
+    # WHY a fresh child: tracemalloc traces the whole process, and a pytest-xdist worker allocates
+    # for its own controller traffic while the long round runs. The child runs the measurement
+    # once, outside any worker loop, so only member_usage and its Cases reach the traced peak.
+    child = subprocess.run(
+        [sys.executable, __file__], capture_output=True, text=True, timeout=120, check=False
+    )
+    assert child.returncode == 0, child.stderr
+    result = json.loads(child.stdout)
+    assert result["origin"] == _origin()
+    assert result["summaries"] == [
+        [count, count * 10, str(Decimal("0.1") * count)] for count in (1000, 20000)
+    ]
+    peaks = result["peaks"]
     # INVARIANT: only the current Case and field totals survive each iteration.
     assert peaks[1] < peaks[0] + 200_000, peaks
 
@@ -106,3 +137,8 @@ def test_empty_member_usage_is_unavailable_and_zero_is_known():
     assert member_usage(
         iter([case(0, sf.Usage(input_tokens=0, cost_usd="0"))]), "member"
     ) == sf.Usage(input_tokens=0, cost_usd="0")
+
+
+if __name__ == "__main__":
+    # The child entry of the memory test: one measurement, one JSON line on stdout.
+    print(json.dumps(_measured()))

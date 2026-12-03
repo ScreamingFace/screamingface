@@ -77,8 +77,9 @@ ENGINE_ERROR_CODES: frozenset[str] = frozenset(
         # ResultTooLarge, raised by benchmarks/grading_endpoints.py::deliver_result. Both use
         # artifacts/delivery.py::result_too_large_message — two byte counts, no values.
         "result_too_large",
-        # world/gateway_transport.py::_replay_refusal, world/web_tools.py::FrozenToolResults.lookup
-        # (OME-1307) — a replay the frozen copy cannot answer. Each raise site uses a fixed message
+        # world/gateway_transport.py::_replay_refusal, world/router_replay_manifest.py::
+        # check_replay_manifest, world/web_tools.py::FrozenToolResults.lookup (OME-1307) — a replay
+        # the frozen copy cannot answer. Each raise site uses a fixed message
         # and interpolates nothing, and `_raise_for_status` never lifts the text of the upstream
         # response that triggered it.
         # AIDEV-NOTE: OME-1947 — the gateway's 410 `frozen_copy_expired` leaves the engine as

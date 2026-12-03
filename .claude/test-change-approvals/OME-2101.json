@@ -1,0 +1,14 @@
+{
+  "issue": "OME-2101",
+  "branch": "OME-2101-c15-engine-result-writer",
+  "approver": "Dmitry Stebukov (owner)",
+  "date": "2026-12-01",
+  "scope": "One v2 schema constant import and five explicit v2 schema arguments in Router-bearing CandidateResult fixtures. Assertions are unchanged.",
+  "reason": "The v1 partition refuses Router fields. These fixtures exercise valid Router-bearing results, so they must declare candidate-result.v2 explicitly.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_router_result_reader.py": {
+      "base_blob": "943def59c51f6f5157ae378c229c2821222e38ea",
+      "approved_blob": "db47823a0754296367aff406cfd29c65cccc3f72"
+    }
+  }
+}
