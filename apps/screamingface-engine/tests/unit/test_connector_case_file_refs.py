@@ -259,3 +259,41 @@ async def test_the_flag_is_off_unless_url4_toml_or_the_chart_turns_it_on() -> No
     assert chart_on.aigateway is not None and chart_on.aigateway.blob_refs is True
     with pytest.raises(WorldConfigError, match="AIGATEWAY_BLOB_REFS"):
         parse_config({"aigateway": table}, {job_env.AIGATEWAY_BLOB_REFS: "yes"})
+
+
+async def test_a_run_turned_inline_refuses_a_call_over_the_inline_cap_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # STORY (review of #2212): a reference world serves Cases up to the 28,000,000-byte sealed
+    # cap unchecked. If the gateway has no upload route the run turns inline, and such a Case
+    # would meet the gateway's 413 on every call; each call is refused by name, before it is sent.
+    monkeypatch.setattr(picture_admission, "INLINE_CASE_LIMIT_BYTES", len(PNG_URI) - 1)
+    gateway = FakeGateway(upload_status=404)
+    async with gateway.client() as client:
+        handler: _ModelEndpoint = endpoint(client, blob_refs=True)
+        with run_case_files():
+            # Call 1 turns the run inline; call 2 finds it inline already. Both are refused.
+            for _call in range(2):
+                with pytest.raises(ResolutionError) as refused:
+                    await call_model(handler, picture_case())
+                assert refused.value.code == "intent_error"
+                assert refused.value.permanent is True
+                assert f"Case files are {len(PNG_URI):,} bytes inline" in str(refused.value)
+
+    assert len(gateway.uploads) == 1
+    assert gateway.calls == []
+
+
+async def test_a_run_turned_inline_still_sends_a_call_at_the_inline_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Boundary: a call exactly at the cap fits, as at run admission (`>` refuses, `==` sends).
+    monkeypatch.setattr(picture_admission, "INLINE_CASE_LIMIT_BYTES", len(PNG_URI))
+    gateway = FakeGateway(upload_status=404)
+    async with gateway.client() as client:
+        handler: _ModelEndpoint = endpoint(client, blob_refs=True)
+        with run_case_files():
+            await call_model(handler, picture_case())
+
+    assert len(gateway.calls) == 1
+    assert PNG_URI in gateway.calls[0].content.decode()
