@@ -1,5 +1,6 @@
 """One public homepage snapshot, with a final fresh privacy check."""
 
+import math
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -21,15 +22,27 @@ from .models import Benchmark
 from .store import ScoreStore
 
 
+def displayed_score(row: dict[str, Any]) -> float | None:
+    # The detailed board retains non-finite numeric scores, serializes them as null,
+    # and its stable displayed sort treats null as zero. Other unreadable rows are omitted.
+    try:
+        score = TypeAdapter(float).validate_python(row["score"])
+    except ValidationError:
+        return None
+    return catalog._candidate_score({**row, "score": score if math.isfinite(score) else 0})
+
+
 def current_ranks(rows: list[dict[str, Any]], imported: dict[str, list[float]]) -> dict[str, int]:
     ranks: dict[str, int] = {}
     counts: dict[str, int] = {}
-    for row in sorted(rows, key=lambda row: (row["id"], row["board_rank"] or 0)):
-        if (score := catalog._candidate_score(row)) is not None:
-            counts[row["id"]] = counts.get(row["id"], 0) + 1
-            # The portal's stable merged sort puts community rows before imported ties.
-            ahead = sum(value > score for value in imported.get(row["id"], []))
-            ranks[str(UUID(str(row["source_id"])))] = counts[row["id"]] + ahead
+    retained = [(row, score) for row in rows if (score := displayed_score(row)) is not None]
+    for row, score in sorted(
+        retained, key=lambda item: (item[0]["id"], -item[1], item[0]["board_rank"])
+    ):
+        counts[row["id"]] = counts.get(row["id"], 0) + 1
+        # The portal's stable merged sort puts community rows before imported ties.
+        ahead = sum(value > score for value in imported.get(row["id"], []))
+        ranks[str(UUID(str(row["source_id"])))] = counts[row["id"]] + ahead
     return ranks
 
 

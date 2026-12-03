@@ -22,3 +22,8 @@
    homepage HTML routes and JavaScript reuse, retaining summary endpoint equivalence.
 4. Run all scoreboard gates, trace affected paths with CodeGraph, freeze a local commit
    and hand back for desktop/mobile light/dark preview and independent review rounds.
+
+5. Follow-up rank parity correction: preserve the existing board's retained non-finite
+   community rows as zero sort keys, with stable community ties. Keep these rows out of
+   readable recent activity. Compare positive/zero/negative homepage ranks directly with
+   rendered board ranks on SQLite and PostgreSQL; preserve import and provider filtering.

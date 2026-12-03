@@ -413,3 +413,57 @@ def test_home_html_final_privacy_check_removes_all_initial_data(
     assert data["latest_submissions"] == []
     assert data["totals"]["submissions"] == 0
     assert "/benchmarks/public/" not in page.links
+
+
+@pytest.mark.parametrize(
+    ("bad", "value", "expected_rank"),
+    [
+        (float("inf"), 0.0, 3),
+        (float("-inf"), 0.0, 2),
+        (float("inf"), -0.5, 3),
+        (float("-inf"), -0.5, 3),
+        (float("inf"), 0.5, 2),
+        (float("-inf"), 0.5, 2),
+    ],
+)
+def test_activity_rank_matches_retained_null_scores_on_displayed_board(
+    homepage_client: TestClient, bad: float, value: float, expected_rank: int
+) -> None:
+    from scoreboard.scores.baseline_store import BaselineStore
+    from tests.unit.scores.test_baseline_comparison import BOARD, REVISION, _board, _row
+    from tests.unit.test_readable_pages import Page
+
+    async def seed() -> None:
+        await _board()
+        await BaselineStore().import_baseline(_row())
+        await add_score(
+            BOARD, "nonfinite", bad, 0, benchmark_revision=REVISION, total_questions=206
+        )
+        await add_score(BOARD, "valid", value, 1, benchmark_revision=REVISION, total_questions=206)
+
+    async def add_unreadable_provider() -> None:
+        await add_score(
+            BOARD,
+            "bad-providers",
+            0.99,
+            2,
+            benchmark_revision=REVISION,
+            total_questions=206,
+            ran_with_providers={"not": "a list"},
+        )
+
+    assert homepage_client.portal is not None
+    homepage_client.portal.call(seed)
+    board = homepage_client.get(f"/v1/leaderboard/{BOARD}").json()
+    assert {row["spec_id"] for row in board["entries"]} == {"nonfinite", "valid"}
+    assert next(row for row in board["entries"] if row["spec_id"] == "nonfinite")["score"] is None
+    page = Page(homepage_client.get(f"/benchmarks/{BOARD}/").text)
+    rendered = {
+        page.cells[i + 2].strip(): int(page.cells[i].strip()) for i in range(0, len(page.cells), 9)
+    }
+    assert rendered["valid"] == expected_rank
+    # Homepage already tolerates malformed providers independently of the board read.
+    homepage_client.portal.call(add_unreadable_provider)
+    recent = homepage_client.get("/v1/homepage").json()["latest_submissions"]
+    assert [row["spec_id"] for row in recent] == ["valid"]
+    assert recent[0]["rank"] == rendered["valid"]

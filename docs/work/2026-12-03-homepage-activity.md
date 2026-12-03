@@ -103,3 +103,32 @@ branch was not edited. This dependency must be reflected in the eventual PR base
   the 0.71 cascade correctly at rank 4 below 0.92/0.83 community and 0.75 imported
   results. Desktop-light and mobile-dark screenshots were visually inspected.
   Fresh independent review rounds remain the coordinator's next step.
+
+## Accepted review correction, round 2 — retained non-finite ranks
+
+- Independent review reproduced an existing board row containing positive infinity
+  serialized as a null score. A later zero-score fusion is displayed second on the
+  board but was ranked first by the homepage's finite-only candidate projection.
+- Homepage rank now uses the board display's numeric sort key: retained non-finite
+  values sort as zero, with the original community order retained for ties. Eligible
+  imports still precede strictly lower scores. Recent readable activity and historical
+  records continue to exclude non-finite values; malformed score/provider values remain
+  omitted from homepage ranks. No board API, renderer or bootstrap behavior changed.
+- Added six cases on each database backend covering positive and negative infinity next
+  to zero, negative and positive finite scores, with an eligible import. Assertions compare
+  homepage ranks to actual rendered board ranks and separately retain malformed-provider
+  tolerance. The original reviewer reproduction now reports homepage #2 = board #2.
+- Updated CodeGraph traces confirm `current_ranks → displayed_score → _candidate_score`;
+  the current `board_content._rows` source confirms null-as-zero stable ordering.
+- All scoreboard gates green against the same #2235 base. Full pytest: **2,473 passed,
+  186 PostgreSQL-required skips, 3 smoke tests deselected, 40 warnings; 93.21% coverage**.
+  Exact PostgreSQL CI invocation: **474 passed, 2 SQLite-only skips, 2 warnings**.
+  Seven Node commands: **10, 10, 8, 10, 4, 7, 278 passed**, zero failures or skips.
+- During test development, the first fixture attempted the board read after injecting
+  malformed providers and encountered its existing validation error (six test failures).
+  The final regression establishes actual board ranks before that unsupported board input,
+  then verifies the homepage's existing tolerance. Required gates were rerun and passed;
+  no board contract or required check was changed.
+- Local logs: `/tmp/leaderboard-ux-review/round2-gates-final.log`,
+  `round2-gate-details-final.log`, `round2-ci-postgres.log`, `round2-repro.log` and
+  `round2-codegraph.log`. Source/tests frozen for the coordinator's fresh review rounds.

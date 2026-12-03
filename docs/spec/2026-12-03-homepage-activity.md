@@ -30,6 +30,9 @@ Reproduction cost follows the same decoder and cost helper as the detailed board
 
 Rank refers to the exact submission in the current board ranking. Superseded, archived,
 or incomplete runs have null rank (shown as an em dash), never another run's rank.
+Retained non-finite numeric community rows count using the board's existing displayed
+null-as-zero ordering and stable ties; they remain excluded from readable recent activity.
+Malformed score/provider fields remain omitted from homepage ranks.
 New best means a complete, current-revision result strictly exceeded earlier readable
 scores in its revision. Tied scores and simultaneous equal scores do not claim a new best;
 when no previous result exists the first eligible score establishes the record. This
