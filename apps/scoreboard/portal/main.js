@@ -32,7 +32,24 @@ window.ScorePortal = (function () {
   /* ---- fetch ----------------------------------------------------------- */
   // Throws an Error carrying `.status` (0 for network/parse failures) so each
   // page can map it to a specific user-facing message.
+  var initialData;
+  function hasInitialData(path) {
+    // An explicit alternate API must not be mixed with data from the page's origin.
+    if (window.SCOREBOARD_API_BASE) return false;
+    if (initialData === undefined) {
+      var node = document.getElementById("portal-data");
+      try { initialData = node ? JSON.parse(node.textContent) : null; }
+      catch (_) { initialData = null; }
+    }
+    return !!initialData && Object.prototype.hasOwnProperty.call(initialData, path);
+  }
+
   function fetchJson(path) {
+    if (hasInitialData(path)) {
+      var data = initialData[path];
+      delete initialData[path];
+      return Promise.resolve(data);
+    }
     var url = getApiBase() + path;
     return fetch(url, { headers: { Accept: "application/json" } }).then(
       function (response) {
@@ -573,6 +590,7 @@ window.ScorePortal = (function () {
   var api = {
     getApiBase: getApiBase,
     fetchJson: fetchJson,
+    hasInitialData: hasInitialData,
     getParam: getParam,
     requireParam: requireParam,
     boardId: boardId,

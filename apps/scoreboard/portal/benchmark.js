@@ -523,6 +523,19 @@
     var listUnavailable = false;
     var hasRevision = false;
     var hasSubmissions = false;
+    // The initial HTML may predate the revision list. Keep its revision until the list
+    // confirms it or starts a scoped refresh; an explicit user choice takes precedence.
+    var initialRevision;
+
+    function reconcileInitialRevision() {
+      if (initialRevision === undefined || !R || R.requestedRevision(window.location.search)) return false;
+      var selected = R.resolveSelection(revisions, null).selected;
+      if (!selected) return false;
+      var changed = selected.revision !== initialRevision;
+      initialRevision = undefined;
+      if (changed) load(selected.revision);
+      return changed;
+    }
 
     // The line above the table, decided from community runs only: imported reference rows appear
     // under every revision, so they never stand in for this revision's own results.
@@ -560,14 +573,27 @@
     function load(revision) {
       var mine = ++generation;
       var scope = revision ? "&revision=" + encodeURIComponent(revision) : "";
-      P.showLoading(statusNode, "Loading leaderboard…");
-      clearBoard();
+      var path = "/v1/leaderboard/" + encodeURIComponent(id) + "?top=50" + scope;
+      var fromInitial = P.hasInitialData && P.hasInitialData(path);
+      if (!fromInitial) {
+        initialRevision = undefined;
+        P.showLoading(statusNode, "Loading leaderboard…");
+        clearBoard();
+      }
       showScopeNote();
 
-      P.fetchJson("/v1/leaderboard/" + encodeURIComponent(id) + "?top=50" + scope).then(
+      P.fetchJson(path).then(
         function (data) {
           if (mine !== generation) return;
           var b = data && data.benchmark;
+          if (fromInitial) {
+            if (!revision) initialRevision = (b && b.revision) || null;
+            if (reconcileInitialRevision()) return;
+            // Pair the initial table with its own frontier, even if Latest has moved.
+            // Unversioned HTML has no frontier scope. A later registration is handled
+            // by reconciliation, never by mixing a fresh unscoped frontier into this table.
+            if (b && b.revision) loadFrontier(b.revision, mine);
+          }
           hasRevision = !!(b && b.revision);
           if (listUnavailable && revision && R) {
             // No selector to show the scope, so a line does; on a private board the URL's revision
@@ -666,10 +692,15 @@
         }
       );
 
-      // Independent of the fetch above: a failure here just leaves the card
-      // hidden (its default state in the markup), never surfaces an error.
+      if (!fromInitial) loadFrontier(revision, mine);
+    }
+
+    // A failed frontier read leaves the card hidden. Initial HTML supplies its own
+    // revision; ordinary network loads retain their existing requested scope.
+    function loadFrontier(revision, mine) {
       P.fetchJson(
-        "/v1/leaderboard/" + encodeURIComponent(id) + "/frontier" + (scope ? "?" + scope.slice(1) : "")
+        "/v1/leaderboard/" + encodeURIComponent(id) + "/frontier" +
+          (revision ? "?revision=" + encodeURIComponent(revision) : "")
       ).then(
         function (data) {
           if (mine === generation) renderFrontier(data);
@@ -787,6 +818,7 @@
           revisions = (data && data.revisions) || [];
           var selected = R.resolveSelection(revisions, null).selected;
           if (selected) renderRevisionSelector(selected);
+          if (reconcileInitialRevision()) return;
           showScopeNote();
           if (loaded === generation) showBoardStatus();
         },
