@@ -3,7 +3,7 @@
   "branch": "OME-2078-agent-prompt",
   "approver": "Filip Boltuzic",
   "date": "2026-12-03",
-  "reason": "Owner requested OME-2078: add the approved Copy prompt action to the Run menu. Extend only the four complete button-list expectations for that new action; retain all replay/raw-copy assertions. This stacked branch also carries the already approved OME-2083 transitions unchanged because the pre-push gate compares with main. The Run-menu suite only appends new tests.",
+  "reason": "Owner approved the compact responsive copy-popup mock and requested implementation plus review: reorder the complete action list to Python/prompt/raw, shorten the exact prompt, change Run-menu success label to Copied, and add preview/docs/manual-fallback coverage. Preserve replay guards and raw payload assertions. Inherit OME-2083 transitions because the gate compares with main.",
   "files": {
     "apps/scoreboard/tests/portal/benchmark-chart-isolation.test.js": {
       "base_blob": "8c081fdfc81c172a83e2ea2f6bc7677565fb7ded",
@@ -35,7 +35,7 @@
     },
     "apps/scoreboard/tests/portal/reproduce-button.test.js": {
       "base_blob": "079ee2e7143147a919dd1eab6be16dedac427ca8",
-      "approved_blob": "7a6ecc6101a26a4b7fab722e05afda83cab27232"
+      "approved_blob": "53d6d0f74d087f1d40bca2ef1472b41602b514b3"
     },
     "apps/scoreboard/tests/unit/test_portal_launch_copy.py": {
       "base_blob": "3d0e198723ceb2f83f8a6a5cf82b443bc516a1c7",

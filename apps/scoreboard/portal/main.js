@@ -393,7 +393,8 @@ window.ScorePortal = (function () {
     btn.addEventListener("click", function () {
       function done(ok) {
         var feedback = ok ? "copied" : "copy failed";
-        btn.textContent = ok ? "✓ copied" : "copy failed";
+        btn.textContent = ok ? (opts.copiedLabel || "✓ copied") : "copy failed";
+        if (opts.onResult) opts.onResult(ok, expression);
         btn.setAttribute("aria-label", feedback + ": " + ariaLabel);
         if (copyStatus) {
           // A separate update lets an identical outcome be announced on a second click too.

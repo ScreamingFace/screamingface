@@ -10,7 +10,7 @@ finished:
 
 ## Intent
 
-Copy a ready-to-paste evaluation request for Codex or Claude Code from a leaderboard row.
+Copy a ready-to-paste evaluation request for a coding agent from a leaderboard row.
 Follow the approved separate coding-agent section in the shared Run-menu design.
 
 ## Planned changes
@@ -58,3 +58,35 @@ blobs (the main-based gate also needs the inherited OME-2083 approvals on this b
 - Branch created from main, then stacked on #2248 at e590b538692cfb760b9ec337cbf8e3aa6abb45b2.
   No changes to the parent PR. Draft PR targets that branch until #2248 merges.
 - No schema, backend, SDK or dependency changes. No broader future actions implemented.
+
+## Approved compact-menu correction — 3 December
+
+Owner approved `.docs/prompt-options/responsive-copy-popup.html` (wrapper `copy.html`) and
+requested fixes plus fresh independent review. Replace the old vendor subtitle and long prompt
+with the approved compact actions, preview/docs row and short install/docs/exact-recipe request.
+Preserve confirmation before evaluation cost, replay guards, raw clipboard bytes, escaping and
+missing-recipe handling. Successful copy has button-only visible feedback; failures show a
+manual-copy field. All work remains local until coordinator validation and review.
+
+Model evidence: `LeaderboardEntry` exposes `url4_expression`, `benchmark_revision` and
+`ran_with_providers`, but no model IDs. `source_id` is store-only. No heuristic model extraction
+or backend expansion is authorized here; the exact recipe remains available for agent inspection.
+
+Correction validation:
+- RED: 10 of 24 targeted assertions failed against the old layout/prompt before implementation.
+- GREEN: 30 Run-menu/replay/shared-copy checks passed, including Python parsing/execution of
+  hostile quoted recipes, exact preview/copy equality, generic labels, docs target and all three
+  manual-copy payloads. An additional focused board-link/Run-menu run passed 34 checks.
+- Full gates caught the new docs link bypassing the shared DOM link helper in a route test;
+  changed implementation to use `P.link`, preserving the existing assertion unchanged.
+- CodeGraph index is local to this worktree's `apps/scoreboard`; refreshed and traced
+  `renderBody → renderRunCell → createCell → agentPrompt/agentSection/manualCopy`.
+  Dynamic `P.createCopyButton` calls were corroborated against source and the shared copy tests.
+- Desktop/mobile and both-theme visual inspection is pending coordinator validation of the
+  frozen, rebased assets. No browser or paid agent-led evaluation is claimed in this correction.
+- Full scoreboard gates are green against `origin/main`, including byte-exact test-change
+  approvals, Ruff, formatting, Pyright, Python coverage and every configured Node suite.
+  Local log: `.docs/compact-prompt-gates.log`.
+- Rebased onto corrected parent `7c52e330e2c83565b7fe1ee0786c5262c35ae1e1`, preserving
+  all fallback Tab/Shift+Tab/blur tests and the parent's implementation. Resolved only the
+  shared test harness/appended-test conflicts. All 34 combined Run-menu/replay/copy tests pass.

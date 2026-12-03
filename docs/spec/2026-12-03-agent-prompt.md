@@ -2,24 +2,30 @@
 
 ## Approved behavior
 
-Add the approved separate “Use a coding agent” section below Copy raw url4 in the Run
-popup. Subtitle: “Codex or Claude Code · run this evaluation”. Secondary Copy prompt
-button uses the existing copy icon, feedback/live announcements, focus and motion rules.
-Use the same action for either agent; no vendor-specific deep links. Keep it available
-for captured and uncaptured recipes, independently of the replay switch. Missing recipes
-continue to show an em dash. Imported rows remain unchanged.
+Implement the owner's approved compact mock (`.docs/prompt-options/responsive-copy-popup.html`):
+336px popup with 12px padding, gold Copy Python and prominent neutral Copy prompt beside
+its “Use a coding agent” label. The generic subtitle is “Fresh run · may incur costs”.
+Keep Preview prompt collapsed initially, next to Client docs on one line. Raw URL4 copy
+remains a quieter footer action. Stack the two action rows only at narrow phone widths.
 
-The copied prompt asks the agent to explain the full evaluation and obtain confirmation
-before running it (owner selected this on 3 December). It describes installing screamingface
-in a Python environment, preserving the existing Engine configuration, completing browser
-sign-in if requested, and connecting missing model providers. Do not prescribe the notebook-only
-sf.connect() panel as a terminal action. Do not ask for secrets in the conversation.
+The preview and copied text are identical. Use a short prompt linking to
+https://docs.screamingface.ai/sf-client/guides/leaderboards and the client installation
+command. Preserve the selected row's exact complete recipe as a quoted Python literal,
+including escaping Markdown fence characters. Ask the agent to explain setup, models and
+potential costs and obtain confirmation before evaluation. Keep existing Engine configuration,
+use supported sign-in/provider setup, do not request secrets in chat, report scores/cost/failures,
+and do not publish automatically. Do not fetch a latest-spec substitute or promise the published
+score. Show no vendor-specific coding-agent names.
 
-Run the exact complete recipe with sf.evaluate(recipe), print a compact score/cost/failure summary and summarize
-scores, cost and failures when reported. This is a new evaluation, not pinned replay or model
-chat; no guarantee of zero cost or the published score. Do not automatically publish a result.
-Submission-controlled recipe text is a quoted Python string and must remain data; encode
-backticks so it cannot close the copied Markdown code block. No shell interpolation.
+Keep this action available independently of capture/replay capability. Missing recipes remain
+an em dash; imported rows remain unchanged. Successful copy changes only the button to “Copied”
+plus a screen-reader announcement. Failure exposes a labeled, read-only manual-copy field with
+the exact attempted text and a visible explanation. Preserve replay guard and raw clipboard bytes.
+
+Exact model IDs belong only in the preview/copied prompt if reliably available. The current
+leaderboard row has providers and an opaque recipe but no model IDs or public source identity.
+Do not infer model IDs from providers or parse arbitrary URL4 with a heuristic. A model-list API
+is outside this frontend change; preserve the full recipe so the agent can inspect its models.
 
 ## Scope
 
