@@ -12,11 +12,16 @@ defaults; a 512 Mi limit derives exactly those defaults; a limit too small for o
 refuses startup rather than fall back to a total bigger than the pod.
 AIDEV-NOTE: cgroup v2 only. A cgroup v1 host has no ``memory.max`` and keeps the defaults. This
 module imports nothing from `config.py`; `main.create_app` passes it the settings' values.
+AIDEV-NOTE: only the gateway's own process reads the limit (`main.create_app`'s
+``read_container_limit``, set by the module's ``app``). An embedder such as the Client SDK's local
+runtime shares its container with other services, so the limit is not the gateway's to size from.
 """
 
 from __future__ import annotations
 
+import logging
 import math
+import os
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -27,6 +32,8 @@ from .blob_limits import (
     DISPATCH_MEMORY_FACTOR,
     smallest_blob_memory_total,
 )
+
+logger = logging.getLogger(__name__)
 
 #: WHY this file: cgroup v2 writes the container's memory limit there, in bytes, or ``max`` when
 #: there is none. Docker's ``--memory 2g`` and a Kubernetes ``resources.limits.memory: 2Gi`` both
@@ -86,11 +93,31 @@ class MemoryLimitTooSmallError(ValueError):
     """The pod's memory limit cannot hold one call at the resolved-size cap with its file."""
 
 
+def physical_memory_bytes() -> int | None:
+    """The machine's physical memory in bytes, or None when the platform cannot say.
+
+    Inside a container this is the node's memory, not the container's limit.
+    e.g. a 16 GiB node: 4,096 bytes a page x 4,194,304 pages = 17,179,869,184.
+    """
+    try:
+        page_bytes: int = os.sysconf("SC_PAGE_SIZE")
+        pages: int = os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, OSError, ValueError):
+        # WHY fail open: Windows has no `os.sysconf`; the limit is then used unclamped, as before.
+        return None
+    physical: int = page_bytes * pages
+    return physical if physical > 0 else None
+
+
 def read_memory_limit_bytes(path: Path | None = None) -> int | None:
     """The container's memory limit in bytes, or None when there is no usable one.
 
     None covers: no file (a laptop, a cgroup v1 host), a file the process cannot read, ``max``
     (no limit set) and anything that is not a positive whole number.
+    A limit above the machine's physical memory is clamped to it, with a warning. WHY: Kubernetes
+    accepts a limit bigger than the node; a total sized from it would promise memory the node
+    does not have. e.g. ``memory.max`` 1,099,511,627,776 on a 17,179,869,184-byte node reads as
+    17,179,869,184.
     ``path`` defaults to `CGROUP_V2_MEMORY_MAX_PATH`, read when called.
     """
     target: Path = path if path is not None else CGROUP_V2_MEMORY_MAX_PATH
@@ -101,7 +128,18 @@ def read_memory_limit_bytes(path: Path | None = None) -> int | None:
     if not text.isdigit():
         return None
     limit: int = int(text)
-    return limit if limit > 0 else None
+    if limit <= 0:
+        return None
+    physical: int | None = physical_memory_bytes()
+    if physical is not None and limit > physical:
+        logger.warning(
+            "Case-file memory: container limit %s bytes is above the machine's physical memory "
+            "%s bytes; sizing from the physical memory",
+            f"{limit:,}",
+            f"{physical:,}",
+        )
+        return physical
+    return limit
 
 
 def memory_total_for_limit(limit_bytes: int) -> int:
@@ -216,6 +254,7 @@ __all__ = [
     "SizingSource",
     "dispatch_budget_for_total",
     "memory_total_for_limit",
+    "physical_memory_bytes",
     "read_memory_limit_bytes",
     "size_blob_memory",
 ]

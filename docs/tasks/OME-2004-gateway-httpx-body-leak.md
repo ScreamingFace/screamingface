@@ -33,3 +33,11 @@ big free; the gateway image now sets `MALLOC_MMAP_THRESHOLD_=1048576`, which pin
 threshold, so large allocations that miss the free list use mmap and go back to the kernel on
 free; it also turns off glibc's dynamic threshold and trim adjustment. Ledger:
 `docs/work/2026-11-30-gateway-malloc-mmap-threshold.md`.
+
+PR 3 (`OME-2004-pr3-gateway-self-sized-memory`, 2 Dec 2026, review fixes 3 Dec): the memory total
+the Case-file pools share, and the dispatch budget, are derived at startup from the pod's cgroup v2
+memory limit (`core/container_limits.py`), clamped to the node's physical memory, so a 2 Gi pod gets
+1,711,551,462 / 222,279,410 without a hand-set value; a 512 Mi pod keeps 262,000,000 / 40,000,000,
+an env value always wins, and a limit under 535,872,960 bytes refuses startup. Only the gateway's
+own entry reads the limit; the Client SDK's local runtime keeps the defaults. Ledger:
+`docs/work/2026-12-02-gateway-self-sized-memory.md`.

@@ -26,7 +26,7 @@ from .core.auth.log_filter import (
     RedactProvisioningTokenFilter,
     install_provisioning_token_redaction,
 )
-from .core.blob_limits import UPLOAD_GATE_WAIT_SECONDS
+from .core.blob_limits import UPLOAD_GATE_WAIT_SECONDS, smallest_blob_memory_total
 from .core.blob_memory import BlobMemoryBudget
 from .core.container_limits import (
     BlobMemorySizing,
@@ -405,7 +405,7 @@ def _describe_admin_security(app: FastAPI) -> None:
     app.openapi = openapi_with_admin_security  # type: ignore[method-assign]
 
 
-def _with_sized_blob_memory(settings: Settings) -> Settings:
+def _with_sized_blob_memory(settings: Settings, *, read_container_limit: bool) -> Settings:
     """Size the Case-file memory total and dispatch budget from the pod's limit; log them once.
 
     FEATURE (OME-2004, PR 3): a value the environment set wins; otherwise both are derived from
@@ -416,14 +416,27 @@ def _with_sized_blob_memory(settings: Settings) -> Settings:
     1,711,551,462 (derived from the memory limit); dispatch budget 222,279,410 (derived from the
     memory total).
 
+    Stage 1 — read the limit, only when ``read_container_limit`` (the gateway's own entry, the
+    module's ``app``); an embedder keeps the 262,000,000 / 40,000,000 defaults.
+    Stage 2 — size both values (`size_blob_memory`) and log the startup line.
+    Stage 3 — run the two checks `config.Settings` skips for unset values on the sized ones
+    (`_refuse_sized_values_below_the_cap`).
+    Stage 4 — copy the sized values into the settings, keeping them "not set by the environment",
+    so an app rebuilt from ``app.state.settings`` sizes them again.
+
     Raises:
         MemoryLimitTooSmallError: the pod cannot hold one call at the resolved-size cap.
+        ValueError: a sized value cannot run one call at the resolved-size cap (Stage 3).
     """
+    # Stage 1 — the limit, read only by the gateway's own entry.
     # WHY `model_fields_set`: it holds exactly the fields the environment (or a caller) set, so a
     # default is told apart from an explicit value equal to it.
     explicit: set[str] = settings.model_fields_set
+    limit_bytes: int | None = read_memory_limit_bytes() if read_container_limit else None
+
+    # Stage 2 — size and log.
     sizing: BlobMemorySizing = size_blob_memory(
-        limit_bytes=read_memory_limit_bytes(),
+        limit_bytes=limit_bytes,
         explicit_memory_max_bytes=(
             settings.blob_memory_max_bytes if "blob_memory_max_bytes" in explicit else None
         ),
@@ -434,11 +447,13 @@ def _with_sized_blob_memory(settings: Settings) -> Settings:
         ),
         resolved_request_max_bytes=settings.blob_resolved_request_max_bytes,
     )
-    limit_text: str = (
-        f"container limit {sizing.limit_bytes:,} bytes"
-        if sizing.limit_bytes is not None
-        else "no memory limit read (cgroup v2 memory.max)"
-    )
+    limit_text: str
+    if not read_container_limit:
+        limit_text = "container limit not read (an embedder built the app)"
+    elif sizing.limit_bytes is not None:
+        limit_text = f"container limit {sizing.limit_bytes:,} bytes"
+    else:
+        limit_text = "no memory limit read (cgroup v2 memory.max)"
     logger.info(
         "Case-file memory: %s; memory total %s (%s); dispatch budget %s (%s)",
         limit_text,
@@ -447,15 +462,61 @@ def _with_sized_blob_memory(settings: Settings) -> Settings:
         f"{sizing.dispatch_max_bytes:,}",
         sizing.dispatch_source.value,
     )
-    return settings.model_copy(
+
+    # Stage 3 — the floors, on the values the budgets will be built with.
+    _refuse_sized_values_below_the_cap(sizing, settings.blob_resolved_request_max_bytes)
+
+    # Stage 4 — the sized settings, with the derived values still marked unset.
+    sized: Settings = settings.model_copy(
         update={
             "blob_memory_max_bytes": sizing.memory_max_bytes,
             "blob_dispatch_inflight_max_bytes": sizing.dispatch_max_bytes,
         }
     )
+    # WHY: `model_copy(update=...)` adds both fields to `model_fields_set`, so an app rebuilt from
+    # `app.state.settings` would treat derived values as the environment's and keep a stale limit.
+    sized.__pydantic_fields_set__ = set(explicit)
+    return sized
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def _refuse_sized_values_below_the_cap(sizing: BlobMemorySizing, cap: int) -> None:
+    """Refuse a sized total or dispatch budget that cannot run one call at the resolved-size cap.
+
+    WHY here and not in `config.Settings` (OME-2004, PR 3, review of #2223): `Settings` checks only
+    a value the environment set; an unset one is only known once sized. Checking the defaults
+    there refused a raised ``AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES`` on values the operator never
+    set, even in a pod whose derived values fit it.
+    e.g. cap 50,000,000 and no limit read: total 262,000,000 (default) is below 435,002,048, refused
+    naming that total; the same cap in a 2 Gi pod derives 1,711,551,462 / 222,279,410 and starts.
+
+    Raises:
+        ValueError: the total, or else the dispatch budget, is below its floor; names that value.
+    """
+    smallest: int = smallest_blob_memory_total(cap)
+    if sizing.memory_max_bytes < smallest:
+        raise ValueError(
+            f"the Case-file memory total (AIGW_BLOB_MEMORY_MAX_BYTES) "
+            f"{sizing.memory_max_bytes:,} ({sizing.memory_source.value}) is below {smallest:,}, "
+            f"the memory of one call at AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES ({cap:,}) with its "
+            "file stored; such a call could never be admitted to dispatch"
+        )
+    if sizing.dispatch_max_bytes < cap:
+        raise ValueError(
+            f"the dispatch budget (AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES) "
+            f"{sizing.dispatch_max_bytes:,} ({sizing.dispatch_source.value}) is below "
+            f"AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES ({cap:,}); a request the chat route accepts "
+            "with its Case files by reference could never be admitted to dispatch"
+        )
+
+
+def create_app(settings: Settings | None = None, *, read_container_limit: bool = False) -> FastAPI:
+    """Build the gateway app from ``settings`` (read from the environment when None).
+
+    ``read_container_limit`` sizes the Case-file memory from the container's memory limit
+    (OME-2004, PR 3). Only the gateway's own entry, the module's ``app``, sets it. WHY off by
+    default: an embedder (the Client SDK's local runtime) runs this app in one process beside the
+    Engine and the scoreboard, so the container's limit is not the gateway's own.
+    """
     if settings is None:
         settings = Settings()
     # WHY ordered before _attach_log_filter: the redaction filter is added to
@@ -464,7 +525,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _attach_log_filter()
     # WHY here: after logging is configured, so the sizing line is printed, and before the settings
     # are stored or any budget is built, so all of them see the sized values.
-    settings = _with_sized_blob_memory(settings)
+    settings = _with_sized_blob_memory(settings, read_container_limit=read_container_limit)
     app = FastAPI(title="aigateway", version="0.1.0", lifespan=_lifespan)
     app.add_exception_handler(RequestValidationError, _redact_validation_errors)
     app.add_exception_handler(StarletteHTTPException, _accounted_http_exception)
@@ -638,4 +699,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
-app = create_app()
+def __getattr__(name: str) -> FastAPI:
+    """Build the gateway's own app the first time ``aigateway.main.app`` is read.
+
+    FEATURE (OME-2004, PR 3, review of #2223): ``app`` is the gateway's own entry. The image runs
+    ``aigateway`` (`cli.main`), which serves ``"aigateway.main:app"``, as do ``uvicorn
+    aigateway.main:app`` and the test harnesses; so ``app`` alone sizes its Case-file memory from
+    the container's limit.
+    WHY on first read, not at import: the Client SDK's local runtime imports this module for
+    `create_app`. An app built at import would read that shared container's limit, and in a
+    container under 535,872,960 bytes the import itself would raise.
+    Python calls a module's ``__getattr__`` only for a name the module does not define (PEP 562);
+    the built app is then stored as a plain global, so later reads never come back here.
+    """
+    if name != "app":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    built: FastAPI = create_app(read_container_limit=True)
+    globals()["app"] = built
+    return built

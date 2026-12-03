@@ -12,10 +12,12 @@ total bigger than the pod.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
 
+from aigateway.core import container_limits
 from aigateway.core.blob_limits import (
     DEFAULT_BLOB_MEMORY_MAX_BYTES,
     DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES,
@@ -33,6 +35,7 @@ from aigateway.core.container_limits import (
 
 MI: int = 1024 * 1024
 GI: int = 1024 * MI
+TI: int = 1024 * GI
 
 
 def _memory_max(tmp_path: Path, content: str) -> Path:
@@ -40,6 +43,19 @@ def _memory_max(tmp_path: Path, content: str) -> Path:
     path: Path = tmp_path / "memory.max"
     path.write_text(content, encoding="ascii")
     return path
+
+
+class _Warnings(logging.Handler):
+    """Keep every warning's message, so a test can read what the gateway logged."""
+
+    def __init__(self) -> None:
+        """An empty message list."""
+        super().__init__(level=logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Keep the rendered message."""
+        self.messages.append(record.getMessage())
 
 
 def _sized(limit_bytes: int | None, **explicit: int) -> BlobMemorySizing:
@@ -82,6 +98,45 @@ def test_a_missing_memory_max_reads_as_none(tmp_path: Path) -> None:
 def test_an_unreadable_memory_max_reads_as_none(tmp_path: Path) -> None:
     # A directory where the file should be raises IsADirectoryError, an OSError, like EACCES.
     assert read_memory_limit_bytes(tmp_path) is None
+
+
+def test_a_limit_above_the_machines_memory_is_clamped_to_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # WHY: Kubernetes accepts a limit bigger than the node. Sized from 1 TiB, the total would be
+    # 989,339,281,177 bytes the node does not have.
+    monkeypatch.setattr(container_limits, "physical_memory_bytes", lambda: 16 * GI)
+    # WHY a handler on the module's own logger, not ``caplog``: `logs.configure` turns off
+    # propagation on the ``aigateway`` logger, so its records may never reach the root logger.
+    warnings: _Warnings = _Warnings()
+    module_logger: logging.Logger = logging.getLogger(container_limits.__name__)
+    module_logger.addHandler(warnings)
+    try:
+        limit: int | None = read_memory_limit_bytes(_memory_max(tmp_path, f"{TI}\n"))
+    finally:
+        module_logger.removeHandler(warnings)
+
+    assert limit == 17_179_869_184
+    assert len(warnings.messages) == 1
+    assert "1,099,511,627,776" in warnings.messages[0]
+    assert "17,179,869,184" in warnings.messages[0]
+
+
+def test_a_limit_within_the_machines_memory_is_read_as_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(container_limits, "physical_memory_bytes", lambda: 16 * GI)
+
+    assert read_memory_limit_bytes(_memory_max(tmp_path, f"{2 * GI}\n")) == 2 * GI
+
+
+def test_an_unknown_machine_memory_leaves_the_limit_unclamped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # WHY fail open: a platform without `os.sysconf` keeps the behaviour from before the clamp.
+    monkeypatch.setattr(container_limits, "physical_memory_bytes", lambda: None)
+
+    assert read_memory_limit_bytes(_memory_max(tmp_path, f"{TI}\n")) == TI
 
 
 # --- deriving the two values --------------------------------------------------------------------
@@ -211,6 +266,8 @@ def test_a_limit_too_small_for_one_call_at_the_cap_refuses_startup(limit_bytes: 
 def test_a_raised_resolved_size_cap_raises_the_smallest_limit() -> None:
     # A 50,000,000-byte cap: 385,000,000 + 50,000,000 + 2,048 = 435,002,048 of total, so the
     # smallest limit is 709,872,960 and a 512 Mi pod refuses; 1 Gi derives 745,183,820.
+    # The sizing step alone. `Settings` no longer checks the unset defaults against the cap, so an
+    # operator who raises only the cap reaches this path too (`test_memory_sizing_wiring.py`).
     def sized(limit_bytes: int) -> BlobMemorySizing:
         """Size for ``limit_bytes`` with the resolved-size cap raised to 50,000,000."""
         return size_blob_memory(
