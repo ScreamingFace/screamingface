@@ -77,3 +77,4 @@ cases E1–E13, requirements R1–R7). Plan: `docs/plan/2026-10-14-OME-1607-runn
 ## Landed on main
 
 - `bc08d99d5` (#1420), squash-merged 2026-10-14 22:21 UTC. The unit is done. Linear OME-1607 stays In Review until the owner decides on the RSS follow-up.
+- 2026-12-03: Linear OME-1607 Done. The owner closed it without a follow-up for the per-call RSS finding.

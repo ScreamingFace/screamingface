@@ -1,13 +1,13 @@
 ---
 id: OME-2005
 linear_url: https://linear.app/openmined/issue/OME-2005/call-an-ensemble-as-a-chat-model-from-the-sdk-chat-on-recipes-and
-status: in_review
+status: done
 type: feature
 priority: high
 labels: [client-sf, agentic, autonomous]
 parent: OME-1297
 created: 2026-11-23
-closed:
+closed: 2026-12-03
 ---
 
 # Call an ensemble as a chat model from the SDK (chat on recipes and clients)
@@ -37,3 +37,7 @@ and `endpoint()`. The replies have the OpenAI field names plus the `screamingfac
 - **Tool calls are turned off for now (U11, spec §5.7).** A chat call that declares or uses a
   tool raises `PlanningError`, code `tools_not_available`, before a request. The Engine route
   has the same check (`OME-1963`). The refusal is fixed, with no switch; the tool code stays.
+
+## Close
+
+- 2026-12-03: PR #1937 squash-merged as `8a9df90f9` on 2026-11-25. Linear Done 2026-12-03 with a close-comment that names the PR and the merge commit; checked against `origin/main`.
