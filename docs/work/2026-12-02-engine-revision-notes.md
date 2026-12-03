@@ -85,3 +85,12 @@ catalogue serves the notes. No published revision moves. The scoreboard (PR 2) a
   and the snapshot test reads the newest dated fixture. The script's live re-read on 2 Dec matched
   the committed fixture id for id; the file was replaced by its output, which orders `draco`
   before `draco-3pass`. Relevant tests after the round: 178 + 389 passed.
+- **Second review round (2026-12-03, one commit):** (1) the three wrapped-letter rows whose old
+  id also spans the 9 Nov Case change (CyberSecEval 4 threat intelligence, MMMU multiple choice,
+  MathVista) get their own note, "Results from before 9 Nov need a fresh run.", instead of the
+  re-grade promise the other 41 carry; (2) the current-note rule moved into `Benchmark`, so a
+  Benchmark built outside the catalogue is held too, and the catalogue test stays as the
+  catalogue-wide proof; (3) `just engine benchmark-bump` prints the `previous_revisions` line
+  and a `revision_notes` stub with the real ids. 5 new tests, all red on `c9b06d00a` and green
+  after; 282 passed in the 8 note, bump, foundation, published-revision and fingerprint files;
+  ruff and pyright clean on the touched files.

@@ -348,6 +348,8 @@ class Benchmark:
     # ("4efebd6cc74c2dca", "Wrapped answer letters such as ANSWER: $B$ now read as B. …").
     # INVARIANT: a note's id is the current `revision` or one of `previous_revisions`, refused
     # here otherwise, so a note can never attach to an id this Benchmark never published.
+    # INVARIANT: a Benchmark with a previous revision notes its current one (owner decision,
+    # 2026-12-02), refused here, so a Benchmark built outside the catalogue is held too.
     # `tests/unit/inspect/test_previous_revisions_match_board.py` pins `previous_revisions` to
     # a snapshot of the board.
     # INVARIANT: like `description`, neither enters `revision`: they are history and prose about
@@ -388,8 +390,10 @@ class Benchmark:
         Stage 1 checks each previous id: 16 lowercase hex characters, listed once, never the
         current id. Stage 2 checks each note: its id is the current id or a previous one, one
         note per id, and the text is one clean line of at most `REVISION_NOTE_LIMIT`
-        characters. E.g. with revision "4efebd6cc74c2dca" and previous ("145edec84bfc2324",),
-        a note on "145edec84bfc2325" (one character off) is refused.
+        characters. Stage 3 checks that a Benchmark with a previous id notes its current one.
+        E.g. with revision "4efebd6cc74c2dca" and previous ("145edec84bfc2324",), a note on
+        "145edec84bfc2325" (one character off) is refused, and so is no note on
+        "4efebd6cc74c2dca".
         """
 
         # Stage 1 — previous ids, copied by hand from the board.
@@ -407,6 +411,13 @@ class Benchmark:
                 raise ValueError(f"Benchmark {self.id}: revision {revision} has more than one note")
             noted.add(revision)
             self._check_revision_note(revision, note)
+        # Stage 3 — a moved Benchmark says why it moved: a reader who sees a previous id in the
+        # leaderboard's dropdown must be able to read what changed in the current one.
+        if previous and self.revision not in noted:
+            raise ValueError(
+                f"Benchmark {self.id}: it lists previous revisions, so its current revision "
+                f"{self.revision} needs a revision note saying what changed"
+            )
 
     def _checked_previous_revisions(self) -> set[str]:
         """Return the previous ids as a set once each is well formed, unique and not current."""

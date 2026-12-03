@@ -124,3 +124,17 @@ def test_mmlu_pro_lists_its_one_previous_revision_and_notes_its_current_one() ->
             "re-graded onto this revision."
         )
     }
+
+
+@pytest.mark.parametrize("key", ["cyse4_threat_intelligence", "mmmu_multiple_choice", "mathvista"])
+def test_a_row_whose_old_id_spans_the_case_change_does_not_promise_a_regrade(key: str) -> None:
+    """These 3 of the wrapped-letter rows moved from an id that also spans OME-1853's Case
+    change (held 2026-11-09): an entry from before it is refused (`regrade_incomplete`) and needs
+    a fresh run. WHY: the other 41 rows' note says old results can be re-graded, which a reader
+    of these 3 boards would wrongly take to cover every old result."""
+
+    benchmark: Benchmark = imported_benchmark(key).benchmark
+    note: str = dict(benchmark.revision_notes)[benchmark.revision]
+
+    assert note.endswith("Results from before 9 Nov need a fresh run.")
+    assert "re-graded" not in note

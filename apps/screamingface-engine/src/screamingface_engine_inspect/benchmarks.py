@@ -281,17 +281,25 @@ class BenchmarkSpec:
     #: One short line per revision saying what changed in it, keyed by the current id or a
     #: previous one, at most 120 characters (OME-2001); ``Benchmark`` refuses a note on any other
     #: id. Required on the current id once a Benchmark has a previous revision (owner decision,
-    #: 2026-12-02), optional otherwise. Served in the catalogue. NOT part of the revision.
+    #: 2026-12-02), and ``Benchmark`` refuses that missing note too; optional otherwise. Served
+    #: in the catalogue. NOT part of the revision.
     revision_notes: tuple[tuple[str, str], ...] = ()
 
 
 #: Revision notes shared by every row one change moved (OME-2001): one copy per change, so the
 #: rows it moved can never tell it differently. Each says what changed and whether scores
 #: still compare, read from that change's CHANGELOG entry.
-#: OME-1907 / OME-1958: 44 listed rows; old entries re-grade onto the new id (``regradable_from``).
+#: OME-1907 / OME-1958: 41 listed rows; old entries re-grade onto the new id (``regradable_from``).
 _WRAPPED_LETTER_NOTE: str = (
     "Wrapped answer letters such as ANSWER: $B$ now read as B. Old results can be re-graded "
     "onto this revision."
+)
+#: The same move on the 3 rows whose old id also spans OME-1853's Case change (held
+#: 2026-11-09): an entry from before it misses its pinned cache, is refused
+#: (``regrade_incomplete``) and needs a fresh run, so this note does not promise a re-grade.
+_WRAPPED_LETTER_FRESH_RUN_NOTE: str = (
+    "Wrapped answer letters such as ANSWER: $B$ now read as B. Results from before 9 Nov need "
+    "a fresh run."
 )
 #: OME-1642: every ``withhold`` row moved when its score became the mean over all selected Cases.
 _WITHHOLD_NOTE: str = (
@@ -7173,7 +7181,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         # misses its pinned cache, is refused (`regrade_incomplete`) and needs a fresh run.
         published_revision="80aa663a5187f5bd",
         previous_revisions=("92558cfb773e64d2",),
-        revision_notes=(("80aa663a5187f5bd", _WRAPPED_LETTER_NOTE),),
+        revision_notes=(("80aa663a5187f5bd", _WRAPPED_LETTER_FRESH_RUN_NOTE),),
         regradable_from=(
             (
                 "92558cfb773e64d2",
@@ -7602,7 +7610,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         # misses its pinned cache, is refused (`regrade_incomplete`) and needs a fresh run.
         published_revision="c537e4e84ccb4d32",
         previous_revisions=("5b008891134ef4c1",),
-        revision_notes=(("c537e4e84ccb4d32", _WRAPPED_LETTER_NOTE),),
+        revision_notes=(("c537e4e84ccb4d32", _WRAPPED_LETTER_FRESH_RUN_NOTE),),
         regradable_from=(
             (
                 "5b008891134ef4c1",
@@ -7686,7 +7694,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         # misses its pinned cache, is refused (`regrade_incomplete`) and needs a fresh run.
         published_revision="126be76d042c445b",
         previous_revisions=("ca4cd0f692d18f0e",),
-        revision_notes=(("126be76d042c445b", _WRAPPED_LETTER_NOTE),),
+        revision_notes=(("126be76d042c445b", _WRAPPED_LETTER_FRESH_RUN_NOTE),),
         regradable_from=(
             (
                 "ca4cd0f692d18f0e",

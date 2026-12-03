@@ -167,3 +167,15 @@ def test_a_malformed_previous_revisions_list_is_refused(
 
     with pytest.raises(ValueError, match=match):
         _benchmark(previous_revisions=previous)
+
+
+def test_a_benchmark_with_a_previous_revision_and_no_note_on_its_current_one_is_refused() -> None:
+    """The owner's rule (2026-12-02), held by the Engine, not only by the catalogue test.
+
+    WHY here: `test_previous_revisions_match_board.py` checks only the catalogue rows and
+    MedXpertQA, so a Benchmark built anywhere else (another plugin, a second hand-built one)
+    could list a previous id the dropdown shows with no line saying what changed.
+    """
+
+    with pytest.raises(ValueError, match="needs a revision note"):
+        _benchmark(previous_revisions=(_PREVIOUS,), revision_notes=((_PREVIOUS, "First note."),))
