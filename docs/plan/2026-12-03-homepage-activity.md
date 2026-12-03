@@ -10,3 +10,15 @@
    collapsed-to-visible search contract change in a test-change manifest if required.
 5. Run required gates, trace affected callers with CodeGraph, inspect actual local
    application at desktop/phone widths in both themes. Record evidence in the ledger.
+
+## Accepted review corrections
+
+1. Rebase locally onto OME-2074 / PR #2235, pinned at
+   `1dd471bfd41130c2c3c09083b9d893af6745ef3a`. Preserve its server-rendered cards and
+   no-script discovery while replacing the initial summary read with one homepage read.
+2. Share baseline eligibility through a bulk score projection; offset community ranks
+   only for strictly higher eligible imports, with current scope and privacy preserved.
+3. Add SQLite/PostgreSQL rank, scope, tie, privacy and bulk-read tests. Test both initial
+   homepage HTML routes and JavaScript reuse, retaining summary endpoint equivalence.
+4. Run all scoreboard gates, trace affected paths with CodeGraph, freeze a local commit
+   and hand back for desktop/mobile light/dark preview and independent review rounds.

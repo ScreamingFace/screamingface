@@ -62,3 +62,44 @@ the ticket's four design decisions with local HTML comparisons requested by the 
 
 Screenshots and temporary measurement data remain local; preview screenshots attached to
 Linear. Local implementation preview: http://127.0.0.1:9211/.
+
+## Accepted review corrections — 3 December
+
+Ownership and fix authorization were verified by the coordinator. Work stayed in this
+PR's worktree; no external comments, pushes or PR-state writes were made. Stacked locally
+on OME-2074 / PR #2235 at `1dd471bfd41130c2c3c09083b9d893af6745ef3a`; the readable-pages
+branch was not edited. This dependency must be reflected in the eventual PR base.
+
+| Confirmed finding | Correction and evidence | Status |
+| --- | --- | --- |
+| Homepage rank ignored eligible imported rows (fusion 0.60 reported #1 below an eligible 0.75 baseline). | Reuse the baseline store's current-scope eligibility in one bulk query for recent public boards; count strictly higher imports, preserving community-first ties. SQLite/PostgreSQL regressions cover higher imports, ties, unreviewed exclusions and revoked scope. New-best history and totals still use community submissions. | Fixed locally |
+| The merged homepage embedded summary data but then fetched `/v1/homepage` again. | The HTML route reads one homepage snapshot, renders the existing initial cards/no-script continuation and embeds that same public response. Catalogue and activity consume it once. HTTP regressions cover both routes, summary equivalence and privacy; JavaScript regression observes zero additional requests. | Fixed locally |
+
+- CodeGraph index was synced in this worktree's `apps/scoreboard`. Traces corroborate
+  `home_pages.homepage → scores.homepage → ranked_scores → _baseline_to_schema` and
+  the reused catalogue/visibility path. Final visibility remains the last database await.
+- `run_gates.py scoreboard --base 1dd471bfd41130c2c3c09083b9d893af6745ef3a`: **ALL GATES
+  GREEN**, including byte-exact approved test transitions, lint, formatting, Pyright,
+  aggregate coverage and all seven Node commands. Full pytest: **2,467 passed, 180
+  skipped, 3 smoke tests deselected, 40 warnings; 93.20% coverage** (80% required).
+  The PostgreSQL-required skips are exercised by the separate CI lane below.
+  `uv lock --check --offline` also passed.
+- Exact PostgreSQL CI command from `scoreboard-tests.yml`, one process on disposable
+  local PostgreSQL: **462 passed, 2 skipped, 2 deprecation warnings**. The two skips are
+  intentionally SQLite-specific checks. Targeted homepage/readable-page checks:
+  **73 passed**; baseline comparison checks: **48 passed** (separate processes).
+- Registered Node commands: **10, 10, 8, 10, 4, 7, 278 passed**, respectively; zero
+  failures/skips. The registration intentionally executes search-toggle cases twice.
+- Validation limitations encountered and resolved: sandbox denied the initial local
+  PostgreSQL connection; an escalated run succeeded. An extra ad hoc invocation mixing
+  SQLite readable-page fixtures before PostgreSQL baseline fixtures produced **47
+  failures / 74 passes** from the pre-existing ORM executor-cache dialect collision.
+  Those readable-page fixtures are absent from the PostgreSQL CI lane; its exact
+  same-process selection passes. No required check was waived or weakened.
+- Initial proof script and detailed local logs are in `/tmp/leaderboard-ux-review/`.
+  The coordinator validated the actual application at http://127.0.0.1:9235/ with
+  synthetic mixed data at 1440px/390px in both themes: zero extra `/v1` requests,
+  nine initial cards, search and 13-card continuation, no document overflow, and
+  the 0.71 cascade correctly at rank 4 below 0.92/0.83 community and 0.75 imported
+  results. Desktop-light and mobile-dark screenshots were visually inspected.
+  Fresh independent review rounds remain the coordinator's next step.

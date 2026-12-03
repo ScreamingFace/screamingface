@@ -49,3 +49,16 @@ replaces the old disclosure intentionally, with an approved test-contract update
 
 Benchmark links open the current board. Submission revisions may be unregistered, so
 passing them as a revision selector could turn an otherwise valid link into a 404.
+
+## Integration dependency and review corrections
+
+Stack this change on OME-2074 / PR #2235 (readable initial HTML). The homepage route
+reads the same `/v1/homepage` response once, uses its benchmark summaries for initial
+cards and no-script discovery, and embeds it for catalogue and activity enhancement.
+No second browser read is needed; the standalone summary endpoint stays unchanged.
+
+Current rank includes eligible displayed external results under the existing comparison
+policy and current board scope. Community rows precede imported ties. Read imported
+scores in one bulk query for the at-most-four recent boards; retain the final public
+visibility check. Historical “New best” and submission/author totals remain based on
+community submissions. No new import eligibility or public API fields are introduced.

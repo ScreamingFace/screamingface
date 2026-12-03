@@ -3,11 +3,19 @@
   "branch": "OME-2071-homepage-activity",
   "approver": "Filip Boltuzic",
   "date": "2026-12-03",
-  "reason": "Owner explicitly selected always-visible search beside Has scores and approved implementation on 3 December. Replace the obsolete collapsed-disclosure assertions with immediate search, focus preservation and clearing coverage. Filtering and paging contracts remain covered.",
+  "reason": "Owner explicitly selected always-visible search beside Has scores and approved implementation on 3 December. Replace the obsolete collapsed-disclosure assertions with immediate search, focus preservation and clearing coverage. Filtering and paging contracts remain covered. The owner authorized fixing the confirmed integration issue and stacking on OME-2074: initial homepage HTML now embeds /v1/homepage from the same public snapshot used by cards and activity. Equivalent existing readable-page assertions use that key and retain summary equality, public filtering and no-script browsing coverage; /v1/benchmarks/summary itself remains unchanged.",
   "files": {
     "apps/scoreboard/tests/portal/catalog-search-toggle.test.js": {
       "base_blob": "3e13d3bc2e12add9792d5b6f83dd5121f2f44937",
       "approved_blob": "8ba729c4841e63430bb4f0fa4d2c517fab28beda"
+    },
+    "apps/scoreboard/tests/unit/test_readable_pages.py": {
+      "base_blob": "9e3c899363ada7468891bb4a1db48820c3972732",
+      "approved_blob": "39a9fdd233511287d50726f7894d2b4343bc5743"
+    },
+    "apps/scoreboard/tests/unit/test_readable_page_review.py": {
+      "base_blob": "23a8edef6887bb93255d4026f5179a8a977390b2",
+      "approved_blob": "d206d4b7ea9eba5e5328553e94e0aa5142e2a99d"
     }
   }
 }

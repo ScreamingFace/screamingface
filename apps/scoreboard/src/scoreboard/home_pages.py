@@ -9,9 +9,11 @@ from fastapi.responses import HTMLResponse
 
 from .board_pages import NO_STORE, _available_store, board_path
 from .page_data import embed, fill, score, text
-from .scores.catalog import BenchmarkSummary, list_benchmark_summaries
+from .scores.catalog import BenchmarkSummary
+from .scores.homepage import homepage as read_homepage
+from .scores.homepage_schemas import HomepageResponse
 
-CATALOG_PATH = "/v1/benchmarks/summary"
+CATALOG_PATH = "/v1/homepage"
 PAGE_SIZE = 9
 
 
@@ -31,7 +33,8 @@ def _card(board: BenchmarkSummary) -> str:
     )
 
 
-def catalogue_page(markup: str, boards: list[BenchmarkSummary]) -> str:
+def catalogue_page(markup: str, data: HomepageResponse) -> str:
+    boards = data.benchmarks
     # board_path rejects dot segments. An accepted but unaddressable catalogue entry
     # must not hide every other board; exclude it before paging, not from API data.
     addressable = (board for board in boards if board.id not in {".", ".."})
@@ -53,7 +56,7 @@ def catalogue_page(markup: str, boards: list[BenchmarkSummary]) -> str:
         + "</div></noscript>"
     )
     markup = markup.replace('<div class="cards-more">', continuation + '<div class="cards-more">')
-    return embed(markup, CATALOG_PATH, {"benchmarks": [b.model_dump(mode="json") for b in boards]})
+    return embed(markup, CATALOG_PATH, data.model_dump(mode="json"))
 
 
 def register_home_pages(app: FastAPI, portal_dir: Path) -> None:
@@ -64,11 +67,11 @@ def register_home_pages(app: FastAPI, portal_dir: Path) -> None:
     async def homepage() -> HTMLResponse:
         try:
             with _available_store():
-                boards = await list_benchmark_summaries()
+                data = await read_homepage()
         except HTTPException as exc:
             if exc.status_code != 503:
                 raise
             # The public landing page remains available during database outages; its
             # existing script shows the fetch error and a later navigation can retry.
             return HTMLResponse(source, headers=NO_STORE)
-        return HTMLResponse(catalogue_page(source, boards), headers=NO_STORE)
+        return HTMLResponse(catalogue_page(source, data), headers=NO_STORE)

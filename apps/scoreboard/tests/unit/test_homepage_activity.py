@@ -291,3 +291,125 @@ def test_bad_author_credit_degrades_without_publishing_metadata(
         "new_best",
     }
     assert data["latest_submissions"][0]["submitted_by"] == "alice"
+
+
+@pytest.mark.parametrize("scope_changed", [False, True])
+def test_activity_rank_matches_displayed_imports_and_community_ties(
+    homepage_client: TestClient, scope_changed: bool
+) -> None:
+    from scoreboard.scores.baseline_store import BaselineStore
+    from tests.unit.scores.test_baseline_comparison import BOARD, REVISION, _board, _review, _row
+
+    async def seed() -> None:
+        await _board()
+        store = BaselineStore()
+        await store.import_baseline(_row())
+        await store.import_baseline(
+            _row(model_name="Tie", score=0.6, metadata={"comparison": _review(original_score=60)})
+        )
+        await store.import_baseline(_row(model_name="Unreviewed", score=0.99, metadata=None))
+        if scope_changed:
+            await Benchmark.filter(id=BOARD).update(revision="new")
+        for spec, value, day in [("better", 0.7, 0), ("fusion", 0.6, 1), ("tie", 0.6, 2)]:
+            await add_score(
+                BOARD,
+                spec,
+                value,
+                day,
+                benchmark_revision="new" if scope_changed else REVISION,
+                total_questions=206,
+            )
+
+    assert homepage_client.portal is not None
+    homepage_client.portal.call(seed)
+    data = homepage_client.get("/v1/homepage").json()
+    board = homepage_client.get(f"/v1/leaderboard/{BOARD}").json()
+    # Mirror the public portal's stable merged ordering: community precedes imported ties.
+    displayed = sorted(
+        board["entries"] + [b for b in board["baselines"] if b["ranking_eligible"]],
+        key=lambda row: -row["score"],
+    )
+    ranks = {r["spec_id"]: i + 1 for i, r in enumerate(displayed) if "spec_id" in r}
+    assert {r["spec_id"]: r["rank"] for r in data["latest_submissions"]} == ranks
+    assert ranks["fusion"] == (2 if scope_changed else 3)
+    # Imports never turn a historical community record into a non-record.
+    assert next(r for r in data["latest_submissions"] if r["spec_id"] == "better")["new_best"]
+    assert data["totals"]["submissions"] == 3
+
+
+def test_baseline_ranks_use_one_bulk_read_for_recent_public_boards(
+    homepage_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from scoreboard.scores.models import Baseline
+
+    async def seed() -> None:
+        for i in range(12):
+            await Benchmark.create(id=f"b{i}", display_name=f"Board {i}")
+            await add_score(f"b{i}", "fusion", 0.8, i)
+        await Benchmark.create(id="secret", display_name="Secret", visibility="private")
+        await add_score("secret", "fusion", 1, 13)
+
+    assert homepage_client.portal is not None
+    homepage_client.portal.call(seed)
+    query = Mock(wraps=Baseline.filter)
+    monkeypatch.setattr(Baseline, "filter", query)
+    response = homepage_client.get("/v1/homepage")
+    assert response.status_code == 200
+    query.assert_called_once()
+    assert set(query.call_args.kwargs["benchmark_id__in"]) == {"b8", "b9", "b10", "b11"}
+
+
+@pytest.mark.parametrize("url", ["/", "/index.html"])
+def test_home_html_and_activity_bootstrap_share_one_public_snapshot(
+    homepage_client: TestClient, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from scoreboard import home_pages
+    from tests.unit.test_readable_pages import Page
+
+    assert homepage_client.portal is not None
+    homepage_client.portal.call(seed_activity)
+    read = AsyncMock(wraps=home_pages.read_homepage)
+    monkeypatch.setattr(home_pages, "read_homepage", read)
+    response = homepage_client.get(url)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    read.assert_awaited_once()
+    page = Page(response.text)
+    assert list(page.initial()) == ["/v1/homepage"]
+    data = page.initial()["/v1/homepage"]
+    assert data == homepage_client.get("/v1/homepage").json()
+    assert data["benchmarks"] == homepage_client.get("/v1/benchmarks/summary").json()["benchmarks"]
+    assert "/benchmarks/public/" in page.links
+    assert "/benchmarks/empty/" in page.links
+    assert "/benchmarks/private/" not in page.links
+    assert "secret@example.org" not in response.text
+    assert "alice@example.org" not in response.text
+    assert "bob@another.org" not in response.text
+
+
+def test_home_html_final_privacy_check_removes_all_initial_data(
+    homepage_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scoreboard.scores import catalog
+    from tests.unit.test_readable_pages import Page
+
+    assert homepage_client.portal is not None
+    homepage_client.portal.call(seed_activity)
+    original = catalog._revalidate_visibility
+
+    async def turn_private() -> set[str]:
+        await Benchmark.filter(id="public").update(visibility="private")
+        return await original()
+
+    monkeypatch.setattr(catalog, "_revalidate_visibility", turn_private)
+    page = Page(homepage_client.get("/").text)
+    data = page.initial()["/v1/homepage"]
+    assert [b["id"] for b in data["benchmarks"]] == ["empty"]
+    assert data["best_holders"] == {}
+    assert data["latest_submissions"] == []
+    assert data["totals"]["submissions"] == 0
+    assert "/benchmarks/public/" not in page.links

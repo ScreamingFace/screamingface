@@ -20,9 +20,13 @@ const sample={benchmarks:[{id:"b",display_name:"Board",best_score:1}],
   totals:{benchmarks_with_scores:1,submissions:15,authors:3,latest_result:"2026-12-03T14:02:09Z"},
   latest_submissions:[{id:"s",benchmark_id:"b",benchmark_name:"Board",benchmark_revision:"r0",spec_id:"<fusion>",submitted_by:"alice",submitted_at:"2026-12-03T14:02:09Z",score:1,run_cost_usd:null,rank:null,new_best:false}]
 };
-async function page(data=sample, fail=false) {
+async function page(data=sample, fail=false, initial=null) {
   const nodes=Object.fromEntries(["status","cards","more","search","scored","count","controls","search-wrap"].map(k=>["benchmark-"+k,element("div")]));
   for(const id of ["homepage-activity","activity-status","activity-totals","activity-recent","activity-rows","total-benchmarks","total-submissions","total-authors","total-latest"])nodes[id]=element("div");
+  if (initial !== null) {
+    nodes["portal-data"]=element("script");
+    nodes["portal-data"].textContent=JSON.stringify(initial);
+  }
   const requests=[];
   const context={window:{SFLeaderboardLogic:logic,location:{protocol:"http:",origin:"http://test"}},SFLeaderboardLogic:logic,URL,URLSearchParams,
     document:{readyState:"complete",getElementById:id=>nodes[id]||null,createElement:element,addEventListener(){}},
@@ -59,4 +63,21 @@ test("reported reproduction cost is displayed as currency", async()=>{
   const data=structuredClone(sample);data.latest_submissions[0].run_cost_usd="0.300000";
   const {nodes}=await page(data);
   assert.equal(nodes["activity-rows"].children[0].children[5].textContent,"$0.30");
+});
+
+test("server homepage snapshot renders cards and activity without a second request", async()=>{
+  const {nodes,requests,context}=await page(sample,true,{"/v1/homepage":sample});
+  assert.deepEqual(requests,[]);
+  assert.equal(nodes["benchmark-cards"].hidden,false);
+  assert.equal(nodes["benchmark-cards"].children.length,1);
+  assert.equal(nodes["total-submissions"].textContent,"15");
+  assert.equal(nodes["activity-rows"].children.length,1);
+  assert.equal(context.window.ScorePortal.hasInitialData("/v1/homepage"),false);
+  assert.equal(nodes["benchmark-cards"].children[0].children.at(-1).children[0].textContent,"<winning fusion>");
+});
+
+test("an older summary bootstrap still fetches activity once", async()=>{
+  const {requests,nodes}=await page(sample,false,{"/v1/benchmarks/summary":{benchmarks:sample.benchmarks}});
+  assert.deepEqual(requests,["http://test/v1/homepage"]);
+  assert.equal(nodes["activity-rows"].children.length,1);
 });

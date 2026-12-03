@@ -28,12 +28,13 @@
       // WHY: blocked storage must not prevent browsing with the default filter.
     }
     var activity = document.getElementById("homepage-activity") && window.SFHomepageActivity;
+    var dataPath = activity ? "/v1/homepage" : "/v1/benchmarks/summary";
     if (activity) activity.loading();
     var holders = {};
     var catalog = [];
     var matches = [];
     var shown = 0;
-    if (!P.hasInitialData || !P.hasInitialData("/v1/benchmarks/summary")) {
+    if (!P.hasInitialData || !P.hasInitialData(dataPath)) {
       P.showLoading(nodes.status, "Loading benchmarks…");
       nodes.cards.hidden = true;
     }
@@ -86,7 +87,7 @@
     }
     nodes.scored.addEventListener("change", changeScoredFilter);
 
-    P.fetchJson(activity ? "/v1/homepage" : "/v1/benchmarks/summary").then(function (data) {
+    P.fetchJson(dataPath).then(function (data) {
       // No fallback to 86 detailed requests: a failed summary has an explicit error state.
       if (!data || !Array.isArray(data.benchmarks)) throw new Error("Invalid catalog response");
       if (activity) activity.render(data);

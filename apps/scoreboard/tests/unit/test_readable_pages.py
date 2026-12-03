@@ -80,7 +80,7 @@ def test_catalogue_is_readable_and_bootstraps_only_public_summaries(
     assert "hidden" not in page.elements["benchmark-cards"]
     assert "/benchmarks/draco-3pass/" in page.links
     assert "/benchmarks/empty-board/" in page.links
-    data = page.initial()["/v1/benchmarks/summary"]
+    data = page.initial()["/v1/homepage"]
     assert {row["id"] for row in data["benchmarks"]} == {
         "draco-3pass",
         "empty-board",
@@ -242,7 +242,7 @@ def test_catalogue_allows_browsing_past_first_nine_without_scripts(client: TestC
     page = Page(client.get("/").text)
     board_links = [href for href in page.links if href.startswith("/benchmarks/")]
     assert len(board_links) == len(set(board_links)) == 17
-    assert len(page.initial()["/v1/benchmarks/summary"]["benchmarks"]) == 17
+    assert len(page.initial()["/v1/homepage"]["benchmarks"]) == 17
 
 
 def test_public_identity_serializers_apply_to_both_html_and_initial_json(

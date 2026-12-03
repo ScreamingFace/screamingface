@@ -8,6 +8,7 @@ from pydantic import TypeAdapter, ValidationError
 from tortoise.expressions import Q
 
 from . import catalog
+from .baseline_store import BaselineStore
 from .homepage_data import (
     HistoryRow,
     author_identities,
@@ -20,13 +21,15 @@ from .models import Benchmark
 from .store import ScoreStore
 
 
-def current_ranks(rows: list[dict[str, Any]]) -> dict[str, int]:
+def current_ranks(rows: list[dict[str, Any]], imported: dict[str, list[float]]) -> dict[str, int]:
     ranks: dict[str, int] = {}
     counts: dict[str, int] = {}
     for row in sorted(rows, key=lambda row: (row["id"], row["board_rank"] or 0)):
-        if catalog._candidate_score(row) is not None:
+        if (score := catalog._candidate_score(row)) is not None:
             counts[row["id"]] = counts.get(row["id"], 0) + 1
-            ranks[str(UUID(str(row["source_id"])))] = counts[row["id"]]
+            # The portal's stable merged sort puts community rows before imported ties.
+            ahead = sum(value > score for value in imported.get(row["id"], []))
+            ranks[str(UUID(str(row["source_id"])))] = counts[row["id"]] + ahead
     return ranks
 
 
@@ -104,6 +107,9 @@ async def homepage() -> HomepageResponse:
         raw = await history_rows()
         history = readable_history(raw)
         details = await recent_fusions(history)
+        imported = await BaselineStore().ranked_scores(
+            list({row.benchmark_id for row in history if str(row.id) in details})
+        )
         boards = await Benchmark.filter(
             Q(visibility__isnull=True) | ~Q(visibility="private")
         ).values("id", "display_name", "revision", "case_count")
@@ -121,6 +127,6 @@ async def homepage() -> HomepageResponse:
             history,
             details,
             {b["id"]: b for b in boards if b["id"] in public},
-            current_ranks(rows),
+            current_ranks(rows, imported),
         ),
     )
