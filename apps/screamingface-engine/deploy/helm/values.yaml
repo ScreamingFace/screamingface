@@ -102,6 +102,8 @@ config:
   # Idle interval between WS heartbeat frames for liveness (spec §6).
   wsHeartbeatS: 15
   # The run deadline ceiling = 16h (spec §3); the worker's hard wall derives from it.
+  # AIDEV-NOTE: with runner autoscaling on, `runnerPool.drainGraceS` must also cover a detached
+  # Run's Candidate, 7 days + 300 s (OME-2085). The chart refuses less.
   jobDeadlineS: 57600
   # Seconds a run may keep going with NO WebSocket subscriber before the App stops it (OME-890).
   # 0 disables the reaper. Keep this comfortably above uvicorn's WS ping window (~40s), which is
@@ -723,6 +725,10 @@ runnerPool:
   # Seconds a draining worker keeps its in-flight children alive after SIGTERM before
   # terminating them (`worker_drain_grace_s`). The preStop starts the drain by SIGTERMing the
   # worker, so the grace period below must exceed this or the kubelet SIGKILLs mid-drain.
+  # With autoscaling on, the chart refuses a value below the longest run: the larger of
+  # `config.jobDeadlineS` and 605100 (a detached Run's Candidate, 7 days + 300 s, OME-2085).
+  # A draining pod with no run in flight leaves at once, so a long value keeps only the pods
+  # that hold a run. Then set `terminationGracePeriodSeconds` to 605125 or more.
   drainGraceS: 30
   # INVARIANT: must stay at or above `drainGraceS` + kill grace (10s) + terminal-publish
   # budget (15s) — the kubelet SIGKILLs the pod at this deadline, and a drain cut short
@@ -787,8 +793,9 @@ runnerPool:
   # INVARIANT: enabling it requires `maxReplicas` and a pinned `maxAckPending`; the render fails
   # without them. The derived `replicas × workerSlots` default has no meaning once the replica
   # count varies (OME-1142).
-  # When enabled, `drainGraceS` must be >= `config.jobDeadlineS` (the chart refuses less): a
-  # scale-down may pick a busy pod, and a shorter drain stops its runs.
+  # When enabled, `drainGraceS` must be >= the longest run (the chart refuses less): the larger
+  # of `config.jobDeadlineS` and 605100 (a detached Run's Candidate, 7 days + 300 s, OME-2085).
+  # A scale-down may pick a busy pod, and a shorter drain stops its runs.
   autoscaling:
     enabled: false
     # The floor. >= 1: scale to zero is refused, because a cold start of the benchmark image
