@@ -191,6 +191,17 @@ on main when PR 1 merges.
   - The `lost` rule uses `NOT IN` the detached Runs that have a deadline, so the subquery holds the
     few detached Runs and not almost every Run.
   - U8 and U10 are one commit: both change `adapters/queue_runner.py`.
+- **Code review round (2026-12-03; owner: "yeah, do it"):** no important finding; three small.
+  - The refusal text names the limit that ended the run. A message refused for a passed
+    `deadline_at` reads "the Run's deadline passed before the run started" (`queue_expired`) or
+    "the run lost its worker and the Run's deadline has passed" (`worker_lost`). The codes do not
+    change. Before, a Run with a 2 h deadline read "after its start window".
+  - Local mode refuses a run whose deadline has passed, as the worker does (owner decision): it
+    ends `failed` / `queue_expired` and builds no executor. The earlier test that pinned a 1 s
+    run for this case is replaced; it was new on this branch.
+  - Left as it is: local mode keeps `JOB_DEADLINE_S` = `deadline_s` in the environment mapping
+    while the executor gets the time left. Nothing reads that key in local mode.
+  - The branch is stacked again on PR 1 after its review fixes.
 - **Not run here:** Postgres. The registry tests ran on SQLite; CI runs the `needs_postgres` cases.
   The `lost` rule's SQL is plain `IN` / `NOT IN` subqueries.
 - **Still open before PR 2 is opened:** the kind-cluster check that a rollout keeps the pod that

@@ -112,6 +112,27 @@ class _PreparedExecutor(Executor):
                 await close()
 
 
+class _PastDeadline(Exception):
+    """A local run whose `deadline_at` passed before it started (OME-2085 spec C5)."""
+
+    # INVARIANT: the worker's code for a run that it refuses before a start
+    # (`worker.supervisor.QUEUE_EXPIRED`). The lifecycle reads `code` for the terminal frame.
+    code = "queue_expired"
+    permanent = True
+
+
+class _RefusedExecutor(Executor):
+    """Ends a run before its first step. FEATURE: local mode follows the worker's rule (OME-2085
+    spec C5, section 4.3): a run whose deadline has passed does not start. No real executor is
+    built, so no model call is sent."""
+
+    async def execute(
+        self, url4: str, *, trace: TraceContext | None = None
+    ) -> AsyncIterator[ExecStep]:
+        raise _PastDeadline("the Run's deadline passed before the run started")
+        yield  # WHY: this makes the method an async generator, which the interface requires.
+
+
 # INVARIANT: strictly above the per-caller in-flight cap (`run_queue_caller_inflight_cap`), and
 # equal to the `local_max_concurrent_runs` setting. Pinned by
 # `tests/unit/test_local_capacity_contract.py`.
@@ -169,7 +190,8 @@ def _with_deadline_at(env: dict[str, str], deadline_at: datetime | None) -> dict
 def _run_deadline_s(deadline_s: int, deadline_at: datetime | None) -> int:
     """The limit a local run gets (OME-2085 spec C4, section 4.3): the time left to its
     `deadline_at` by the worker's rule (`job_env.child_deadline_s`); ``deadline_s`` when no
-    deadline is given."""
+    deadline is given. A run whose deadline has passed gets the floor, and `schedule` gives it
+    an executor that ends it at once (`_RefusedExecutor`)."""
     if deadline_at is None:
         return deadline_s
     return job_env.child_deadline_s((deadline_at - datetime.now(UTC)).total_seconds())
@@ -448,7 +470,7 @@ class InProcessJobRunner(IdentityAwareJobRunner):
             await self._refresh_extra_models(identity or {})
             return build()
 
-        executor = build() if self._refresh_extra_models is None else _PreparedExecutor(prepare)
+        executor = self._executor(deadline_at, build, prepare)
         # E5 P2 spec §4.3: a run the driver started folds its record, as a worker's child does.
         record = (
             None
@@ -485,6 +507,20 @@ class InProcessJobRunner(IdentityAwareJobRunner):
         self._active += 1
         log_scheduled(_logger, topic=topic, traceparent=run_traceparent, job_name=name)
         return name
+
+    def _executor(
+        self,
+        deadline_at: datetime | None,
+        build: Callable[[], Executor],
+        prepare: Callable[[], Awaitable[Executor]],
+    ) -> Executor:
+        """The run's executor. A run whose `deadline_at` has passed gets one that ends it at
+        once and builds nothing (OME-2085 spec C5)."""
+        if deadline_at is not None and deadline_at <= datetime.now(UTC):
+            return _RefusedExecutor()
+        if self._refresh_extra_models is None:
+            return build()
+        return _PreparedExecutor(prepare)
 
     async def _exported_run(
         self,

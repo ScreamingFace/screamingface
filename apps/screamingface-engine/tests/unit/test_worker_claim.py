@@ -1727,3 +1727,48 @@ async def test_an_unreadable_deadline_at_reads_as_absent() -> None:
     [spawn] = spawns
     assert spawn["env"][job_env.JOB_DEADLINE_S] == "60"
     assert not publisher.published
+
+
+@pytest.mark.parametrize(
+    ("delivered", "message"),
+    [
+        (1, "the Run's deadline passed before the run started"),
+        (2, "the run lost its worker and the Run's deadline has passed"),
+    ],
+)
+async def test_a_refusal_for_a_passed_deadline_names_the_deadline(
+    delivered: int, message: str
+) -> None:
+    """STORY: a detached Run with a 2 h deadline loses a worker near its end. Its owner must not
+    read "after its start window": the 16 h start window was not the limit that ended the run."""
+    deadline_at = datetime.now(UTC) - timedelta(seconds=1)
+    msg = _FakeMsg(encode_message("t-past-text", "'hi'", 57_600, deadline_at=deadline_at))
+    msg.metadata.num_delivered = delivered
+
+    _, publisher = await _supervise_and_spawned(msg)
+
+    [frame] = publisher.published
+    assert frame.data.error is not None and frame.data.error.message == message
+
+
+@pytest.mark.parametrize(
+    ("delivered", "message"),
+    [
+        (1, "the run's capability expired while queued"),
+        (2, "the run lost its worker after its start window"),
+    ],
+)
+async def test_a_refusal_for_the_start_window_keeps_its_text_with_a_later_deadline(
+    delivered: int, message: str
+) -> None:
+    deadline_at = datetime.now(UTC) + timedelta(hours=40)
+    msg = _FakeMsg(
+        encode_message("t-window-text", "'hi'", 60, deadline_at=deadline_at),
+        published_at=datetime.now(UTC) - timedelta(seconds=100),
+    )
+    msg.metadata.num_delivered = delivered
+
+    _, publisher = await _supervise_and_spawned(msg)
+
+    [frame] = publisher.published
+    assert frame.data.error is not None and frame.data.error.message == message
