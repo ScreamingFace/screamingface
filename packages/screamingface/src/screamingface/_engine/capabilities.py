@@ -1,8 +1,9 @@
 """The Engine capability reader: the one strict codec of ``GET /v1/capabilities`` (C12).
 
 FEATURE: the capability gate. A plan that needs an Engine capability is refused before anything
-is minted, registered or run when the Engine does not advertise it. The runner calls ``require``
-only for a plan that needs at least one ID; today no public caller does.
+is minted, registered or run when the Engine does not advertise it. Each submitting path calls
+``require`` only for a plan that needs at least one ID, today an authored root Router
+(``_evaluation/capability_requirements.py``).
 """
 
 from __future__ import annotations

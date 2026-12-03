@@ -57,7 +57,7 @@ class Submission:
     benchmark_id: str
     spec_id: str
     submitted_at: datetime
-    # Rule B, decided when the score was queued and never recomputed.
+    # Rule B. A verdict still waiting on an unreadable run reads as False until decided.
     sota_qualified: bool
 
 
@@ -139,10 +139,29 @@ def target_for(submissions: Sequence[Submission], stages: Stages, base_url: str)
     )
 
 
-def _write_if_changed(changes: dict[str, str], card: CardState, prop: str, value: str) -> None:
-    if prop in card.protected or card.values.get(prop) == value:
-        return
-    changes[prop] = value
+def _field_plan(card: CardState, target: Target) -> tuple[dict[str, str], list[str]]:
+    """The card fields to write, and the ones left because a person or workflow set them last.
+
+    WHY one pass: `card_changes` writes and `kept_manual_values` reports must never disagree
+    (#2074 review, 2026-12-02).
+    """
+    changes: dict[str, str] = {}
+    kept: list[str] = []
+    for prop, value in ((PROP_COUNT, str(target.submission_count)), (PROP_ENTRY, target.entry_url)):
+        if card.values.get(prop) == value:
+            continue
+        if prop in card.protected:
+            kept.append(prop)
+        else:
+            changes[prop] = value
+    # INVARIANT: the SOTA flag is set once and never cleared or moved to a later entry. Its two
+    # fields are written together or not at all, and a value a person set on either one wins.
+    if target.sota_entry_url and card.values.get(PROP_SOTA) != "true":
+        if PROP_SOTA in card.protected or PROP_SOTA_ENTRY in card.protected:
+            kept += [PROP_SOTA, PROP_SOTA_ENTRY]
+        else:
+            changes |= {PROP_SOTA: "true", PROP_SOTA_ENTRY: target.sota_entry_url}
+    return changes, sorted(kept)
 
 
 def card_changes(card: CardState, target: Target, stages: Stages) -> dict[str, str] | None:
@@ -157,15 +176,12 @@ def card_changes(card: CardState, target: Target, stages: Stages) -> dict[str, s
     order = stages.movable
     if card.stage_id in order and order.index(target.stage_id) > order.index(card.stage_id):
         changes[PROP_STAGE] = target.stage_id
-    _write_if_changed(changes, card, PROP_COUNT, str(target.submission_count))
-    _write_if_changed(changes, card, PROP_ENTRY, target.entry_url)
-    # INVARIANT: the SOTA flag is set once and never cleared or moved to a later entry; a value a
-    # person set on either field wins.
-    sota_untouched = PROP_SOTA not in card.protected and PROP_SOTA_ENTRY not in card.protected
-    if target.sota_entry_url and card.values.get(PROP_SOTA) != "true" and sota_untouched:
-        changes[PROP_SOTA] = "true"
-        changes[PROP_SOTA_ENTRY] = target.sota_entry_url
-    return changes
+    return changes | _field_plan(card, target)[0]
+
+
+def kept_manual_values(card: CardState, target: Target) -> list[str]:
+    """The fields the sync would change but leaves, because a person or workflow set them last."""
+    return _field_plan(card, target)[1]
 
 
 def new_card_properties(target: Target, *, name: str) -> dict[str, str]:

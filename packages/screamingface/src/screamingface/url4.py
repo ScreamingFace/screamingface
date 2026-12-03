@@ -40,6 +40,8 @@ from screamingface._evaluation.fusion_layers import context_references
 from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.policy import DEFAULT_ANSWER_PROMPT, DEFAULT_SYNTHESIS_PROMPT
 from screamingface._evaluation.reducer_signals import _ProjectionReducer
+from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
+from screamingface._evaluation.router_topology import checked_router, router_final_binding
 from screamingface._evaluation.topology import (
     _SIGNAL_ROLES,
     _RecipeTopology,
@@ -168,7 +170,12 @@ def _decode_candidate(value: str) -> _DecodedCandidate:
     candidate, linked = _candidate_expression(root)
     calls = _calls(candidate)
     topology = _topology_from_expression(candidate)
-    final = _final_binding(candidate, calls, topology)
+    # C15 rule 3: a Router's result is its block, which FINAL_BINDING does not name.
+    final = (
+        router_final_binding(candidate, topology, calls)
+        if topology.kind == "router"
+        else _final_binding(candidate, calls, topology)
+    )
     _validate_topology(candidate, topology, calls, final)
     return _DecodedCandidate(root, candidate, linked, calls, topology)
 
@@ -351,6 +358,8 @@ def _validate_topology(
     if value.kind in {"corrective_loop", "self_corrective"}:
         _validate_compiled_corrective(candidate, value, calls)
         return
+    # C15 rule 4 and the select-all refusal come before rule 5 (the general check below).
+    router = checked_router(candidate, value) if value.kind == "router" else None
     bindings = _topology_bindings(value)
     if set(bindings) != set(calls):
         raise ValueError("URL4 Candidate Recipe topology does not match its model calls")
@@ -360,6 +369,11 @@ def _validate_topology(
         if calls[name].dependencies != binding.context_dependencies:
             raise ValueError("URL4 Candidate Recipe topology does not match its model calls")
         _require_call_kind(binding.node, calls[name], gated=budgeted or name in gated)
+    if router is not None:
+        # C15 rule 6: a Router always proves its bytes; WHY no _with_budget: sf.WithBudget takes
+        # no Router, so a budgeted Router url4 cannot recompile and is refused here.
+        _require_recompiles(candidate, router, calls)
+        return
     # INVARIANT: default-valued metadata cannot conceal executable policy.
     # WHY the signals clause (E4b part 7 unit 5): a declared source adds calls, so it must prove
     # its bytes. Hand edit: add a consistency entry to the spec of a plain Median url4; without
@@ -518,6 +532,9 @@ def _gated_bindings(value: _RecipeTopology) -> frozenset[str]:
     def visit(node: _RecipeTopology, gated: bool) -> None:
         if node.kind in {"model", "reducer"}:
             (inside if gated else outside).add(node.binding)
+        if node.router is not None:
+            # C15: a candidate or default call runs only when DECIDE opens it.
+            inside.update(node.router.opened)
         for child in _leaf_holders(node):
             visit(child, gated)
         for branch in (node.then_branch, node.otherwise_branch):
@@ -552,8 +569,10 @@ def _require_call_kind(node: _RecipeTopology, call: _Call, *, gated: bool = Fals
     first.
     """
 
-    if node.role == "gate":
-        if call.model != _JOIN_MODEL or call.params != ((OPERATION_BINDING_PARAM, call.binding),):
+    if node.role in ("gate", "router"):
+        # C15: a Router's JOIN is the same shape on its own route.
+        join = _JOIN_MODEL if node.role == "gate" else _ROUTER_JOIN_MODEL
+        if call.model != join or call.params != ((OPERATION_BINDING_PARAM, call.binding),):
             raise ValueError(_MODEL_CALLS)
         return
     if (node.kind == "reducer") != (call.model == COMBINE_MODEL):

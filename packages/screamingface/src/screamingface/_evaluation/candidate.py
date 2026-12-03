@@ -68,7 +68,7 @@ if TYPE_CHECKING:
     from screamingface._evaluation.operators import _OperatorCatalog
 
 type _CandidateKind = Literal[
-    "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate"
+    "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate", "router"
 ]
 
 
@@ -312,7 +312,13 @@ class _CandidateCompiler:
             _refuse_gates_in_loop(recipe)
             root = _compile_corrective(self, recipe, self._check_surface)
         else:
-            root = self._recipe(recipe)
+            # WHY lazy: the Router compiler imports this module's helpers at load (C15 slice).
+            from screamingface._evaluation.router_compile import compile_router
+            from screamingface._surface.router import Router
+
+            root = (
+                compile_router(self, recipe) if isinstance(recipe, Router) else self._recipe(recipe)
+            )
             if root.selection is not None:
                 raise ValueError(
                     f"a sf.{root.selection} must be followed by sf.Synthesize: {recipe.name!r} "
