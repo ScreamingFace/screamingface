@@ -1070,6 +1070,34 @@ scoreboard part (the claim pass at each start of the scoreboard, and
 released, the step that applies is the migration Job after a restore (see "Restore of the gateway
 database" above). When it is released, do the steps of section 5.4.
 
+## Case-file memory is sized from the pod's memory limit (OME-2004)
+
+At startup the gateway reads its container's memory limit (cgroup v2 `/sys/fs/cgroup/memory.max`,
+which `resources.limits.memory` sets) and derives two values from it. It logs one line saying which
+limit it saw, both values, and where each came from (`env`, `derived from the memory limit`,
+`derived from the memory total`, `default`).
+
+| Value | Env override | Derived as | 512 Mi pod | 2 Gi pod |
+|---|---|---|---|---|
+| Case-file memory total | `AIGW_BLOB_MEMORY_MAX_BYTES` | limit − 274,870,912 − 10% of the limit above 512 Mi | 262,000,000 | 1,711,551,462 |
+| Dispatch budget | `AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES` | total / 7.7, at least 40,000,000 | 40,000,000 | 222,279,410 |
+
+- **An env value always wins**, even one equal to the default. Set both to pin a pod to fixed values.
+- **No readable limit** (no `memory.max`, a cgroup v1 node, or `max`) keeps 262,000,000 / 40,000,000.
+- **A limit above the node's physical memory** is clamped to the physical memory, with a warning.
+- **The limit is read once, at startup.** A changed limit (a values edit, a VPA resize in place)
+  applies after the pod restarts.
+- **Startup refusal:** a pod limit under **535,872,960 bytes** (511 Mi) fails with
+  `MemoryLimitTooSmallError`, because the derived total could not hold one call at the 30,000,000-byte
+  resolved-size cap with its file. Give the pod more memory, or set `AIGW_BLOB_MEMORY_MAX_BYTES`
+  explicitly. The chart's 512 Mi default clears the floor by 997,952 bytes.
+- Raising `AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES` raises that floor (50,000,000 → a total of at least
+  435,002,048, so a limit of at least 709,872,960). The startup check runs on the values the pod
+  derives, so a 2 Gi pod starts with only the cap raised.
+- Only the gateway's own process (the image's `aigateway` command, or `uvicorn aigateway.main:app`)
+  reads the limit. The Client SDK's local runtime embeds the gateway beside the Engine and the
+  scoreboard, so it keeps the defaults.
+
 ## Operations Notes
 
 - The container listens on `0.0.0.0:9105` and exposes `/healthz`.

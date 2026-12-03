@@ -97,6 +97,24 @@ today's defaults; a limit too small for one call at the cap refuses startup.
   dispatch budget 222,279,410 (derived from the memory total)`. This changes the owner decision of
   2 Dec (prod keeps the 512 Mi defaults on the 2 Gi pod until reference runs are too slow): prod
   now runs up to 7 calls at the cap at once, measured to peak at 924.3 MiB at 2 Gi (OME-1970 PR 6).
-  A VPA or values change to the limit now moves the total with it.
+  A VPA or values change to the limit moves the total with it after the pod restarts (the limit is
+  read once, at startup).
 - **Deviations:** the autouse fixture went in `tests/conftest.py`, not `tests/unit/conftest.py`,
   so integration tests are covered too.
+- **Added after review (owner, 2026-12-03)** (review of #2223; one `fix(aigateway)` commit):
+  - Only the gateway's own entry reads the limit: `create_app(read_container_limit=False)` by
+    default, and `aigateway.main.app` is now built on first read (module `__getattr__`) with it on.
+    The image's `aigateway` command serves `"aigateway.main:app"`, so prod still self-sizes; the
+    Client SDK's local runtime, which imports `aigateway.main` and embeds the gateway beside the
+    Engine and the scoreboard, no longer reads the shared container's limit or builds an app at
+    import (before: refused under `docker run --memory 500m`).
+  - `Settings` checks the total and the dispatch budget against the resolved-size cap only when the
+    environment set them; `_with_sized_blob_memory` runs both checks on the sized values and names
+    the one that failed. A 2 Gi pod with only the cap raised to 50,000,000 now starts.
+  - A limit above physical memory (`os.sysconf`) is clamped to it with a warning; fails open.
+  - Derived values stay out of `model_fields_set`, so an app rebuilt from `app.state.settings`
+    derives again.
+  - `tests/conftest.py` sets the stand-in cgroup path at import time, replacing the autouse
+    fixture. `DEPLOYMENT.md` gains a "Case-file memory is sized from the pod's memory limit"
+    section; the ticket mirror gains this PR's line.
+  - 10 new tests, each red without its fix (original code or a mutation of the fix), green with it.
