@@ -28,6 +28,11 @@ from .core.auth.log_filter import (
 )
 from .core.blob_limits import UPLOAD_GATE_WAIT_SECONDS
 from .core.blob_memory import BlobMemoryBudget
+from .core.container_limits import (
+    BlobMemorySizing,
+    read_memory_limit_bytes,
+    size_blob_memory,
+)
 from .core.container_usage import RealMemoryGuard
 from .core.credential_blob.store import ORMStore
 from .core.credits.service import CreditService
@@ -401,6 +406,56 @@ def _describe_admin_security(app: FastAPI) -> None:
     app.openapi = openapi_with_admin_security  # type: ignore[method-assign]
 
 
+def _with_sized_blob_memory(settings: Settings) -> Settings:
+    """Size the Case-file memory total and dispatch budget from the pod's limit; log them once.
+
+    FEATURE (OME-2004, PR 3): a value the environment set wins; otherwise both are derived from
+    the container's own memory limit (`core/container_limits.py`), so a 2 Gi pod gets a 2 Gi
+    total without anyone editing its values file. Returns a copy of ``settings`` carrying the
+    values the budgets are built with, so every later reader sees the same numbers.
+    e.g. a 2 Gi pod logs: Case-file memory: container limit 2,147,483,648 bytes; memory total
+    1,711,551,462 (derived from the memory limit); dispatch budget 222,279,410 (derived from the
+    memory total).
+
+    Raises:
+        MemoryLimitTooSmallError: the pod cannot hold one call at the resolved-size cap.
+    """
+    # WHY `model_fields_set`: it holds exactly the fields the environment (or a caller) set, so a
+    # default is told apart from an explicit value equal to it.
+    explicit: set[str] = settings.model_fields_set
+    sizing: BlobMemorySizing = size_blob_memory(
+        limit_bytes=read_memory_limit_bytes(),
+        explicit_memory_max_bytes=(
+            settings.blob_memory_max_bytes if "blob_memory_max_bytes" in explicit else None
+        ),
+        explicit_dispatch_max_bytes=(
+            settings.blob_dispatch_inflight_max_bytes
+            if "blob_dispatch_inflight_max_bytes" in explicit
+            else None
+        ),
+        resolved_request_max_bytes=settings.blob_resolved_request_max_bytes,
+    )
+    limit_text: str = (
+        f"container limit {sizing.limit_bytes:,} bytes"
+        if sizing.limit_bytes is not None
+        else "no memory limit read (cgroup v2 memory.max)"
+    )
+    logger.info(
+        "Case-file memory: %s; memory total %s (%s); dispatch budget %s (%s)",
+        limit_text,
+        f"{sizing.memory_max_bytes:,}",
+        sizing.memory_source.value,
+        f"{sizing.dispatch_max_bytes:,}",
+        sizing.dispatch_source.value,
+    )
+    return settings.model_copy(
+        update={
+            "blob_memory_max_bytes": sizing.memory_max_bytes,
+            "blob_dispatch_inflight_max_bytes": sizing.dispatch_max_bytes,
+        }
+    )
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     if settings is None:
         settings = Settings()
@@ -408,6 +463,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # the "aigateway" logger's handlers, so our handler must exist first.
     logs.configure()
     _attach_log_filter()
+    # WHY here: after logging is configured, so the sizing line is printed, and before the settings
+    # are stored or any budget is built, so all of them see the sized values.
+    settings = _with_sized_blob_memory(settings)
     app = FastAPI(title="aigateway", version="0.1.0", lifespan=_lifespan)
     app.add_exception_handler(RequestValidationError, _redact_validation_errors)
     app.add_exception_handler(StarletteHTTPException, _accounted_http_exception)

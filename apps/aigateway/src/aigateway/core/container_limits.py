@@ -1,0 +1,221 @@
+"""Size the Case-file memory total and the dispatch budget from the pod's own memory limit.
+
+FEATURE: Case files by blob reference (OME-1970) share one memory total (`core/blob_memory.py`,
+``AIGW_BLOB_MEMORY_MAX_BYTES``) and one dispatch byte budget (`core/dispatch_budget.py`,
+``AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES``). Their defaults were measured for a 512 Mi pod (OME-1970
+PR 6, #2164). STORY (OME-2004, PR 3): prod runs the gateway in a 2 Gi pod but nobody here can edit
+its values file, so the pod kept the 512 Mi values and ran one call at the resolved-size cap at a
+time. The gateway now reads its own container's limit and sizes both values from it.
+
+INVARIANT: an explicit environment value always wins; no readable limit keeps the measured
+defaults; a 512 Mi limit derives exactly those defaults; a limit too small for one call at the cap
+refuses startup rather than fall back to a total bigger than the pod.
+AIDEV-NOTE: cgroup v2 only. A cgroup v1 host has no ``memory.max`` and keeps the defaults. This
+module imports nothing from `config.py`; `main.create_app` passes it the settings' values.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+
+from .blob_limits import (
+    DEFAULT_BLOB_MEMORY_MAX_BYTES,
+    DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES,
+    DISPATCH_MEMORY_FACTOR,
+    smallest_blob_memory_total,
+)
+
+#: WHY this file: cgroup v2 writes the container's memory limit there, in bytes, or ``max`` when
+#: there is none. Docker's ``--memory 2g`` and a Kubernetes ``resources.limits.memory: 2Gi`` both
+#: land in it as 2147483648. Read at call time, so tests can point it at a file they write.
+CGROUP_V2_MEMORY_MAX_PATH: Path = Path("/sys/fs/cgroup/memory.max")
+
+#: WHY 512 Mi: the chart's pod limit (`charts/aigateway/values.yaml`), where the default memory
+#: total of 262,000,000 was measured safe (OME-1970 PR 6, #2164, 1 Dec 2026: calls at the cap with
+#: their files stored peaked at 451.5 MiB on arm64 and 485.1 MiB on amd64 run under emulation).
+MEMORY_LIMIT_REFERENCE_BYTES: int = 536_870_912
+
+#: The part of the limit the total never gets: 536,870,912 - 262,000,000 = 274,870,912 (262.1 MiB).
+#: WHY: it is the room the 512 Mi measurement left outside the total, and it holds the process at
+#: rest (measured ~265 MiB with its files stored, about 214 MiB of it anonymous memory on arm64,
+#: 243 MiB on amd64) and the page cache, which the kernel counts against the limit too. It does not
+#: grow with the limit: a process at rest is the same size in any pod.
+MEMORY_LIMIT_RESERVE_BYTES: int = MEMORY_LIMIT_REFERENCE_BYTES - DEFAULT_BLOB_MEMORY_MAX_BYTES
+
+#: The share of the limit above 512 Mi held back as well, in percent, rounded up to the byte.
+#: WHY 10: at 512 Mi the amd64 image (emulated) peaked 7.4% above arm64 (485.1 against 451.5 MiB)
+#: and the between-wave floor drifted up ~50 MiB over 4 waves of calls at the cap, so memory beyond
+#: the total grows with the calls running. 10% covers that drift for the extra calls a bigger pod
+#: runs. Measured: 2 Gi with a 1,700,000,000 total ran 7 calls at the cap at once and peaked at
+#: 924.3 MiB, 1,123.7 MiB under the limit; the 1,711,551,462 this derives is within 1% of that.
+MEMORY_LIMIT_HEADROOM_PERCENT: int = 10
+
+
+class SizingSource(StrEnum):
+    """Where a sized value came from, as the startup line names it."""
+
+    ENV = "env"
+    LIMIT = "derived from the memory limit"
+    TOTAL = "derived from the memory total"
+    DEFAULT = "default"
+
+
+@dataclass(frozen=True)
+class BlobMemorySizing:
+    """The memory total and dispatch budget the gateway runs with, and where each came from.
+
+    Attributes:
+        limit_bytes: the container's memory limit as read, or None when none was readable.
+        memory_max_bytes: the shared memory total (``AIGW_BLOB_MEMORY_MAX_BYTES``).
+        memory_source: where ``memory_max_bytes`` came from.
+        dispatch_max_bytes: the dispatch byte budget (``AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES``).
+        dispatch_source: where ``dispatch_max_bytes`` came from.
+    """
+
+    limit_bytes: int | None
+    memory_max_bytes: int
+    memory_source: SizingSource
+    dispatch_max_bytes: int
+    dispatch_source: SizingSource
+
+
+class MemoryLimitTooSmallError(ValueError):
+    """The pod's memory limit cannot hold one call at the resolved-size cap with its file."""
+
+
+def read_memory_limit_bytes(path: Path | None = None) -> int | None:
+    """The container's memory limit in bytes, or None when there is no usable one.
+
+    None covers: no file (a laptop, a cgroup v1 host), a file the process cannot read, ``max``
+    (no limit set) and anything that is not a positive whole number.
+    ``path`` defaults to `CGROUP_V2_MEMORY_MAX_PATH`, read when called.
+    """
+    target: Path = path if path is not None else CGROUP_V2_MEMORY_MAX_PATH
+    try:
+        text: str = target.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not text.isdigit():
+        return None
+    limit: int = int(text)
+    return limit if limit > 0 else None
+
+
+def memory_total_for_limit(limit_bytes: int) -> int:
+    """The memory total a pod of ``limit_bytes`` can give the Case files.
+
+    The limit minus the fixed reserve, minus 10% of whatever is above 512 Mi (rounded up).
+    e.g. 512 Mi: 536,870,912 - 274,870,912 = 262,000,000, today's measured default.
+         2 Gi: 2,147,483,648 - 274,870,912 - 161,061,274 (10% of 1,610,612,736) = 1,711,551,462.
+    The result can be negative for a pod below the reserve; the caller refuses it.
+    """
+    above_reference: int = max(0, limit_bytes - MEMORY_LIMIT_REFERENCE_BYTES)
+    # WHY ceiling division: hold back at least 10%, never a byte less.
+    headroom: int = -(-above_reference * MEMORY_LIMIT_HEADROOM_PERCENT // 100)
+    return limit_bytes - MEMORY_LIMIT_RESERVE_BYTES - headroom
+
+
+def dispatch_budget_for_total(memory_max_bytes: int) -> int:
+    """The dispatch byte budget a memory total can keep busy: total / 7.7, at least 40,000,000.
+
+    e.g. 1,711,551,462 → 222,279,410 (7 calls at the 30,000,000-byte cap); 262,000,000 →
+    34,025,974, so the 40,000,000 floor, today's default, which keeps one call at the cap.
+    WHY the floor: the measured default; the shared total still bounds memory under it.
+    """
+    return max(
+        DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES,
+        math.floor(memory_max_bytes / DISPATCH_MEMORY_FACTOR),
+    )
+
+
+def size_blob_memory(
+    *,
+    limit_bytes: int | None,
+    explicit_memory_max_bytes: int | None,
+    explicit_dispatch_max_bytes: int | None,
+    resolved_request_max_bytes: int,
+) -> BlobMemorySizing:
+    """Choose the memory total and the dispatch budget the gateway starts with.
+
+    Stage 1 — the memory total: the explicit value if the environment set one; else derived from
+    the limit if one was read; else the 262,000,000 default.
+    Stage 2 — refuse a derived total under one call at the cap with its file (the same floor
+    `config.py` applies to an explicit value). WHY refuse rather than use the default: the default
+    is sized for 512 Mi, so in a smaller pod one call at the cap would ask for more than the pod
+    holds and the kernel would OOM-kill the gateway mid-call.
+    Stage 3 — the dispatch budget: the explicit value if set; else sized from the total in effect
+    (the default total gives the 40,000,000 default).
+
+    e.g. a 2 Gi pod, nothing set: 1,711,551,462 (derived from the limit) and 222,279,410 (derived
+    from the memory total); a 256 Mi pod, nothing set: refused, 535,872,960 is the least that
+    starts.
+
+    Args:
+        limit_bytes: the container's memory limit (`read_memory_limit_bytes`), or None.
+        explicit_memory_max_bytes: ``AIGW_BLOB_MEMORY_MAX_BYTES`` when the environment set it.
+        explicit_dispatch_max_bytes: ``AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES`` when set.
+        resolved_request_max_bytes: the resolved-size cap, which sets the floor of Stage 2.
+
+    Raises:
+        MemoryLimitTooSmallError: a derived total under the floor (Stage 2).
+    """
+    # Stage 1 — the memory total.
+    memory_max_bytes: int
+    memory_source: SizingSource
+    if explicit_memory_max_bytes is not None:
+        memory_max_bytes, memory_source = explicit_memory_max_bytes, SizingSource.ENV
+    elif limit_bytes is not None:
+        memory_max_bytes, memory_source = memory_total_for_limit(limit_bytes), SizingSource.LIMIT
+    else:
+        memory_max_bytes, memory_source = DEFAULT_BLOB_MEMORY_MAX_BYTES, SizingSource.DEFAULT
+
+    # Stage 2 — a derived total must hold one call at the cap with its file.
+    smallest: int = smallest_blob_memory_total(resolved_request_max_bytes)
+    if memory_source is SizingSource.LIMIT and memory_max_bytes < smallest:
+        smallest_limit: int = smallest + MEMORY_LIMIT_RESERVE_BYTES
+        raise MemoryLimitTooSmallError(
+            f"the container's memory limit ({limit_bytes:,} bytes) leaves a Case-file memory "
+            f"total of {memory_max_bytes:,}, below {smallest:,}, the memory of one call at "
+            f"AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES ({resolved_request_max_bytes:,}) with its file "
+            f"stored; give the pod at least {smallest_limit:,} bytes, or set "
+            "AIGW_BLOB_MEMORY_MAX_BYTES explicitly"
+        )
+
+    # Stage 3 — the dispatch budget.
+    # INVARIANT: with the total at or above `smallest` (8.7 x the cap), total / 7.7 is above the
+    # cap, so a sized budget always admits one call the chat route accepts.
+    dispatch_max_bytes: int
+    dispatch_source: SizingSource
+    if explicit_dispatch_max_bytes is not None:
+        dispatch_max_bytes, dispatch_source = explicit_dispatch_max_bytes, SizingSource.ENV
+    else:
+        dispatch_max_bytes = dispatch_budget_for_total(memory_max_bytes)
+        dispatch_source = (
+            SizingSource.DEFAULT if memory_source is SizingSource.DEFAULT else SizingSource.TOTAL
+        )
+
+    return BlobMemorySizing(
+        limit_bytes=limit_bytes,
+        memory_max_bytes=memory_max_bytes,
+        memory_source=memory_source,
+        dispatch_max_bytes=dispatch_max_bytes,
+        dispatch_source=dispatch_source,
+    )
+
+
+__all__ = [
+    "CGROUP_V2_MEMORY_MAX_PATH",
+    "MEMORY_LIMIT_HEADROOM_PERCENT",
+    "MEMORY_LIMIT_REFERENCE_BYTES",
+    "MEMORY_LIMIT_RESERVE_BYTES",
+    "BlobMemorySizing",
+    "MemoryLimitTooSmallError",
+    "SizingSource",
+    "dispatch_budget_for_total",
+    "memory_total_for_limit",
+    "read_memory_limit_bytes",
+    "size_blob_memory",
+]
