@@ -1,0 +1,11 @@
+{
+  "issue": "OME-2114",
+  "branch": "OME-2114-router-subset-result-readers",
+  "reason": "Update the shared Router result fixture to accept a met-quorum record when synthesis failed before an attempt, together with the Engine and SDK readers.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/data/combine_contract/router_record_cases.json": {
+      "base_blob": "c21127437f8cd50194790e53f897ef64ad772e0c",
+      "approved_blob": "bc4232ec63791d58ab91e88933391a4dbc6f45fc"
+    }
+  }
+}
