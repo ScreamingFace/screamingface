@@ -95,6 +95,8 @@ jobs:
         run: node --test tests/portal/catalog.test.js tests/portal/catalog-search-toggle.test.js tests/portal/catalog-fusion-order.test.js
       - name: Portal theme initialization regressions
         run: node --test tests/portal/theme-init.test.js tests/portal/catalog-accessibility.test.js
+      - name: Homepage activity regressions
+        run: node --test tests/portal/homepage.test.js
       - name: Catalog session preference regressions
         run: node --test tests/portal/catalog-session.test.js
 
@@ -197,6 +199,7 @@ jobs:
             tests/unit/test_postgres_fixture_migrations.py \
             tests/unit/scores/test_store.py::test_postgres_concurrent_idempotency_submissions_share_winner \
             tests/unit/scores/test_store.py::test_postgres_concurrent_identical_recipe_submissions_share_winner \
+            tests/unit/test_homepage_activity.py \
             tests/unit/test_catalog_summary.py \
             tests/unit/test_catalog_fusion_leads.py \
             tests/unit/scores/test_idempotency_postgres.py \

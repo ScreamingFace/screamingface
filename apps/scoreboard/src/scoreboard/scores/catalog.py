@@ -60,6 +60,8 @@ def _ranked_candidates() -> QueryBuilder:
         .where(benchmarks.case_count.isnull() | (scores.total_questions >= benchmarks.case_count))
         .select(
             scores.benchmark_id,
+            scores.id.as_("source_id"),
+            scores.submitted_by,
             scores.spec_id,
             scores.score,
             scores.ran_with_providers,
@@ -82,6 +84,9 @@ def _ranked_candidates() -> QueryBuilder:
         .where(ranked.spec_rank == 1)
         .select(
             ranked.benchmark_id,
+            ranked.source_id,
+            ranked.submitted_by,
+            ranked.submitted_at,
             ranked.spec_id,
             ranked.score,
             ranked.ran_with_providers,
@@ -222,7 +227,10 @@ def _best_by_kind(
     return best_by_kind
 
 
-async def list_benchmark_summaries(*, include_imported: bool = False) -> list[BenchmarkSummary]:
+async def catalog_rows(
+    *, include_imported: bool = False
+) -> tuple[list[dict[str, Any]], dict[str, float]]:
+    """One compact ranked projection, shared by catalogue and homepage reads."""
     benchmarks, candidates = Benchmark.get_table(), _ranked_candidates()
     # WHY no `board_rank == 1` filter here (unlike before OME-1916): best_score still wants
     # only the single top-ranked candidate, but fusion_leads needs EVERY in-scope candidate
@@ -241,6 +249,9 @@ async def list_benchmark_summaries(*, include_imported: bool = False) -> list[Be
             benchmarks.description,
             benchmarks.focus,
             candidates.board_rank,
+            candidates.source_id,
+            candidates.submitted_by,
+            candidates.submitted_at,
             candidates.spec_id,
             candidates.score,
             candidates.ran_with_providers,
@@ -253,9 +264,24 @@ async def list_benchmark_summaries(*, include_imported: bool = False) -> list[Be
     # Scope and score selection share a statement snapshot. One unreadable candidate
     # cannot fail the whole catalog.
     result = await execute_pypika(query, using_db=Tortoise.get_connection("default"))
+    imported = (
+        await BaselineStore().best_ranked_scores(
+            list(dict.fromkeys(row["id"] for row in result.rows))
+        )
+        if include_imported
+        else {}
+    )
+    public_ids = await _revalidate_visibility()
+    return [row for row in result.rows if row["id"] in public_ids], imported
+
+
+def summaries_from_rows(
+    rows: list[dict[str, Any]], imported: dict[str, float]
+) -> list[BenchmarkSummary]:
+    """Build the existing wire summaries without another database read."""
     board_order: list[str] = []
     top_candidate: dict[str, dict[str, Any]] = {}
-    for row in result.rows:
+    for row in rows:
         board_id = row["id"]
         if board_id not in top_candidate:
             board_order.append(board_id)
@@ -263,12 +289,7 @@ async def list_benchmark_summaries(*, include_imported: bool = False) -> list[Be
         if row["board_rank"] == 1:
             top_candidate[board_id] = row
     # Second pass: see `_best_by_kind`.
-    best_by_kind = _best_by_kind(result.rows)
-    # WHY opt-in: page indexing counts every displayed result; the homepage API's existing
-    # community-score contract stays unchanged. The bulk join avoids a read per board.
-    imported = await BaselineStore().best_ranked_scores(board_order) if include_imported else {}
-    # INVARIANT: revalidate AFTER the imported-result read, immediately before publication.
-    public_ids = await _revalidate_visibility()
+    best_by_kind = _best_by_kind(rows)
     return [
         BenchmarkSummary.model_validate(
             {
@@ -278,5 +299,9 @@ async def list_benchmark_summaries(*, include_imported: bool = False) -> list[Be
             }
         )
         for board_id in board_order
-        if board_id in public_ids
     ]
+
+
+async def list_benchmark_summaries(*, include_imported: bool = False) -> list[BenchmarkSummary]:
+    rows, imported = await catalog_rows(include_imported=include_imported)
+    return summaries_from_rows(rows, imported)

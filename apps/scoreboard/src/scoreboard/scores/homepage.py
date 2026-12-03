@@ -1,0 +1,126 @@
+"""One public homepage snapshot, with a final fresh privacy check."""
+
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic import TypeAdapter, ValidationError
+from tortoise.expressions import Q
+
+from . import catalog
+from .homepage_data import (
+    HistoryRow,
+    author_identities,
+    history_rows,
+    readable_history,
+    recent_fusions,
+)
+from .homepage_schemas import HomepageResponse, HomepageTotals, LatestSubmission, ScoreHolder
+from .models import Benchmark
+from .store import ScoreStore
+
+
+def current_ranks(rows: list[dict[str, Any]]) -> dict[str, int]:
+    ranks: dict[str, int] = {}
+    counts: dict[str, int] = {}
+    for row in sorted(rows, key=lambda row: (row["id"], row["board_rank"] or 0)):
+        if catalog._candidate_score(row) is not None:
+            counts[row["id"]] = counts.get(row["id"], 0) + 1
+            ranks[str(UUID(str(row["source_id"])))] = counts[row["id"]]
+    return ranks
+
+
+def best_holders(rows: list[dict[str, Any]]) -> dict[str, ScoreHolder]:
+    return {
+        row["id"]: ScoreHolder(
+            spec_id=row["spec_id"], submitted_by=row["submitted_by"], score=score
+        )
+        for row in rows
+        if row["board_rank"] == 1 and (score := catalog._candidate_score(row)) is not None
+    }
+
+
+def established_record(row: HistoryRow, history: list[HistoryRow], board: dict[str, Any]) -> bool:
+    if board["revision"] is not None and row.benchmark_revision != board["revision"]:
+        return False
+    if board["case_count"] is not None and row.total_questions < board["case_count"]:
+        return False
+    return all(
+        other.score < row.score
+        for other in history
+        if other.id != row.id
+        and other.benchmark_id == row.benchmark_id
+        and other.benchmark_revision == row.benchmark_revision
+        and other.submitted_at <= row.submitted_at
+        and (board["case_count"] is None or other.total_questions >= board["case_count"])
+    )
+
+
+def totals(raw: list[dict[str, Any]], scored: int) -> HomepageTotals:
+    authors: set[str] = set()
+    timestamps: list[datetime] = []
+    for row in raw:
+        authors.update(author_identities(row))
+        try:
+            timestamps.append(TypeAdapter(datetime).validate_python(row["submitted_at"]))
+        except ValidationError:
+            pass  # WHY: an unreadable timestamp cannot claim to be the latest event.
+    return HomepageTotals(
+        benchmarks_with_scores=scored,
+        submissions=len(raw),
+        authors=len(authors),
+        latest_result=max(timestamps, default=None),
+    )
+
+
+def latest_rows(
+    history: list[HistoryRow],
+    details: dict[str, dict[str, Any]],
+    boards: dict[str, dict[str, Any]],
+    ranks: dict[str, int],
+) -> list[LatestSubmission]:
+    return [
+        LatestSubmission(
+            id=str(row.id),
+            spec_id=row.spec_id,
+            benchmark_id=row.benchmark_id,
+            benchmark_name=boards[row.benchmark_id]["display_name"],
+            benchmark_revision=row.benchmark_revision,
+            score=row.score,
+            submitted_at=row.submitted_at,
+            submitted_by=row.submitted_by,
+            run_cost_usd=details[str(row.id)]["cost"],
+            rank=ranks.get(str(row.id)),
+            new_best=established_record(row, history, boards[row.benchmark_id]),
+        )
+        for row in history
+        if str(row.id) in details and row.benchmark_id in boards
+    ]
+
+
+async def homepage() -> HomepageResponse:
+    async with ScoreStore().read_snapshot():
+        rows, _ = await catalog.catalog_rows()
+        raw = await history_rows()
+        history = readable_history(raw)
+        details = await recent_fusions(history)
+        boards = await Benchmark.filter(
+            Q(visibility__isnull=True) | ~Q(visibility="private")
+        ).values("id", "display_name", "revision", "case_count")
+    # INVARIANT: this is outside the snapshot and the final await. Every contribution,
+    # including totals and holder names, is filtered before publication.
+    public = await catalog._revalidate_visibility()
+    rows = [row for row in rows if row["id"] in public]
+    raw = [row for row in raw if row["benchmark_id"] in public]
+    summaries = catalog.summaries_from_rows(rows, {})
+    return HomepageResponse(
+        benchmarks=summaries,
+        best_holders=best_holders(rows),
+        totals=totals(raw, sum(b.best_score is not None for b in summaries)),
+        latest_submissions=latest_rows(
+            history,
+            details,
+            {b["id"]: b for b in boards if b["id"] in public},
+            current_ranks(rows),
+        ),
+    )

@@ -27,6 +27,9 @@
     } catch (_) {
       // WHY: blocked storage must not prevent browsing with the default filter.
     }
+    var activity = document.getElementById("homepage-activity") && window.SFHomepageActivity;
+    if (activity) activity.loading();
+    var holders = {};
     var catalog = [];
     var matches = [];
     var shown = 0;
@@ -37,29 +40,15 @@
     nodes.more.hidden = true;
     nodes.controls.hidden = true;
 
-    // The catalogue search starts collapsed behind a quiet button; clicking it
-    // reveals the input in place and moves focus into it.
-    // WHY optional: fixtures/pages predating this control omit both nodes, and
-    // the catalogue must keep working without the disclosure rather than throw
-    // on a null lookup.
-    var searchToggle = document.getElementById("benchmark-search-toggle");
+    // search is immediately available beside Has scores.
     var searchWrap = document.getElementById("benchmark-search-wrap");
-    if (searchToggle && searchWrap) {
-      searchWrap.hidden = true;
-      searchToggle.setAttribute("aria-expanded", "false");
-      searchToggle.addEventListener("click", function () {
-        var expanding = searchWrap.hidden;
-        searchWrap.hidden = !expanding;
-        searchToggle.setAttribute("aria-expanded", String(expanding));
-        if (expanding) nodes.search.focus();
-      });
-    }
+    if (searchWrap) searchWrap.hidden = false;
 
     function showNext() {
       var end = Math.min(shown + PAGE_SIZE, matches.length);
       for (; shown < end; shown++) {
         var b = matches[shown];
-        nodes.cards.appendChild(P.benchmarkCard(b, { best: b.best_score }));
+        nodes.cards.appendChild(P.benchmarkCard(b, { best: b.best_score, holder: holders[b.id] }));
       }
       nodes.more.hidden = shown >= matches.length;
       // STORY: announce progress after paging as well as filtering.
@@ -97,9 +86,11 @@
     }
     nodes.scored.addEventListener("change", changeScoredFilter);
 
-    P.fetchJson("/v1/benchmarks/summary").then(function (data) {
+    P.fetchJson(activity ? "/v1/homepage" : "/v1/benchmarks/summary").then(function (data) {
       // No fallback to 86 detailed requests: a failed summary has an explicit error state.
       if (!data || !Array.isArray(data.benchmarks)) throw new Error("Invalid catalog response");
+      if (activity) activity.render(data);
+      holders = data.best_holders || {};
       // STORY: fusion-leading benchmarks surface first; the existing alpha comparator is
       // untouched and still breaks ties within each partition. A benchmark with no
       // `fusion_leads` (older fixtures, or the signal genuinely absent) sorts as "not
@@ -112,6 +103,7 @@
       applyFilters();
       if (!catalog.length) P.showEmpty(nodes.status, "No listed benchmarks yet.");
     }).catch(function (err) {
+      if (activity) activity.error();
       nodes.controls.hidden = true;
       nodes.cards.hidden = true;
       nodes.more.hidden = true;
