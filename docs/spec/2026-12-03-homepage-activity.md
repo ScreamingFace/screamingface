@@ -28,8 +28,11 @@ function, not provider count. Keep only readable finite scores. Four rows, deter
 id tie-break. Score is rendered to four decimals; UTC time has a full timestamp tooltip.
 Reproduction cost follows the same decoder and cost helper as the detailed board.
 
-Rank refers to the exact submission in the current board ranking. Superseded, archived,
-or incomplete runs have null rank (shown as an em dash), never another run's rank.
+Rank refers to the exact submission on the linked current board: its first 50 community
+candidates before decoding, then its first 50 displayed rows after merging eligible imports.
+Superseded, archived, incomplete or out-of-window runs have null rank (shown as an em dash),
+never another run's rank. Imported results can displace an otherwise eligible candidate
+beyond the displayed window. Unreadable candidates do not refill the initial window.
 Retained non-finite numeric community rows count using the board's existing displayed
 null-as-zero ordering and stable ties; they remain excluded from readable recent activity.
 Malformed score/provider fields remain omitted from homepage ranks.

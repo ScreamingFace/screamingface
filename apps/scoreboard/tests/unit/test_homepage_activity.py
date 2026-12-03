@@ -467,3 +467,96 @@ def test_activity_rank_matches_retained_null_scores_on_displayed_board(
     recent = homepage_client.get("/v1/homepage").json()["latest_submissions"]
     assert [row["spec_id"] for row in recent] == ["valid"]
     assert recent[0]["rank"] == rendered["valid"]
+
+
+@pytest.mark.parametrize("imported", [False, True])
+@pytest.mark.parametrize("outside", ["negative-infinity", "bad-providers", "finite"])
+def test_activity_rank_uses_linked_board_candidate_and_display_limits(
+    homepage_client: TestClient, imported: bool, outside: str
+) -> None:
+    from scoreboard.scores.baseline_store import BaselineStore
+    from tests.unit.scores.test_baseline_comparison import BOARD, REVISION, _board, _row
+    from tests.unit.test_readable_pages import Page
+
+    async def seed() -> None:
+        await _board()
+        for i in range(49):
+            await add_score(
+                BOARD,
+                f"model-{i}",
+                0.9,
+                i,
+                benchmark_revision=REVISION,
+                total_questions=206,
+                metadata={"candidate_kind": "model"},
+            )
+        await add_score(
+            BOARD,
+            "recent-fusion",
+            -0.5,
+            50,
+            benchmark_revision=REVISION,
+            total_questions=206,
+        )
+        await add_score(
+            BOARD,
+            "outside",
+            -0.75 if outside == "finite" else float("-inf"),
+            49,
+            benchmark_revision=REVISION,
+            total_questions=206,
+            metadata={"candidate_kind": "model"},
+            ran_with_providers={"bad": "shape"} if outside == "bad-providers" else [],
+        )
+        if imported:
+            await BaselineStore().import_baseline(_row())
+
+    assert homepage_client.portal is not None
+    homepage_client.portal.call(seed)
+    board = homepage_client.get(f"/v1/leaderboard/{BOARD}?top=50").json()
+    assert len(board["entries"]) == 50
+    assert board["entries"][-1]["spec_id"] == "recent-fusion"
+    assert not any(row["spec_id"] == "outside" for row in board["entries"])
+    page = Page(homepage_client.get(f"/benchmarks/{BOARD}/").text)
+    displayed = {
+        page.cells[i + 2].strip(): int(page.cells[i].strip()) for i in range(0, len(page.cells), 9)
+    }
+    assert len(displayed) == 50
+    assert displayed.get("recent-fusion") == (None if imported else 50)
+    recent = homepage_client.get("/v1/homepage").json()["latest_submissions"]
+    assert [row["spec_id"] for row in recent] == ["recent-fusion"]
+    assert recent[0]["rank"] == displayed.get("recent-fusion")
+
+
+@pytest.mark.parametrize("unreadable_first", [False, True])
+def test_activity_does_not_refill_the_candidate_window_after_decoding(
+    homepage_client: TestClient, unreadable_first: bool
+) -> None:
+    from tests.unit.test_readable_pages import Page
+
+    async def seed() -> None:
+        await Benchmark.create(id="b", display_name="B", revision="r1", case_count=10)
+        for i in range(50):
+            await add_score(
+                "b",
+                f"model-{i}",
+                0.9,
+                i,
+                metadata={"candidate_kind": "model"},
+                ran_with_providers={"bad": "shape"} if unreadable_first and i == 0 else [],
+            )
+        await add_score("b", "recent-fusion", -0.5, 50)
+
+    assert homepage_client.portal is not None
+    homepage_client.portal.call(seed)
+    if not unreadable_first:
+        board = homepage_client.get("/v1/leaderboard/b?top=50").json()
+        assert len(board["entries"]) == 50
+        assert not any(row["spec_id"] == "recent-fusion" for row in board["entries"])
+        page = Page(homepage_client.get("/benchmarks/b/").text)
+        assert "recent-fusion" not in [cell.strip() for cell in page.cells]
+    # The homepage's existing tolerance for malformed providers must not pull the
+    # 51st candidate into the window when one of the first 50 cannot be decoded.
+    recent = homepage_client.get("/v1/homepage").json()["latest_submissions"]
+    assert [row["spec_id"] for row in recent] == ["recent-fusion"]
+    assert recent[0]["rank"] is None

@@ -27,3 +27,8 @@
    community rows as zero sort keys, with stable community ties. Keep these rows out of
    readable recent activity. Compare positive/zero/negative homepage ranks directly with
    rendered board ranks on SQLite and PostgreSQL; preserve import and provider filtering.
+
+6. Match the linked board's two 50-row boundaries: filter raw community candidates before
+   decoding and reordering, then leave rank null when imported results displace a submission
+   beyond the displayed window. Add SQLite/PostgreSQL boundary regressions against actual
+   board API/HTML, including non-finite tails and unreadable candidates.

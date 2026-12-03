@@ -132,3 +132,31 @@ branch was not edited. This dependency must be reflected in the eventual PR base
 - Local logs: `/tmp/leaderboard-ux-review/round2-gates-final.log`,
   `round2-gate-details-final.log`, `round2-ci-postgres.log`, `round2-repro.log` and
   `round2-codegraph.log`. Source/tests frozen for the coordinator's fresh review rounds.
+
+## Accepted review correction, round 3 — linked-board windows
+
+- Independent review found a boundary mismatch with 49 positive model scores, a recent
+  fusion at -0.5 and a trailing negative-infinity model. The linked board fetches only
+  the first 50 community candidates before decoding: its fusion is #50. The homepage
+  considered the trailing row as a zero during display sorting and incorrectly said #51.
+- Homepage rank now applies the same first-50 community window before decoding and
+  display ordering, then publishes a rank only within the merged first 50 displayed
+  rows. Eligible imports may displace a submission beyond that window, leaving its
+  rank null. An unreadable candidate consumes its original window slot; decoding does
+  not refill the window. No detailed-board API/renderer or request fan-out changed.
+- Eight cases on each database backend cover actual board API/HTML boundaries with
+  finite, non-finite and malformed-provider tails, imported displacement, and no refill
+  after decoding an unreadable candidate. Before the fix, the SQLite boundary selection
+  produced **6 failures, 2 passes, 8 PostgreSQL skips**; all final cases pass.
+- CodeGraph traces and source corroborate `_build_leaderboard_query`'s `limit(top_n)`,
+  the browser's `top=50`, the server renderer's final 50-row merge, and the corrected
+  homepage ordering. The existing public snapshot, final privacy check and bulk imported
+  eligibility read remain unchanged.
+- All scoreboard gates green against the same #2235 base. Full pytest: **2,481 passed,
+  194 PostgreSQL-required skips, 3 smoke tests deselected, 40 warnings; 93.21% coverage**.
+  Exact PostgreSQL CI invocation: **490 passed, 2 SQLite-only skips, 2 warnings**.
+  Seven Node commands: **10, 10, 8, 10, 4, 7, 278 passed**, zero failures or skips.
+- Local evidence: `/tmp/leaderboard-ux-review/round3-red.log`, `round3-sqlite.log`,
+  `round3-gates.log`, `round3-gate-details.log`, `round3-ci-postgres.log` and
+  `round3-codegraph.log`. This is the third fix round; a further actionable finding
+  requires the coordinator's human checkpoint before another correction round.

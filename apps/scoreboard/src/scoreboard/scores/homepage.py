@@ -21,6 +21,9 @@ from .homepage_schemas import HomepageResponse, HomepageTotals, LatestSubmission
 from .models import Benchmark
 from .store import ScoreStore
 
+# Match the linked current board: community top=50, then merged displayed top 50.
+CURRENT_BOARD_LIMIT = 50
+
 
 def displayed_score(row: dict[str, Any]) -> float | None:
     # The detailed board retains non-finite numeric scores, serializes them as null,
@@ -35,14 +38,24 @@ def displayed_score(row: dict[str, Any]) -> float | None:
 def current_ranks(rows: list[dict[str, Any]], imported: dict[str, list[float]]) -> dict[str, int]:
     ranks: dict[str, int] = {}
     counts: dict[str, int] = {}
-    retained = [(row, score) for row in rows if (score := displayed_score(row)) is not None]
+    # Apply the SQL candidate window before decoding: unreadable rows consume a slot,
+    # and later non-finite rows must not re-enter through the null-as-zero display sort.
+    retained = [
+        (row, score)
+        for row in rows
+        if row["board_rank"] is not None
+        and row["board_rank"] <= CURRENT_BOARD_LIMIT
+        and (score := displayed_score(row)) is not None
+    ]
     for row, score in sorted(
         retained, key=lambda item: (item[0]["id"], -item[1], item[0]["board_rank"])
     ):
         counts[row["id"]] = counts.get(row["id"], 0) + 1
         # The portal's stable merged sort puts community rows before imported ties.
         ahead = sum(value > score for value in imported.get(row["id"], []))
-        ranks[str(UUID(str(row["source_id"])))] = counts[row["id"]] + ahead
+        rank = counts[row["id"]] + ahead
+        if rank <= CURRENT_BOARD_LIMIT:
+            ranks[str(UUID(str(row["source_id"])))] = rank
     return ranks
 
 
