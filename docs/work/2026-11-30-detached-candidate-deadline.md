@@ -154,9 +154,48 @@ The owner approved the spec and the plan on 2026-12-03. This ledger covers the E
   - Left as it is: `worker_lost` for a message that was given back and never started (spec C8),
     and the chart's fixed 605100 (documented in the template).
 
-### PR 2 — the detached Candidate gets the Run's deadline
+### PR 2 — the detached Candidate gets the Run's deadline (built 2026-12-03, not pushed)
 
-- **Actual files:**
-- **Commits:**
-- **Gates:**
+Branch `OME-2085-detached-candidate-enable`, worktree
+`.claude/worktrees/OME-2085-detached-candidate-enable`, stacked on the PR 1 branch at `ce55e0f7c`.
+The plan said "after PR 1 merges"; it was built stacked so that it did not wait, and it is rebased
+on main when PR 1 merges.
+
+- **Actual files:** as planned for U7 to U12, plus: `job_env.child_deadline_s` and
+  `job_env.deadline_at_to_env` / `deadline_at_from_env` (see Deviations); `unclaimed.py` (one
+  comment); new tests `tests/unit/test_job_env_deadline_at.py`,
+  `tests/unit/test_inprocess_deadline_at.py`; `.claude/test-change-approvals/OME-2085.json` gained
+  the six test fakes (one parameter line each) and now names this branch.
+- **Commits:** `51dd18f08` U7 (registry and the `lost` rule); `1144594f5` U8 + U10 (message field,
+  port, queue runner record, local mode); `a939d7e4f` U9 (worker); `485f9db6a` U11 (driver);
+  `ec84eb71c` U12 (text).
+- **Gates:** `uv run .claude/scripts/run_gates.py screamingface-engine` green on 2026-12-03, with
+  the broker unreachable: approved test transitions (6), append-only check, ruff check, ruff
+  format, pyright, layering, pytest with coverage. Real-broker files against NATS 2.10.29:
+  104 passed, 0 skipped before the review fixes, and 70 passed, 0 skipped on the queue and claims
+  files after them.
+- **Build:** the `tiered-build` workflow built U7 to U11; it stopped on a check of its own that
+  named a test file that does not exist (`tests/unit/test_run_driver_stops.py`), with every real
+  check green. U12 (text) and the approval record were done in the main loop. Then an Opus design
+  review against the spec: accept with fixes, no correctness defect, no structural finding.
 - **Deviations:**
+  - `deadline_left_s` returns None for a message without the new field; the run keeps the
+    `JOB_DEADLINE_S` of its message. The spec said "the new field first, else `JOB_DEADLINE_S`",
+    but no caller used that fallback. One rule, `job_env.child_deadline_s`, gives the child's
+    limit in the worker and in local mode (whole seconds, rounded up, never below 1 s). Spec §4.3
+    and the plan's U9 say this now.
+  - `deadline_at_to_env` refuses a naive time, so a programming error fails before the publish and
+    not later in a comparison of an aware time with a naive one.
+  - The hold of an uncertain publish does not change (the plan's U10 asked for a later end time):
+    a hold ends at the reservation lease of 1 h, so the change had no effect. The plan says so now.
+  - The `lost` rule uses `NOT IN` the detached Runs that have a deadline, so the subquery holds the
+    few detached Runs and not almost every Run.
+  - U8 and U10 are one commit: both change `adapters/queue_runner.py`.
+- **Not run here:** Postgres. The registry tests ran on SQLite; CI runs the `needs_postgres` cases.
+  The `lost` rule's SQL is plain `IN` / `NOT IN` subqueries.
+- **Still open before PR 2 is opened:** the kind-cluster check that a rollout keeps the pod that
+  holds a run and removes the idle pods (spec §6). Colima was not running on the build machine.
+- **Left as it is, from the review:** local mode keeps `JOB_DEADLINE_S = job_deadline_s` in the
+  executor's environment while the real limit is the time left (nothing reads it there for a
+  Candidate); a finished detached Candidate keeps its queue runner record until the Run's deadline
+  + 1 h (memory only; its slot is released at its terminal frame).
