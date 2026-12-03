@@ -117,7 +117,8 @@ Policy         = {"type": "router-policy", "version": 1, "match": "best" | "exac
                   "select": "one" | "all"}
                | {"type": "unique-argmax-v1"}
 Synthesizer    = {"kind": "model", "model": Model}
-               | {"kind": "vote", "extract": <as combine-spec>, "normalize": str | null}
+               | {"kind": "vote", "extract": PinnedStep | null, "normalize": PinnedStep | null}
+PinnedStep     = {"op": str, "args": {<name>: <JSON value>}}      a combine-spec pinned step
 ```
 
 | Classifier variant | Candidate variant | Design |
@@ -254,11 +255,30 @@ router_N_open_d  = /ensemble/router/v1/open($router_N_decide)!'default'     only
 router_N_d       = $router_N_open_d*(<default Model call over Q>);iteration.on_error=collect
 router_N_open_p  = /ensemble/router/v1/open($router_N_decide)!'panel'       select="all"
 router_N_panel   = $router_N_open_p*(<panel body>);iteration.on_error=collect                         select="all"
+
+<panel body>, in order:
+router_N_open_cK = /ensemble/router/v1/open($router_N_decide)!'cK'          per candidate
+panel_N          = (*member_<K+1> = $router_N_open_cK*(<candidate K Model call over Q>)
+                       ;iteration.on_error=fail;optional;expand.at_most_one=true    per candidate, index order
+                   );quorum=0                                     text panel (Model) | broadcast panel (sf.Vote)
+router_N_floor   = /ensemble/router/v1/floor({admit: $router_N_admit, decision: $router_N_decide,
+                                              panel: $panel_N})?binding=router_N
+synthesis_N      = <Model synthesizer call over {input: Q, outputs: $router_N_floor}>
+                       ?binding=synthesis_N&router_floor=router_N                             model
+                 | /ensemble/combine/v1({input: Q, panel: $router_N_floor})
+                       ?binding=synthesis_N&router_floor=router_N!'<vote spec>'              vote
+the body's value = $synthesis_N
 router_N         = /ensemble/router/v1/join({admit: $router_N_admit, decision: $router_N_decide,
                                              cK?, d?, panel?})?binding=router_N
 ```
 
 This is a data-flow sketch, not canonical URL4 syntax; `?binding` denotes a call parameter.
+Both subset synthesizer calls carry their `Calls` synthesizer binding (written `synthesis_N` here;
+its suffix need not equal `N`) and `router_floor=router_N`, the ADMIT binding of their Router
+occurrence, on the ordinary Model or `/ensemble/combine/v1` route, and keep their actual
+`$router_N_floor` value dependency inside the same panel iterate. `router_floor` is internal routing
+metadata, never an authored Model param or provider input; it does not enter the C2 definition or
+change the `Calls` binding grammar.
 ADMIT and DECIDE each take exactly one parameter, the same compiler-supplied occurrence `binding`,
 as non-provider identity.
 An accepted C2 envelope must name that same `router`; a refused definition supplies no identity or
@@ -283,9 +303,10 @@ Inputs of each step:
 |---|---|
 | ADMIT | The strict `router_N_input` document; it carries an input failure forward before metadata preflight |
 | Scoring classify, LLMClassifier call, KEYWORDS, every candidate, the default | `Q` |
-| Model synthesizer | `{input: Q, panel}`: the original input and the completed selected answers (`engine/router-execution.md:327`) |
-| `sf.Vote` synthesizer | The panel of completed selected answers only |
-| Panel | Selected candidates' answers only; an unselected or failed candidate's output never enters it |
+| Model synthesizer | Exactly `{input: Q, outputs: <FLOOR's value>}`, both values strings: the context a quorum Fusion's Model writer reads (`_evaluation/candidate.py:555`), with the original input and the completed selected answers as the text panel (`engine/router-execution.md:327`) |
+| `sf.Vote` synthesizer | Exactly `{input: Q, panel: <FLOOR's value>}`, both values strings: the reducer context (`_fusion_context`, `_evaluation/candidate.py:1135-1161`) without `selection` or `floor`; it votes over the completed selected answers only |
+| Panel | Selected candidates' answers only, in ascending candidate index; an unselected or failed candidate's output never enters it |
+| FLOOR | `{admit, decision, panel}` and, for each selected member, its recorded call outcome and attempt facts (C8); it never reads `Q` |
 
 **Failure completion.** Every Router outcome, including failures, ends in exactly one publication of
 the completed C5 record, by JOIN, before the occurrence fails or answers. The mechanism has four
@@ -301,12 +322,22 @@ parts, and the inline entry (C13) uses it rather than its own:
    (`packages/url4/src/url4/dag/nodes/_shared.py:163-183`). This differs from E4c on purpose: E4c
    bodies use `iteration.on_error=fail` (`_evaluation/branch.py:608`), and E4c JOIN accepts only
    text rows (`world/branch.py:788-794`).
-2. **The subset path is one row.** For `select="all"`, the selected candidates' calls, the E4c
-   skip-member combine and the synthesizer are all inside the one `router_N_panel` body. A selected
-   member's own failure under `quorum="all"`, `quorum_not_met` and a synthesizer failure therefore
-   all become that iterate's error row. The panel keeps E4c skip-member semantics (selection from
-   DECIDE; `quorum="all"` makes every selected member required; a number `q` makes them optional with
-   floor `min(q, selected)`), as `client/router-recipes.md:113-117` requires.
+2. **The subset path is one row.** For `select="all"`, the selected candidates' calls, the Router
+   FLOOR step and the synthesizer are all inside the one `router_N_panel` body. Every member slot is
+   optional and the url4 panel counts no quorum (`quorum=0`), so every selected call ends with its
+   own outcome and attempt facts. FLOOR runs once, after every slot has settled and before the
+   synthesizer. It proves the panel against the members' recorded outcomes and applies the design's
+   quorum (`client/router-recipes.md:113-117`). Under a numeric quorum `q`,
+   `floor = min(q, selected)`. When fewer than `floor` selected calls answered, Router FLOOR raises
+   `quorum_not_met` with `permanent=True`. This is a Router contract rule. Under `quorum="all"`,
+   FLOOR raises the lowest-index failed selected member's own code and permanence. A normal member
+   failure does not cancel any other selected member; control-plane cancellation and deadlines still
+   propagate. Refusal supplies no authority to synthesize and the panel iterate collects the one
+   error row; a synthesizer failure becomes the same iterate's error row. Native url4 still raises
+   its own `quorum_not_met` with `permanent=False`, and the E4c adapter's permanent translation of
+   `CombineError` is unchanged. The panel does not use the E4c skip-member combine (`selection`,
+   `floor`): its selection codec reads E4c Gate records only (`combine/spec.py:685-704`) and cannot
+   serve a Model synthesizer.
 3. **DECIDE never raises for a Router outcome.** It returns the internal draft (C5): failed at phase
    `input` for an input failure document, failed at phase `admit` for an ADMIT refusal (copying its
    `code` and `permanent` unchanged), failed at phase `classify` for a classifier failure or error row,
@@ -317,7 +348,51 @@ parts, and the inline entry (C13) uses it rather than its own:
    It checks occurrence identity, draft/ADMIT agreement and slot roles. For an accepted ADMIT it
    uses the `Calls`, default Model, quorum and synthesizer kind in `admit.spec` to match actual iterate
    results and C8 attempt facts to roles; it never infers a binding from a label or a default
-   Model from an attempt. The question is not stored, published or logged by JOIN. It builds the
+   Model from an attempt.
+
+   For a subset, JOIN recomputes the verdict and the returned panel fingerprint with FLOOR's
+   helpers, from the member outcomes and attempt facts. It matches the admitted occurrence, the
+   accepted input and the exact consumer:
+
+   - **Verdict failed** (a member failure under `quorum="all"`, or `quorum_not_met`). It requires the
+     exact error row, no FLOOR pass, no consumption and no synthesis outcome. The record has `quorum`
+     from the verdict, `synthesis` `null`, and `failure`
+     `{"phase": "synthesize", "code": <the verdict's code>}`.
+   - **Verdict passed.** It requires the exact FLOOR proof and a matched consumed receipt tied to the
+     unambiguous terminal outcome for that invocation. A Vote answer or abstention also requires that
+     invocation's combine evidence. The iterate row must agree with that outcome. The synthesizer's
+     evidence then sets `synthesis`:
+     - A Model synthesizer is read as a bound branch is read: its row, recorded outcome and attempt
+       fact.
+       - Answered: `{"kind": "model", "status": "answered", "reason": null, "code": null}` plus
+         `Attempts`. Its reply is the answer, also when empty (C10).
+       - Failed after an Engine attempt: `{"kind": "model", "status": "failed", "reason": null,
+         "code": <code>}` plus `Attempts`, and the record fails at `synthesize` with that code.
+       - Failed before any Engine attempt, as its outcome's attempt witness says (FLOOR, below):
+         `synthesis` is `null`, and the record fails at `synthesize` with the synthesizer's recorded
+         code (C5).
+     - An `sf.Vote` synthesizer is read from the combine call's recorded outcome under the
+       synthesizer binding and that invocation's recorded combine evidence.
+       - Evidence `answered`: `{"kind": "vote", "status": "answered", "reason": null, "code": null}`.
+         The evidence status decides, never an empty output (C10).
+       - Evidence `abstain`: `{"kind": "vote", "status": "abstained", "reason": <its reason>,
+         "code": null}`. The Router status is `abstained`, and JOIN returns `""`.
+       - A failed outcome: `{"kind": "vote", "status": "failed", "reason": null, "code": <bounded
+         code>}`. The record fails at `synthesize`, permanent.
+
+   Missing, cancelled, ambiguous, foreign or differing data is a permanent
+   `benchmark_contract_error`, without publication. Among them:
+   - a panel row that disagrees with the verdict or with the synthesizer's outcome;
+   - a missing or different FLOOR proof for a passing verdict, or any FLOOR proof for a failing one;
+   - a synthesizer outcome or receipt when the verdict failed;
+   - when it passed: a missing receipt, a receipt from another scope, a receipt that does not link
+     the exact terminal outcome object (an equal but distinct outcome does not), a missing or
+     `cancelled` synthesizer outcome, one for a route other than the admitted synthesizer's, or a Vote
+     answer or abstention without that invocation's combine evidence.
+
+   A refused consumer guard is not an ordinary synthesis failure.
+
+   The question is not stored, published or logged by JOIN. It builds the
    completed C5 and publishes it under its own fingerprint (`?binding=router_N`) as
    `record_gate_call` does (`operation_calls.py:258`), and only then either
    returns the answer text, returns `""` for an abstention, or raises a `ResolutionError` with the
@@ -369,11 +444,155 @@ Step contracts:
   A RegexClassifier runs the E4c KEYWORDS route (`_evaluation/branch.py:89`) over `Q` and makes no
   model call.
 - **DECIDE** is pure: it applies C6 to the evidence and returns the draft.
-- **OPEN** returns `[{}]` only for the branch the draft chose (`classify` when ADMIT accepted; a
-  selected `cK` for `select="one"`; `default` when the policy chose it; `panel` for a selected
-  subset), else `[]`, as E4c OPEN does (`world/branch.py:660`). Unselected bodies make zero calls.
+- **OPEN** returns `[{}]` only for a branch the draft chose (`classify` when ADMIT accepted; a
+  selected `cK` for `select="one"`; `default` when the policy chose it; `panel` for a selected subset,
+  and, inside that panel, each `cK` the subset selected), else `[]`, as E4c OPEN does
+  (`world/branch.py:660`). Unselected bodies make zero calls.
 - **Bodies** are the candidates' ordinary compiled Model calls on the existing chat path
-  (`world/connector.py:415`), with chat capture, cache, connector retries and attribution unchanged.
+  (`world/connector.py:230`), with chat capture, cache, connector retries and attribution unchanged.
+  The SDK compiler owns their rendering exactly as for the same `sf.Model` in any other position. A
+  candidate or the default carries `model.prompt or DEFAULT_ANSWER_PROMPT`; a Model synthesizer
+  carries `model.prompt or DEFAULT_SYNTHESIS_PROMPT` (`_evaluation/candidate.py:565-575`, `:680-692`;
+  `_evaluation/policy.py:7`, `:11`). Each body carries the C2 `Model.params`. C2 `Model.prompt` stays
+  the authored value (`null` when none): a role default is visible in the compiled `url4`, not in `D`,
+  and no C3 revision depends on it. The Engine never reads or checks an intent. A subset synthesizer
+  body also carries `router_floor=router_N` (flow sketch above), which only the consumer guard reads.
+- **FLOOR** (`/ensemble/router/v1/floor`, subset only). Its one parameter is `binding=router_N`, as
+  for ADMIT, DECIDE and JOIN. It claims its step for that binding before it reads its context, so a
+  second FLOOR for the same binding in one occurrence is a contract error with no effect. Its context
+  is exactly `{admit, decision, panel}`, within the Router step context bound (1 MiB), and `panel` is
+  a string. It proves `admit` and `decision` for its binding, and their agreement, as JOIN does. A
+  draft that did not select a subset is a contract error. FLOOR reconstructs the full input panel
+  from member outcomes before it evaluates the verdict.
+
+  **Reading the members.** For each selected index `K`, in ascending order, FLOOR reads the recorded
+  outcome of candidate `K`'s `Calls` binding and its latest attempt fact (C8).
+  - **Answered:** the outcome is `answered` and an answered attempt fact exists. Its output `o_K` is
+    the recorded reply.
+  - **Failed:** the outcome is `failed` and the latest fact, if any, is `failed`.
+    - The code is the fact's origin code when the fact has one, else the outcome's code, bounded
+      (C11).
+    - The permanence is the outcome's: permanent unless recorded `false`.
+    - A member whose outcome's attempt witness is `false` failed before any Engine attempt and has
+      no fact. It still counts as failed, with its recorded code and permanence.
+
+  Any other combination is a contract error:
+  - no outcome, or a `cancelled` or ambiguous one;
+  - an outcome for a Model other than candidate `K`'s;
+  - an answered outcome without an answered fact;
+  - a failed outcome whose latest fact is not failed;
+  - a fact whose outcome's witness is `false`, or no fact after a `true` or unknown witness.
+
+  **Attempt witness.** A live bound Model invocation's terminal `CallOutcome` carries an optional,
+  non-wire `engine_entered_attempt: bool | None`. It starts `false` and is read in the
+  `observed_call` body's `finally` as `observer.attempts() is not None`, independently of publishing
+  the attempt fact; `None` is unknown. A subset treats a Model failure with no fact as pre-attempt
+  only when the witness is explicitly `false`. The status of an existing fact must still agree; a
+  Model answer requires an answered fact. A known local failure keeps its actual code and permanence
+  and counts as not answered; no branch, attempt or cost is invented. If a send took place but its
+  fact was dropped, no misleading completed record and no `may_have_billed=false` is published. The
+  C8 wire, counters, transport retries and non-subset readers are unchanged.
+
+  **Panel agreement.** FLOOR builds the panel url4 produces from the answered members and compares it
+  with `panel` byte for byte. It never parses the panel.
+
+  ```text
+  V(o)      = json.dumps(json.loads(o))   when o begins with "[" or "{" and json.loads(o) succeeds
+            = o                           otherwise, including when json.loads raises a JSON decode error
+  text      = "\n".join("member_<K+1>: " + V(o_K))                for each answered K, ascending
+  broadcast = json.dumps([{"source_position": r_K, "source_name": "member_<K+1>", "result": V(o_K)}
+                          for each answered K, ascending])
+  r_K       = 1 + the number of selected indices below K
+  ```
+
+  - Encoding uses Python's `json` defaults: separators `", "` and `": "`, `ensure_ascii=True`,
+    `allow_nan=True`.
+  - Because each subset member slot uses C19 `;expand.at_most_one=true`, url4 re-encodes a
+    visibly structured JSON member reply through those same `json.dumps` defaults before
+    `panel_N` reaches FLOOR (`packages/url4/src/url4/dag/nodes/_shared.py:116-125`,
+    `iteration.py:57`, `semantics/collection.py:376-377`). This occurs before FLOOR and does not
+    change FLOOR's proof or FLOOR-to-synthesizer identity; only byte equality against a non-C19
+    ordinary Fusion writer request is limited to non-JSON-container replies.
+  - The text panel serves a Model synthesizer; the broadcast panel serves `sf.Vote`.
+  - An unselected member takes no rank, and a failed member keeps its rank but has no row (C19).
+  - No answered member gives `""` (text) or `"[]"` (broadcast).
+  - Any other error while re-encoding is a contract error.
+  - A difference is a contract error, raised before any synthesizer call.
+
+  **Deciding, in this order:**
+  1. `quorum="all"` and a selected member failed: raise the lowest-index failed member's failure.
+  2. A number `q`, and fewer than `min(q, selected)` members answered: raise `quorum_not_met`,
+     permanent.
+  3. Otherwise FLOOR returns:
+     - for a text panel, the panel unchanged;
+     - for a broadcast panel, `json.dumps` of the same rows with each `source_position` set to the
+       member's declared position `K + 1`. The unchanged combine reads these
+       (`combine/spec.py:817-846`).
+
+     On this pass FLOOR records its proof for its binding: `{"floor": f, "selected": s,
+     "answered": a}`, where `s` counts the selected members, `a` the answered ones, and `f` is `s`
+     under `"all"`, else `min(q, s)`, and alongside the counts the byte length and SHA-256 of the
+     exact string it returns (the original text, or the re-keyed rows at declared positions). It
+     hashes strict UTF-8 without Unicode normalization; unencodable text is a contract defect. Order,
+     positions, whitespace, multiplicity and embedded text are covered. FLOOR retains no duplicate
+     panel, request, prompt or question; the guard reuses the accepted `Q` already scoped by ADMIT.
+
+  **What FLOOR does not do.** It makes no model call and publishes no operation record. It records
+  its proof only on a pass. The panel iterate's `collect` turns its failure into the panel's error
+  row.
+- **Synthesizer consumption** (subset only). The admitted synthesizer consumes exactly FLOOR's
+  verified output, and JOIN proves it:
+  1. Once it accepts a subset, ADMIT reserves its `Calls.synthesizer` in the same synchronous
+     publication as `Accepted`. The reservation names its Router occurrence, kind and exact admitted
+     Model route (using the existing route mapping) or `/ensemble/combine/v1`. It lives in the
+     innermost live provenance scope. Two occurrences cannot share a synthesis binding in that scope.
+     A refusal publishes no reservation. The binding comes from typed `Calls`; its numeric suffix
+     need not match `router_N`.
+  2. The first instruction of both actual dispatch adapters checks whether the decoded
+     `router_floor` parameter is present or the call's binding is reserved by this scope. Such a call
+     requires the exact marker, reservation, consumer kind, route, binding and a successful FLOOR.
+     There is no marker fallback on a reserved binding. Vote accepts exactly `binding` plus the
+     marker (no deferred `phase=decide`). If neither marker nor reservation is present, behavior is
+     ordinary; a Router is never inferred from `synthesis_N` alone. The marker is an address, never
+     authorization on its own.
+  3. On the checked path the guard snapshots path, context, intent, copied decoded params and the
+     immutable attachments tuple. Before parsing it caps the resolved context at
+     `12 * 1024 * 1024 + 65536` UTF-8 bytes, a parser backstop and not a new panel budget; the
+     ordinary combine cap is unchanged. It parses the resolved context as strict JSON with exactly
+     the two required string fields, rejecting duplicate keys, non-strings and extra fields. `input`
+     must equal the accepted `Q` in strict UTF-8; the panel must match FLOOR's byte length and
+     digest. It checks and claims synchronously, with no await. A missing, mismatched or duplicate
+     claim raises a permanent `benchmark_contract_error` before the consumer starts, before any Model
+     file read or POST or Vote reducer invocation, and before any synthesizer outcome or attempt is
+     recorded. A refused claim cannot replace a valid receipt or authorize a second call. The
+     resolved-context rule does not detect duplicates already collapsed by url4 source parsing.
+  4. The consumer receives that same immutable context. Model egress and policy and the combine
+     parser use a copy with `router_floor` removed; the internal operation-source fingerprint keeps
+     the original path and params, while provider bytes, C8 attempt binding and connector cache and
+     replay behavior stay ordinary. After awaited preparation the Model adapter verifies that the
+     claim still belongs to the current live scope before its chat loop. It renders messages from the
+     checked context and never rereads a request from a mutable holder. The initial user context
+     bytes are unchanged for text; native media lifting may change the representation of `Q` into
+     parts and placeholders but preserves the decoded `outputs` byte for byte. The initial messages
+     stay owned: tool rounds may append but never replace the prefix. Vote hands the same checked
+     context string to the unchanged combine. A caller mutation after the claim reaches neither
+     consumer. A later task or retry scope cannot reuse the claim; retries and tool rounds inside one
+     logical Model call reuse its checked input. Ordinary cancellation and run drain still own
+     stopping in-flight work.
+  5. The invocation that owned the claim publishes its terminal `CallOutcome` and a consumed receipt
+     synchronously. The receipt links the exact proof and the recorded outcome object, not merely its
+     fields, reply, error code or binding. For an answered or abstaining Vote it also links the exact
+     recorded combine evidence from that same call. A cancelled call is not a completed synthesis. A
+     receipt is neither replayed into another live scope nor published after its scope ends. No
+     public field, additional operation or second recorder is needed.
+
+  **Guarantee boundary.** A marked invocation without ADMIT, including a raw or early call, cannot
+  dispatch. After ADMIT even an unmarked request using its reserved synthesis binding is refused. An
+  unrelated, unmarked call before any reservation is an ordinary Model or Fusion call and cannot
+  furnish a consumed Router receipt. This proves what the admitted synthesizer consumes and what JOIN
+  may publish; it does not promise zero arbitrary sibling effects. C12 and C13 keep their own
+  pre-effect obligations. A duplicate discovered after a valid call cannot undo that already
+  authorized call's effect.
 - **JOIN** returns the Router answer text as the node value. A Fusion, Pipeline, Gate or Cascade
   reads only that text and the outcome on the recorded call, as it reads a Gate's
   (`_call_result`, `world/branch.py:777`), never a serialized envelope. C18 pins each position.
@@ -381,7 +600,7 @@ Step contracts:
   document. ADMIT/DECIDE/JOIN consume a failed document and publish one C5 record at phase `input`;
   otherwise the block reads its `input` as `Q`. No later step reads the reference itself.
 
-The Router runtime installs `/ensemble/router/v1/{admit,classify,decide,open,join}` and the inline
+The Router runtime installs `/ensemble/router/v1/{admit,classify,decide,open,floor,join}` and the inline
 entry `/ensemble/router/v1/answer` (C13). The Router runtime, the branch runtime
 (`install_branch_runtime`, `world/branch.py:219`, which also serves KEYWORDS) and the combine runtime
 (`install_combine_runtime`, `world/combine.py:51`) install whenever the Gateway world is composed,
@@ -405,15 +624,43 @@ Router DAG adapter consumes the same core without changing the existing E4c Gate
 Unit 5.2 owns the strict C2/C3/C5 records and pure C6 `select="all"` decisions, including
 ordered selected indices, unknown labels and `default`/`no_selection` outcomes. Its runtime
 execution covers `select="one"`, default and no selection; it does not execute a subset panel
-or change `combine._parse_selection`. Unit 6 owns the Router-to-combine selection reader,
-the compiled panel body, its quorum and synthesizer failures, and the C13 inline subset entry.
-The selection reader uses the accepted ADMIT and validated DECIDE for the same binding; it
-uses admitted candidate indices, never raw labels as URL4 bindings. Only successful selected
-answers reach the reducer or synthesizer; quorum and the collected panel row follow rule 2 above.
-**Panel hold:** before subset runtime or compiler code, approve one exact positive and one
-failing rendered URL4 golden against the landed Unit 5.2 C4 reader and existing combine seam.
-These goldens pin the panel slots, combine selection codec, input and synthesis rendering;
-the flow sketch above is not executable syntax.
+or change `combine._parse_selection`. Unit 6 owns:
+- the subset OPEN;
+- the FLOOR step;
+- the checked subset consumers and their receipts, alongside FLOOR;
+- the compiled panel body, with its quorum and synthesizer failures;
+- the combine route adapter's call outcome;
+- the C13 inline subset entry.
+
+FLOOR uses the accepted ADMIT and validated DECIDE for the same binding, and admitted candidate
+indices, never raw labels, as URL4 bindings. Only successful selected answers reach the reducer or
+synthesizer; quorum and the collected panel row follow rule 2 above. In the quorum trace, the Router
+applies the floor and owns numeric failure permanence; the matched synthesizer consumes the same
+verified input before dispatch, and JOIN proves that consumption.
+
+**The combine core is unchanged.** No Router draft reaches it, and `_parse_selection` and the panel
+row rule (`combine/spec.py:685-704`, `:817-846`) stay as E4c uses them. The combine route adapter
+(`world/combine.py`) records one call outcome for a combine call that carries a string `binding`,
+as a bound Model call has one:
+- `answered`, with the output (also `""` for an abstention, which the combine evidence tells
+  apart);
+- `failed`, with the combine error's code, permanent.
+
+A call without a binding records none, and neither does the E4c deferred skip-member call; neither
+mints a Router receipt.
+
+**Panel hold:** before subset runtime or compiler code, approve the canonical subset goldens the test
+plan lists, against the landed Unit 5.2 prefix and the unchanged combine.
+- A golden is the fixed point `render(build(text)) == text`. The canonical renderer drops a default
+  `iteration.on_error=collect`, so authored text can differ by that alone.
+- Each member and synthesizer body is the ordinary SDK rendering of its Model (Bodies above), never a
+  hand-written stand-in.
+- The goldens pin the slots, the FLOOR call and context, the synthesizers' `router_floor=router_N`,
+  the synthesizer and reducer contexts and the JOIN context. The flow sketch above is not executable
+  syntax.
+- Golden testing includes the claim seam around the real consumers, not only a FLOOR stand-in that
+  returns the right bytes.
+- Both lockstep C5 readers accept each golden's expected records before approval.
 
 ## C5 — Decision record `screamingface.router-decision.v1` (Units 5.2 and 6)
 
@@ -444,9 +691,9 @@ question, answer, description or error message text.
 | `selected` | `[{"index": int, "label": str, "model": str}]` in classifier order (returned order for scores, reply order for llm, KEYWORDS order for regex); `model` is that candidate's canonical Model ID (C2 `Model.model`); `[]` unless `outcome` is `selected` |
 | `unknown_labels` | Every returned label with no candidate, in classifier order: all of them for scores, the selector's `unknown` list for a selector |
 | `classifier_call` | `null` for regex or when the classifier did not run; else `{"binding": str, "cost": number \| null}` plus `Attempts` |
-| `branches` | `[{"role": "candidate" \| "default", "index": int \| null, "label": str \| null, "model": str, "status": "answered" \| "failed", "code": str \| null}` plus `Attempts]` for every branch call that ran, from the attempt facts of its `Calls` binding; `index` and `label` are `null` for the default; `model` is the branch's canonical Model ID |
-| `quorum` | Subset after selection: `{"floor": int, "selected": int, "answered": int}`; else `null` |
-| `synthesis` | Subset after quorum was met: `{"kind": "model", "status", "reason", "code"}` plus `Attempts`, or `{"kind": "vote", "status", "reason", "code"}`; `status` is `answered` \| `abstained` \| `failed`, `reason` an `answer.v1` abstain reason or `null`; else `null` |
+| `branches` | `[{"role": "candidate" \| "default", "index": int \| null, "label": str \| null, "model": str, "status": "answered" \| "failed", "code": str \| null}` plus `Attempts]` for every branch call that ran, from the attempt facts of its `Calls` binding; `index` and `label` are `null` for the default; `model` is the branch's canonical Model ID; JOIN writes subset entries in ascending candidate index, and a reader does not refuse another order |
+| `quorum` | Subset after selection: `{"floor": int, "selected": int, "answered": int}`. `selected` is the count of selected candidates; `floor` is `selected` under `quorum="all"` and `min(q, selected)` under a number `q`; `answered` counts selected members whose call answered. Else `null` |
+| `synthesis` | Subset after quorum was met: `{"kind": "model", "status", "reason", "code"}` plus `Attempts`, or `{"kind": "vote", "status", "reason", "code"}`; `status` is `answered` \| `abstained` \| `failed`, `reason` an `answer.v1` abstain reason or `null`; else `null`. It is also `null` when a Model synthesizer failed before any Engine attempt, as its attempt witness says (C4); the record then fails at `synthesize` with the synthesizer's code (never `quorum_not_met`) |
 | `status` | `answered` \| `abstained` \| `failed` |
 | `failure` | `null` unless `status` is `failed`; then `{"phase": <C11 phase>, "code": str}` |
 
@@ -477,8 +724,22 @@ Invariants: `answered` has `outcome` `selected` or `default` and no failed requi
 `failure`, and its `outcome` is `failed` for `input`, `admit`, `classify` or `decide`; otherwise it
 keeps the decision it was executing. A `phase` is fixed by which binding failed (C11), never by a code.
 Unselected candidates appear as declared alternatives only; no record invents an operation, usage
-or a zero cost for them.
-Unknown classifier cost stays `null` in the Router and in enclosing totals.
+or a zero cost for them. A subset record lists every selected member whose call made an HTTP
+attempt, whichever member failed first: no member's failure cancels another selected call (C4
+rule 2). A selected member that failed before any Engine attempt, as its attempt witness says (C4),
+has no `branches` entry and no `Attempts`; it counts in `quorum.selected`, not in
+`quorum.answered`. A missing fact after an attempt is lost evidence, never this case, and publishes
+no record. `selected` keeps classifier order. `branches` as JOIN writes them, both panels, FLOOR's
+failure precedence and the `sf.Vote` first-holder tie-break follow ascending candidate index. A met
+quorum has a `synthesis`, except after a Model synthesizer that failed before any Engine attempt.
+Structurally, standalone C5 readers accept a met-quorum record with `synthesis` `null` only when
+`status` is `failed` at phase `synthesize` with a bounded code other than `quorum_not_met`, while
+keeping attempted-failure object validation unchanged (`engine_attempts >= 1` and matching status
+and code). Because a `synthesis` `null` row carries no synthesizer kind, attempt witness or error
+origin, standalone readers add no public field or code blacklist; JOIN enforces the Model-only
+pre-attempt exception (a failed `sf.Vote` synthesizer remains a `vote` synthesis object) and
+refuses to publish any record for a refused consumer guard (C4). Unknown classifier cost stays
+`null` in the Router and in enclosing totals.
 
 ## C6 — Pure policy, version 1 (Unit 5.2)
 
@@ -533,8 +794,8 @@ C18 wires each of these positions.
 - Phases, fixed by where the failure was observed: `admit` (a refusal document from
   `router_N_admit`), `input` (the prepared-question reader), `classify` (`router_N_scores` or
   `router_N_sel`), `decide` (`router_N_decide`), `generate` (a selected `router_N_cK`), `default`
-  (`router_N_d`), `synthesize` (`router_N_panel`, including a selected member's failure under
-  `quorum="all"` and `quorum_not_met`).
+  (`router_N_d`), `synthesize` (`router_N_panel`: FLOOR's member failure under `quorum="all"` and
+  its `quorum_not_met`, and the synthesizer's failure, also one before any attempt).
 - New Engine codes: `router_definition_invalid` and `router_unsupported` at ADMIT,
   `router_evidence_invalid` at DECIDE. Router failures otherwise keep the failing operation's code
   and permanence; the three new codes are permanent.
