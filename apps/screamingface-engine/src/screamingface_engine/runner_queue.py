@@ -250,6 +250,7 @@ def _env_mapping(
     world_digest: str | None = None,
     result_prefix: str | None = None,
     exclusive: bool = False,
+    deadline_at: datetime | None = None,
 ) -> dict[str, str]:
     """The per-run env mapping a queue message carries, keyed by env name.
 
@@ -292,6 +293,9 @@ def _env_mapping(
         env[job_env.STREAM_GRACE_S] = str(job_env.DIRECT_STREAM_GRACE_S)
     # E5 P2 spec R15: only a driver-started run carries these, and only it is version 3.
     env.update(job_env.driver_start_env(result_prefix, exclusive))
+    # WHY (OME-2085 spec C3, plan P7): written only when given, so a message without it stays
+    # today's message, byte for byte, and its version does not change.
+    env.update(job_env.deadline_at_to_env(deadline_at))
     return env
 
 
@@ -314,6 +318,7 @@ def encode_message(
     world_digest: str | None = None,
     result_prefix: str | None = None,
     exclusive: bool = False,
+    deadline_at: datetime | None = None,
 ) -> bytes:
     """Encode a run submission as the queue message body: the per-run env mapping, JSON."""
     return json.dumps(
@@ -335,6 +340,7 @@ def encode_message(
             world_digest=world_digest,
             result_prefix=result_prefix,
             exclusive=exclusive,
+            deadline_at=deadline_at,
         ),
         sort_keys=True,
     ).encode("utf-8")
