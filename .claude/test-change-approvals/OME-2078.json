@@ -34,7 +34,7 @@
       "approved_blob": "b396eb7c8c019a6f5326078b1e3154475892b67a"
     },
     "apps/scoreboard/tests/portal/reproduce-button.test.js": {
-      "base_blob": "079ee2e7143147a919dd1eab6be16dedac427ca8",
+      "base_blob": "0388c7b0c97aee4367fec335571cb78842632cfe",
       "approved_blob": "53d6d0f74d087f1d40bca2ef1472b41602b514b3"
     },
     "apps/scoreboard/tests/unit/test_portal_launch_copy.py": {
@@ -44,6 +44,10 @@
     "apps/scoreboard/tests/unit/test_portal_static.py": {
       "base_blob": "7f9059578647bf4b6d13a7e43f8173a435f95f20",
       "approved_blob": "e1b04e3d02692781e60dab727e61b51c0243dc9a"
+    },
+    "apps/scoreboard/tests/portal/run-menu.test.js": {
+      "base_blob": "75f61efa897974a29e2bdd02fc5bbd30ade9be7f",
+      "approved_blob": "690a5d447a22111267b1620b702d1f41aeff0ccf"
     }
   }
 }

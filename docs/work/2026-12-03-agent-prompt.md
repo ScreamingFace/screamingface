@@ -90,3 +90,15 @@ Correction validation:
 - Rebased onto corrected parent `7c52e330e2c83565b7fe1ee0786c5262c35ae1e1`, preserving
   all fallback Tab/Shift+Tab/blur tests and the parent's implementation. Resolved only the
   shared test harness/appended-test conflicts. All 34 combined Run-menu/replay/copy tests pass.
+
+
+## Parent-stack integration — 3 December
+
+Rebased only the two prompt commits onto validated homepage integration
+`e0b9bbb29d19efefbc4076686f47bb5f76e60c5d`, including the integrated Run menu and merged
+initial-render/date-cell work. Both prompt commits remain identical (`=`) in range-diff;
+independent review found no actionable integration issues. No source or tests changed.
+Updated only the two prompt test approval entries to this final parent tree's exact blobs
+(`reproduce-button.test.js` and `run-menu.test.js`). Required gates use this parent as base;
+the normal pre-push check will still run against actual main after the parent PRs merge.
+PR #2249 remains draft. No external writes or repeated browser checks in this unchanged-UI step.
