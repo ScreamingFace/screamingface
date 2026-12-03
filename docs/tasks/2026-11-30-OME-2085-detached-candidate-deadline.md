@@ -1,7 +1,7 @@
 ---
 id: OME-2085
 linear_url: https://linear.app/openmined/issue/OME-2085/give-a-detached-runs-candidates-the-runs-deadline-instead-of-the-fixed
-status: In Review
+status: In Progress
 type: task
 priority: high
 labels: [screamingface-engine, design-session, agentic]
