@@ -742,6 +742,31 @@ def build_deletion_cost_publisher(
     return DeletionCostPublisher(writer, writes=metrics.deletion_cost_writes)
 
 
+class _RetentionOwner(Protocol):
+    """The slice of ``RunQueue`` that `apply_queue_retention` uses."""
+
+    async def ensure_stream(self, *, update: bool = False) -> None: ...
+
+
+async def apply_queue_retention(queue: _RetentionOwner) -> None:
+    """Declare the run queue as the owner of its retention (OME-2085 spec C7). Never raises.
+
+    FEATURE: the pool gives the live stream this release's `max_age`, so a run that is longer
+    than the old retention keeps its message, and a lost worker is still reported.
+
+    WHY it never raises: before this call existed, the worker met a queue it could not declare
+    on its first pull, and the claim loop logged that and tried again. A failure here must not
+    become a pod that cannot start (spec section 8). `CancelledError` is a `BaseException` and
+    passes through, so a shutdown still lands.
+    """
+    try:
+        await queue.ensure_stream(update=True)
+    except Exception as exc:
+        logger.warning(
+            "the run queue could not be declared at startup (%r); the claim loop retries", exc
+        )
+
+
 def _serve_metrics(settings: Settings, metrics: WorkerMetrics) -> None:
     if settings.worker_metrics_port > 0:
         # The worker's own scrape endpoint (OME-1092): the chart exposes this port on the
@@ -791,6 +816,9 @@ def run_worker(settings: Settings | None = None) -> None:
             deletion_cost = build_deletion_cost_publisher(settings, os.environ, metrics)
             # The pool owns the bucket's settings, like the event stream's.
             await claims.ensure_bucket(update=True)
+            # FEATURE (OME-2085 spec C7): the pool applies the queue's `max_age` to the live
+            # stream at its startup. A failure is logged, and the pool starts.
+            await apply_queue_retention(queue)
             worker = Worker(
                 queue=queue,
                 publisher=publisher,

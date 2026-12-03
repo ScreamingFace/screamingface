@@ -42,7 +42,14 @@ from nats.aio.client import Client
 from nats.aio.msg import Msg
 from nats.aio.subscription import Subscription
 from nats.js import JetStreamContext
-from nats.js.api import AckPolicy, ConsumerConfig, ConsumerInfo, RetentionPolicy, StorageType
+from nats.js.api import (
+    AckPolicy,
+    ConsumerConfig,
+    ConsumerInfo,
+    RetentionPolicy,
+    StorageType,
+    StreamConfig,
+)
 from nats.js.errors import (
     BadRequestError,
     NoStreamResponseError,
@@ -75,7 +82,11 @@ logger = logging.getLogger(__name__)
 QUEUE_REPLICAS = 1
 QUEUE_CONSUMER = "url4-runners"
 DEFAULT_DUPLICATE_WINDOW_S = 120.0
-DEFAULT_QUEUE_MAX_AGE_S = 86_400.0
+# WHY: 8 days, longer than the longest Candidate, a detached Run's 7-day deadline (spec
+# 2026-11-30 C7). The broker deletes a message at `max_age` also while a worker holds it, so a
+# shorter value loses the second delivery that reports a lost worker. The stream holds a message
+# only until its ack, so the extra time keeps only runs that are still alive.
+DEFAULT_QUEUE_MAX_AGE_S = 8 * 86_400.0
 DEFAULT_ACK_WAIT_S = 60.0
 DEFAULT_MAX_DELIVER = 2
 DEFAULT_WORKER_SLOTS = 4
@@ -554,14 +565,18 @@ class RunQueue:
         """Every bucket subject, in order — the round-robin pull's rotation."""
         return [f"{self._subject_prefix}.{i:02x}" for i in range(self._bucket_count)]
 
-    async def ensure_stream(self) -> None:
+    async def ensure_stream(self, *, update: bool = False) -> None:
         """Declare the queue stream, tolerating one that already exists.
+
+        ``update=True`` is for the runner pool at its startup (OME-2085 spec C7, section 4.5): a
+        live stream whose `max_age` differs from this queue's gets this queue's value. The App
+        declares without it, so it never rewrites the live stream's retention.
 
         INVARIANT: unlike the per-run event streams, the queue is a SINGLETON — one stream for
         every run — so this is a plain idempotent flag rather than the per-topic memo the event
         adapters keep.
         """
-        if self._ensured:
+        if self._ensured and not update:
             return
         js = await self._jetstream()
         try:
@@ -585,7 +600,8 @@ class RunQueue:
             # widen it to the wildcard so bucket publishes land, without touching the rest of
             # its config (replicas, retention — those are the declaring replica's business).
             info = await js.stream_info(self._stream)
-            if info.config.subjects != [self._stream_subject]:
+            config = info.config
+            if config.subjects != [self._stream_subject]:
                 # INVARIANT: the update starts from the LIVE config, not from kwargs.
                 # nats-py's `update_stream` builds a FRESH `StreamConfig()` and evolves
                 # only the given kwargs, so `update_stream(name=..., subjects=...)`
@@ -594,10 +610,35 @@ class RunQueue:
                 # legacy narrow-subject stream the server then REJECTS the retention
                 # change and `ensure_stream` raises on every publish; if it were
                 # accepted, the dedupe window and replica count would be silently gone.
-                config = info.config
                 config.subjects = [self._stream_subject]
                 await js.update_stream(config)
+            if update and config.max_age != self._max_age_s:
+                await self._apply_max_age(js, config)
         self._ensured = True
+
+    async def _apply_max_age(self, js: JetStreamContext, live: StreamConfig) -> None:
+        """Give the live stream this queue's `max_age` (OME-2085 spec C7). Never raises.
+
+        INVARIANT: the update starts from the LIVE config, as the subject widening does, so only
+        `max_age` changes.
+        WHY it never raises: a refusal keeps the old retention, which is the behaviour before
+        this change. The runner pool must start and say so (OME-2085 spec section 8).
+        """
+        try:
+            await js.update_stream(dataclasses.replace(live, max_age=self._max_age_s))
+        except nats.errors.Error as exc:
+            logger.warning(
+                "run queue stream %s keeps max_age %s s; the broker refused %s s (%s: %s)",
+                self._stream,
+                live.max_age,
+                self._max_age_s,
+                type(exc).__name__,
+                exc,
+            )
+            return
+        logger.info(
+            "run queue stream %s max_age %s s -> %s s", self._stream, live.max_age, self._max_age_s
+        )
 
     async def publish(
         self,

@@ -40,3 +40,39 @@ def test_lost_after_within_the_streams_retention_is_refused(lost_after: float) -
     # INVARIANT (spec R6): reconcile settles `lost` only once no outcome can still arrive.
     with pytest.raises(ValueError, match="run_lost_after_s"):
         Settings(run_lost_after_s=lost_after)
+
+
+def test_the_run_queue_keeps_a_message_longer_than_the_longest_detached_run() -> None:
+    """INVARIANT (OME-2085 C7): the broker deletes a held message at the queue's `max_age`."""
+    settings = Settings()
+
+    assert settings.run_queue_max_age_s == 8 * 86_400
+    assert settings.run_queue_max_age_s > settings.run_detached_deadline_max_s
+
+
+@pytest.mark.parametrize("max_age", [86_400.0, 7 * 86_400.0])
+def test_a_run_queue_retention_within_the_longest_detached_run_is_refused(max_age: float) -> None:
+    with pytest.raises(ValueError, match="run_queue_max_age_s"):
+        Settings(run_queue_max_age_s=max_age)
+
+
+def test_a_longer_detached_deadline_needs_a_longer_run_queue() -> None:
+    with pytest.raises(ValueError, match="run_queue_max_age_s"):
+        Settings(run_detached_deadline_max_s=10 * 86_400)
+
+    settings = Settings(run_detached_deadline_max_s=10 * 86_400, run_queue_max_age_s=11 * 86_400)
+    assert settings.run_queue_max_age_s == 11 * 86_400
+
+
+def test_lost_after_must_outlast_two_job_deadlines() -> None:
+    """A queued run starts inside its start window (one job deadline) and then runs at most one
+    job deadline, so reconcile waits longer than two (OME-2085 section 4.4)."""
+    with pytest.raises(ValueError, match="run_lost_after_s"):
+        Settings(job_deadline_s=86_400, events_max_age_s=90_000)
+
+    settings = Settings(job_deadline_s=86_400, events_max_age_s=90_000, run_lost_after_s=172_801)
+    assert settings.run_lost_after_s == 172_801
+
+
+def test_lost_after_no_longer_follows_the_run_queue_retention() -> None:
+    assert Settings(run_queue_max_age_s=30 * 86_400).run_lost_after_s == 48 * 3600
