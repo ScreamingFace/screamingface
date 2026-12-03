@@ -26,7 +26,7 @@ from `origin/main` at `f05b5d14e`.
 
 | # | Decision | Why |
 |---|---|---|
-| P1 | **The PR order is the reverse of spec §10.** PR 1 makes the Engine safe for a long Candidate and gives no Candidate a longer limit. PR 2 turns the longer limit on. | With the spec's order, PR 1 alone lets a Candidate run 7 days while the queue still deletes its message at 24 h and the per-caller count forgets it at 17 h. |
+| P1 | **The PR order is the reverse of spec §10.** PR 1 makes the Engine safe for a long Candidate and gives no Candidate a longer limit. PR 2 turns the longer limit on. | With the spec's order, PR 1 alone lets a Candidate run 7 days while the queue still deletes its message at 24 h and the per-caller count forgets it at 16 h 20 min. |
 | P2 | **`lost` rule (C6): one `UPDATE` with a subquery on `Run`**, `Q(run_id__in=Subquery(Run.filter(...).values("id")))`. The fallback, if SQLite or Postgres refuses it: read the ids, then update by `id__in` with the state filter, as `settle_startless` does (`runs/store_driver.py:291-330`). | No `.update()` in the Engine filters across `run__` today. The subquery form is used in `apps/scoreboard/src/scoreboard/hubspot_sync.py:384`. A detached Run with no `deadline_at` keeps the 48 h bind rule. |
 | P3 | **The runner pool applies the queue's new `max_age` at its startup**, not the App. `RunQueue.ensure_stream` gains `update: bool = False`; the pool calls it with `update=True` beside the claims bucket (`worker/loop.py:788-793`). A broker refusal is logged and the pool starts (spec §8). | The outcome stream and the claims bucket use this `update=True` pattern (`adapters/candidate_outcomes_jetstream.py:182-214`). The App declares the queue only on its first publish and has no startup hook for it. The pool rolls with each release. |
 | P4 | **`worker_lost` applies to every kind of run**, not only to a detached Candidate: a second delivery that is outside the start window. | The check is one place for all runs (`worker/supervisor.py:755-776`). Today that case reports `queue_expired` for a run that did start. Chat and mounts show it through the same path as `queue_expired` today. |
@@ -151,7 +151,7 @@ comment. One test pins the largest bucket.
 `README.md` (2353), `src/screamingface/client.py` docstrings (471, 1250),
 `scripts/build_notebooks.py:699-707` and the rebuilt `examples/21_runs.ipynb`, `CHANGELOG.md`
 (`## Unreleased`): a detached Run's Candidates run until the Run's deadline; what `worker_lost`
-means; the 17 h file limit of C13. One new row in `tests/test_run_record_outcome.py:121-136`.
+means; the 16 h 20 min file limit of C13. One new row in `tests/test_run_record_outcome.py:121-136`.
 
 ## Existing tests that must change (your approval of this plan is the approval)
 

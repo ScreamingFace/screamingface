@@ -65,9 +65,9 @@ Engine paths are relative to `apps/screamingface-engine/src/screamingface_engine
 | A2 | `url4-runq` retention, 24 h (`runner_queue.py:78`) | The broker deletes a message at 24 h, also one a worker holds. A Candidate whose worker dies after that is never delivered again, so nothing reports its end. |
 | A3 | Tombstone guard (`config.py:696-709`) | `events_max_age_s` (24 h) must exceed `job_deadline_s`, or a canceled run can start after its tombstone expired. |
 | A4 | `url4-claims` retention (`adapters/topic_claims_jetstream.py:54-62`) | A claim lives as long as the event stream keeps frames, 24 h. A running worker does not renew it. |
-| A5 | The queue runner's schedule record (`adapters/queue_runner.py:1141-1166`) | It forgets a run, and frees its slot in the per-caller count, `capability_lifetime_s` (16 h + 1 h) after the schedule. |
+| A5 | The queue runner's schedule record (`adapters/queue_runner.py:1141-1166`) | It forgets a run, and frees its slot in the per-caller count, `capability_lifetime_s` (58 800 s, which is 16 h 20 min) after the schedule. |
 | A6 | Runner drain (`deploy/helm/templates/deployment-runner.yaml:75-76`, `worker/loop.py:626-688`, E5 P2 §8, §9) | A draining worker waits `drainGraceS` for its children, then stops them as `stopped / worker_draining`. They are not started again. Prod sets the grace to cover 16 h. |
-| A7 | aigateway `blob_scope_ttl_seconds`, 58 800 s (`apps/aigateway/src/aigateway/config.py:232`) | A run's uploaded files stay usable 16 h + 1 h after its first upload. |
+| A7 | aigateway `blob_scope_ttl_seconds`, 58 800 s (`apps/aigateway/src/aigateway/config.py:232`) | A run's uploaded files stay usable 16 h 20 min after its first upload. The code comment there says "16 h + 1 h", which is a wrong sum. |
 | A8 | aigateway `frozen_copy_open_idle_seconds`, 24 h (`apps/aigateway/src/aigateway/config.py:285`) | An open copy with no new entry for 24 h is abandoned. This one counts idle time, not run time. |
 | A9 | `_RUN_DURATION_BUCKETS` (`worker/metrics.py:33`) | The largest bucket is 4 h. |
 
@@ -102,13 +102,13 @@ Engine paths are relative to `apps/screamingface-engine/src/screamingface_engine
 | C4 | **The worker resolves the limit in one place.** With the new field, the time left is `deadline_at - now`; without it, `JOB_DEADLINE_S`. The worker writes the time left into the child's `JOB_DEADLINE_S`, and the hard wall reads the same number. The child and `packages/url4` do not change. | One rule for the two timers. No url4 release. A second delivery gets the time that is left, not a new full limit. |
 | C5 | **The start window does not change:** a message may start only within `JOB_DEADLINE_S` (16 h) of its enqueue. A message whose `deadline_at` has passed is refused the same way. | It keeps the tombstone guard (A3) true with the event stream at 24 h. Raising that stream to 7 days would keep every run's frames 7 times longer. It also decides worker loss: see C8. |
 | C6 | **Reconcile marks a detached Run's Candidate `lost` only `run_lost_after_s` after the Run's `deadline_at`.** Any other Candidate keeps today's rule, 48 h after its bind. | Fixes A1. At the deadline the driver stops the Run, and the stop settles its Candidates, so `lost` stays the last resort it is today. |
-| C7 | **The run queue keeps a message longer than the longest Candidate:** `run_queue_max_age_s` must exceed `run_detached_deadline_max_s`, and its default becomes 8 days. The runner pool applies a changed `max_age` to the stream that exists, at its startup. | Fixes A2. The stream holds a message only until its ack, so the extra retention keeps only the runs that are still alive. A dead worker's Candidate is delivered again for its whole life, which is how the Engine learns of the death today. |
+| C7 | **The run queue keeps a message longer than the longest Candidate:** `run_queue_max_age_s` must exceed `run_detached_deadline_max_s` by 1 h or more, and its default becomes 8 days. The runner pool raises a shorter `max_age` on the stream that exists, at its startup. It never lowers one. | Fixes A2. The stream holds a message only until its ack, so the extra retention keeps only the runs that are still alive. A dead worker's Candidate is delivered again for its whole life, which is how the Engine learns of the death today. |
 | C8 | **A Candidate that loses its worker after its first 16 h ends `failed`** (owner, §9 Q2). The second delivery is outside the start window (C5), so the worker refuses it. It reports the new error code `worker_lost` when the message was delivered before (owner, §9 Q5), and `queue_expired` when it was not. Inside the first 16 h a second delivery starts from zero, as today. The code is for every kind of run: the check is one place for all of them. | A restart from zero on day 3 spends the first 3 days again and may not finish. `queue_expired` on a run that worked for days would mislead its owner. |
 | C9 | **The claims bucket has its own retention:** the larger of the event stream's and `run_detached_deadline_max_s` plus 1 h. | Fixes A4. A claim is a few bytes. A finished claim that outlives its terminal frame only refuses a copy for longer, which is the safe direction. |
 | C10 | **The queue runner keeps each run's record until that run can no longer be alive:** the later of today's time (schedule + `capability_lifetime_s`) and the Candidate's deadline + 1 h. | Fixes A5. Without it the per-caller count forgets a Candidate at 16 h + 1 h, and the same owner's other runs pass the cap. |
 | C11 | **The worker's limit is a backstop, later than the Run's deadline** by `run_driver_lease_s + 4 * run_driver_tick_s` (120 s with the defaults). The driver adds it to the value it sends. | The driver's stop must come first, so the Run records `stopped_by = "deadline"` and reads `interrupted` (E5 P2 D12). The sum covers a driver that another App takes over (the lease) and the ticks after it. Derived from two settings that exist, so C2 holds. The worker's limit acts only when the App cannot stop the Run. |
 | C12 | **A deploy keeps an old runner pod until its runs end, for up to a week** (owner, §9 Q3). `drainGraceS` must cover the longest Candidate: 7 days plus the backstop and the teardown. A pod with no run in flight still leaves at once (§2). | A Candidate that needs days must not be interrupted by each release. The cost is old pods, and old code, alive for up to 7 days; only the pods that hold a run stay. |
-| C13 | **The gateway's file lifetime (A7) is a separate issue under `OME-1837`, on aigateway.** Until it lands, a Candidate that uploads files can use them for 17 h after its first upload, and the SDK text says so. | One issue per app (CLAUDE.md rule 8). The gateway knows no run deadline, so the fix is a gateway design choice. A8 needs no change: it counts idle time. |
+| C13 | **The gateway's file lifetime (A7) is a separate issue under `OME-1837`, on aigateway.** Until it lands, a Candidate that uploads files can use them for 16 h 20 min after its first upload, and the SDK text says so. | One issue per app (CLAUDE.md rule 8). The gateway knows no run deadline, so the fix is a gateway design choice. A8 needs no change: it counts idle time. |
 
 ## 4. Design
 
@@ -148,15 +148,18 @@ No setting is added. Two defaults and two guards change.
 
 | Setting or guard | Change |
 |---|---|
-| `run_queue_max_age_s` | Default 8 days. New guard: it must exceed `run_detached_deadline_max_s`. |
-| `_lost_after_outlasts_retention` | Compares `run_lost_after_s` with `candidate_outcomes_max_age_s` and `2 * job_deadline_s` (the start window plus one full run), not with the queue's retention. The queue's retention no longer bounds when a run can start; the start window does. |
+| `run_queue_max_age_s` | Default 8 days. New guard: it must be at least `run_detached_deadline_max_s` plus 1 h. The margin covers the end of a Candidate: the driver's backstop, the worker's teardown and one `ack_wait`. |
+| `_lost_after_outlasts_retention` | Compares `run_lost_after_s` with `candidate_outcomes_max_age_s` and `2 * job_deadline_s` plus 1 h (the start window, one full run and the same margin), not with the queue's retention. A `job_deadline_s` of 84 600 s (23.5 h) or more now needs a longer `run_lost_after_s`, which the chart does not expose. The queue's retention no longer bounds when a run can start; the start window does. |
 | `_tombstone_outlasts_a_runnable_message` | No change. Its text names the start window (C5). |
 | `capability_lifetime_s` | No change (§2). |
 
 ### 4.5 Queue stream and claims bucket
 
-- `RunQueue.ensure_stream` gains `update: bool = False`. With it, a changed `max_age` is applied to
-  the live stream. The update starts from the live config, as the subject widening does
+- `RunQueue.ensure_stream` gains `update: bool = False`. With it, a live stream whose `max_age` is
+  shorter gets the new value. A longer one, or one with no limit, stays: a smaller `max_age`
+  deletes at once each message older than it, also a held one. A declaration that fails (not a
+  refusal) keeps the update as owed, and the next declaration, also a plain one from the claim
+  loop, applies it. The update starts from the live config, as the subject widening does
   (`runner_queue.py:589-599`). The runner pool calls it with `update=True` at its startup, beside the
   claims bucket (`worker/loop.py:788-793`); the outcome stream and the claims bucket use the same
   pattern. The App declares the queue only on its first publish, without `update`.
@@ -261,6 +264,15 @@ On approval, the same PR as the code edits these passages of
 - **The queue stream's `max_age` change on a live stream** is new code on a path that has refused
   config changes before (`runner_queue.py:579-599`). If the broker refuses it, the runner pool must
   start and say so, not fail: the old retention gives today's A2, not a new fault.
+- **A rollback of the runner pool to code from before this change** sets the claims bucket back to
+  24 h at the old pod's startup (`ensure_bucket(update=True)` is old code). After PR 2 that removes
+  the claim of a Candidate that started more than 24 h ago, so a second copy could start. Do not
+  roll the pool back below PR 1 while such a Candidate runs. The queue stream is safe: old code
+  never writes its `max_age`.
+- **An outcome can arrive after `lost`.** The queue keeps an unclaimed message for 8 days, and
+  reconcile settles `lost` at 48 h. A worker that pulls the message later refuses it and sends a
+  `failed` outcome. The registry ignores it: the first terminal state wins (P1 spec R3). A test
+  pins this.
 - **A queued message now lives up to 8 days** if no worker takes it. The start window still refuses
   it after 16 h when a worker does take it, and the depth count shows it until then.
 

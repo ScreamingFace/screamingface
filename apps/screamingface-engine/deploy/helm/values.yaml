@@ -104,6 +104,8 @@ config:
   # The run deadline ceiling = 16h (spec §3); the worker's hard wall derives from it.
   # AIDEV-NOTE: with runner autoscaling on, `runnerPool.drainGraceS` must also cover a detached
   # Run's Candidate, 7 days + 300 s (OME-2085). The chart refuses less.
+  # AIDEV-NOTE: keep this below 84600 (23.5 h). `run_lost_after_s` (48 h, not a chart value) must
+  # exceed two run deadlines plus 1 h, or the App and the runner pool refuse to start (OME-2085).
   jobDeadlineS: 57600
   # Seconds a run may keep going with NO WebSocket subscriber before the App stops it (OME-890).
   # 0 disables the reaper. Keep this comfortably above uvicorn's WS ping window (~40s), which is

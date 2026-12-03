@@ -130,6 +130,28 @@ The owner approved the spec and the plan on 2026-12-03. This ledger covers the E
   `test_the_pool_builds_the_bucket_from_its_event_stream_settings`); a rename is an old-test
   change the plan does not list. Nothing tests the call site of `apply_queue_retention` in
   `run_worker`, as nothing tests the claims call beside it.
+- **Code review round (2026-12-03, three reviewers, one for each branch; owner: "yeah, do it"):**
+  - A failed queue declaration at startup lost the `max_age` update for the life of the pod: the
+    later plain declaration marked the queue as declared. Now the queue keeps the update as owed
+    (`RunQueue._retention_owed`) and the next declaration applies it. A broker refusal
+    (`BadRequestError`) still ends it with a warning.
+  - The pool only raises the queue's `max_age`. It never lowers one (owner decision).
+  - Both settings guards have a 1 h margin for the end of a Candidate (owner decision):
+    `run_queue_max_age_s >= run_detached_deadline_max_s + 3600` and
+    `run_lost_after_s > 2 * job_deadline_s + 3600`. A `jobDeadlineS` of 84 600 s or more now
+    refuses to start; `values.yaml` says so (owner decision: accepted).
+  - "17 h" was false in the spec and the plan. The gateway keeps files for 58 800 s, which is
+    16 h 20 min. The comments in the gateway's and the Engine's `config.py` have the same wrong
+    sum ("16 h + 1 h"); the Engine comment is corrected here, the gateway comment belongs to
+    the aigateway follow-up issue.
+  - An outcome that arrives after `lost` is ignored (traced; new test
+    `test_an_outcome_that_arrives_after_lost_changes_nothing`). The comment on
+    `run_lost_after_s` says so now.
+  - The metrics comment says that a Candidate that used all 7 days counts only in `+Inf`.
+  - New risk in spec section 8: a rollback of the pool below PR 1 sets the claims bucket back to
+    24 h.
+  - Left as it is: `worker_lost` for a message that was given back and never started (spec C8),
+    and the chart's fixed 605100 (documented in the template).
 
 ### PR 2 — the detached Candidate gets the Run's deadline
 

@@ -99,3 +99,25 @@ async def test_an_app_declaration_leaves_the_live_max_age() -> None:
         await nc.close()
         await old.close()
         await new.close()
+
+
+async def test_a_runner_start_never_shortens_a_live_queue() -> None:
+    """INVARIANT (OME-2085): the pool only raises the retention. A smaller `max_age` makes the
+    broker delete at once every message older than it, also one that a worker holds."""
+    name = f"it-maxage-{uuid4().hex[:12]}"
+    nc = await nats.connect(NATS_URL)
+    js = nc.jetstream()
+    longer = _queue(name, 8 * _DAY_S)
+    shorter = _queue(name, _DAY_S)
+    try:
+        await longer.ensure_stream()
+
+        await shorter.ensure_stream(update=True)
+
+        assert (await js.stream_info(name)).config.max_age == 8 * _DAY_S
+    finally:
+        with contextlib.suppress(NotFoundError):
+            await js.delete_stream(name)
+        await nc.close()
+        await longer.close()
+        await shorter.close()

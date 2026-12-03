@@ -476,6 +476,10 @@ class RunQueue:
         self._js: JetStreamContext | None = None
         self._connect_lock = asyncio.Lock()
         self._ensured = False
+        # INVARIANT (OME-2085 spec C7): True from the first `ensure_stream(update=True)` until
+        # one declaration lands. A declaration that fails keeps the debt, so the next one, also
+        # a plain one from the claim loop, still gives the live stream this queue's `max_age`.
+        self._retention_owed = False
         # (monotonic time of the read, (unclaimed runs, oldest unclaimed publish time)) — see
         # `_unclaimed`.
         self._unclaimed_cache: tuple[float, tuple[int, datetime | None]] | None = None
@@ -569,14 +573,20 @@ class RunQueue:
         """Declare the queue stream, tolerating one that already exists.
 
         ``update=True`` is for the runner pool at its startup (OME-2085 spec C7, section 4.5): a
-        live stream whose `max_age` differs from this queue's gets this queue's value. The App
+        live stream whose `max_age` is shorter than this queue's gets this queue's value. The App
         declares without it, so it never rewrites the live stream's retention.
+
+        INVARIANT: the pool only raises the retention. A smaller `max_age` deletes at once every
+        message older than it, also a message that a worker holds for a live run. An operator
+        who wants less retention sets it on the broker.
 
         INVARIANT: unlike the per-run event streams, the queue is a SINGLETON — one stream for
         every run — so this is a plain idempotent flag rather than the per-topic memo the event
         adapters keep.
         """
-        if self._ensured and not update:
+        if update:
+            self._retention_owed = True
+        if self._ensured and not self._retention_owed:
             return
         js = await self._jetstream()
         try:
@@ -612,21 +622,36 @@ class RunQueue:
                 # accepted, the dedupe window and replica count would be silently gone.
                 config.subjects = [self._stream_subject]
                 await js.update_stream(config)
-            if update and config.max_age != self._max_age_s:
-                await self._apply_max_age(js, config)
+            if self._retention_owed:
+                await self._raise_max_age(js, config)
+        self._retention_owed = False
         self._ensured = True
 
-    async def _apply_max_age(self, js: JetStreamContext, live: StreamConfig) -> None:
-        """Give the live stream this queue's `max_age` (OME-2085 spec C7). Never raises.
+    async def _raise_max_age(self, js: JetStreamContext, live: StreamConfig) -> None:
+        """Give a live stream with a shorter `max_age` this queue's value (OME-2085 spec C7).
 
         INVARIANT: the update starts from the LIVE config, as the subject widening does, so only
         `max_age` changes.
-        WHY it never raises: a refusal keeps the old retention, which is the behaviour before
-        this change. The runner pool must start and say so (OME-2085 spec section 8).
+        WHY a refusal does not raise: it keeps the old retention, which is the behaviour before
+        this change. The runner pool must start and say so (OME-2085 spec section 8). A refusal
+        is the broker's answer (`BadRequestError`). A timeout, a lost connection or a broker
+        that is not ready is not an answer: it raises, so the caller keeps the debt and the next
+        declaration tries again.
         """
+        # WHY `not live.max_age`: 0 and None are the broker's "no limit", which is the longest.
+        if not live.max_age or live.max_age == self._max_age_s:
+            return
+        if live.max_age > self._max_age_s:
+            logger.info(
+                "run queue stream %s keeps max_age %s s, longer than this pool's %s s",
+                self._stream,
+                live.max_age,
+                self._max_age_s,
+            )
+            return
         try:
             await js.update_stream(dataclasses.replace(live, max_age=self._max_age_s))
-        except nats.errors.Error as exc:
+        except BadRequestError as exc:
             logger.warning(
                 "run queue stream %s keeps max_age %s s; the broker refused %s s (%s: %s)",
                 self._stream,

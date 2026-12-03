@@ -24,7 +24,7 @@
     },
     "apps/screamingface-engine/tests/unit/test_run_queue_stream_config.py": {
       "base_blob": "61133fbae6f10ea6f9ad53c27ac5e51a8418eac1",
-      "approved_blob": "e3e2c07b9198ef844d5dedc3d86a43b1fa12c2db"
+      "approved_blob": "74da383b98951741438d87fb243d40e015ffc518"
     },
     "apps/screamingface-engine/tests/unit/test_topic_claims_contract.py": {
       "base_blob": "acb725f77e62381b2006dcaa272edb85d8d600b7",

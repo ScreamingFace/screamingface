@@ -758,12 +758,17 @@ async def apply_queue_retention(queue: _RetentionOwner) -> None:
     on its first pull, and the claim loop logged that and tried again. A failure here must not
     become a pod that cannot start (spec section 8). `CancelledError` is a `BaseException` and
     passes through, so a shutdown still lands.
+
+    INVARIANT: a failure here does not lose the update. The queue keeps the retention as owed,
+    and the claim loop's next declaration applies it (`RunQueue._retention_owed`).
     """
     try:
         await queue.ensure_stream(update=True)
     except Exception as exc:
         logger.warning(
-            "the run queue could not be declared at startup (%r); the claim loop retries", exc
+            "the run queue could not be declared at startup (%r); the claim loop tries again "
+            "and still applies the retention",
+            exc,
         )
 
 
