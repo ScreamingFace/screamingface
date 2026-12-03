@@ -701,6 +701,7 @@ unknown"""),
 
 `detach=True` hands the evaluation to the Engine and returns its `Run` at once. The Engine runs it
 whether or not this notebook stays open, until its `deadline` (48 h by default, 7 days at most).
+Each Candidate of a detached Run can run until that deadline.
 An attached Run is different: it stops about 2 minutes after nobody is following it.
 
 Set `RUN_DETACHED = True` and run the next cell to start one. Note its id, then restart the kernel

@@ -470,7 +470,8 @@ class Client:
 
         `detach=True` sends the evaluation to the Engine and returns its `sf.runs.Run` at once:
         the Engine runs it whether or not this notebook stays, until `deadline` (48 h by default,
-        7 days at most). `run.wait()` gives the Report, from this machine or any other.
+        7 days at most). Each Candidate can run until that deadline. `run.wait()` gives the
+        Report, from this machine or any other.
         """
 
         from screamingface._evaluation.runner import evaluate_sync
@@ -1314,7 +1315,8 @@ class AsyncClient:
 
         `detach=True` sends the evaluation to the Engine and returns its `sf.runs.Run` at once:
         the Engine runs it whether or not this notebook stays, until `deadline` (48 h by default,
-        7 days at most). `run.wait()` gives the Report, from this machine or any other.
+        7 days at most). Each Candidate can run until that deadline. `run.wait()` gives the
+        Report, from this machine or any other.
         """
 
         from screamingface._evaluation.runner import evaluate_async

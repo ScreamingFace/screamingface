@@ -2354,6 +2354,13 @@ it reads `interrupted`. A detached Run runs until it ends or its `deadline` (48 
 7 days at most), whoever follows it; `run.stopped_by` says why a stopped Run ended (`"canceled"`,
 `"orphaned"` or `"deadline"`).
 
+Each Candidate of a detached Run can run until the Run's `deadline`. A Candidate of an attached Run
+ends after 16 hours. An older Engine ends every Candidate after 16 hours. A Candidate that loses
+its worker more than 16 hours after its start was queued fails with the code `worker_lost`, and the
+Engine does not start it again. Known limit: when the Engine sends Case files (pictures, PDFs) by
+reference, the gateway keeps them for 17 hours after the Candidate's first upload, so a longer
+Candidate with such files can fail after that time.
+
 A `Run` is a snapshot: `refresh()`, `progress()` and `wait()` read the Engine again. An unknown
 id, or another person's, raises `KeyError`. `run.report()` builds the Report from the Engine,
 as the evaluation that started the Run built its own, reusing the results already saved on this
