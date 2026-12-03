@@ -2,34 +2,62 @@
 
 FEATURE: Case files by blob reference (OME-1970). The chart renders ``config.aigatewayBlobRefs``
 into the Runner's ``AIGATEWAY_BLOB_REFS`` (``templates/configmap-runner-env.yaml``), and that value
-beats the image's own ``url4.toml``. INVARIANT: the chart's default is on, so every environment
-Kargo deploys from this chart gets references with the code that serves them, and a Case over the
-inline cap (12,320,768 bytes; EnigmaEval's Case 283 is 20,549,694) can run without a values edit.
+beats the image's own ``url4.toml``. INVARIANT: the chart's own defaults, alone and with this
+repo's cloud overlay (``values-cloud.yaml``), render ``"true"``, so a Case over the inline cap
+(12,320,768 bytes; EnigmaEval's Case 283 is 20,549,694) can run without a values edit.
+AIDEV-NOTE: an environment's own values file lives outside this repo and can still set ``false``;
+these renders prove only what this chart ships.
+
+WHY render rather than read the template text: see `test_chart_render_tracing.py`.
 """
 
 from __future__ import annotations
 
-import re
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
+import yaml
+
 _CHART: Path = Path(__file__).resolve().parents[2] / "deploy" / "helm"
+_RELEASE = "url4-cloud"
+_RUNNER_ENV = f"{_RELEASE}-{_RELEASE}-runner-env"
+_NATS = "config.natsUrl=nats://nats.example:4222"
+# WHY these three: the cloud overlay leaves them empty for each environment to fill, and the
+# chart's schema refuses an empty one.
+_CLOUD_REQUIRED = (
+    "gateway.parentRef.name=gateway.example",
+    "gateway.cloudflareAccess.audience=audience.example",
+    "gateway.cloudflareAccess.teamDomain=team.example.cloudflareaccess.com",
+)
+
+pytestmark = pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
 
 
-def _config_value(key: str) -> str:
-    """The literal value of ``config.<key>`` in the chart's values.yaml (two-space indent)."""
+def _blob_refs(*args: str) -> str:
+    """The ``AIGATEWAY_BLOB_REFS`` the Runner's ConfigMap carries, rendered with ``args``."""
 
-    text: str = (_CHART / "values.yaml").read_text(encoding="utf-8")
-    config: str = text.split("\nconfig:\n", 1)[1]
-    match: re.Match[str] | None = re.search(rf"^  {key}: (\S+)", config, flags=re.MULTILINE)
-    assert match is not None, f"config.{key} not found in values.yaml"
-    return match.group(1)
-
-
-def test_the_chart_sends_case_files_by_reference_by_default() -> None:
-    assert _config_value("aigatewayBlobRefs") == "true"
+    command: list[str] = ["helm", "template", _RELEASE, str(_CHART), "--set-string", _NATS, *args]
+    result = subprocess.run(command, capture_output=True, text=True, check=True)
+    for doc in yaml.safe_load_all(result.stdout):
+        if doc and doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == _RUNNER_ENV:
+            return doc["data"]["AIGATEWAY_BLOB_REFS"]
+    raise AssertionError(f"no ConfigMap/{_RUNNER_ENV} in the rendered chart")
 
 
-def test_the_runner_reads_the_chart_value_so_the_default_reaches_it() -> None:
-    template: str = (_CHART / "templates" / "configmap-runner-env.yaml").read_text(encoding="utf-8")
+def test_the_chart_renders_case_files_by_reference_by_default() -> None:
+    assert _blob_refs() == "true"
 
-    assert "AIGATEWAY_BLOB_REFS: {{ .Values.config.aigatewayBlobRefs | quote }}" in template
+
+def test_the_cloud_overlay_keeps_case_files_by_reference() -> None:
+    cloud: list[str] = ["-f", str(_CHART / "values-cloud.yaml")]
+    for setting in _CLOUD_REQUIRED:
+        cloud += ["--set-string", setting]
+
+    assert _blob_refs(*cloud) == "true"
+
+
+def test_a_deployment_can_still_turn_case_files_by_reference_off() -> None:
+    # STORY: as an operator rolling back, one values line sends the Runner inline again.
+    assert _blob_refs("--set", "config.aigatewayBlobRefs=false") == "false"

@@ -6,7 +6,7 @@ started: 2026-12-01
 finished: 2026-12-02
 ---
 
-# engine-raise-case-caps — a sealed Case may take 28,000,000 bytes, and the inline path keeps its own lower cap (OME-1970 PR 9 of 9)
+# engine-raise-case-caps — a sealed Case may take 28,000,000 bytes, and the inline path keeps its own lower cap (OME-1970 PR 9 of 10)
 
 ## Intent
 
@@ -110,3 +110,13 @@ revision or Case Digest moves.
   default flips to `true`, so references ship with the code through Kargo and no environment's
   values file has to turn them on. New `tests/unit/test_chart_sends_case_files_by_reference.py`:
   red with the old `false`, green now; 77 passed with the chart-contract and connector tests.
+- **Added after the second review (owner, 2026-12-03):** a reference run that turns inline (no
+  upload route) refuses each call whose files are over the inline cap by name, before it is sent
+  (`picture_admission.refuse_oversize_inline_call`, called from the transport); two new tests in
+  `test_connector_case_file_refs.py`, the first red with the transport hook removed. The chart
+  test now renders the chart (default, the cloud overlay, an explicit `false`) instead of reading
+  its text. The Bedrock and Vertex probe numbers go into the cap's WHY and the spec. Stale texts
+  fixed: `job_env.py` (chart default `true`), the EnigmaEval held-out comment in `prepare.py`
+  (8,000,000 is now named as the limit of the time; the list itself is unchanged), and the
+  lab_bench_2 README (28,000,000-byte Case limit). The ticket closes with PR 10 (#2222), so the
+  mirror is back to `in_progress` and this PR refers to OME-1970 rather than closing it.

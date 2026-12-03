@@ -195,6 +195,38 @@ def refuse_oversize_inline_cases(node: Url4Node, rows: Iterable[Mapping[str, obj
         )
 
 
+def refuse_oversize_inline_call(file_bytes: int) -> None:
+    """Refuse one call of a run that turned inline when its Case files are over the inline cap.
+
+    FEATURE (OME-1970, review of #2212 and #2222): run admission checks the inline cap only in a
+    world with references off (`refuse_oversize_inline_cases`), so a reference world serves Cases
+    up to the sealed cap, 28,000,000 bytes. When the gateway has no upload route the run turns
+    inline (`case_file_refs.reference_parts`), and such a Case would meet the gateway's 413 on
+    every call. The call is refused here by name instead, before it is sent.
+
+    Example: limit 12,320,768; a call carrying 20,549,694 bytes of files inline → ``intent_error``
+    "this call's Case files are 20,549,694 bytes inline; …".
+
+    Args:
+        file_bytes: the call's inline file parts, as sent (`case_file_refs.inline_file_bytes`).
+
+    Raises:
+        ResolutionError: ``intent_error`` (permanent), naming the size and the cap.
+    """
+
+    # WHY read the module value at call time: the same cap the run admission reads.
+    if file_bytes <= INLINE_CASE_LIMIT_BYTES:
+        return
+    logger.info("turned-inline call refused file_bytes=%d", file_bytes)
+    raise ResolutionError(
+        f"this call's Case files are {file_bytes:,} bytes inline; the gateway has no upload "
+        f"route, so this run sends its files inline, and an inline request fits a Case of at "
+        f"most {INLINE_CASE_LIMIT_BYTES:,} bytes. Nothing was sent to a model for this call.",
+        code=ErrorCode.INTENT_ERROR,
+        permanent=True,
+    )
+
+
 def register_model_sight(node: Url4Node, reader: ModelSightReader) -> None:
     """Let ``node``'s Cases routes read model input types through ``reader``."""
 
@@ -595,6 +627,7 @@ __all__ = [
     "node_model_routes",
     "refuse_blind_candidate",
     "refuse_blind_models",
+    "refuse_oversize_inline_call",
     "refuse_oversize_inline_cases",
     "register_inline_path",
     "register_model_sight",

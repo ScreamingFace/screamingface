@@ -16,7 +16,9 @@ import math
 # WHY 15,000,000 (OME-1970 decision 4): the PDF floor. Probed on 24 and 26 Nov 2026 through
 # OpenRouter pinned to Bedrock, a one-PDF request passed at 14.8 MB on disk (19.73 MB of base64)
 # and was refused at 15.3 MB (20.40 MB of base64, "malformed JSON"), so Bedrock's per-PDF limit is
-# ~20,000,000 bytes of base64, ~15,000,000 on disk. A larger file could not be sent to every host
+# ~20,000,000 bytes of base64, ~15,000,000 on disk. That is per PDF, not per request: Bedrock
+# passed whole requests at 32.0 MB and refused at 32.08 MB (24 Nov), and Vertex's 30,000,000-byte
+# request limit (27 Nov) is the request floor. A larger file could not be sent to every host
 # OpenRouter may pick, so the gateway does not hold one. Pictures have a lower floor (5 MiB of
 # base64), which the importer checks at seal time; this cap is per file of any allowed type.
 MAX_BLOB_UPLOAD_BYTES: int = 15_000_000
