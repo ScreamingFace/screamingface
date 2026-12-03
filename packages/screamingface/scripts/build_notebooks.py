@@ -2252,7 +2252,7 @@ report"""),
         nbformat.v4.new_markdown_cell("""\
 ## 3. Read each question's score
 
-A Case scoring 0 is either a poor order or a question with no gold document among the 30
+A Case scoring 0 is either a poor order or a question with no gold document among the 100
 shown; the score alone does not say which."""),
         nbformat.v4.new_code_cell("""\
 for case in report.candidates.only.cases:
@@ -2289,7 +2289,7 @@ A `limit=N` run is a smoke test, not a ranking: the first questions all come fro
 (biology), and the headline averages 12.
 
 **Know what the full set costs before you start it.** One pass is 1,384 Candidate Invocations
-per Candidate and about 73M characters of prompt, before any reasoning. There is no spend cap
+per Candidate and about 232M characters of prompt, before any reasoning. There is no spend cap
 in this stack, so `limit` is the only brake. Raise it in steps and read the cost in
 `report.usage` as you go.
 

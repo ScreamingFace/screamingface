@@ -1,4 +1,4 @@
-"""Exact, number, pattern and overlap scorers (21 rows).
+"""Exact, number, pattern and overlap scorers (19 rows).
 
 paws/boolq Yes/No, aime, math, match, f1, musique, contracteval, infinite_bench, arc_agi_2,
 ifeval, mathvista, zerobench, mitre_frr, futurex_past_study, btf3, enigmaeval, bright_rerank.

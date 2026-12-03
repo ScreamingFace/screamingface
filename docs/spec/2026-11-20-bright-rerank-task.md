@@ -1,7 +1,7 @@
 # Spec — BRIGHT reranking runs as a local inspect Task: fixed BM25 candidates, the Candidate reorders them, scored by nDCG@10
 
-- Status: proposal approved by the requester in session, 2026-11-20. Decisions D1–D8 below;
-  D4 was set by the requester on 2026-11-20 (start at 30). D5 and the dataset's publisher are still open.
+- Status: proposal approved by the requester in session, 2026-11-20. Decisions D1–D9 below;
+  D4 was settled by the requester on 2026-12-02 (all 100 candidates). The dataset was published on 2026-11-24.
 - Component: `apps/screamingface-engine` (`screamingface_engine_inspect`).
 - Ticket: OME-2012. Ledger: `docs/work/2026-11-20-bright-rerank-task.md`.
 - Background: the feasibility report (Claude doc, linked from the ledger).
@@ -37,7 +37,7 @@ The rule that must hold: **for the same reply, our Case score equals `pytrec_eva
 | D6 | **All 1,384 questions are Cases**, including those where BM25 found no gold document among the candidates. | The paper keeps them; dropping them would raise every score and break comparison. |
 | D7 | **Case score = nDCG@10 with binary gain**, ideal DCG over **all** gold ids of the question; implemented in pure Python and pinned to `pytrec_eval` values by test. Documents the reply does not list are unranked. | `pytrec_eval` is a C extension; the formula is fifteen lines. Counting gold documents BM25 missed in the ideal DCG is what `pytrec_eval` does and what makes the number comparable. |
 | D8 | **The Headline Score is the mean of the 12 subject means**, through a whole-run metric that groups Cases by `metadata["task"]`. | The paper averages per subject first; subjects differ in size (biology 103 questions, leetcode 142, ...), so a per-Case mean would weight them differently. Pattern: `arc_per_task_accuracy`. |
-| D9 | **Prompt: `rerank.py`'s OpenAI-path prompt, byte-for-byte**, passages numbered `[1]. …` with newlines collapsed (open: the exact bytes are fetched and pinned when the Task is written). | Same question the paper's rerankers were asked. |
+| D9 | **Prompt: `rerank.py`'s OpenAI-path prompt, byte-for-byte**, passages numbered `[1]. …` with newlines collapsed (pinned by a test on the prompt's sha256). | Same question the paper's rerankers were asked. |
 
 Scores are in [0, 1]; the paper prints them ×100.
 

@@ -2433,8 +2433,7 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
         #  decision on OME-1938 (2026-11-17), as for worldsense (2026-10-01).
         license="cc-by-nc-4.0",
     ),
-    # bright_rerank — imported by Task replay on 2026-11-24, digests re-sealed on 2026-12-02
-    #   when the prompt went from 30 to 100 candidates, from
+    # bright_rerank — imported by Task replay on 2026-12-02 from
     #   screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_rerank.
     # Case Sources, as recorded at import (review them; the Case Digest pins them):
     #   hugging-face shubham3121/bright-bm25-top100/candidates.jsonl
