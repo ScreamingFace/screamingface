@@ -84,6 +84,55 @@ The owner approved the spec and the plan on 2026-12-03. This ledger covers the E
 
 ## Outcome (fill at the end — required before COMMIT)
 
+### PR 1 — the Engine is safe for a long Candidate (built 2026-12-03, not pushed)
+
+- **Actual files:** as planned for U1 to U6, plus: `worker/loop.py` gained
+  `apply_queue_retention` (see Deviations); `rest/routes.py` (one docstring);
+  `docs/request-workflow.md:93`; new tests `tests/unit/test_worker_queue_retention_startup.py`,
+  `tests/unit/test_chart_render_runner_detached_drain.py`,
+  `tests/integration/test_run_queue_held_past_max_age_nats.py`,
+  `tests/integration/test_run_queue_max_age_update_nats.py` (both in the CI `conformance` list);
+  `.claude/test-change-approvals/OME-2085.json` (8 old test files, each only at the lines the plan
+  lists).
+- **Commits:** `20959fdae` docs; `d05271095` broker fact test; `c2d151903` U1 + U2 (queue
+  retention, 8 days, applied to the live stream); `631f9f44f` U3 (claims bucket); `6c8fd8ddb` U4
+  (`worker_lost`); `a4f5f968e` U5 (metrics buckets); `b7fdfbe77` U6 (chart and drain).
+- **Gates:** `uv run .claude/scripts/run_gates.py screamingface-engine` green on 2026-12-03:
+  approved test transitions (8), append-only check, ruff check, ruff format, pyright, layering,
+  pytest with coverage. The gate ran with the broker unreachable, as on a machine with no NATS.
+  The real-broker files of the CI `conformance` list ran against NATS 2.10.29: 104 passed,
+  0 skipped (`test_warm_child_process.py` left out: macOS refuses its memory limit).
+- **Build:** the `tiered-build` workflow (Opus waves, Haiku implementers), then an Opus design
+  review against the spec: accept with fixes, no structural finding. Fixes applied: the startup
+  call is tolerant; two comments no longer state that a second delivery always means a started
+  run; the chart test checks that the 300 s margin covers the backstop, the stream grace, the
+  hard-wall margin and the kill grace; `docs/request-workflow.md:93` names `worker_lost`.
+- **Deviations:**
+  - U1 and U2 are one commit: both change `runner_queue.py` and its test file.
+  - The pool's startup call is `apply_queue_retention(queue)`, which logs any failure and does not
+    raise. A bare `ensure_stream(update=True)` at startup would turn a queue that cannot be
+    declared from a logged retry in the claim loop into a pod that cannot start.
+  - The chart's refusal text still names `runnerPool.drainGraceS (30)` and
+    `config.jobDeadlineS (57600)`, so the old refusal test did not need a change. That is less
+    than the plan approved.
+  - `docs/request-workflow.md:93` moved from U12 (PR 2) to PR 1, because `worker_lost` ships here.
+- **Rollout note for PR 1:** during the rollout an old runner pod that starts sets the claims
+  bucket back to 24 h, and the next new pod sets 7 days + 1 h again. This is harmless here: no run
+  is longer than 16 h in PR 1, and it ends when the old ReplicaSet is gone. The queue stream cannot
+  switch back: old code and the App never write its `max_age`.
+- **Not from this change, seen only because a local broker made them run:**
+  `tests/integration/test_sync_without_ws.py` (its fake lacks `start_attempt`, which
+  `rest/routes.py:341` calls on main) and two tests of `tests/integration/test_worker_spine.py`
+  (macOS refuses `RLIMIT_AS`). They skip with no broker, and CI's real-broker job does not list
+  them. Not fixed here; not filed.
+- **Left as it is, from the review:** two old test names are now loose
+  (`test_a_drain_equal_to_the_run_deadline_is_accepted`,
+  `test_the_pool_builds_the_bucket_from_its_event_stream_settings`); a rename is an old-test
+  change the plan does not list. Nothing tests the call site of `apply_queue_retention` in
+  `run_worker`, as nothing tests the claims call beside it.
+
+### PR 2 — the detached Candidate gets the Run's deadline
+
 - **Actual files:**
 - **Commits:**
 - **Gates:**
