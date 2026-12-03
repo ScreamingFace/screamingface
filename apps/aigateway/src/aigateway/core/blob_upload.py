@@ -111,7 +111,7 @@ class ReceivedFile:
         )
 
 
-def base64_text(data: bytearray, prefix: str = "") -> str:
+def prefixed_base64_text(data: bytearray, prefix: str = "") -> str:
     """The file's base64 as text, built so no more than two copies of the base64 are ever alive.
 
     In one line: encode slice by slice into one buffer of the exact size, empty the read
@@ -263,7 +263,7 @@ __all__ = [
     "BlobUploadRefused",
     "BlobUploadTimedOut",
     "ReceivedFile",
-    "base64_text",
+    "prefixed_base64_text",
     "media_type_of",
     "receive_upload",
 ]

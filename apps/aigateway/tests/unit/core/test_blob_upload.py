@@ -21,7 +21,7 @@ from aigateway.core.blob_upload import (
     BlobTooLarge,
     BlobUnsupportedMediaType,
     BlobUploadTimedOut,
-    base64_text,
+    prefixed_base64_text,
     receive_upload,
 )
 
@@ -277,7 +277,7 @@ def test_base64_text_matches_one_whole_encode_and_empties_the_buffer(size: int) 
     payload: bytes = bytes(i % 251 for i in range(size))
     buffer: bytearray = bytearray(payload)
 
-    text: str = base64_text(buffer)
+    text: str = prefixed_base64_text(buffer)
 
     assert text == base64.b64encode(payload).decode("ascii")
     assert len(buffer) == 0
@@ -295,7 +295,7 @@ def test_base64_text_peaks_at_two_copies_of_the_base64() -> None:
         # buffer must be traced for its release to show in the peak.
         buffer: bytearray = bytearray(size)
         baseline: int = tracemalloc.get_traced_memory()[0]
-        text: str = base64_text(buffer)
+        text: str = prefixed_base64_text(buffer)
         peak: int = tracemalloc.get_traced_memory()[1] - baseline
     finally:
         tracemalloc.stop()
@@ -320,7 +320,7 @@ def test_base64_text_after_a_prefix_is_the_prefix_then_one_whole_encode(size: in
     payload: bytes = bytes(i % 251 for i in range(size))
     buffer: bytearray = bytearray(payload)
 
-    text: str = base64_text(buffer, _PDF_PREFIX)
+    text: str = prefixed_base64_text(buffer, _PDF_PREFIX)
 
     assert text == _PDF_PREFIX + base64.b64encode(payload).decode("ascii")
     assert len(buffer) == 0
@@ -337,7 +337,7 @@ def test_base64_text_after_a_prefix_still_peaks_at_two_copies_of_the_base64() ->
         # Built after `start`, for the same reason as in the test without a prefix.
         buffer: bytearray = bytearray(size)
         baseline: int = tracemalloc.get_traced_memory()[0]
-        text: str = base64_text(buffer, _PDF_PREFIX)
+        text: str = prefixed_base64_text(buffer, _PDF_PREFIX)
         peak: int = tracemalloc.get_traced_memory()[1] - baseline
     finally:
         tracemalloc.stop()

@@ -134,7 +134,7 @@ def test_a_send_waiting_for_its_redirect_hop_keeps_its_request() -> None:
 
 def test_a_late_callback_for_a_resolved_send_changes_no_record() -> None:
     # WHY: letting the request go must not reopen the send. A second response callback for the
-    # same request (or for a new object that was handed its id) is ignored, as before.
+    # same request is ignored, as before.
     collector = _collector()
     request = _Request()
     collector.on_send_admitted(request)

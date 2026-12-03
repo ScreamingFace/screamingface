@@ -99,11 +99,25 @@ none. `DISPATCH_MEMORY_FACTOR` and the 262,000,000 total stay as they are (owner
   | 1 such call at a time, 3 waves | 386.5, 386.7, 386.7 (2 GiB limit) | 331.2, 331.3, 331.0 |
 
   At rest with the two files stored: 275.3 MiB in both images. Worst peak above that: 182.5 MiB
-  (6.5 per resolved byte) before, 77.4 MiB (2.8) after; one call alone 2.0 after. The trace that
-  named the copies, and a mid-wave dump of what referred to each finished request, ran on the
-  PR 6 image the same day. The kit and raw JSON stayed in the session scratchpad.
+  (6.5 per resolved byte) before, 77.4 MiB (2.8) after; one call alone 2.0 after. Only one such
+  call runs at a time, so the 0.8 per byte between the two (about 21 MiB) is memory that outlives
+  a call or overlaps the next one: a finished call leaves far less behind, not nothing, and that
+  rest is not traced yet. The trace that named the copies, and a mid-wave dump of what referred
+  to each finished request, ran on the PR 6 image the same day. The kit and raw JSON stayed in
+  the session scratchpad, so which provider route the stub answered as (OpenRouter's, which
+  forwards the URI unchanged, or Anthropic's, which LiteLLM splits into a new string) was not
+  recorded.
 - **Owner-verify:** watch `sf-aigw` memory under a reference run once the Engine's `blob_refs`
-  flag is on.
+  flag is on. The follow-up re-measure that may lower the factor must cover an Anthropic-routed
+  call (LiteLLM 1.102.1 splits the URI into a new string there, a third copy of the files) and
+  repeat the mid-wave dump of what refers to a finished request, to trace the 0.8 per byte above.
+- **Review round (2026-12-03, one commit):** the two-copies claim now names OpenRouter, and the
+  Anthropic route's extra copy is written beside it (`core/blob_limits.py`, `StoredMedia`, the
+  PR body); "leaves none behind" became the measured "2.0 alone, 2.8 queued"; `base64_text` is
+  renamed `prefixed_base64_text`, since the one production caller passes the URI prefix
+  (`test_blob_upload.py` follows the rename, recorded in the approval file); a test comment no
+  longer names a recycled-id case it does not build. 142 passed in the 6 touched or affected test
+  files; ruff and pyright clean.
 - **Deviations:**
   - 14 lines of 7 existing test files changed, not the "about 9" the owner was asked about:
     `ReferencedFile` had to hold the URI too, or the cache key would have copied each file

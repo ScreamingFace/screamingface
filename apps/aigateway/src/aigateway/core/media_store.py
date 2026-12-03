@@ -77,7 +77,9 @@ class StoredMedia:
 
     WHY the whole URI and not the bare base64: a model call puts the URI in its provider
     request. Built per call it was a full copy of the file for as long as the call ran (1.0 x its
-    resolved size, measured 2 Dec 2026); held here once, every call shares this one string.
+    resolved size, measured 2 Dec 2026); held here once, every call shares this one string. That
+    holds for a provider LiteLLM forwards the URI to unchanged (OpenRouter); for Anthropic,
+    LiteLLM still splits the URI into a new string, one copy per call.
 
     e.g. a 4,104-byte PNG → ``media_type="image/png"``, ``size_bytes=4104``,
     ``data_uri="data:image/png;base64,iVBORw0K…"`` (22 + 5,472 characters).
