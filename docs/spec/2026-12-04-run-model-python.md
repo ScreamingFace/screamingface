@@ -45,3 +45,9 @@ with labels/descriptions on the left and copy buttons on the right. Use a slight
 popup on desktop, with one-line expandable previews beneath each row. Remove the intro
 paragraph and combine setup/raw-copy links in one footer row. Keep full previews, cost
 labels, disabled replay and clipboard behavior. Do not use three side-by-side columns.
+
+## Final preview simplification
+
+The owner found the truncated inline snippets visually confusing. Collapsed controls now
+say Preview Python or Preview prompt, without any partial code or prompt text. Expanding
+still shows the exact full copied payload; keep the compact layout and 44px targets.

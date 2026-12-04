@@ -211,12 +211,7 @@
     var details = P.el("details", "run-menu-preview");
     var summary = P.el("summary");
     summary.setAttribute("aria-label", "Preview " + kind + " for " + title);
-    summary.appendChild(P.el("span", "run-menu-preview-label", kind === "Python" ? "Python" : "Prompt"));
-    // Show the SDK call rather than setup comments/imports in the one-line Python excerpt.
-    var excerpt = kind === "Python" ? payload.split("\n").filter(function (line) { return line.indexOf(" = sf.") !== -1; })[0] : payload.split("\n\n")[0];
-    var sample = P.el("code", "run-menu-excerpt", excerpt.split("\n").filter(function (line) { return line.trim(); }).join("\n"));
-    sample.setAttribute("aria-hidden", "true");
-    summary.appendChild(sample);
+    summary.appendChild(P.el("span", "run-menu-preview-label", "Preview " + kind));
     details.appendChild(summary);
     var full = P.el("pre", "run-menu-prompt", payload);
     full.tabIndex = 0;

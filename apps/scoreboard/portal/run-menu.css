@@ -40,8 +40,6 @@
 .run-menu-preview-label { display:flex; flex-shrink:0; align-items:center; gap:var(--space-1); color:var(--text-2); }
 .run-menu-preview-label::before { content:"›"; font-size:18px; transition:transform 140ms ease; }
 .run-menu-preview[open] .run-menu-preview-label::before { transform:rotate(90deg); }
-.run-menu-excerpt { padding:0; border:0; background:transparent; color:var(--text-2); display:block; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:var(--text-micro)/1.5 var(--f-mono); }
-.run-menu-preview[open] .run-menu-excerpt { display:none; }
 .run-menu-prompt { margin:0; padding:var(--space-2); max-height:200px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:var(--text-micro)/1.5 var(--f-mono); background:var(--surface-2); border:1px solid var(--border); }
 .run-menu-footer { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); border-top:1px solid var(--border); }
 .run-menu-docs { min-height:44px; display:flex; align-items:center; color:var(--text-2); font:var(--text-micro) var(--f-sans); text-underline-offset:3px; }

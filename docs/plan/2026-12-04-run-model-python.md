@@ -26,3 +26,6 @@ Retain stacked actions with horizontal label/button pairs. Widen the desktop pop
 slightly, shorten captions, collapse excerpts to one line, and align footer controls.
 Preserve exact payloads and validate layout, expansion, clipboard and keyboard behavior
 at desktop/mobile sizes before PR update.
+
+Final refinement: remove excerpt generation and its CSS, retain labelled disclosures
+and full previews, then check both themes/screen sizes and existing interaction tests.

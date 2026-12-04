@@ -87,3 +87,10 @@ Desktop 1440px and mobile 390px inspected in both themes: the collapsed popup is
 tall versus 693px previously, with no horizontal overflow. All three full previews match
 the clipboard; keyboard expansion/Escape and the denied-clipboard fallback pass at
 1440px and 320px. 35 targeted tests pass; pre-push reruns the full scoreboard gates.
+
+## Final preview simplification
+
+Removed truncated inline snippets at the owner's request. Collapsed rows now offer
+Preview Python / Preview prompt; expansion still reveals the exact clipboard payload.
+Removed the unused excerpt generation and CSS. Existing preview/copy tests cover this
+behavior; no new tests or payload changes are needed for the presentation-only edit.
