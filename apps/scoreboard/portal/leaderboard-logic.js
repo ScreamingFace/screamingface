@@ -394,9 +394,23 @@
       JSON.stringify(pinnedCache) + ")";
   }
 
+  // The SDK extracts the Candidate from an evaluation recipe before calling chat.
+  // Keep the entire public recipe in one literal; never parse or execute it in the page.
+  function runModelSnippet(expression) {
+    return "# Install/update: python -m pip install --upgrade screamingface\n" +
+      "# Setup: https://docs.screamingface.ai/sf-client/guides/leaderboards\n" +
+      "# Uses your configured Engine and providers. Model calls may incur costs.\n" +
+      "import screamingface as sf\n\n" +
+      "reply = sf.chat.completions.create(\n" +
+      "    model=sf.Url4(" + JSON.stringify(expression) + "),\n" +
+      '    messages=[{"role": "user", "content": "What is 2 + 2?"}],  # Your question\n' +
+      ")\nprint(reply.choices[0].message.content)";
+  }
+
   return {
     reproduceCache: reproduceCache,
     reproduceSnippet: reproduceSnippet,
+    runModelSnippet: runModelSnippet,
     isReproducible: isReproducible,
     isParetoMarked: isParetoMarked,
     costNumber: costNumber,
