@@ -223,11 +223,11 @@ test("with the switch on, Run groups replay and raw copy and preserves the hover
   // Replay is in the action row; raw copy is the popup footer.
   assert.equal(cell.children.length, 2);
   assert.equal(cell.children[1].className, "run-menu-panel");
-  assert.equal(cell.children[1].children[1].children[0].children[1], reproduce);
-  assert.equal(cell.children[1].children[2].children[0].children[1], model);
+  assert.equal(cell.children[1].children[0].children[0].children[0].children[1], reproduce);
+  assert.equal(cell.children[1].children[0].children[1].children[0].children[1], model);
   assert.equal(model.getAttribute("aria-label"), "Copy model code for captured");
-  assert.equal(cell.children[1].children[3].children[0].children[1], agent);
-  assert.equal(cell.children[1].children.at(-1), copy);
+  assert.equal(cell.children[1].children[0].children[2].children[0].children[1], agent);
+  assert.equal(cell.children[1].children.at(-1).children.at(-1), copy);
   assert.equal(trigger.getAttribute("aria-expanded"), "false");
   assert.equal(reproduce.title, HOVER);
   assert.equal(reproduce.className, "run-menu-copy");

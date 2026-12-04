@@ -3,15 +3,15 @@
   "branch": "OME-2083-run-model",
   "approver": "Filip Boltuzic",
   "date": "2026-12-04",
-  "reason": "Owner authorized Run model \u2192 Copy Python in the existing menu. Tests identify buttons by accessible name instead of positional indices and expect Run model as the first available action when replay is disabled; all replay/raw/agent behavior assertions are preserved. Added model-copy and fallback coverage. The integration tests also enumerate the additional Copy Python action while retaining replay tooltip, layout, capability and clipboard assertions. Owner also requested consistent compact previews for replay/model/agent payloads and clearer copy labels. Layout assertions follow the three action sections; exact clipboard contracts remain and preview equality/unavailable-state coverage is added.",
+  "reason": "Owner authorized Run model \u2192 Copy Python in the existing menu. Tests identify buttons by accessible name instead of positional indices and expect Run model as the first available action when replay is disabled; all replay/raw/agent behavior assertions are preserved. Added model-copy and fallback coverage. The integration tests also enumerate the additional Copy Python action while retaining replay tooltip, layout, capability and clipboard assertions. Owner also requested consistent compact previews for replay/model/agent payloads and clearer copy labels. Layout assertions follow the three action sections; exact clipboard contracts remain and preview equality/unavailable-state coverage is added. Owner requested a compact mixed layout with stacked label/button rows; section/footer structure and the shortened caption assertions now follow that layout, retaining all payload and interaction checks.",
   "files": {
     "apps/scoreboard/tests/portal/run-menu.test.js": {
       "base_blob": "690a5d447a22111267b1620b702d1f41aeff0ccf",
-      "approved_blob": "5c9d874e78789915714bce7e0392e76a4832ec8e"
+      "approved_blob": "7b8fd9e6e51450abe9baf076fd82b9359379e964"
     },
     "apps/scoreboard/tests/portal/reproduce-button.test.js": {
       "base_blob": "53d6d0f74d087f1d40bca2ef1472b41602b514b3",
-      "approved_blob": "5ef1ce34d267d8c2454c64157118d75a6335cbdd"
+      "approved_blob": "ce2a594e6ff79890f63977c4507f6e795a467722"
     }
   }
 }

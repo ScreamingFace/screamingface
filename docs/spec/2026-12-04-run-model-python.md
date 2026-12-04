@@ -37,3 +37,11 @@ Copy replay code / Copy model code / Copy prompt labels. Explain where to paste 
 content and that copying does not execute it. Unavailable replay keeps its reason and
 disabled control, without a misleading preview. Preserve cost and confirmation wording,
 responsive layout, keyboard access, and clipboard fallback.
+
+## Compact mixed layout
+
+The owner requested a compact layout closer to the original: three stacked action rows
+with labels/descriptions on the left and copy buttons on the right. Use a slightly wider
+popup on desktop, with one-line expandable previews beneath each row. Remove the intro
+paragraph and combine setup/raw-copy links in one footer row. Keep full previews, cost
+labels, disabled replay and clipboard behavior. Do not use three side-by-side columns.

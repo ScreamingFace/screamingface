@@ -19,3 +19,10 @@ Spec: `docs/spec/2026-12-04-run-model-python.md`.
 2. Group each preview with its labelled copy action and concise destination description.
 3. Adapt layout assertions and verify preview/clipboard equality and unavailable replay.
 4. Check desktop/mobile, both themes, expansion, keyboard and clipboard fallback; rerun gates.
+
+## Compact mixed layout
+
+Retain stacked actions with horizontal label/button pairs. Widen the desktop popup
+slightly, shorten captions, collapse excerpts to one line, and align footer controls.
+Preserve exact payloads and validate layout, expansion, clipboard and keyboard behavior
+at desktop/mobile sizes before PR update.

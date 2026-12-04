@@ -75,3 +75,15 @@ not required or offered in this increment. Existing replay and coding-agent acti
 - CodeGraph traces createCell → actionSection → payloadPreview and preview repositioning;
   shared clipboard callbacks and dynamic snippet exports checked directly in source.
   This remains self-review, not an independent review loop.
+
+## Compact mixed layout
+
+The owner requested a more compact layout close to the original: three stacked rows
+with labels on the left and copy buttons on the right, plus one-line expandable previews.
+The popup is slightly wider on desktop. The repeated intro is removed, captions are
+shortened, and footer controls share a row. Full payloads remain unchanged.
+
+Desktop 1440px and mobile 390px inspected in both themes: the collapsed popup is 381px
+tall versus 693px previously, with no horizontal overflow. All three full previews match
+the clipboard; keyboard expansion/Escape and the denied-clipboard fallback pass at
+1440px and 320px. 35 targeted tests pass; pre-push reruns the full scoreboard gates.

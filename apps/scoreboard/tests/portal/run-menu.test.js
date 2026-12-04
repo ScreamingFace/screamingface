@@ -71,7 +71,7 @@ for(const captured of [true,false]) for(const replayEnabled of [true,false])
   const sections=walk(p.panel).filter(n=>n.className==='run-menu-action');
   assert.deepEqual(sections.map(n=>walk(n).find(n=>n.tag==='button')),[p.copy,p.model,p.agent]);
   const description=walk(sections[1]).find(n=>n.id===p.model.attrs['aria-describedby']);
-  assert.equal(description.textContent,'Python · Ask your own question. May incur costs.');
+  assert.equal(description.textContent,'Your questions · may incur costs');
   p.model.fire('click');await Promise.resolve();
   const logic=require('../../portal/leaderboard-logic.js');
   assert.deepEqual(h.writes,[logic.runModelSnippet(entry.url4_expression)]);

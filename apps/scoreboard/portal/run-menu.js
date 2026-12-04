@@ -135,11 +135,12 @@
     var manual = manualCopy(panel, id);
     var cache = L.reproduceCache(entry, showReproduce);
     var reason = showReproduce ? "Not captured" : "Replay unavailable";
-    panel.appendChild(P.el("p", "run-menu-intro", "Copy a snippet, then paste it where you want to run it. Nothing runs here."));
+    var actions = P.el("div", "run-menu-actions");
+    panel.appendChild(actions);
     var python = copyPython(entry, cache, reason, manual.result);
-    panel.appendChild(actionSection("Replay eval", cache !== null
-      ? "Python · Check the score using recorded answers."
-      : reason + " · Recorded answers are needed to replay.",
+    actions.appendChild(actionSection("Replay eval", cache !== null
+      ? "Check recorded answers"
+      : reason,
       python, cache !== null ? L.reproduceSnippet(cache) : null, "Python", id + "-description"));
     var modelSnippet = L.runModelSnippet(entry.url4_expression);
     var modelPython = P.createCopyButton(entry.spec_id, modelSnippet, {
@@ -148,7 +149,7 @@
       title: "Paste into Python to ask this model or fusion your own questions; model calls may incur costs",
     });
     modelPython.className = "run-menu-copy";
-    panel.appendChild(actionSection("Run model", "Python · Ask your own question. May incur costs.",
+    actions.appendChild(actionSection("Run model", "Your questions · may incur costs",
       modelPython, modelSnippet, "Python", id + "-model-description"));
     var prompt = agentPrompt(entry.url4_expression);
     var agent = P.createCopyButton(entry.spec_id, prompt, {
@@ -157,20 +158,22 @@
       title: "Paste into your coding agent; it will explain the run and ask before starting",
     });
     agent.className = "run-menu-agent-copy";
-    panel.appendChild(actionSection("Use a coding agent", "Paste into your agent for a fresh eval. It asks before running; may incur costs.",
+    actions.appendChild(actionSection("Use a coding agent", "Fresh eval · may incur costs",
       agent, prompt, "prompt", id + "-agent-description"));
     panel.appendChild(manual.feedback);
     panel.appendChild(manual.field);
     var docs = P.link("run-menu-docs", clientDocs, "Client setup docs ↗");
     docs.setAttribute("target", "_blank");
     docs.setAttribute("rel", "noopener noreferrer");
-    panel.appendChild(docs);
+    var footer = P.el("div", "run-menu-footer");
+    footer.appendChild(docs);
     var raw = P.createCopyButton(entry.spec_id, entry.url4_expression, {
       compact: true, label: "Copy raw url4", ariaLabel: "Copy raw url4 for " + entry.spec_id,
       copiedLabel: "Copied", onResult: manual.result,
     });
     raw.className = "run-menu-raw";
-    panel.appendChild(raw);
+    footer.appendChild(raw);
+    panel.appendChild(footer);
     cell.appendChild(trigger);
     cell.appendChild(panel);
     var item = { cell: cell, trigger: trigger, panel: panel, native: native };
@@ -191,13 +194,15 @@
   function actionSection(title, description, button, payload, kind, descriptionId) {
     var section = P.el("section", "run-menu-action");
     var heading = P.el("div", "run-menu-heading");
-    heading.appendChild(P.el("strong", "", title));
-    heading.appendChild(button);
-    section.appendChild(heading);
+    var text = P.el("div");
+    text.appendChild(P.el("strong", "", title));
     var caption = P.el("p", "meta", description);
     caption.id = descriptionId;
+    text.appendChild(caption);
+    heading.appendChild(text);
+    heading.appendChild(button);
+    section.appendChild(heading);
     button.setAttribute("aria-describedby", descriptionId);
-    section.appendChild(caption);
     if (payload !== null) section.appendChild(payloadPreview(payload, kind, title));
     return section;
   }
@@ -206,9 +211,9 @@
     var details = P.el("details", "run-menu-preview");
     var summary = P.el("summary");
     summary.setAttribute("aria-label", "Preview " + kind + " for " + title);
-    summary.appendChild(P.el("span", "run-menu-preview-label", "Preview " + kind));
-    // Show literal content from the payload, skipping setup comments in the compact Python view.
-    var excerpt = kind === "Python" ? payload.slice(payload.indexOf("import screamingface")) : payload.split("\n\n")[0];
+    summary.appendChild(P.el("span", "run-menu-preview-label", kind === "Python" ? "Python" : "Prompt"));
+    // Show the SDK call rather than setup comments/imports in the one-line Python excerpt.
+    var excerpt = kind === "Python" ? payload.split("\n").filter(function (line) { return line.indexOf(" = sf.") !== -1; })[0] : payload.split("\n\n")[0];
     var sample = P.el("code", "run-menu-excerpt", excerpt.split("\n").filter(function (line) { return line.trim(); }).join("\n"));
     sample.setAttribute("aria-hidden", "true");
     summary.appendChild(sample);
