@@ -128,7 +128,7 @@ class ContainerMemory:
     in_use_bytes: int
 
 
-def read_container_memory(root: Path) -> ContainerMemory | None:
+def read_container_memory(root: Path, *, warn_on_clamp: bool = True) -> ContainerMemory | None:
     """Read the container's limit and real (non-reclaimable) use from its cgroup v2 files.
 
     e.g. ``memory.max`` 536870912, ``memory.current`` 362,807,296 of which ``active_file`` +
@@ -137,9 +137,10 @@ def read_container_memory(root: Path) -> ContainerMemory | None:
     Returns ``None`` when there is no limit to guard (``max``, ``0``, anything but a positive
     whole number: the same rules as the startup sizing) or the files are missing or not what
     cgroup v2 writes (a cgroup v1 host, a mac in development).
+    ``warn_on_clamp`` is passed to `container_limits.read_memory_limit_bytes`.
     """
     limit: int | None = container_limits.read_memory_limit_bytes(
-        root / container_limits.CGROUP_V2_MEMORY_MAX_PATH.name
+        root / container_limits.CGROUP_V2_MEMORY_MAX_PATH.name, warn_on_clamp=warn_on_clamp
     )
     if limit is None:
         return None
@@ -266,6 +267,9 @@ class RealMemoryGuard:
         mark_fraction: the share of the limit real use plus a request may reach.
         poll_seconds: how often waiters re-check while any is held back.
         ramp_seconds: how long a call counts as building its body after it gets its slot.
+        read_container: ``False`` builds the guard off without reading anything: an embedded
+            gateway (the Client SDK's local runtime) shares its container with other services,
+            so the container's memory is not the gateway's to guard (`main.create_app`).
     """
 
     def __init__(
@@ -276,6 +280,7 @@ class RealMemoryGuard:
         mark_fraction: float = HIGH_WATER_FRACTION,
         poll_seconds: float = POLL_SECONDS,
         ramp_seconds: float = RAMP_SECONDS,
+        read_container: bool = True,
     ) -> None:
         """A guard on ``root``'s cgroup files; off (logged once) when they hold no limit."""
         if not 0 < mark_fraction <= 1:
@@ -306,9 +311,16 @@ class RealMemoryGuard:
         # What calls really cost: the open measurement and the worst bytes per resolved byte seen.
         self._sample: _CallSample | None = None
         self._learned_factor: float = 0.0
-        self._last: ContainerMemory | None = read_container_memory(self._root)
+        self._last: ContainerMemory | None = (
+            read_container_memory(self._root) if read_container else None
+        )
         self._enabled: bool = self._last is not None
-        if not self._enabled:
+        if not read_container:
+            logger.info(
+                "real-memory guard off: an embedded gateway does not read its shared container's "
+                "memory; Case-file calls and uploads are bounded by the estimate total alone"
+            )
+        elif not self._enabled:
             logger.info(
                 "real-memory guard off: no cgroup v2 memory limit readable under %s; Case-file "
                 "calls and uploads are bounded by the estimate total alone",
@@ -373,7 +385,8 @@ class RealMemoryGuard:
         # Stage 2 — read.
         if not self._enabled:
             return True
-        reading: ContainerMemory | None = read_container_memory(self._root)
+        # WHY no clamp warning: this runs on every check; the build-time read above warned once.
+        reading: ContainerMemory | None = read_container_memory(self._root, warn_on_clamp=False)
         if reading is None:
             self._enabled = False
             logger.warning(

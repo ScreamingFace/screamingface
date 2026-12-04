@@ -545,7 +545,8 @@ async def test_create_app_gives_both_pools_one_guard_on_the_containers_cgroup(
     # WHY one knob: the guard reads the directory of the path the startup sizing reads (PR 3).
     monkeypatch.setattr(container_limits, "CGROUP_V2_MEMORY_MAX_PATH", root / "memory.max")
     monkeypatch.setattr(container_usage, "PROC_SELF", tmp_path / "no-proc")
-    app: Any = create_app()
+    # The gateway's own entry; an embedder's app gets the guard off (the test after this one).
+    app: Any = create_app(read_container_limit=True)
     guard: RealMemoryGuard = app.state.real_memory_guard
     budget: DispatchByteBudget = app.state.blob_dispatch_budget
     gate: UploadByteGate = app.state.blob_upload_gate
@@ -566,6 +567,51 @@ async def test_create_app_gives_both_pools_one_guard_on_the_containers_cgroup(
     await _until(lambda: budget.held_bytes == CALL)  # alone now: admitted with a warning
     second.cancel()
     await asyncio.gather(second, return_exceptions=True)
+
+
+def test_an_embedded_app_builds_the_guard_off_and_never_reads_the_container(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # WHY (review of #2223): an embedder such as the Client SDK's local runtime shares its
+    # container with the Engine and the scoreboard, so that container's memory is not the
+    # gateway's to guard, as PR 3 does not size from it either.
+    from aigateway.main import create_app
+
+    root: Path = _cgroup(tmp_path, in_use=BUSY)
+    monkeypatch.setattr(container_limits, "CGROUP_V2_MEMORY_MAX_PATH", root / "memory.max")
+    with caplog.at_level(logging.INFO, logger=container_usage.__name__):
+        app: Any = create_app()
+
+    guard: RealMemoryGuard = app.state.real_memory_guard
+    assert not guard.enabled
+    assert guard.last_reading is None, "nothing was read from the shared container"
+    assert any("embedded gateway" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_a_limit_above_physical_memory_warns_once_not_on_every_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # WHY (review of #2223): the guard reads the limit on every check, and the clamp warning
+    # (`container_limits.read_memory_limit_bytes`) would print one line per call. It warns at
+    # build time and still clamps, silently, on every check after.
+    monkeypatch.setattr(container_limits, "physical_memory_bytes", lambda: 400 * MIB)
+    root: Path = _cgroup(tmp_path, in_use=AT_REST)
+
+    with caplog.at_level(logging.WARNING):
+        guard: RealMemoryGuard = _guard(root)
+        budget = DispatchByteBudget(max_bytes=4 * CALL, guard=guard)
+        async with asyncio.timeout(1):
+            for _call in range(3):
+                async with budget.hold(CALL):
+                    pass
+
+    reading: ContainerMemory | None = guard.last_reading
+    assert reading is not None and reading.limit_bytes == 400 * MIB, "still clamped"
+    clamps: list[str] = [
+        r.getMessage() for r in caplog.records if "above the machine's physical" in r.getMessage()
+    ]
+    assert len(clamps) == 1
 
 
 @pytest.mark.asyncio

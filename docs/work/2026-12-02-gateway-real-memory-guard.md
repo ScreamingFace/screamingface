@@ -155,3 +155,14 @@ Red on upstream/main (module missing), green on the branch. Related files only.
   because the brief's own check (B) failed without them. Ramp cost: reference calls start at most
   one per second. At 512 Mi every call at the cap logs the over-the-mark warning (272 + 220 MiB >
   435 MiB), since the estimate total already runs them one at a time there.
+- **From the second review of #2223 (owner, 2026-12-04):** PR 3's branch merged in (its fixes: the
+  exact recommended limit, and `os.sysconf`'s -1 no longer clamping the limit to 1 byte, which here
+  had made the guard's mark 0 and every Case-file call run one at a time).
+  - The guard is built only at the gateway's own entry (`RealMemoryGuard(read_container=...)`
+    from `create_app`'s `read_container_limit`); an embedder such as the Client SDK's local runtime
+    gets it off without reading its shared container, as PR 3 does not size from it there.
+  - The "limit above physical memory" clamp warns once, at the guard's build-time read; the read
+    on every check clamps silently (`warn_on_clamp=False`), instead of one warning line per call.
+  - `test_create_app_gives_both_pools_one_guard_on_the_containers_cgroup` (new in this PR) now
+    builds the app at the gateway's own entry; two new tests, both red on the old source, green
+    after; 79 passed across the guard, sizing and wiring files; ruff and pyright clean.

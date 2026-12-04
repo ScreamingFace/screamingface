@@ -510,7 +510,9 @@ def _refuse_sized_values_below_the_cap(sizing: BlobMemorySizing, cap: int) -> No
         )
 
 
-def _attach_case_file_memory(app: FastAPI, settings: Settings) -> None:
+def _attach_case_file_memory(
+    app: FastAPI, settings: Settings, *, read_container_limit: bool
+) -> None:
     """Put the Case-file memory pools on ``app.state``: the total, the guard, the store and gates.
 
     WHY a helper: `create_app` passed ruff's statement limit once PR 3's sizing and PR 4's guard
@@ -521,7 +523,9 @@ def _attach_case_file_memory(app: FastAPI, settings: Settings) -> None:
     app.state.blob_memory = BlobMemoryBudget(max_bytes=settings.blob_memory_max_bytes)
     # FEATURE (OME-2004, PR 4): the guard on the pod's real memory (its cgroup v2 files), which
     # the uploads and the resolved calls below also check; off where no limit is readable.
-    app.state.real_memory_guard = RealMemoryGuard()
+    # WHY only at the gateway's own entry (review of #2223): an embedder shares its container, so
+    # the container's memory is not the gateway's to guard, as PR 3 does not size from it there.
+    app.state.real_memory_guard = RealMemoryGuard(read_container=read_container_limit)
     # FEATURE (OME-1970): uploaded Case files, in memory only and per process — a restart or a
     # second pod starts empty, and the Engine uploads again (PR 8).
     app.state.media_store = MediaStore(
@@ -643,7 +647,7 @@ def create_app(settings: Settings | None = None, *, read_container_limit: bool =
     app.state.request_cache_store = TortoiseRequestCacheStore(
         availability=ConfiguredCacheAvailability(settings.request_cache_enabled)
     )
-    _attach_case_file_memory(app, settings)
+    _attach_case_file_memory(app, settings, read_container_limit=read_container_limit)
     # OME-1044: the Tavily retrieval lane takes no availability gate — it is unconditional
     # (owner decision), so unlike the response cache above there is nothing to configure.
     app.state.tavily_retrieval_cache_store = TavilyRetrievalCacheStore()
