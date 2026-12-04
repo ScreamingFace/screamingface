@@ -33,6 +33,7 @@ from screamingface._surface.gate import Gate
 from screamingface._surface.judge import Judge, JudgePick
 from screamingface._surface.outcomes import abstain, fail
 from screamingface._surface.refs import agreement, answered, field
+from screamingface._surface.router import Router, RoutingPolicy, ScoringClassifier
 from screamingface._surface.selectors import LLMClassifier, RegexClassifier, label, labels
 from screamingface._surface.steps import (
     ArgMax,
@@ -210,6 +211,9 @@ __all__ = [
     "Gate",
     "RegexClassifier",
     "LLMClassifier",
+    "Router",
+    "RoutingPolicy",
+    "ScoringClassifier",
     "Judge",
     "JudgePick",
     "JudgeWriterWarning",

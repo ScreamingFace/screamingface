@@ -148,7 +148,7 @@ async function renderBoard(entries, baselines, fail = false) {
   context.window = context;
   context.self = context;
   vm.createContext(context);
-  for (const file of ["leaderboard-logic.js", "main.js", "external-results.js", "benchmark.js"]) {
+  for (const file of ["leaderboard-logic.js", "main.js", "external-results.js", "run-menu.js", "benchmark.js"]) {
     vm.runInContext(fs.readFileSync(path.join(PORTAL, file), "utf8"), context, { filename: file });
   }
   await new Promise((resolve) => setTimeout(resolve, 25));
@@ -187,8 +187,8 @@ test("external-only board uses normal ranked table cells and source instead of c
   assert.equal(cell(first, 2).children[1].className, "sr-only");
   assert.equal(cell(first, 2).children[1].textContent, "External result; not reproducible.");
   assert.equal(cell(first, 2).title, "External result; not reproducible. " + BASELINE.metadata.comparison_note);
-  assert.equal(cell(first, 7).textContent, page.context.ScorePortal.formatDate(BASELINE.imported_at));
-  assert.equal(cell(first, 7).title, "Imported on " + BASELINE.imported_at);
+  assert.equal(cell(first, 7).children[0].textContent, page.context.ScorePortal.formatDate(BASELINE.imported_at, true));
+  assert.equal(cell(first, 7).children[0].attrs["data-timestamp"], "Imported on " + page.context.ScorePortal.formatTimestamp(BASELINE.imported_at));
   for (const index of [3, 4, 6]) assert.equal(cell(first, index).textContent, "—");
   const link = cell(first, 8).children[0];
   assert.equal(link.tag, "a");

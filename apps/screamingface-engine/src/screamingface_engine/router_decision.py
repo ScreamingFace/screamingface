@@ -326,10 +326,13 @@ class RouterDecision(_Decision):
 
     def _check_synthesis(self) -> None:
         quorum, synthesis, failure = self.quorum, self.synthesis, self.failure
-        # INVARIANT (C5): a subset has a synthesis exactly when its quorum was met.
+        # INVARIANT (C5): a subset has a synthesis once its quorum was met, unless its Model
+        # synthesizer failed before any Engine attempt; that record fails with its own code.
         met = quorum is not None and quorum.answered >= quorum.floor
         if synthesis is None:
-            if self.status != "failed" or met:
+            if self.status != "failed" or (
+                met and (failure is None or failure.code == "quorum_not_met")
+            ):
                 raise ValueError("a subset with no synthesis failed its quorum")
             return
         if not met:

@@ -865,3 +865,22 @@ td.col-run { white-space: nowrap; }
   color: var(--ink);
 }
 tr.revision-older td { color: var(--ink-2); }
+
+/* Calendar dates stay together; the full timestamp is available on hover. */
+.added-date { white-space: nowrap; }
+.added-date__value { cursor: help; border-bottom: 1px dotted var(--ink-3); }
+.added-date__value:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.added-date-tooltip {
+  position: fixed;
+  z-index: 100;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: var(--space-2);
+  border: var(--border-hairline) solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--f-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}

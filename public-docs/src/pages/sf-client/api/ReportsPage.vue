@@ -48,15 +48,13 @@ const benchOut = `BenchmarkInfo(id='medxpert', revision='1e5a3b8a461a52f7', case
     :version="version"
   >
     <p>
-      A <code>Report</code> is what an evaluation returns, and it is the only thing worth keeping:
-      it carries the scores, what was spent, what failed, and the exact expression that ran. This
-      page covers <code>Report</code> itself. It holds
-      <RouterLink to="/sf-client/api/candidate-result">CandidateResult</RouterLink> values, each of
-      which may hold <code>MemberResult</code> and <code>OperationInfo</code> values, and both a
+      A report is what an evaluation hands back, and it is the part you keep: the scores, what was
+      spent, what failed, and the exact expression that ran. A <code>Report</code> holds one
+      <RouterLink to="/sf-client/api/candidate-result">CandidateResult</RouterLink> per candidate, and
+      each of those may hold <code>MemberResult</code> and <code>OperationInfo</code> values. Both the
       report and each candidate carry a <RouterLink to="/sf-client/api/usage">Usage</RouterLink> and
-      any <code>Failure</code> records. See the
-      <RouterLink to="/sf-client/guides/running-an-evaluation">evaluation guide</RouterLink> for
-      running one.
+      any <code>Failure</code> records. To produce one, see the
+      <RouterLink to="/sf-client/guides/running-an-evaluation">evaluation guide</RouterLink>.
     </p>
 
     <div class="not-prose">
@@ -379,7 +377,9 @@ const benchOut = `BenchmarkInfo(id='medxpert', revision='1e5a3b8a461a52f7', case
       built with <code>save_results=False</code>. That folder is outside the engine's data directory
       and shared by every environment on the machine, and the files hold the prompts and outputs of
       each run. A run that ends with failures is saved too. The <code>sf.reports</code>
-      module reopens them.
+      module reopens them. To reopen a report on another machine, use
+      <RouterLink to="/sf-client/api/runs">sf.runs.get(run_id).report()</RouterLink>, which rebuilds it
+      from the engine's records.
     </p>
 
     <table>

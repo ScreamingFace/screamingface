@@ -189,11 +189,11 @@ Behaviors PR #35 states that this spec wires without changing them:
 | Design statement | Source | Wiring |
 |---|---|---|
 | Replay validates the definition revision once at the run boundary; policy and revision are not per-call identity | `engine/router-execution.md:383-385` | C9 run manifest; classify entry keyed without revision |
-| Every physical attempt is recorded; logical calls and attempts are distinct | `engine/router-execution.md:248`, `:367` | C7 header on chat and classification; C8 attempt facts; C5 `Attempts` |
+| Every physical attempt is recorded; logical calls and attempts are distinct | `engine/router-execution.md:248`, `:367` | C7 header on chat and classification; C8 attempt facts; C5 `Attempts`; C4 rule 2: no subset member cancels another |
 | Fixed IR omits instructions and descriptions | `client/router-recipes.md:154-158` | C2 `FixedScoring` and `Plain` variants; V4 |
 | `select="all"` keeps recognized labels in classifier order; unknown labels remain in evidence | `engine/router-execution.md:235`, `:238` | C5 selector evidence and the Router reply parser |
 | A Model synthesizer reads the original input and completed member responses | `engine/router-execution.md:327` | C4 step inputs |
-| Quorum and partial failure use E4c skip-member semantics | `client/router-recipes.md:113-117` | C4 panel |
+| Quorum and partial failure use E4c skip-member semantics | `client/router-recipes.md:113-117` | C4 panel and FLOOR: E4c's required/optional members and `min(q, selected)` floor, proved against the members' recorded outcomes; with several failures, the lowest-index member's own failure. The Router applies the floor and owns numeric failure permanence; the matched synthesizer consumes the same verified input before dispatch, and JOIN proves that consumption |
 | Terminal paths keep their record; a stored result keeps the decision | `engine/router-execution.md:334-343`; `engine/routing-inputs.md:113-117` | C4 failure completion; C15 |
 | Each occurrence retains its selected label and Model set | `engine/router-execution.md:335-338`; `engine/routing-inputs.md:119-121` | C5 `selected` and `branches` carry `model`; C13 decodes from the envelope alone |
 | Prepared data is read, verified and frozen before that Router's model I/O | `engine/routing-inputs.md:35`, `:90-91` | C9 run definition set; C14 |
@@ -248,7 +248,11 @@ storage, API, IR or serving decision cannot be stated unambiguously here.
 - Unit 6 (**amendment pending owner approval**): C9 pins the replay accounting carrier; C12 pins
   dormant discovery, readiness and withdrawal; C13 pins inline identity and decoding; C10/C15 and
   the test plan pin reader transitions. C4's exact rendered panel waits on goldens against the
-  landed Unit 5.2 reader. The C9/C12 integration bases, C14 storage/lifetime decision and C16
+  landed Unit 5.2 reader. C15 pins the root Router `_sf_recipe` node, its decode order, its
+  topology walk, its replay and its fixtures (plan §10, step 6a). C1 pins `router` as the unnamed
+  Router's name, and C15 keeps the classifier-only route in parameter preflight. A `sf.Vote`
+  synthesizer's node extension waits on the Vote panel golden. The C9/C12 integration bases,
+  C14 storage/lifetime decision and C16
   measured target limit must be resolved before the affected code. Keep C12 dormant until its
   separately qualified activation.
 - url4 leaf: pinned in C19, the `url4.src` keyword `at_most_one=` and the two-plus failure code

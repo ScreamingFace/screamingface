@@ -77,6 +77,7 @@ tests/test_model_inference_docs_pages.py`.
 | `/sf-client/guides/managing-experiments`  | `src/pages/sf-client/guides/ExperimentsPage.vue`  |
 | `/sf-client/guides/leaderboards`          | `src/pages/sf-client/guides/LeaderboardsPage.vue` |
 | `/sf-client/guides/reproduce-and-share`   | `src/pages/sf-client/guides/Url4Page.vue`         |
+| `/sf-client/guides/query-a-fusion`        | `src/pages/sf-client/guides/QueryAFusionPage.vue` |
 | `/sf-client/guides/openai-api`            | `src/pages/sf-client/guides/OpenAiApiPage.vue`    |
 | `/sf-client/api/recipes`                  | `src/pages/sf-client/api/RecipesPage.vue`         |
 | `/sf-client/api/models`                   | `src/pages/sf-client/api/ModelsCatalogPage.vue`   |
