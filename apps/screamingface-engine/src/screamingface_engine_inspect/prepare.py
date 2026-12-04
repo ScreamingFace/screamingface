@@ -201,11 +201,11 @@ def case_digest(prepared: Sequence[PreparedCase]) -> str:
 
 #: EnigmaEval puzzles held out of the ``enigmaeval`` Benchmark, by ``task_id``.
 #: WHY held out (owner decision on OME-1874, 2026-11-18, final for this revision): these three
-#: puzzles are over the importer's 8,000,000-byte Case limit (``MAX_CASE_BYTES``) with their
-#: pictures inline, even after the authors' PNG re-save (Puzzle Potluck rows 257 and 258, one
-#: picture each, about 9.7 MB and 12.0 MB inline; PuzzledPint row 283, seven pictures, about
-#: 20.4 MB). Shrinking their pictures to fit was tried and not taken, since it serves pictures
-#: the authors never published.
+#: puzzles were over the importer's Case limit of the time (``MAX_CASE_BYTES``, then 8,000,000
+#: bytes; 28,000,000 since OME-1970) with their pictures inline, even after the authors' PNG
+#: re-save (Puzzle Potluck rows 257 and 258, one picture each, about 9.7 MB and 12.0 MB inline;
+#: PuzzledPint row 283, seven pictures, about 20.4 MB). Shrinking their pictures to fit was tried
+#: and not taken, since it serves pictures the authors never published.
 #: AIDEV-NOTE: when the Case cap is raised, drop the ids that then fit, re-seal the row's Case
 #: Digest on linux/amd64 and bump the Benchmark's published revision; never a quiet edit.
 ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP: tuple[str, ...] = (

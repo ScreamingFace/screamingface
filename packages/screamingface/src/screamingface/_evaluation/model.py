@@ -17,7 +17,7 @@ from screamingface.recipe import Recipe
 from screamingface.reducer import Reducer
 
 type CandidateKind = Literal[
-    "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate"
+    "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate", "router"
 ]
 
 
@@ -396,6 +396,7 @@ _CANDIDATE_KINDS: dict[str, CandidateKind] = {
     "corrective_loop": "corrective_loop",
     "self_corrective": "self_corrective",
     "gate": "gate",
+    "router": "router",
 }
 
 
@@ -404,7 +405,7 @@ def _candidate_kind(value: object) -> CandidateKind:
         return _CANDIDATE_KINDS[value]
     raise ValueError(
         "Candidate kind must be 'model', 'fusion', 'pipeline', 'corrective_loop', "
-        "'self_corrective' or 'gate'"
+        "'self_corrective', 'gate' or 'router'"
     )
 
 

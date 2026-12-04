@@ -28,10 +28,11 @@ def classify_candidate_kind(metadata: Mapping[str, Any] | None) -> CandidateKind
     Set by the Client at submission time
     (`packages/screamingface/src/screamingface/_scoreboard/leaderboards.py`'s `_submission`) —
     the only place this signal exists. `metadata` is free-form and client-supplied, so a
-    non-string value, an absent key, or any string besides the two known kinds is untrustworthy
-    or unrecognised input, not an error: it resolves to "unknown", never a guess.
+    non-mapping value, a non-string value, an absent key, or any string besides the two known
+    kinds is untrustworthy or unrecognised input, not an error: it resolves to "unknown", never
+    a guess.
     """
-    candidate = (metadata or {}).get("candidate_kind")
+    candidate = metadata.get("candidate_kind") if isinstance(metadata, Mapping) else None
     if candidate == "model":
         return "model"
     if candidate == "fusion":

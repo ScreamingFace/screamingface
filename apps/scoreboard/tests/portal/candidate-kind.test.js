@@ -380,7 +380,7 @@ async function renderBoardPage(entries) {
   context.window = context;
   context.self = context;
   vm.createContext(context);
-  for (const file of ["leaderboard-logic.js", "pareto-chart.js", "main.js", "benchmark.js"]) {
+  for (const file of ["leaderboard-logic.js", "pareto-chart.js", "main.js", "run-menu.js", "benchmark.js"]) {
     vm.runInContext(fs.readFileSync(path.join(PORTAL, file), "utf8"), context, { filename: file });
   }
   await new Promise((resolve) => setTimeout(resolve, 25));

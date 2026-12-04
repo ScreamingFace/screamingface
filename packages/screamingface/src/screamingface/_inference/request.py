@@ -24,6 +24,7 @@ from screamingface._evaluation.candidate import (
     entry_recipe,
     recipes_need_operators,
 )
+from screamingface._evaluation.capability_requirements import check_chat_placement
 from screamingface._evaluation.operators import _OperatorCatalog
 from screamingface._inference.parameters import KNOWN_PARAMETERS, check_other, refuse_tool_use
 from screamingface._inference.trace import new_trace_context
@@ -78,7 +79,8 @@ def url4_text(text: str) -> str:
     """The Candidate URL4 text of URL4 text (P14).
 
     Candidate URL4 text goes as it is. An evaluation URL4 gives its candidate source. The result
-    is always a plain str, never a Url4.
+    is always a plain str, never a Url4. A Candidate with a sf.Router below its root is refused
+    here (C12), so no chat call or endpoint reads, sends or hands it out.
     """
 
     root = _parsed(text)
@@ -87,9 +89,11 @@ def url4_text(text: str) -> str:
         return str(text)
     candidate = _candidate_text(root)
     if candidate is not None:
+        check_chat_placement(candidate)
         return candidate
     if _benchmark_id(root) is not None:
         raise _no_candidate()
+    check_chat_placement(str(text))
     return str(text)
 
 

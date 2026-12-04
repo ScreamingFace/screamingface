@@ -1,9 +1,9 @@
 ---
 ticket: OME-2005   # filed 2026-11-23 under OME-1297; lands in PR #1937 with OME-1963
 stack: screamingface   # also screamingface-engine (one small change) and public-docs
-status: in_progress   # planned | in_progress | done | blocked
+status: done   # planned | in_progress | done | blocked
 started: 2026-11-18
-finished:
+finished: 2026-11-25
 ---
 
 # sdk-model-inference — `sf.ModelInference`: call an ensemble as a chat model from the SDK
@@ -345,3 +345,7 @@ U-G and U-H of `docs/plan/2026-11-25-chat-endpoint-review-round-2.md`; the scena
 to RR-S19 and the tests MI-51 to MI-56 of
 `docs/spec/2026-11-17-engine-openai-chat-endpoint/prd/review-round-2.md`. The record of the round
 is in `docs/work/2026-11-17-engine-openai-chat-endpoint.md`.
+
+## Landed on main
+
+- Shipped in PR #1937, squash-merged as `8a9df90f9` on 2026-11-25. Linear OME-2005 Done 2026-12-03.
