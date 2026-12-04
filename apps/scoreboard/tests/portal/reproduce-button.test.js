@@ -91,6 +91,8 @@ function makeNode(tag) {
     fire(name) {
       listeners[name]();
     },
+    focus() {},
+    select() {},
     querySelector() {
       return null;
     },
@@ -200,7 +202,7 @@ test("the shipped board groups replay and raw copy behind Run", async () => {
   const { body } = await renderBoard([entry("captured", { pinned_cache: COPY })]);
 
   const cell = runCell(body.children[0]);
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "Copy Python", "Copy raw url4"]);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "Copy Python", "Copy prompt", "Copy raw url4"]);
 });
 
 test("with the switch off replay is unavailable and raw copy remains", async () => {
@@ -208,7 +210,7 @@ test("with the switch off replay is unavailable and raw copy remains", async () 
 
   // OME-1655: the switch is passed off explicitly, now that the shipped value is on.
   const cell = page.renderRunCell(entry("captured", { pinned_cache: COPY }), false);
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "", "Copy raw url4"]);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "", "Copy prompt", "Copy raw url4"]);
 });
 
 test("with the switch on, Run groups replay and raw copy and preserves the hover line", async () => {
@@ -216,13 +218,14 @@ test("with the switch on, Run groups replay and raw copy and preserves the hover
 
   const cell = page.renderRunCell(entry("captured", { pinned_cache: COPY }), true);
 
-  const [trigger, reproduce, copy] = buttons(cell);
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "Copy Python", "Copy raw url4"]);
+  const [trigger, reproduce, agent, copy] = buttons(cell);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "Copy Python", "Copy prompt", "Copy raw url4"]);
   // Replay is in the action row; raw copy is the popup footer.
   assert.equal(cell.children.length, 2);
   assert.equal(cell.children[1].className, "run-menu-panel");
   assert.equal(cell.children[1].children[0].children[1], reproduce);
-  assert.equal(cell.children[1].children[1], copy);
+  assert.equal(cell.children[1].children[1].children[1], agent);
+  assert.equal(cell.children[1].children.at(-1), copy);
   assert.equal(trigger.getAttribute("aria-expanded"), "false");
   assert.equal(reproduce.title, HOVER);
   assert.equal(reproduce.className, "run-menu-copy");
@@ -237,7 +240,7 @@ test("with the switch on, uncaptured replay is disabled and raw copy remains", a
 
   const cell = page.renderRunCell(entry("uncaptured", {}), true);
 
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "", "Copy raw url4"]);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "", "Copy prompt", "Copy raw url4"]);
   assert.equal(cell.children[0].tag, "button");
   assert.equal(buttons(cell)[1].disabled, true);
 });
@@ -253,7 +256,7 @@ test("Reproduce copies exactly the snippet and says so", async () => {
   await new Promise((resolve) => setTimeout(resolve, 5));
 
   assert.deepEqual(written, [SNIPPET]);
-  assert.equal(reproduce.textContent, "✓ copied");
+  assert.equal(reproduce.textContent, "Copied");
 });
 
 test("a refused clipboard says copy failed, like the Copy button", async () => {
