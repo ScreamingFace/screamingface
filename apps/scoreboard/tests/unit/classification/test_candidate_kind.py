@@ -49,3 +49,19 @@ def test_reads_metadata_without_mutating_it() -> None:
     classify_candidate_kind(metadata)
 
     assert metadata == before
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        ["fusion"],
+        "fusion",
+        42,
+        True,
+    ],
+)
+def test_a_non_mapping_value_is_unknown_never_an_exception(metadata: object) -> None:
+    # `metadata` is free-form, client-supplied JSON: a non-empty array, a string, a
+    # number, or a boolean are all truthy, so `(metadata or {}).get(...)` would not
+    # replace them and would raise AttributeError (none of these types has `.get`).
+    assert classify_candidate_kind(metadata) == "unknown"  # type: ignore[arg-type]

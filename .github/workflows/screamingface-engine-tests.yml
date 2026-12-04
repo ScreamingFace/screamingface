@@ -17,6 +17,8 @@ on:
       - "apps/aigateway/tests/fixtures/gateway_error_codes/**"
       # the gateway's max_request_bytes default, read with ast by the gateway-fit tests
       - "apps/aigateway/src/aigateway/config.py"
+      # the gateway's resolved-request cap, read with ast by tests/unit/test_case_cap_fits_the_hosts_request_floor.py
+      - "apps/aigateway/src/aigateway/core/blob_limits.py"
       # the SDK flow operator fixture that tests/unit/test_sdk_flow_catalog_fixture.py binds
       - "packages/screamingface/tests/_combine_flow_fixtures.py"
       # the SDK surface files that tests/unit/test_chat_recipe_check.py and _chat_corpus.py read
@@ -76,6 +78,8 @@ on:
       - "apps/aigateway/tests/fixtures/gateway_error_codes/**"
       # the gateway's max_request_bytes default, read with ast by the gateway-fit tests
       - "apps/aigateway/src/aigateway/config.py"
+      # the gateway's resolved-request cap, read with ast by tests/unit/test_case_cap_fits_the_hosts_request_floor.py
+      - "apps/aigateway/src/aigateway/core/blob_limits.py"
       # the SDK flow operator fixture that tests/unit/test_sdk_flow_catalog_fixture.py binds
       - "packages/screamingface/tests/_combine_flow_fixtures.py"
       # the SDK surface files that tests/unit/test_chat_recipe_check.py and _chat_corpus.py read
@@ -249,8 +253,12 @@ jobs:
       # and the ~250 extra-independent files are not re-run here. Two guards below:
       # `could not import` refuses the one skip that means "the dependency this lane
       # exists to install is missing"; `no tests ran` refuses an emptied/renamed target.
+      # WHY pipefail (OME-2103): GitHub runs this step as `bash -e` without pipefail, so the
+      # pipe's exit code was tee's 0 and failing tests left the lane green for over two months.
+      # tests/unit/test_workflow_test_pipes_pipefail.py refuses a piped test run without it.
       - name: Run the inspect suites with the inspect extra
         run: |
+          set -o pipefail
           uv run --extra inspect pytest -q -rs tests/unit/inspect | tee inspect.txt
           if grep -qE "could not import|no tests ran" inspect.txt; then
             echo "::error::the inspect lane proved nothing — missing extra import or empty target dir"
@@ -324,10 +332,13 @@ jobs:
             tests/integration/test_warm_child_process.py \
             tests/integration/test_queue_unclaimed_depth_nats.py \
             tests/integration/test_runner_demand_nats.py \
-            tests/integration/test_run_queue_reconcile_nats.py
+            tests/integration/test_run_queue_reconcile_nats.py \
+            tests/integration/test_max_deliveries_advisory_nats.py
       # A skip here means the probe did not find the broker and the job proved nothing.
+      # WHY pipefail (OME-2103): without it the pipe into tee hides a failing test here too.
       - name: Fail if the real-broker parameters were skipped
         run: |
+          set -o pipefail
           uv run pytest -q \
             tests/unit/test_stream_contract.py \
             tests/unit/test_attach_from_sequence_bounds.py \
@@ -339,6 +350,7 @@ jobs:
             tests/integration/test_queue_unclaimed_depth_nats.py \
             tests/integration/test_runner_demand_nats.py \
             tests/integration/test_run_queue_reconcile_nats.py \
+            tests/integration/test_max_deliveries_advisory_nats.py \
             | tee result.txt
           if grep -qE "[0-9]+ skipped" result.txt; then
             echo "::error::real-NATS conformance parameters were skipped — the broker was unreachable"

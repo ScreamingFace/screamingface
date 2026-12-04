@@ -25,6 +25,7 @@ from screamingface._core.ports import (
 from screamingface._environment import SDK_PACKAGE_ROOT
 from screamingface._evaluation.benchmark import _BenchmarkResource
 from screamingface._evaluation.candidate import recipes_need_operators
+from screamingface._evaluation.capability_requirements import capabilities_for
 from screamingface._evaluation.case_selection import selected_cases
 from screamingface._evaluation.completion import completion_callback
 from screamingface._evaluation.model import (
@@ -190,7 +191,10 @@ def evaluate_sync(  # noqa: PLR0915 - the Evaluation's phases, in order
     )
     # FEATURE (C12): a plan that needs Engine capabilities reads them once, fresh, now that it
     # compiled: before the Model listing, the mint, registration and the follow.
-    _require_capabilities_sync(required_capabilities, require_capabilities)
+    _require_capabilities_sync(
+        required_capabilities | _plan_capabilities(evaluation.candidates, capture),
+        require_capabilities,
+    )
     # FEATURE (OME-1193, OME-1307): stamp the declared sitting (`answer_seed`) and the capture
     # request (`capture`) onto every compiled Candidate ONCE, so the transport, the progress
     # observer and the report all see the same objects.
@@ -354,7 +358,10 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
         warn_judge_writers=False,
     )
     # FEATURE (C12): see the sync twin.
-    await _require_capabilities_async(required_capabilities, require_capabilities)
+    await _require_capabilities_async(
+        required_capabilities | _plan_capabilities(evaluation.candidates, capture),
+        require_capabilities,
+    )
     # FEATURE (OME-1193, OME-1307): see the sync twin — one stamped tuple (seed and capture) for
     # transport, observer and report alike.
     selected_candidates = _cache_intent_candidates(
@@ -427,6 +434,12 @@ async def _operators_async(
     if load_operators is None or not recipes_need_operators(values):
         return None
     return await load_operators()
+
+
+def _plan_capabilities(candidates: Sequence[Candidate], capture: bool) -> frozenset[str]:
+    """The IDs the compiled plan needs: a Router root, and its capture (C12)."""
+
+    return capabilities_for((candidate.kind for candidate in candidates), frozen_copy=capture)
 
 
 def _require_capabilities_sync(
@@ -919,7 +932,12 @@ def _own_seed_calls(candidate: Candidate) -> tuple[str, ...]:
     return tuple(
         f"{assignment.operation_id} ({operations[assignment.operation_id].label})"
         for assignment in candidate.parameter_assignments
-        if _SEED_PARAM in assignment.params and operations[assignment.operation_id].kind != "sample"
+        if _SEED_PARAM in assignment.params
+        and operations[assignment.operation_id].kind != "sample"
+        # 2A: a Router's classifier is not a Candidate model, so the answer seed never reaches it.
+        and not (
+            candidate.kind == "router" and operations[assignment.operation_id].kind == "selector"
+        )
     )
 
 

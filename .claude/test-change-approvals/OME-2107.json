@@ -1,0 +1,19 @@
+{
+  "issue": "OME-2107",
+  "branch": "OME-2107-root-router-sdk",
+  "reason": "Owner approved the additive Router surface snapshot, Router-only parameter wording, and isolated memory measurement with the original bound.",
+  "files": {
+    "packages/screamingface/tests/public_surface_snapshot.json": {
+      "base_blob": "4ac3eb360b5352dcd1b18b04b54a9dd9531c58b5",
+      "approved_blob": "c5a7a49e6a2774bfdfa5ac765f55141fb00f945c"
+    },
+    "packages/screamingface/tests/test_member_usage_streaming.py": {
+      "base_blob": "b1bd0e2d741d7e5b218b4c55ae99a1810a809fce",
+      "approved_blob": "8170b1414e5bb8422e25bd05cf45d145ae328deb"
+    },
+    "packages/screamingface/tests/test_surface_messages.py": {
+      "base_blob": "10e34858a565d9bf59277a756a9d9ee320f46d76",
+      "approved_blob": "1ca3806e54e6643ba4667995f7cf865c837b1d58"
+    }
+  }
+}

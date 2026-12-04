@@ -29,7 +29,9 @@ INVARIANT (decision 3): a file is usable only under the caller AND this run's **
 random value minted here once per run and sent on the upload and on every call. A SHA-256 alone
 never reaches another run's file. The token never appears in a repr or a log line.
 INVARIANT: the path is chosen once per run. If the first upload finds no upload route (an older
-gateway), the whole run sends inline, exactly as before this feature.
+gateway), the whole run sends inline, exactly as before this feature, except that a call whose
+files are over the inline cap is refused by name, as a flag-off run's admission would have
+(`turned_inline`, `picture_admission.refuse_oversize_inline_call`).
 INVARIANT: a request in inline form is never changed here; the swap returns new containers, so
 the frozen copy's request digest (`capture_outcomes.request_digest`) keeps hashing the inline form.
 
@@ -271,6 +273,34 @@ def reference_run() -> RunCaseFiles | None:
     return run
 
 
+def turned_inline() -> bool:
+    """Whether this call's world sends Case files by reference but its run turned inline.
+
+    True only after an upload found no upload route (`reference_parts`), so the run's Cases were
+    served without the inline cap check a flag-off world makes (`picture_admission`).
+    """
+    run: RunCaseFiles | None = _RUN_FILES.get()
+    return _BY_REFERENCE.get() and run is not None and run.inline
+
+
+def inline_file_bytes(messages: Sequence[Mapping[str, Any]]) -> int:
+    """The bytes of every plain inline file part in ``messages``: each ``data:`` URI's length.
+
+    WHY the URI's length: it is ASCII, so its length is the bytes it adds to the request.
+    e.g. one 15,000,000-byte PNG → a 20,000,022-character URI → 20,000,022.
+    """
+    total: int = 0
+    for message in messages:
+        content: object = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            found: tuple[str, str, str, int] | None = _inline_file(part)
+            if found is not None:
+                total += len(found[2])
+    return total
+
+
 @dataclass(frozen=True, slots=True)
 class _InlineFile:
     """One inline file part, measured: what its reference part needs."""
@@ -397,8 +427,10 @@ __all__ = [
     "RunCaseFiles",
     "UploadsUsed",
     "current_run_files",
+    "inline_file_bytes",
     "reference_parts",
     "reference_run",
     "run_case_files",
     "sent_by_reference",
+    "turned_inline",
 ]

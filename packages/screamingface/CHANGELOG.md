@@ -4,6 +4,21 @@
 
 ### Added
 
+* A root `sf.Router` can select one model per benchmark Case. Use `sf.ScoringClassifier` with
+  `sf.RoutingPolicy(match="best")`, or a label classifier with `sf.RoutingPolicy(match="exact")`.
+  A successful classification with no usable selection uses `default=` when set, or abstains
+  otherwise. Classifier failures still fail the Case. The first implementation supports
+  `select="one"` and requires an Engine with Router support.
+
+* The notebook views show each Benchmark's provenance and saturation. A row of `sf.benchmarks.list()`
+  carries a `saturation: ...` mark when the Engine served a verdict other than `unknown`. A
+  Benchmark card shows the authors, the paper, harness and website links, the licence, the Human
+  Baseline and Frontier Score, the saturation verdict, the content warning and the notebook that
+  runs it, each only when the Benchmark declares it. `LeaderboardInfo` has `provenance` and
+  `saturation`, read from the Scoreboard, and the leaderboard view shows the same strip above the
+  rows. The card and rows no longer link an origin to a fixed collection page: every link comes
+  from the Benchmark's own block. New members: `provenance` and `saturation` on `LeaderboardInfo`.
+
 * A leaderboard submission from a run that failed to grade some of its Cases now says how many
   were graded (`graded_questions`), so the leaderboard can show "505 / 525 graded" beside the
   score. A fully graded run submits exactly what it did before.
@@ -221,6 +236,8 @@
 ### Fixes
 
 * A provider-connection error now says which address to set when the SF Engine redirects plain HTTP to HTTPS (`OME-2090`). With `engine_url="http://fusion.staging.screamingface.ai"`, `sf.connect()` showed only `SF Engine provider connection failed with HTTP 301`. The error now has the hint `The SF Engine redirected to https://fusion.staging.screamingface.ai. Set `engine_url` to that address.`, in the Connections panel and on `ProviderConnectionError.hint`. The hint is given only for a redirect from `http` to `https` on the same host. The SDK still does not follow redirects, and the message, the code (`connection_engine_error`) and the status are unchanged.
+
+* A Fusion used as another Fusion's synthesizer now hands it the outer context as JSON text, so every synthesizer in the chain gets the Case's pictures as image parts, not base64 text (`OME-1741`). The outer context is bound once as a `context_N` source and read by reference. Every nested Fusion recipe, text-only ones included, compiles to new bytes and gets a new expression hash; single-level Fusions and every other recipe keep theirs. A recipe nesting more than 8 fanout blocks inside `sf.Synthesize` is refused at compile time, because the SF Engine reads at most 8 nested layers. Needs an SF Engine with the nested reader (#2139); an older Engine sends the nested text as written, as before.
 
 * Two SDK messages drop the retired Profile wording (`OME-1779`). The `provider_not_connected` hint now says to connect the provider with `sf.connect()`, or to ask the operator of a hosted Engine to connect it in AI Gateway. A `model_not_found` error now reads `Model '<id>' is not in AI Gateway's catalogue`. The Model discovery docstrings call `ModelDetails` Connection-specific. Error codes are unchanged, and so are the messages for `profile_not_found`, `profile_pending_auth` and `auth_required`.
 

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from screamingface import _default_client
+from screamingface._evaluation.capability_requirements import chat_capabilities
 from screamingface._inference import transport
 from screamingface._inference.error_map import client_timeout
 from screamingface._inference.request import (
@@ -172,6 +173,7 @@ def create_sync(
     max_tries, limit = _limits(client, max_retries, timeout)
     started = transport._clock()
     text = model_text(source, client._operator_catalog.load)
+    _require_sync(client, text)
     call = build(text, max_tries, _time_left(limit, started))
     if stream:
         return open_chat_stream(client._engine_post_stream, client.engine_url, call)
@@ -239,12 +241,15 @@ async def _create_async(
 
 
 async def _resolve_async(client: AsyncClient, source: ModelSource, limit: float | None) -> str:
-    """The model text of an async call, stopped at the call limit (RR-S18)."""
+    """The model text of an async call, checked against the Engine capabilities and stopped at
+    the call limit (RR-S18, C12)."""
 
     scope = asyncio.timeout(limit)
     try:
         async with scope:
-            return await model_text_async(source, client._operator_catalog.load)
+            text = await model_text_async(source, client._operator_catalog.load)
+            await _require_async(client, text)
+            return text
     except TimeoutError:
         if not scope.expired():
             raise
@@ -268,6 +273,7 @@ def endpoint_sync(client: Client | None, model: object) -> InferenceEndpoint:
         # load and the headers below carry the token.
         client.login()
     text = model_text(source, client._operator_catalog.load)
+    _require_sync(client, text)
     headers = client._engine_auth.websocket_headers() if hosted else {}
     return _endpoint(client.engine_url, text, headers)
 
@@ -290,8 +296,29 @@ async def _endpoint_async(client: AsyncClient, source: ModelSource) -> Inference
     if hosted:
         await client.login()
     model = await model_text_async(source, client._operator_catalog.load)
+    await _require_async(client, model)
     headers = await client._engine_auth.websocket_headers_async() if hosted else {}
     return _endpoint(client.engine_url, model, headers)
+
+
+def _require_sync(client: Client, text: str) -> None:
+    """Refuse a model the Engine fleet cannot run, before the call is sent or handed out (C12).
+
+    INVARIANT (C12): only an authored Router reads ``GET /v1/capabilities``, once per call and
+    fresh; a Model, a Gate, a gateway id and other url4 text send no extra request.
+    """
+
+    required = chat_capabilities(text)
+    if required:
+        client._capabilities.require(required)
+
+
+async def _require_async(client: AsyncClient, text: str) -> None:
+    """The async twin of ``_require_sync``."""
+
+    required = chat_capabilities(text)
+    if required:
+        await client._capabilities.require(required)
 
 
 def _hosted(engine_url: str) -> bool:

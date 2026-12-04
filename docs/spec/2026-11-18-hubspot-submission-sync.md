@@ -57,12 +57,10 @@ A HubSpot outage delays this and never fails or slows a submission.
   `sf_submission_count` (number); 😱 SOTA achieved = `sf_sota_achieved` (bool); 😱 SOTA entry =
   `sf_sota_entry` (string, the leaderboard link). Contact field: 😱 Last Active Date =
   `sf_last_active_date` (date). Bennett confirmed the sync may write it (2026-11-19).
-- A fusion is a recipe shape, not a model count: parallel members plus a synthesizer
-  (`packages/screamingface/src/screamingface/fusion.py:41`). The Client classifies every run
-  as one `candidate_kind` (`model`, `fusion`, `pipeline`, `corrective_loop`,
-  `self_corrective`, `gate`; `_evaluation/model.py:402`) and sends it in the submission's
-  `metadata`, which the scoreboard stores as-is in `Score.metadata`. OME-1852 chose the same
-  field for its fusion marks.
+- The Client labels every run with one `candidate_kind` (`model`, `fusion`, `pipeline`,
+  `corrective_loop`, `self_corrective`, `gate`; `_evaluation/model.py:402`) in the submission's
+  `metadata`, and with a `_sf_recipe` note in its url4. Rule B reads neither (see the SOTA flag
+  below): since 2026-12-01 it counts the model calls in the run's own url4.
 
 ## Behaviour
 
@@ -91,15 +89,85 @@ For one submitter:
   target if the target is later. A card in Project completed, Publication or Dropped out is
   never moved (those are set by hand).
 - **SOTA flag (rule B, Filip, 2026-11-20, "for starters"):** a submission qualifies when
-  1. its `candidate_kind` is `fusion` (Irina, 2026-11-19: only a fusion, not a solo model);
+  1. it is a fusion: its url4 makes two or more model calls (Irina, 2026-11-19: only a
+     fusion, not a solo model; Filip and Irina, 2026-11-26: one model sampled several times
+     and combined, "self fusion", is a fusion too);
   2. the board, at its registered revision, has at least one solo reference: an entry whose
-     `candidate_kind` is `model`, or an imported single-model baseline;
+     url4 makes exactly one model call, or an imported single-model baseline;
   3. its score is strictly higher than every solo reference on that board.
 
-  Checked once, when the job first processes the submission, and recorded in the sync row.
+  The job parses the stored `url4_expression` with the `url4` package (PyPI range `>=1.4.1,<2`, locked at 1.4.1) and counts
+  the model calls in the Candidate: every call whose route is not a ScreamingFace operator
+  (`/ensemble/...`) or grading (`/benchmarks/...`), including calls inside branch bodies and
+  inside sub-programs written into an operator's instruction (a corrective loop's member) or a
+  call's input. A call's input is read as code, as url4 runs it: every call in it counts, in
+  any form, however many. Only those places are opened: a model call's prompt and any data text
+  never are. A file reference (`/blob/sha256/<hex>`, or the same under `url4://<node>`) is
+  fetched, not called, and counts as no call. A program is a group with an intent, `(...)!'...'`, or one `route(input)!'prompt'`
+  call, and it makes at least one call, so a prompt or value such as `/no_think` is never a
+  call. A branch body this parser cannot read makes the run unreadable, and so does any
+  iteration whose rows do not come from an operator (a gate's open branch, a loop's next
+  round), since its body runs once per row. A url4 that names
+  `candidate` other than exactly once is unreadable. The
+  `_sf_recipe` note and `metadata.candidate_kind` are never read: they are labels, and nothing
+  ties them to what the run executes (Dmitry, #2074 review, 2026-11-30). A call counts in both
+  url4 forms, `route(input)!'prompt'` and a bare `route?q=...`. A run whose url4 cannot be
+  read, that makes no model call, or that calls a route the count cannot place (an absolute URL,
+  a remote url4 node) is neither a fusion nor a solo reference. **Fail closed:** a verdict waits only while
+  learning what a ranked run with unreadable calls was could show the fusion qualified at the
+  time. With a readable solo it beats, a run scoring at least as high could be the solo it fails
+  to beat (a flag is never cleared). With no readable solo, a run scoring lower could be the
+  solo it beats; if none scored lower, it did not qualify either way and is decided False. A
+  fusion that loses to a readable solo is decided False. A score of 0 is a real score. A run
+  whose own calls cannot be read is judged as if it were a fusion: if it could not qualify even
+  then, it is decided False; otherwise it waits. Reading a url4 never stops a sync run: any
+  error while parsing or counting makes that run unreadable. The job logs the board id with
+  the count of unreadable runs (reviews of #2074, 2026-12-01 and -02). A routed run (a gate over two or more models) counts as a
+  fusion, though each Case runs one branch.
+  Checked on prod 2026-12-02: all 668 public board entries read; the same four people
+  qualify as with the note; the runs where note and count differ make one model call.
+
+  **Known limits** (third review of #2074, 2026-12-02; none reachable from a run the current
+  Client compiles): url4's fan-out reduce (a weighted group with a text intent) calls the
+  Engine's default model without a visible route, so it is not counted; `/route-answer` and
+  `/classify` count as one model call each. The url4 and the score are both the submitter's
+  own, unverified at ingest: the count stops honest mislabelling, not a submitter who writes a
+  url4 to win the flag. The scoreboard parses with url4 1.4.1 (PyPI) while the Client and
+  Engine use 2.0: a form 1.4.1 cannot read makes a run unreadable, which withholds flags until
+  the pin moves (the verdict waits, below), so move the pin when url4 2.x reaches PyPI.
+
+  Decided when the job first processes the submission, and recorded in the sync row. A
+  verdict an unreadable run blocks is recorded as undecided, with a snapshot of what the job
+  saw (`sota_snapshot`: the fusion's score, the best readable solo, and each unreadable run with
+  its score). Every later run decides it again against that snapshot, reading only those runs'
+  calls with the current parser, never the board as it is by then: a run submitted afterwards
+  can neither award nor take back the flag. A run deleted before it could be read, scoring at
+  least as high, closes the verdict as False. Each retry saves its learned classifications even
+  while the verdict waits: learned solo scores join the best solo reference, known fusions
+  leave the unreadable set, and the candidate's known shape is retained. Deleting a classified
+  rival later cannot erase that evidence. Each refresh reads and locks the current sync row,
+  then saves either its progress or its final verdict in the same transaction, so overlapping
+  retries cannot replace newer evidence with an older snapshot.
+  A sent row that then qualifies is queued again,
+  so the flag is written (reviews of #2074, 2026-12-02). A waiting row with no snapshot (only
+  an earlier build of #2074 run for real could leave one) is logged as a warning and decided by
+  hand. Rejected: deciding every such case False at once and letting an operator reset rows by
+  hand (simpler, about 150 lines and a migration fewer). Kept the automatic re-check because a
+  parser change (url4 2.x on PyPI) can make many runs readable at once, and resetting their
+  rows one by one is the kind of manual step that gets missed. A run marks as sent only the rows it read, and only while they still carry the verdict
+  it read; a decided verdict is stored by one conditional update against the row's current
+  status. Either way, a run that overlaps another cannot leave a flag marked as sent that was
+  never written.
   On the first qualifying submission, set `sf_sota_achieved` = true and `sf_sota_entry` to
-  its public page. Set once, never cleared, never moved to a later entry. A row without
-  `candidate_kind` is neither a fusion nor a solo reference. Rejected alternatives: top
+  its public page. Set once, never cleared, never moved to a later entry. Changed 2026-11-26
+  from the Client's `candidate_kind` label (Irina): it called an external submitter's two-model
+  gdpval-text duo `pipeline`, so the flag missed it. `Score.models` was rejected too: it
+  lists each route once, so three samples of one model plus a selector look like one call.
+  Rejected after Dmitry's review: using the Client's full Recipe decoder (the Client package
+  bundles the scoreboard itself, so the scoreboard cannot depend on it), a stored shape column
+  filled by a separate job, and a second Recipe validator in the scoreboard; each adds a
+  moving part the call count does not need.
+  Rejected alternatives: top
   score alone (trivial on empty boards), the Pareto frontier (7 of 8 people on 2026-11-19).
 - **😱 Last Active Date (contact):** the time of the newest eligible submission, written
   only when later than the stored value.
@@ -123,6 +191,8 @@ For one submitter:
    only when the property is empty or its latest value came from this integration (its
    history entry's source is this app's integration). Otherwise leave it and log
    `kept_manual_value`.
+   A parsed history timestamp without a timezone cannot establish the latest write: fail that
+   contact with `hubspot_bad_response` and backoff, then continue with the next contact.
 4. The job writes only: on the card, the stage, 😱 Leaderboard entry, 😱 Submissions, and
    (once the rule exists) 😱 SOTA achieved and 😱 SOTA entry; on the contact, 😱 Last Active
    Date and, on create only, the name. Pipeline and stages are configured by HubSpot id,
@@ -164,6 +234,10 @@ gets a test.
 3. Per submitter: compute count, stage and entry URL from all their eligible scores, apply the
    matching rules, mark that submitter's due rows `sent`. On a HubSpot error, mark them
    `failed` with the next attempt time and move to the next submitter.
+   A retry is reported only if the conditional update marks at least one row. If another run
+   handles or changes every selected row before the update, do not log a scheduled retry or
+   count a failed submitter. The same count rule applies to `ambiguous_card`; if some rows
+   remain eligible, mark those rows and count the person once.
 4. Stop early on HubSpot's 429 and leave the rest for the next run.
 
 WHY a CronJob and not a task in the web server: the HubSpot key then exists only in the job's
@@ -286,8 +360,8 @@ deleted after (Bennett's rule).
    working out which results deserve it. Bennett replaced the stage with the two fields the
    same day. Decided (Filip, 2026-11-20): rule B, a fusion that beats every solo model on its
    board (What the card shows). A fusion of one model repeated counts only if it beats that
-   model run solo, so it needs no special case. To check before going live: how many prod
-   rows carry `candidate_kind`; without it a board has no recognisable solo reference and
-   gives no flag. The CSV sent to Irina is not kept in the repo (it lists emails).
+   model run solo, so it needs no special case. (Superseded 2026-12-01: solo and fusion are
+   counted from the url4, not read from `candidate_kind`.) The CSV sent to Irina is not kept
+   in the repo (it lists emails).
 5. **Integration source check:** confirm HubSpot's property history marks writes by this
    private app distinctly from UI edits, on the dummy record.

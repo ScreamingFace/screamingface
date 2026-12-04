@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 import httpx
 
 from screamingface_engine import job_env
+from screamingface_engine.benchmarks import picture_admission
 from screamingface_engine.benchmarks.case_context import (
     current_capture_case,
     current_case_key,
@@ -1217,13 +1218,26 @@ async def _case_files_by_reference(
     run: case_file_refs.RunCaseFiles | None = case_file_refs.reference_run()
     messages: object = body.get("messages")
     if run is None or body.get("stream") or not isinstance(messages, list):
+        _refuse_oversize_turned_inline(messages)
         return headers, body
     sent: list[dict[str, Any]] = await case_file_refs.reference_parts(
         messages, _GatewayUploader(http_client, run.token), run, used
     )
     if run.inline:
+        _refuse_oversize_turned_inline(messages)
         return headers, body
     return {**headers, case_file_refs.RUN_TOKEN_HEADER: run.token}, {**body, "messages": sent}
+
+
+def _refuse_oversize_turned_inline(messages: object) -> None:
+    """Refuse by name a call too big to send inline, in a reference run that turned inline.
+
+    WHY here: only the transport learns the run turned inline (no upload route); the run
+    admission's inline cap check skips a reference world (`picture_admission`).
+    """
+    if not case_file_refs.turned_inline() or not isinstance(messages, list):
+        return
+    picture_admission.refuse_oversize_inline_call(case_file_refs.inline_file_bytes(messages))
 
 
 @dataclass(slots=True)

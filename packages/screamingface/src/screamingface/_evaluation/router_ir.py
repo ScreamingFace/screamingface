@@ -1,0 +1,180 @@
+"""A root Router's definition ``D`` (C2), written from a ``sf.Router`` and read back into one.
+
+FEATURE: sf.Router, root ``select="one"`` slice (Unit 6, C2 and C4). The compiler writes ``D`` into
+the ADMIT envelope; both C15 readers rebuild the ``sf.Router`` from ``D`` and the node name and
+recompile it (rule 6), so ``definition`` and ``rebuilt_router`` are inverse on every value this
+SDK authors.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+from screamingface._evaluation.policy import _scalar, resolved_params
+
+if TYPE_CHECKING:
+    from screamingface._surface.router import Router
+    from screamingface.model import Model
+
+PREFIX = "/ensemble/router/v1"
+ADMIT_ROUTE = f"{PREFIX}/admit"
+CLASSIFY_ROUTE = f"{PREFIX}/classify"
+DECIDE_ROUTE = f"{PREFIX}/decide"
+OPEN_ROUTE = f"{PREFIX}/open"
+JOIN_ROUTE = f"{PREFIX}/join"
+JOIN_MODEL = JOIN_ROUTE.removeprefix("/")
+ENVELOPE_SCHEMA = "screamingface.router-spec.v1"
+SCORES_CONTRACT = "classification-scores-v1"
+POLICY_TYPE = "router-policy"
+# The C2 envelope keys and the C15 node ``calls`` keys, each in the order C2 lists them.
+ENVELOPE_KEYS = ("schema", "router", "revision", "revision_scheme", "calls", "definition")
+CALLS_KEYS = ("candidates", "classifier", "default", "synthesizer")
+_BOOLEANS = {"true": True, "false": False}
+
+
+def model_ref(model: Model) -> dict[str, Any]:
+    """A Model as ``D`` holds it: the route, the prompt and the params as call text."""
+
+    return {
+        "model": model.model.removeprefix("/"),
+        "prompt": model.prompt,
+        "params": dict(resolved_params(model.params)),
+    }
+
+
+def definition(router: Router) -> dict[str, Any]:
+    """The ``D`` of a ``select="one"`` Router (C2): no synthesizer and no quorum (C1)."""
+
+    candidates = []
+    for label, model, description in router.candidates:
+        candidate: dict[str, Any] = {"label": label, "model": model_ref(model)}
+        if description is not None:
+            candidate["description"] = description
+        candidates.append(candidate)
+    return {
+        "classifier": _classifier(router),
+        "policy": {
+            "type": POLICY_TYPE,
+            "version": 1,
+            "match": router.policy.match,
+            "select": router.select,
+        },
+        "candidates": candidates,
+        "default": None if router.default is None else model_ref(router.default),
+        "synthesizer": None,
+        "quorum": None,
+    }
+
+
+def _classifier(router: Router) -> dict[str, Any]:
+    from screamingface._surface.router import ScoringClassifier
+    from screamingface._surface.selectors import LLMClassifier
+
+    classifier = router.classifier
+    if isinstance(classifier, ScoringClassifier):
+        scoring: dict[str, Any] = {
+            "source": "scoring",
+            "model": classifier.classifier.removeprefix("/"),
+            "contract": SCORES_CONTRACT,
+            "input": "text" if classifier.instructions is None else "choice",
+        }
+        if classifier.instructions is not None:
+            scoring["instructions"] = classifier.instructions
+        return scoring
+    if isinstance(classifier, LLMClassifier):
+        return {
+            "source": "llm",
+            "model": model_ref(classifier.model),
+            "labels": list(classifier.labels),
+            "prompt": classifier.prompt,
+            "multi": classifier.multi,
+        }
+    return {"source": "regex", "rules": classifier._spec()["rules"], "multi": classifier.multi}
+
+
+def rebuilt_router(definition: Mapping[str, Any], name: str) -> Router:
+    """The ``sf.Router`` a checked ``select="one"`` ``D`` and its node name describe."""
+
+    from screamingface._surface.router import Router, RoutingPolicy
+
+    candidates: dict[str, dict[str, Any]] = {}
+    for candidate in definition["candidates"]:
+        record: dict[str, Any] = {"model": _model(candidate["model"])}
+        if "description" in candidate:
+            record["description"] = candidate["description"]
+        candidates[candidate["label"]] = record
+    default = definition["default"]
+    return Router(
+        classifier=_rebuilt_classifier(definition["classifier"]),
+        policy=RoutingPolicy(match=definition["policy"]["match"]),
+        select=definition["policy"]["select"],
+        candidates=candidates,
+        default=None if default is None else _model(default),
+        name=name,
+    )
+
+
+def _rebuilt_classifier(value: Mapping[str, Any]) -> Any:
+    from screamingface._surface.router import ScoringClassifier
+    from screamingface._surface.selectors import LLMClassifier, RegexClassifier
+
+    if value["source"] == "scoring":
+        return ScoringClassifier(value["model"], instructions=value.get("instructions"))
+    multi = value["multi"]
+    if value["source"] == "regex":
+        return RegexClassifier(
+            [
+                (rule["label"], rule["pattern"], {"ignore_case": rule.get("ignore_case", False)})
+                for rule in value["rules"]
+            ],
+            multi=multi,
+        )
+    model = value["model"]
+    # WHY every param, the reply cap too: LLMClassifier keeps one merged Model, so the cap D wrote
+    # rebuilds the author's value; a cap dropped because it equals the default (16.0 == 16) would
+    # come back as the default and be written "16", not "16.0".
+    return LLMClassifier(
+        model["model"],
+        labels=value["labels"],
+        prompt=value["prompt"],
+        params=_params(model) or None,
+        multi=multi,
+    )
+
+
+def _model(value: Mapping[str, Any]) -> Model:
+    from screamingface.model import Model
+
+    return Model(value["model"], prompt=value["prompt"], params=_params(value) or None)
+
+
+def _params(value: Mapping[str, Any]) -> dict[str, str | int | float | bool]:
+    return {key: _param(text) for key, text in value["params"].items()}
+
+
+def _param(text: str) -> str | int | float | bool:
+    """The scalar ``D`` wrote as ``text``, or ``text`` itself when no other scalar writes it.
+
+    INVARIANT (rule 6): ``resolved_params`` writes the result as ``text`` again, so the rebuilt
+    Router recompiles byte for byte: ``"64"`` reads as 64, while ``"1e2"``, ``"1.00"`` and
+    ``"-0"`` stay text, because 100.0, 1.0 and 0 are written differently. A float that is not
+    finite stays text too: a Model param refuses it, and ``"nan"`` is a text an author may write.
+    """
+
+    if text in _BOOLEANS:
+        return _BOOLEANS[text]
+    for read in (int, float):
+        try:
+            value = read(text)
+        except ValueError:
+            continue
+        if isinstance(value, float) and not math.isfinite(value):
+            continue
+        if _scalar(value) == text:
+            return value
+    return text
+
+
+__all__: list[str] = []

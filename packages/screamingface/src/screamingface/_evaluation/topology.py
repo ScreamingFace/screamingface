@@ -15,6 +15,7 @@ from screamingface._operation_bindings import (
     GATE_BLOCK,
     SYNTHESIS_BINDING,
     TOPOLOGY_BINDING,
+    block_join,
     gate_join,
 )
 from screamingface.fusion import _quorum
@@ -28,13 +29,15 @@ _SOURCE_NAME = "_sf_recipe"
 # (model_N, synthesis_N, judge_N, writer_N).
 _BINDING = TOPOLOGY_BINDING
 type _TopologyKind = Literal[
-    "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "reducer", "gate"
+    "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "reducer", "gate", "router"
 ]
 # `sample`: one consistency sample call of a member (E4b part 7). It is never a Recipe node;
 # it is only in a reducer node's `samples`.
 # `gate`: a Gate's JOIN (E4c), the operation that carries the gate-decision record; `selector`: a
-# LLMClassifier call (E4c). Neither is ever a Recipe node of its own.
-type _OperationRole = Literal["model", "synthesis", "judge", "writer", "sample", "gate", "selector"]
+# LLMClassifier call (E4c); `router`: a Router's JOIN (C15). None is ever a Recipe node of its own.
+type _OperationRole = Literal[
+    "model", "synthesis", "judge", "writer", "sample", "gate", "selector", "router"
+]
 # A Gate branch that is not a recipe (E4c, gate-spec.v1): the panel's own reducer, or a word.
 type _BranchWord = Literal["step", "abstain", "fail_closed", "skip"]
 _BRANCH_WORDS: tuple[str, ...] = get_args(_BranchWord.__value__)
@@ -71,6 +74,32 @@ class _SampleTopology:
 
 
 @dataclass(frozen=True, slots=True)
+class _RouterCalls:
+    """A root Router's call bindings (C15): the node's ``calls``, as its ADMIT envelope lists."""
+
+    candidates: tuple[str, ...]
+    classifier: str | None
+    default: str | None
+    synthesizer: str | None
+
+    @property
+    def opened(self) -> tuple[str, ...]:
+        """The calls that run only when DECIDE opens them: each candidate, then the default."""
+
+        return (*self.candidates, *(() if self.default is None else (self.default,)))
+
+    def payload(self) -> dict[str, object]:
+        """The calls as the node and the ADMIT envelope write them (rule 4 compares the two)."""
+
+        return {
+            "candidates": list(self.candidates),
+            "classifier": self.classifier,
+            "default": self.default,
+            "synthesizer": self.synthesizer,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class _RecipeTopology:
     """One public Recipe node mapped to its executable result binding."""
 
@@ -101,6 +130,8 @@ class _RecipeTopology:
     then_branch: _RecipeTopology | _BranchWord | None = None
     otherwise_branch: _RecipeTopology | _BranchWord | None = None
     selectors: tuple[_RecipeTopology, ...] = ()
+    # C15 Router (kind "router", root only): its call bindings.
+    router: _RouterCalls | None = None
 
     @property
     def join_binding(self) -> str:
@@ -146,8 +177,8 @@ def _operation_shape(node: _RecipeTopology, signal: str | None = None) -> tuple[
         shape = ("judge", "fallback judge" if signal == _FALLBACK_JUDGE_KEY else "judge")
     elif node.role == "synthesis":
         shape = ("synthesis", "synthesis")
-    elif node.role in ("sample", "gate", "selector"):
-        # E4b part 7 sample calls; E4c Gate JOINs and LLMClassifier selector calls.
+    elif node.role in ("sample", "gate", "selector", "router"):
+        # E4b part 7 sample calls; E4c Gate JOINs and LLMClassifier selectors; C15 Router JOINs.
         shape = (node.role, node.role)
     else:
         shape = ("model", "answer")
@@ -219,6 +250,8 @@ class _TopologyWalker:
             self._corrective(node, context, operations)
         elif node.kind == "gate":
             self._gate(node, context, operations)
+        elif node.kind == "router":
+            self._router(node)
         else:
             self._fusion(node, context, operations)
 
@@ -269,6 +302,20 @@ class _TopologyWalker:
                 results.append(_result_binding(branch))
         join = _RecipeTopology(kind="model", name=node.name, binding=node.join_binding, role="gate")
         self._model(join, (), (*operations, *dict.fromkeys(results)))
+
+    def _router(self, node: _RecipeTopology) -> None:
+        """A root Router (C15): every call reads only the admitted Case input; the JOIN depends on
+        the selector and each opened call. WHY no synthesizer leaf: select all does not compile, so
+        a node that names one fails closed against its calls."""
+
+        assert node.router is not None
+        leaves = [] if node.router.classifier is None else [node.router.classifier]
+        if leaves:
+            self._model(_router_leaf(node, leaves[0], "selector"), (), ())
+        for binding in node.router.opened:
+            self._model(_router_leaf(node, binding, "model"), (), ())
+            leaves.append(binding)
+        self._model(_router_leaf(node, block_join(node.binding), "router"), (), tuple(leaves))
 
     def _corrective(
         self,
@@ -343,6 +390,10 @@ class _TopologyWalker:
         self._model(signal.source, (projection,), (projection,), signal.key)
 
 
+def _router_leaf(node: _RecipeTopology, binding: str, role: _OperationRole) -> _RecipeTopology:
+    return _RecipeTopology(kind="model", name=node.name, binding=binding, role=role)
+
+
 def _is_skip_gate(node: _RecipeTopology) -> bool:
     """A skip-Gate Fanout member (E4c): the topology of ``branch._is_skip_member``."""
 
@@ -350,13 +401,13 @@ def _is_skip_gate(node: _RecipeTopology) -> bool:
 
 
 def _result_binding(node: _RecipeTopology) -> str:
-    """The operation binding a node's result names: a Gate block names its JOIN.
+    """The operation binding a node's result names: a Gate or Router block names its JOIN.
 
-    WHY ``gate_join`` and not ``node.kind == "gate"``: a Pipeline that ends in a Gate carries the
+    WHY ``block_join`` and not ``node.kind == "gate"``: a Pipeline that ends in a Gate carries the
     block binding too (``sf.Model >> sf.Gate`` as a Gate body or a Fusion member).
     """
 
-    return gate_join(node.binding)
+    return block_join(node.binding)
 
 
 def _topology_source(value: _RecipeTopology) -> Node:
@@ -380,6 +431,13 @@ def _topology_from_expression(value: Expression) -> _RecipeTopology:
         raise ValueError("URL4 Candidate has invalid Recipe topology metadata")
     if payload["schema"] != _SCHEMA:
         raise ValueError("URL4 Candidate has unsupported Recipe topology metadata")
+    recipe = payload["recipe"]
+    if isinstance(recipe, dict) and recipe.get("kind") == "router":
+        # C15 rule 2: a root Router node has its own closed reader; below the root it stays
+        # refused by the binding check of _decode_node.
+        from screamingface._evaluation.router_topology import read_router_node
+
+        return read_router_node(recipe)
     try:
         return _decode_node(payload["recipe"])
     except RecursionError as exc:
@@ -521,7 +579,18 @@ _ENCODERS: dict[str, Callable[[_RecipeTopology], dict[str, object]]] = {
     "corrective_loop": _encode_corrective_loop,
     "self_corrective": _encode_self_corrective,
     "gate": _encode_gate,
+    "router": lambda value: {
+        "binding": value.binding,
+        "calls": _router_calls(value),
+        "kind": value.kind,
+        "name": value.name,
+    },
 }
+
+
+def _router_calls(value: _RecipeTopology) -> dict[str, object]:
+    assert value.router is not None
+    return value.router.payload()
 
 
 def _decode_node(value: object) -> _RecipeTopology:
@@ -533,7 +602,7 @@ def _decode_node(value: object) -> _RecipeTopology:
     value = {key: field for key, field in value.items() if key != "optional"}
     kind = value.get("kind")
     name = _text(value.get("name"))
-    binding = _binding(value.get("binding"))
+    binding = _binding(value.get("binding"), value)
     decoder = {
         "model": _decode_model,
         "pipeline": _decode_pipeline,
@@ -910,11 +979,28 @@ def _text(value: object) -> str:
     return value
 
 
-def _binding(value: object) -> str:
+class _RouterBelowRootError(ValueError):
+    """The binding check refused a complete Router node below the root (C12 placement).
+
+    INVARIANT: raised only by ``_binding``, with its usual message, so the evaluation and replay
+    readers refuse the node exactly as before; the chat check reads the subtype to refuse the
+    Recipe locally, as a Router runs only at the root until router-placement-v1.
+    """
+
+
+def _binding(value: object, node: Mapping[str, object] | None = None) -> str:
     selected = _text(value)
     if _BINDING.fullmatch(selected) is None:
-        raise ValueError("URL4 Candidate has invalid Recipe topology metadata")
+        error = _RouterBelowRootError if node is not None and _router_node(node) else ValueError
+        raise error("URL4 Candidate has invalid Recipe topology metadata")
     return selected
+
+
+def _router_node(node: Mapping[str, object]) -> bool:
+    # WHY lazy: the Router node reader imports this module.
+    from screamingface._evaluation.router_topology import router_below_root
+
+    return router_below_root(node)
 
 
 __all__: list[str] = []
