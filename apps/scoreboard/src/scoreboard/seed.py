@@ -23,6 +23,11 @@ from pydantic import (
 from .config import Settings
 from .db import close_db, init_db
 from .logs import configure as configure_logging
+from .scores.revisions import (
+    record_revision_notes,
+    unnoted_current_revision,
+    usable_revision_note,
+)
 from .scores.schemas import SATURATION_VERDICTS, BenchmarkSchema, ProvenanceSchema, Visibility
 from .scores.store import ScoreStore
 
@@ -42,6 +47,9 @@ _FETCH_TIMEOUT_SECONDS = 15.0
 # board until somebody deploys again.
 _FETCH_ATTEMPTS = 3
 _RETRY_DELAY_SECONDS = 2.0
+# WHY 64: the width of a revision id column (`BenchmarkRevision.revision`); a longer key cannot
+# name a revision this board holds (OME-2001).
+_REVISION_LENGTH = 64
 
 
 class EngineCatalogUnavailable(RuntimeError):
@@ -88,6 +96,10 @@ class SeedBenchmark(BaseModel):
     # it is the one value a catalogue page will sort on.
     provenance: dict[str, Any] | None = None
     saturation: str | None = Field(default=None, max_length=16)
+    # OME-2001: one short note per revision id, what changed in that revision.
+    # INVARIANT: Engine-owned, exactly like `revision` — refused from deployment configuration
+    # by `_classify_configured`; it reaches this model only via `_CatalogEntry.as_seed`.
+    revision_notes: dict[str, str] = Field(default_factory=dict)
 
 
 class _CatalogEntry(BaseModel):
@@ -135,6 +147,28 @@ class _CatalogEntry(BaseModel):
     # OME-1455: the verdict is always served; the provenance keys are served flat and
     # present-only, so the whole entry is read a second time as the block (`_block_of`).
     saturation: str | None = None
+    # OME-2001: the Engine serves this always, `{}` when a Benchmark has no notes; an Engine
+    # from before notes sends no key, and the board then stores nothing.
+    revision_notes: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("revision_notes", mode="before")
+    @classmethod
+    def _unusable_notes_are_absent(cls, value: object) -> dict[str, str]:
+        """Keep each usable note; a bad note costs itself, a bad object costs the notes.
+
+        Never the row (the `case_count` rule): a Benchmark must not leave the board because
+        another service wrote one bad note. A key longer than the revision column cannot name
+        a revision this board holds, so its note is dropped too.
+        """
+
+        if not isinstance(value, dict):
+            return {}
+        notes: dict[str, str] = {}
+        for revision, raw in value.items():
+            note: str | None = usable_revision_note(raw)
+            if isinstance(revision, str) and 0 < len(revision) <= _REVISION_LENGTH and note:
+                notes[revision] = note
+        return notes
 
     @field_validator("saturation", mode="before")
     @classmethod
@@ -188,6 +222,7 @@ class _CatalogEntry(BaseModel):
             case_count=self.case_count,
             provenance=self.provenance,
             saturation=self.saturation,
+            revision_notes=self.revision_notes,
         )
 
     # OME-1455: the Engine serves the provenance keys FLAT beside `title`, present-only. They
@@ -267,6 +302,13 @@ class SeedReport:
 
     bootstrap_failed: bool = False
     """The catalogue was unreadable AND this board has never been seeded from one."""
+
+    unnoted: list[str] = field(default_factory=list)
+    """Benchmarks whose current revision has older ones on the board but no note (OME-2001).
+
+    A reader who switches to an older revision cannot tell what changed. Reported, never fatal:
+    a missing line of prose must not stop a deploy.
+    """
 
 
 def fetch_engine_benchmarks(
@@ -459,6 +501,7 @@ def _classify_configured(
             or row.case_count is not None
             or row.provenance is not None
             or row.saturation is not None
+            or row.revision_notes
             or row.id in engine_owned
         ):
             report.refused.append(row.id)
@@ -531,6 +574,8 @@ async def seed_from_sources(
     Stage 4 — Engine rows win over any surviving configured entry sharing their id.
     Stage 5 — write every row through the same idempotent registration as before.
     Stage 6 — an unreadable catalogue was survivable unless Stage 1 found no seeded row at all.
+    Stage 7 — name each seeded Benchmark whose current revision has older ones on the board but
+    no note (OME-2001), read from the board so a note stored on an earlier deploy counts.
 
     Worked example: the Engine is down, and configuration still lists draco (revision
     ``1c58b30…``, no description) plus hle (no revision). draco is refused twice over — it
@@ -584,6 +629,12 @@ async def seed_from_sources(
         store, configured, {row.id for row in report.seeded}
     )
     report.bootstrap_failed = report.engine_error is not None and not seeded_before
+    # Stage 7 — name every moved Benchmark whose current revision carries no note (OME-2001).
+    report.unnoted = [
+        row.id
+        for row in report.seeded
+        if row.revision is not None and await unnoted_current_revision(row.id, row.revision)
+    ]
     return report
 
 
@@ -620,6 +671,9 @@ async def seed_benchmarks(benchmarks: Sequence[SeedBenchmark]) -> list[Benchmark
                 saturation=benchmark.saturation,
             )
         )
+        # WHY after registration: it records the current revision's row first, so a moved
+        # Benchmark's note lands on the same deploy that first serves the new revision.
+        await record_revision_notes(benchmark.id, benchmark.revision_notes)
     return seeded
 
 
@@ -662,6 +716,11 @@ def _print_report(report: SeedReport) -> None:
         )
     for benchmark_id in report.rejected:
         print(f"REJECTED catalog entry {benchmark_id}: the board could not read it")
+    for benchmark_id in report.unnoted:
+        print(
+            f"WARNING {benchmark_id}: its current revision has no revision note, so a reader "
+            "who switches to an older revision cannot tell what changed. Add one in the Engine."
+        )
     if report.engine_error is not None:
         # WHY loud: this is the path where the feature is OFF. The deploy still succeeds and
         # the board still serves whatever it held, so nothing else here would tell anyone that
