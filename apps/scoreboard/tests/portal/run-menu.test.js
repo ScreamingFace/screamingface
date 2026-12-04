@@ -55,8 +55,8 @@ function parts(h, data=entry, enabled=true) {
  const cell=h.api.createCell(data,enabled);
  const buttons=walk(cell).filter(n=>n.tag==='button');
  const named=label=>buttons.find(n=>n.attrs['aria-label']===label);
- const trigger=named('Run '+data.spec_id),copy=named('Copy Python to replay '+data.spec_id);
- const model=named('Copy Python to run '+data.spec_id),agent=named('Copy prompt for '+data.spec_id);
+ const trigger=named('Run '+data.spec_id),copy=named('Copy replay code for '+data.spec_id);
+ const model=named('Copy model code for '+data.spec_id),agent=named('Copy prompt for '+data.spec_id);
  const raw=named('Copy raw url4 for '+data.spec_id);
  return {cell,trigger,copy,model,agent,raw,panel:cell.children[1]};
 }
@@ -68,10 +68,10 @@ for(const captured of [true,false]) for(const replayEnabled of [true,false])
   assert.deepEqual(h.writes,[]);
   assert.ok(p.model);
   assert.equal(p.model.disabled,false);
-  const grid=walk(p.panel).find(n=>n.className==='run-menu-grid');
-  assert.deepEqual(grid.children.filter(n=>n.tag==='button'),[p.copy,p.model]);
-  const description=walk(grid).find(n=>n.id===p.model.attrs['aria-describedby']);
-  assert.equal(description.textContent,'Your questions · may incur costs');
+  const sections=walk(p.panel).filter(n=>n.className==='run-menu-action');
+  assert.deepEqual(sections.map(n=>walk(n).find(n=>n.tag==='button')),[p.copy,p.model,p.agent]);
+  const description=walk(sections[1]).find(n=>n.id===p.model.attrs['aria-describedby']);
+  assert.equal(description.textContent,'Python · Ask your own question. May incur costs.');
   p.model.fire('click');await Promise.resolve();
   const logic=require('../../portal/leaderboard-logic.js');
   assert.deepEqual(h.writes,[logic.runModelSnippet(entry.url4_expression)]);
@@ -80,6 +80,7 @@ for(const captured of [true,false]) for(const replayEnabled of [true,false])
 
 test('run-model clipboard denial selects the same snippet for manual copying',async()=>{
  const h=harness(),p=parts(h);p.trigger.fire('click');
+ p.panel.scrollHeight=900;
  h.writes.push=()=>{throw new Error('denied');};
  assert.ok(p.model);
  p.model.fire('click');await Promise.resolve();await Promise.resolve();
@@ -87,6 +88,7 @@ test('run-model clipboard denial selects the same snippet for manual copying',as
  const field=walk(manual).find(n=>n.tag==='textarea');
  assert.equal(manual.hidden,false);
  assert.equal(field.value,require('../../portal/leaderboard-logic.js').runModelSnippet(entry.url4_expression));
+ assert.equal(p.panel.scrollTop,900);
  assert.equal(field.selected,true);
  assert.equal(h.document.activeElement,field);
 });
@@ -284,13 +286,13 @@ test('Copy prompt reports clipboard rejection without navigating or evaluating',
 test('preview is collapsed, matches copied text exactly and links to Client docs',async()=>{
  const h=harness(),p=parts(h,{...entry,url4_expression:'url4://example/recipe'});
  const nodes=walk(p.panel);
- const preview=nodes.find(n=>n.tag==='details');
+ const preview=walk(p.agent.parentNode.parentNode).find(n=>n.tag==='details');
  assert.ok(preview);
  assert.equal(Boolean(preview.open),false);
- assert.equal(preview.children[0].textContent,'Preview prompt');
+ assert.equal(preview.children[0].attrs['aria-label'],'Preview prompt for Use a coding agent');
  assert.equal(preview.children[1].textContent,expectedAgentPrompt);
  const docs=nodes.find(n=>n.tag==='a');
- assert.equal(docs.textContent,'Client docs ↗');
+ assert.equal(docs.textContent,'Client setup docs ↗');
  assert.equal(docs.attrs.href,'https://docs.screamingface.ai/sf-client/guides/leaderboards');
  assert.equal(docs.attrs.rel,'noopener noreferrer');
  assert.equal(docs.attrs.target,'_blank');
@@ -312,7 +314,7 @@ test('every failed copy exposes its exact payload for manual copy and success cl
  const label=walk(manual).find(n=>n.tag==='label');
  assert.equal(label.htmlFor,field.id);
  const feedback=walk(p.panel).find(n=>n.className==='run-menu-feedback');
- for(const [button,payload] of [[p.copy,'import screamingface as sf\nresult = sf.evaluate(pinned_cache="cache\\\"\\\\\\n")'],[p.raw,entry.url4_expression],[p.agent,walk(p.panel).find(n=>n.tag==='pre').textContent]]){
+ for(const [button,payload] of [[p.copy,'import screamingface as sf\nresult = sf.evaluate(pinned_cache="cache\\\"\\\\\\n")'],[p.raw,entry.url4_expression],[p.agent,walk(p.agent.parentNode.parentNode).find(n=>n.tag==='pre').textContent]]){
   h.writes.push=()=>{throw new Error('denied');};
   button.fire('click');await Promise.resolve();await Promise.resolve();
   assert.equal(manual.hidden,false);
@@ -325,5 +327,34 @@ test('every failed copy exposes its exact payload for manual copy and success cl
   assert.equal(manual.hidden,true);
   assert.equal(feedback.textContent,'');
   assert.equal(button.textContent,'Copied');
+ }
+});
+
+// The preview and clipboard must describe the same action, even for hostile user text.
+test('all action previews show the exact copied payload as text and expand without copying',async()=>{
+ const h=harness(),p=parts(h,{...entry,url4_expression:'url4://<script>bad</script>/"\\\n'});
+ p.trigger.fire('click');
+ for(const button of [p.copy,p.model,p.agent]){
+  const section=button.parentNode.parentNode;
+  const details=walk(section).find(n=>n.tag==='details');
+  const full=walk(details).find(n=>n.tag==='pre');
+  assert.equal(Boolean(details.open),false);
+  assert.equal(full.tabIndex,0);
+  assert.deepEqual(full.children,[]);
+  const before=h.writes.length;
+  details.open=true;details.fire('toggle');
+  assert.equal(h.writes.length,before);
+  assert.equal(p.trigger.attrs['aria-expanded'],'true');
+  button.fire('click');await Promise.resolve();
+  assert.equal(h.writes.at(-1),full.textContent);
+ }
+});
+
+test('unavailable replay has no preview but other actions keep theirs',()=>{
+ for(const [data,enabled] of [[{...entry,pinned_cache:null},true],[entry,false]]){
+  const p=parts(harness(),data,enabled);
+  assert.equal(walk(p.copy.parentNode.parentNode).filter(n=>n.tag==='details').length,0);
+  for(const button of [p.model,p.agent])
+   assert.equal(walk(button.parentNode.parentNode).filter(n=>n.tag==='details').length,1);
  }
 });

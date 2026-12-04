@@ -38,8 +38,8 @@ not required or offered in this increment. Existing replay and coding-agent acti
 ## Outcome
 
 - **Actual files:** shared snippet and menu code; menu/unit tests; updated replay integration
-  assertions and exact-blob test manifest; spec, plan and existing OME-2083 mirror. No CSS,
-  API, SDK, database or dependency changes were needed.
+  assertions and exact-blob test manifest; spec, plan and existing OME-2083 mirror. The later
+  preview refinement also changes menu CSS; no API, SDK, database or dependency changes.
 - **Commit:** `feat(scoreboard): copy Python to run a submission model`.
 - **Red/green:** six menu assertions and four Python snippet cases failed before the new
   action/builder. All 22 menu tests and four snippet cases now pass. Four existing integration
@@ -59,3 +59,19 @@ not required or offered in this increment. Existing replay and coding-agent acti
 - **Wisdom:** reuse the SDK's existing model extraction rather than duplicate URL4 parsing;
   one shared snippet supports the later OME-2030 page. Submission text stays a Python literal.
 - **Deviations:** none. This unit is done; OME-2083 remains open for its Colab destinations.
+
+## Owner-requested preview refinement
+
+- Three consistent sections now pair the named copy action with an explanation, a two-line
+  literal excerpt and an expandable full payload. Buttons say Copy replay code, Copy model
+  code and Copy prompt. The intro explains that copying does not execute anything.
+- One preview helper inserts only text; full previews exactly match their clipboard payloads.
+  Unavailable replay has no preview. Shared copied/failure feedback stays intact.
+- Desktop 1440px and mobile 390px inspected in light/dark; 320×600 expansion, keyboard
+  navigation and clipboard denial checked. The manual fallback now scrolls into view in
+  the taller popup. All controls retain at least 44px targets, with no horizontal overflow.
+- 35 targeted menu/integration tests pass, including exact preview equality and unavailable
+  replay. Full scoreboard gates passed; pre-push reruns them on the committed revision.
+- CodeGraph traces createCell → actionSection → payloadPreview and preview repositioning;
+  shared clipboard callbacks and dynamic snippet exports checked directly in source.
+  This remains self-review, not an independent review loop.

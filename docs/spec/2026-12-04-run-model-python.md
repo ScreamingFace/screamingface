@@ -1,9 +1,11 @@
 # Run model → Copy Python
 
 Owner approved implementation under OME-2083 on 4 December 2026. Extend the existing
-3b Run-menu grid: Replay eval first, Run model second, coding-agent section below.
+3b Run-menu layout: Replay eval first, Run model second, coding-agent section below.
+The later owner-requested preview refinement below governs the final section layout.
 
-Run model says **Your questions · may incur costs**. Its Copy Python button shares the
+Run model explains that Python can ask your own question and may incur costs. Its
+Copy model code button shares the
 existing button styling, copied feedback and manual clipboard fallback. It is available
 for captured and uncaptured recipes and does not depend on the replay feature switch.
 It copies code only; no model call or submission occurs in the browser.
@@ -25,3 +27,13 @@ never become executable code. Keep the builder shared for OME-2030's future mode
 Out of scope: Colab notebooks/account setup, new SDK or Engine behavior, model-card UI,
 new recipe storage, automatic execution, and automatic publishing. OME-2083 remains open
 for its Colab destinations after this increment.
+
+## Owner-requested preview refinement
+
+Use three consistent action sections: Replay eval, Run model, and Use a coding agent.
+Each available action shows a compact excerpt with an expandable full preview of the
+exact clipboard payload. Keep the copy control beside its heading, with explicit
+Copy replay code / Copy model code / Copy prompt labels. Explain where to paste the
+content and that copying does not execute it. Unavailable replay keeps its reason and
+disabled control, without a misleading preview. Preserve cost and confirmation wording,
+responsive layout, keyboard access, and clipboard fallback.

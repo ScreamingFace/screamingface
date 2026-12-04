@@ -88,6 +88,7 @@
             position(active);
             field.focus({ preventScroll: true });
             field.select();
+            panel.scrollTop = panel.scrollHeight;
           }
         }
       },
@@ -98,17 +99,17 @@
     var button;
     if (cache !== null) {
       button = P.createCopyButton(entry.spec_id, L.reproduceSnippet(cache), {
-        compact: true, label: "Copy Python", title: replayHint,
+        compact: true, label: "Copy replay code", title: replayHint,
         copiedLabel: "Copied", onResult: onResult,
-        ariaLabel: "Copy Python to replay " + entry.spec_id,
+        ariaLabel: "Copy replay code for " + entry.spec_id,
       });
     } else {
       button = P.el("button");
       button.type = "button";
       button.disabled = true;
       button.title = reason;
-      button.setAttribute("aria-label", "Copy Python to replay " + entry.spec_id);
-      button.appendChild(P.el("span", "run-menu-copy-label", "Copy Python"));
+      button.setAttribute("aria-label", "Copy replay code for " + entry.spec_id);
+      button.appendChild(P.el("span", "run-menu-copy-label", "Copy replay code"));
       button.appendChild(P.el("span", "run-menu-unavailable-caption", "Unavailable"));
     }
     button.className = "run-menu-copy";
@@ -134,36 +135,36 @@
     var manual = manualCopy(panel, id);
     var cache = L.reproduceCache(entry, showReproduce);
     var reason = showReproduce ? "Not captured" : "Replay unavailable";
-    var grid = P.el("div", "run-menu-grid");
-    var text = P.el("div");
-    text.appendChild(P.el("strong", "", "Replay eval"));
-    var description = P.el("div", "meta", cache !== null ? "From pinned cache" : reason);
-    description.id = id + "-description";
-    text.appendChild(description);
-    grid.appendChild(text);
+    panel.appendChild(P.el("p", "run-menu-intro", "Copy a snippet, then paste it where you want to run it. Nothing runs here."));
     var python = copyPython(entry, cache, reason, manual.result);
-    python.setAttribute("aria-describedby", description.id);
-    grid.appendChild(python);
-    var modelText = P.el("div");
-    modelText.appendChild(P.el("strong", "", "Run model"));
-    var modelDescription = P.el("div", "meta", "Your questions · may incur costs");
-    modelDescription.id = id + "-model-description";
-    modelText.appendChild(modelDescription);
-    grid.appendChild(modelText);
-    var modelPython = P.createCopyButton(entry.spec_id, L.runModelSnippet(entry.url4_expression), {
-      compact: true, label: "Copy Python", copiedLabel: "Copied", onResult: manual.result,
-      ariaLabel: "Copy Python to run " + entry.spec_id,
-      title: "Use this model or fusion on your own questions; model calls may incur costs",
+    panel.appendChild(actionSection("Replay eval", cache !== null
+      ? "Python · Check the score using recorded answers."
+      : reason + " · Recorded answers are needed to replay.",
+      python, cache !== null ? L.reproduceSnippet(cache) : null, "Python", id + "-description"));
+    var modelSnippet = L.runModelSnippet(entry.url4_expression);
+    var modelPython = P.createCopyButton(entry.spec_id, modelSnippet, {
+      compact: true, label: "Copy model code", copiedLabel: "Copied", onResult: manual.result,
+      ariaLabel: "Copy model code for " + entry.spec_id,
+      title: "Paste into Python to ask this model or fusion your own questions; model calls may incur costs",
     });
     modelPython.className = "run-menu-copy";
-    modelPython.setAttribute("aria-describedby", modelDescription.id);
-    grid.appendChild(modelPython);
-    panel.appendChild(grid);
+    panel.appendChild(actionSection("Run model", "Python · Ask your own question. May incur costs.",
+      modelPython, modelSnippet, "Python", id + "-model-description"));
     var prompt = agentPrompt(entry.url4_expression);
-    panel.appendChild(agentSection(entry, prompt, manual.result));
+    var agent = P.createCopyButton(entry.spec_id, prompt, {
+      compact: true, label: "Copy prompt", ariaLabel: "Copy prompt for " + entry.spec_id,
+      copiedLabel: "Copied", onResult: manual.result,
+      title: "Paste into your coding agent; it will explain the run and ask before starting",
+    });
+    agent.className = "run-menu-agent-copy";
+    panel.appendChild(actionSection("Use a coding agent", "Paste into your agent for a fresh eval. It asks before running; may incur costs.",
+      agent, prompt, "prompt", id + "-agent-description"));
     panel.appendChild(manual.feedback);
     panel.appendChild(manual.field);
-    panel.appendChild(promptPreview(prompt));
+    var docs = P.link("run-menu-docs", clientDocs, "Client setup docs ↗");
+    docs.setAttribute("target", "_blank");
+    docs.setAttribute("rel", "noopener noreferrer");
+    panel.appendChild(docs);
     var raw = P.createCopyButton(entry.spec_id, entry.url4_expression, {
       compact: true, label: "Copy raw url4", ariaLabel: "Copy raw url4 for " + entry.spec_id,
       copiedLabel: "Copied", onResult: manual.result,
@@ -187,36 +188,39 @@
       "Report scores, cost and failures. If blocked, explain why without changing the recipe. Do not promise the published score. Do not submit or publish results automatically.";
   }
 
-  function promptPreview(prompt) {
-    var tools = P.el("div", "run-menu-tools");
-    var details = P.el("details");
-    details.appendChild(P.el("summary", "", "Preview prompt"));
-    details.appendChild(P.el("pre", "run-menu-prompt", prompt));
+  function actionSection(title, description, button, payload, kind, descriptionId) {
+    var section = P.el("section", "run-menu-action");
+    var heading = P.el("div", "run-menu-heading");
+    heading.appendChild(P.el("strong", "", title));
+    heading.appendChild(button);
+    section.appendChild(heading);
+    var caption = P.el("p", "meta", description);
+    caption.id = descriptionId;
+    button.setAttribute("aria-describedby", descriptionId);
+    section.appendChild(caption);
+    if (payload !== null) section.appendChild(payloadPreview(payload, kind, title));
+    return section;
+  }
+
+  function payloadPreview(payload, kind, title) {
+    var details = P.el("details", "run-menu-preview");
+    var summary = P.el("summary");
+    summary.setAttribute("aria-label", "Preview " + kind + " for " + title);
+    summary.appendChild(P.el("span", "run-menu-preview-label", "Preview " + kind));
+    // Show literal content from the payload, skipping setup comments in the compact Python view.
+    var excerpt = kind === "Python" ? payload.slice(payload.indexOf("import screamingface")) : payload.split("\n\n")[0];
+    var sample = P.el("code", "run-menu-excerpt", excerpt.split("\n").filter(function (line) { return line.trim(); }).join("\n"));
+    sample.setAttribute("aria-hidden", "true");
+    summary.appendChild(sample);
+    details.appendChild(summary);
+    var full = P.el("pre", "run-menu-prompt", payload);
+    full.tabIndex = 0;
+    full.setAttribute("aria-label", "Full " + kind + " for " + title);
+    details.appendChild(full);
     details.addEventListener("toggle", function () {
       if (active && active.panel.contains(details)) position(active);
     });
-    tools.appendChild(details);
-    var docs = P.link("run-menu-docs", clientDocs, "Client docs ↗");
-    docs.setAttribute("target", "_blank");
-    docs.setAttribute("rel", "noopener noreferrer");
-    tools.appendChild(docs);
-    return tools;
-  }
-
-  function agentSection(entry, prompt, onResult) {
-    var section = P.el("div", "run-menu-agent");
-    var text = P.el("div");
-    text.appendChild(P.el("strong", "", "Use a coding agent"));
-    text.appendChild(P.el("div", "meta", "Fresh run · may incur costs"));
-    section.appendChild(text);
-    var copy = P.createCopyButton(entry.spec_id, prompt, {
-      compact: true, label: "Copy prompt", ariaLabel: "Copy prompt for " + entry.spec_id,
-      copiedLabel: "Copied", onResult: onResult,
-      title: "Paste into your coding agent; it will explain the run and ask before starting",
-    });
-    copy.className = "run-menu-agent-copy";
-    section.appendChild(copy);
-    return section;
+    return details;
   }
 
   document.addEventListener("click", function (event) {
