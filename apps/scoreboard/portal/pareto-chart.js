@@ -8,14 +8,22 @@
   var logic;
   if (typeof module === "object" && module.exports) {
     logic = require("./leaderboard-logic.js");
-    module.exports = factory(logic, require("./pareto-chart-interaction.js"));
+    module.exports = factory(logic, function () {
+      return require("./pareto-chart-interaction.js");
+    });
   } else {
-    // WHY the second argument may be undefined: the instant tooltip and the legend highlight
-    // are an addition to the chart. A page that did not load pareto-chart-interaction.js still
-    // gets the chart, with the native <title> tooltip drawn below.
-    root.SFParetoChart = factory(root.SFLeaderboardLogic, root.SFParetoChartInteraction);
+    // WHY a lookup and not the value: this script may run before pareto-chart-interaction.js
+    // does. Read here, the module would be undefined for the life of the page whenever the two
+    // script tags swapped places, and nothing would report it. Read when a chart is drawn, the
+    // tag order does not matter.
+    // WHY it may still be undefined: the instant tooltip and the legend highlight are an
+    // addition to the chart. A page that never loaded that script still gets the chart, with
+    // the native <title> tooltip drawn below.
+    root.SFParetoChart = factory(root.SFLeaderboardLogic, function () {
+      return root.SFParetoChartInteraction;
+    });
   }
-})(typeof self !== "undefined" ? self : this, function (L, Interaction) {
+})(typeof self !== "undefined" ? self : this, function (L, findInteraction) {
   "use strict";
 
   var SVG_NS = "http://www.w3.org/2000/svg";
@@ -525,8 +533,9 @@
     }
     var svg = renderChart(options, model);
     options.container.appendChild(svg);
-    if (Interaction) {
-      Interaction.attach({
+    var interaction = findInteraction();
+    if (interaction) {
+      interaction.attach({
         section: options.section,
         container: options.container,
         svg: svg,

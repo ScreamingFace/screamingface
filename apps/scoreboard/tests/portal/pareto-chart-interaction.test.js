@@ -11,6 +11,9 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 
 const L = require("../../portal/leaderboard-logic.js");
 const C = require("../../portal/pareto-chart.js");
@@ -443,4 +446,106 @@ test("a redraw keeps the pinned type and does not wire the legend buttons twice"
     page.buttons.fusion.dispatch("click");
     assert.equal(page.container.getAttribute("data-highlight-kind"), null);
   });
+});
+
+test("a cost n/a point shows its own details, not those of a priced point", () => {
+  // Cost n/a points are drawn after every priced point, so their index starts at the number of
+  // priced points. An index that restarted at 0 would show the first priced point's name,
+  // score and cost on a submission that never reported a cost.
+  withFakeDocument(() => {
+    const page = fakePage();
+    renderPage(page, ENTRIES.concat([chartEntry("no-cost", 0.7, null, false, "fusion")]));
+    const groups = page.container.querySelectorAll(".pareto-chart__point");
+    const unpriced = groups[groups.length - 1];
+    assert.equal(unpriced.getAttribute("data-index"), "3");
+
+    unpriced.dispatch("pointerover");
+
+    const text = tooltipText(page);
+    assert.equal(text[0], "no-cost");
+    assert.ok(text.includes("Not reported"));
+    assert.ok(text.includes("Excluded, cost not reported"));
+  });
+});
+
+test("the pointer leaving the chart, or a cancelled touch, hides the tooltip", () => {
+  // Neither event passes through a point's own pointerout: a touch that turns into a scroll is
+  // cancelled, and a fast pointer can leave the chart without a pointerout on the point. A
+  // tooltip left up would then describe a point nobody is pointing at.
+  ["pointerleave", "pointercancel"].forEach((type) => {
+    withFakeDocument(() => {
+      const page = fakePage();
+      renderPage(page);
+      groupFor(page, "fusion").dispatch("pointerover");
+      assert.equal(tooltipOf(page).hidden, false);
+
+      page.container.querySelector("svg").dispatch(type);
+
+      assert.equal(tooltipOf(page).hidden, true, type);
+    });
+  });
+});
+
+test("a redraw hides a tooltip that was showing", () => {
+  // Switching revision replaces every point. The tooltip element is reused, so one left
+  // visible would keep showing a point of the chart that is gone.
+  withFakeDocument(() => {
+    const page = fakePage();
+    renderPage(page);
+    groupFor(page, "fusion").dispatch("pointerover");
+    assert.equal(tooltipOf(page).hidden, false);
+
+    renderPage(page);
+
+    assert.equal(tooltipOf(page).hidden, true);
+  });
+});
+
+test("a submission name that looks like markup is shown as text, never built into elements", () => {
+  // Names are community input shown on a public page. Written as HTML, this name would add an
+  // <img> whose error handler runs script for every visitor who points at the point.
+  const hostile = "<img src=x onerror=1>";
+  withFakeDocument(() => {
+    const page = fakePage();
+    renderPage(page, [
+      chartEntry("solo", 0.9, "1.000000", true, "model"),
+      chartEntry(hostile, 0.8, "2.000000", false, "fusion"),
+    ]);
+
+    groupFor(page, "fusion").dispatch("pointerover");
+
+    const name = tooltipOf(page).children[0];
+    assert.equal(name.textContent, hostile);
+    assert.equal(name.children.length, 0);
+    assert.equal(tooltipOf(page).querySelectorAll("img").length, 0);
+  });
+});
+
+test("the tooltip still attaches when the chart script loads before the interaction script", () => {
+  // In the browser each script finds the other through a global. If the chart script read that
+  // global once, at load, swapping the two script tags would turn the tooltip and the legend
+  // off for good with nothing reported. This loads the two files in that wrong order.
+  const portal = path.join(__dirname, "..", "..", "portal");
+  const context = {
+    document: { createElementNS: (_ns, tag) => fakeNode(tag), createElement: fakeNode },
+  };
+  context.self = context;
+  vm.createContext(context);
+  ["leaderboard-logic.js", "pareto-chart.js", "pareto-chart-interaction.js"].forEach((file) => {
+    vm.runInContext(fs.readFileSync(path.join(portal, file), "utf8"), context, { filename: file });
+  });
+
+  const page = fakePage();
+  context.SFParetoChart.render({
+    section: page.section,
+    container: page.container,
+    meta: fakeNode("span"),
+    entries: ENTRIES,
+    formatScore,
+    formatCost: L.formatCost,
+  });
+
+  // attach ran: it is the only code that removes the native <title> and adds the tooltip.
+  assert.equal(page.container.querySelectorAll("title").length, 0);
+  assert.ok(tooltipOf(page));
 });

@@ -52,7 +52,7 @@ unknown composition) into buttons that dim every other type. Spec:
 - **Commits:** `3de16ec41` feat(scoreboard): show Pareto chart point details at once and let the
   legend pick out one composition type; then the docs close commit on the same branch.
 - **Gates:** `node --test` on the new file and the 7 prior chart test files that load the
-  changed scripts: 80 passed, 0 failed. `pytest` on the 6 portal test files that read the
+  changed scripts: 85 passed, 0 failed after review round 1 (80 before it). `pytest` on the 6 portal test files that read the
   portal's HTML, CSS and served assets: 136 passed. Browser check of the real page with a
   mocked API, light and dark themes: tooltip visible inside the pointer event's own turn,
   0 native `<title>` left, legend preview and pin both dim the other types. The full stack
@@ -61,14 +61,16 @@ unknown composition) into buttons that dim every other type. Spec:
   focuses the button, which left the preview on, so only a mouse pointer previews and the
   keyboard pins with Enter or Space. (2) The served script carries no `FEATURE:` or
   `INVARIANT` comment anchors, because `test_portal_static.py` forbids them in public assets.
-  (3) The new test file is not yet in the CI and gate-card lists of portal test files; adding
-  it there is an owner decision.
+  (3) The plan put the composition-type helper in the interaction file as `kindSlug`; it
+  ships as `compositionKind` in `pareto-chart.js`, because the drawer is what tags each point.
+  (4) Review round 1 (PR 2260): the new test file joined both portal test lists
+  (`.github/workflows/scoreboard-tests.yml`, `.claude/sdlc.local.md`) with the owner's
+  approval, since `test_portal_ci_wiring.py` requires it; the chart script now looks the
+  interaction module up when it draws, so script-tag order cannot turn the feature off; and
+  5 tests were added (cost n/a point, leave and cancel, redraw, markup-like name, script order).
 
 ## Owner-verify
 
 - Merge the PR after CI is green and review.
-- Decide whether `tests/portal/pareto-chart-interaction.test.js` joins the portal test list in
-  `.github/workflows/scoreboard-tests.yml` and `.claude/sdlc.local.md`; until then CI does not
-  run it.
 - Look at the tooltip and the legend highlight once on `leaderboard.dev.screamingface.ai`
   after the dev image deploys.
