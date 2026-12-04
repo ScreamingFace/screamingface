@@ -202,10 +202,38 @@ on main when PR 1 merges.
   - Left as it is: local mode keeps `JOB_DEADLINE_S` = `deadline_s` in the environment mapping
     while the executor gets the time left. Nothing reads that key in local mode.
   - The branch is stacked again on PR 1 after its review fixes.
-- **Not run here:** Postgres. The registry tests ran on SQLite; CI runs the `needs_postgres` cases.
-  The `lost` rule's SQL is plain `IN` / `NOT IN` subqueries.
-- **Still open before PR 2 is opened:** the kind-cluster check that a rollout keeps the pod that
-  holds a run and removes the idle pods (spec §6). Colima was not running on the build machine.
+- **Checks before PR 2 is opened (2026-12-04, branch head `0f392575d`, all passed):**
+  - **Postgres.** `URL4_CLOUD_TEST_PG=1 uv run pytest -m needs_postgres` (testcontainers,
+    `postgres:16`): 347 passed. The 22 reconcile and deadline tests ran with the `[postgres]`
+    parameter, the new `lost` rule tests for a detached Run included.
+  - **Real broker.** The 15 files of the CI `conformance` list against `nats:2.10-alpine -js`:
+    111 passed, 0 skipped.
+  - **Kind cluster `sf-uniform`** (`deploy/kind/up.sh` images of this branch; 2 runner pods × 2
+    slots; bundled NATS; stub gateway). The images were loaded on the worker node only, because
+    the Docker VM had too little disk for two nodes; the control-plane node runs no pod.
+    - K7 and K9: `uv run pytest tests/kind -m kind -q -k "k7 or k9"` → 2 passed.
+    - **Manual rollout check (spec §6 kind check 2)**, with `runnerPool.drainGraceS=600` and
+      `terminationGracePeriodSeconds=625`. One run with a 120 s model call was in a slot, then
+      `kubectl rollout restart` of the runner deployment. Result: the two new pods were Ready in
+      1 s; the idle old pod was gone 7 s after the restart; the old pod that held the run stayed
+      `Terminating` until the run ended at 121 s, and was gone 2 s later. The run has one terminal
+      frame, `succeeded`, and no gap in its frames.
+    - **A real detached Run (not in the plan)**, with Runs on (a throwaway Postgres), and
+      `config.jobDeadlineS=45`. Each Run has one Candidate with a model call of 100 s.
+
+      | Run | `deadline_s` | Candidate | Ended after | Limit that the child got |
+      |---|---|---|---|---|
+      | detached | 300 | `succeeded` | 101 s | 420 s (deadline + 120 s backstop) |
+      | attached | none | `timed_out` | 45 s | 45 s (`jobDeadlineS`) |
+      | detached, 200 s call | 75 | `stopped` / `cancelled`, Run `interrupted` | 75.1 s (0.1 s after `deadline_at`) | 195 s |
+
+      The App log and the runner logs show no error and no pod restarted. The broker shows
+      `url4-runq` with `max_age` 691 200 s (8 days) and no message left, and `KV_url4-claims`
+      with 608 400 s (7 days + 1 h).
+    - Seen, not from this change: the attached Candidate that ends `timed_out` shows
+      `error_code: internal_error`. This branch does not change that path.
+  - **Not checked:** a 7-day run, a Helm render with autoscaling on (the chart unit tests cover
+    it), and a rollback below PR 1 against a broker (spec §8).
 - **Left as it is, from the review:** local mode keeps `JOB_DEADLINE_S = job_deadline_s` in the
   executor's environment while the real limit is the time left (nothing reads it there for a
   Candidate); a finished detached Candidate keeps its queue runner record until the Run's deadline
