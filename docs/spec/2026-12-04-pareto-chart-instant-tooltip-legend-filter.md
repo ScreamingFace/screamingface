@@ -1,6 +1,6 @@
 # Pareto chart: instant point details and a legend that picks out one composition type
 
-Status: approved by the owner in session, 4 December 2026. Ticket: unfiled until PR-open.
+Status: approved by the owner in session, 4 December 2026. Ticket: OME-2117.
 
 ## Problem
 

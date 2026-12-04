@@ -1,9 +1,9 @@
 ---
-ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2117
 stack: scoreboard
-status: in_progress   # planned | in_progress | done | blocked
+status: done
 started: 2026-12-04
-finished:
+finished: 2026-12-04
 ---
 
 # pareto-chart-instant-tooltip-legend-filter — Show Pareto chart point details at once and let the legend pick out one composition type
@@ -49,7 +49,8 @@ unknown composition) into buttons that dim every other type. Spec:
 ## Outcome (fill at the end — required before COMMIT)
 
 - **Actual files:** as planned, plus the spec and plan under `docs/spec/` and `docs/plan/`.
-- **Commits:** see the PR.
+- **Commits:** `3de16ec41` feat(scoreboard): show Pareto chart point details at once and let the
+  legend pick out one composition type; then the docs close commit on the same branch.
 - **Gates:** `node --test` on the new file and the 7 prior chart test files that load the
   changed scripts: 80 passed, 0 failed. `pytest` on the 6 portal test files that read the
   portal's HTML, CSS and served assets: 136 passed. Browser check of the real page with a
@@ -62,3 +63,12 @@ unknown composition) into buttons that dim every other type. Spec:
   `INVARIANT` comment anchors, because `test_portal_static.py` forbids them in public assets.
   (3) The new test file is not yet in the CI and gate-card lists of portal test files; adding
   it there is an owner decision.
+
+## Owner-verify
+
+- Merge the PR after CI is green and review.
+- Decide whether `tests/portal/pareto-chart-interaction.test.js` joins the portal test list in
+  `.github/workflows/scoreboard-tests.yml` and `.claude/sdlc.local.md`; until then CI does not
+  run it.
+- Look at the tooltip and the legend highlight once on `leaderboard.dev.screamingface.ai`
+  after the dev image deploys.
