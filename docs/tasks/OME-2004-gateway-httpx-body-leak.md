@@ -7,7 +7,7 @@ priority: high
 labels: [bug, aigateway, agentic]
 parent: none
 created: 2026-11-23
-closed: 2026-11-30
+closed: 2026-12-02
 ---
 
 # The production AI Gateway pod is OOM-killed again and again (16 restarts in 3.5 days, 512Mi limit)
@@ -41,3 +41,17 @@ memory limit (`core/container_limits.py`), clamped to the node's physical memory
 an env value always wins, and a limit under 535,872,960 bytes refuses startup. Only the gateway's
 own entry reads the limit; the Client SDK's local runtime keeps the defaults. Ledger:
 `docs/work/2026-12-02-gateway-self-sized-memory.md`.
+
+PR 4 (`OME-2004-pr4-gateway-real-memory-guard`, stacked on PR 3): a guard on the pod's real memory
+(`core/container_usage.py`). Before a resolved Case-file call or an upload is admitted, the gateway
+reads its container's cgroup v2 limit and non-reclaimable use (page cache and reclaimable slab
+subtracted) and holds the request back while that use, plus what was just admitted, plus the
+request's own charge would pass 85% of the limit; a call counts until 1 s after it gets its
+provider slot. It waits in the same line under the same deadline, re-checked on every give-back
+and every 0.25 s, and goes with a warning when nothing is in flight. It also measures what each
+call of 10 MB or more really peaks at (this process's `VmHWM`, reset when it gets its slot) and
+charges later calls at least that, starting such calls one at a time, at most one per second.
+With the call estimate set to 2 x, the 512 Mi image (arm64 Docker, a stub provider) was
+OOM-killed on main and not on the branch; amd64 and prod are owner checks in the ledger.
+With no readable limit the guard is off. Ledger:
+`docs/work/2026-12-02-gateway-real-memory-guard.md`.

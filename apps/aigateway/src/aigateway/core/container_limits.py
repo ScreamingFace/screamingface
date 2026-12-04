@@ -115,7 +115,7 @@ def physical_memory_bytes() -> int | None:
     return page_bytes * pages
 
 
-def read_memory_limit_bytes(path: Path | None = None) -> int | None:
+def read_memory_limit_bytes(path: Path | None = None, *, warn_on_clamp: bool = True) -> int | None:
     """The container's memory limit in bytes, or None when there is no usable one.
 
     None covers: no file (a laptop, a cgroup v1 host), a file the process cannot read, ``max``
@@ -124,7 +124,9 @@ def read_memory_limit_bytes(path: Path | None = None) -> int | None:
     accepts a limit bigger than the node; a total sized from it would promise memory the node
     does not have. e.g. ``memory.max`` 1,099,511,627,776 on a 17,179,869,184-byte node reads as
     17,179,869,184.
-    ``path`` defaults to `CGROUP_V2_MEMORY_MAX_PATH`, read when called.
+    ``path`` defaults to `CGROUP_V2_MEMORY_MAX_PATH`, read when called. ``warn_on_clamp=False``
+    clamps without the warning, for a caller that reads again on every request (the real-memory
+    guard, `container_usage`) and has already warned once.
     """
     target: Path = path if path is not None else CGROUP_V2_MEMORY_MAX_PATH
     try:
@@ -138,6 +140,8 @@ def read_memory_limit_bytes(path: Path | None = None) -> int | None:
         return None
     physical: int | None = physical_memory_bytes()
     if physical is not None and limit > physical:
+        if not warn_on_clamp:
+            return physical
         logger.warning(
             "Case-file memory: container limit %s bytes is above the machine's physical memory "
             "%s bytes; sizing from the physical memory",

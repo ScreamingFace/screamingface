@@ -1104,7 +1104,7 @@ limit it saw, both values, and where each came from (`env`, `derived from the me
   `AIGW_BLOB_STORE_MAX_BYTES` raised too.
 - Only the gateway's own process (the image's `aigateway` command, or `uvicorn aigateway.main:app`)
   reads the limit. The Client SDK's local runtime embeds the gateway beside the Engine and the
-  scoreboard, so it keeps the defaults.
+  scoreboard, so it keeps the defaults, and its real-memory guard is off (OME-2004 PR 4).
 
 ## Operations Notes
 

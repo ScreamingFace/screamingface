@@ -33,6 +33,8 @@ NO_CGROUP_MEMORY_MAX = Path("/nonexistent/aigateway-tests/memory.max")
 # WHY at import, not in a fixture: pytest imports this file before any test module, so the path
 # is already set when one imports `aigateway.main` or reads ``aigateway.main.app``.
 container_limits.CGROUP_V2_MEMORY_MAX_PATH = NO_CGROUP_MEMORY_MAX
+# A /proc/self that never exists, so no test resets or reads this process's peak (OME-2004, PR 4).
+NO_PROC_SELF = Path("/nonexistent/aigateway-tests/proc-self")
 _TEST_AESGCM = AESGCM(TEST_SECRET_KEY)
 
 
@@ -266,3 +268,18 @@ def _no_discovery_post_egress(monkeypatch):
         )
 
     monkeypatch.setattr(HttpxDiscoveryClient, "post", _guarded)
+
+
+@pytest.fixture(autouse=True)
+def _no_host_real_memory_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the real-memory guard off the host's cgroup and off this process's ``/proc/self``.
+
+    INVARIANT (OME-2004, PR 4): the guard reads its limit through the same
+    `CGROUP_V2_MEMORY_MAX_PATH` this file points at a missing file at import, so every
+    `create_app()` builds it off: no ramp, no ``clear_refs`` write, as on a laptop. A test that
+    turns it on with a fake cgroup still gets no peak probe on the test process's own memory
+    unless it points `PROC_SELF` at a fake directory itself.
+    """
+    from aigateway.core import container_usage
+
+    monkeypatch.setattr(container_usage, "PROC_SELF", NO_PROC_SELF)
