@@ -63,3 +63,14 @@ flags a Benchmark whose current revision has older revisions on the board but no
   on this machine; the migration follows the repo's own pattern (#2007's 0026, the 0015 to 0017
   precedent). (2) The deploy-time flag is a WARNING line in the seed log, never a failed deploy:
   a missing line of prose must not stop a scoreboard release (my call, stated in the PR).
+
+### Revision-note review follow-up
+
+The seed job now commits each benchmark and its revision notes in one transaction. If a
+write fails, the previous revision and its notes remain visible until a successful retry.
+Only public boards warn about missing notes. The SDK's local registry startup now copies
+current and historical notes into the same seed data that the hosted scoreboard receives.
+
+The three regression tests failed on `ea277b446` and passed with the fixes. The focused
+suites passed on SQLite (121 tests), PostgreSQL (26 tests), and the SDK (86 tests). Both
+MedXpert notes matched the Engine catalogue through the local revisions API.

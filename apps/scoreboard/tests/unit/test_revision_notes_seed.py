@@ -36,6 +36,7 @@ from scoreboard.config import Settings
 from scoreboard.main import create_app
 from scoreboard.scores.models import BenchmarkRevision
 from scoreboard.scores.revisions import REVISION_NOTE_STORAGE_BOUND
+from scoreboard.scores.store import ScoreStore
 from scoreboard.seed import (
     CatalogRead,
     SeedReport,
@@ -303,6 +304,49 @@ async def test_the_flag_reads_the_board_not_the_catalogue(tortoise_db: None) -> 
 
 
 # --- the revisions API -------------------------------------------------------------------------
+
+
+async def test_failed_note_write_keeps_previous_revision_and_notes(
+    async_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scoreboard.seed import record_revision_notes
+
+    await _seed(_catalog(_OLD, revision_notes={_OLD: "Original note."}))
+    catalogue = _catalog(_NEW, revision_notes={_OLD: "Updated note.", _NEW: _NOTE})
+
+    async def interrupted(benchmark_id: str, notes: dict[str, str]) -> None:
+        await record_revision_notes(benchmark_id, notes)
+        raise RuntimeError("interrupted note write")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("scoreboard.seed.record_revision_notes", interrupted)
+        with pytest.raises(RuntimeError, match="interrupted note write"):
+            await _seed(catalogue)
+
+    url = f"/v1/leaderboard/{_BENCHMARK}/revisions"
+    response = await async_client.get(url)
+    response.raise_for_status()
+    assert [(r["revision"], r["current"], r["note"]) for r in response.json()["revisions"]] == [
+        (_OLD, True, "Original note.")
+    ]
+
+    await _seed(catalogue)
+    response = await async_client.get(url)
+    response.raise_for_status()
+    assert [(r["revision"], r["current"], r["note"]) for r in response.json()["revisions"]] == [
+        (_NEW, True, _NOTE),
+        (_OLD, False, "Updated note."),
+    ]
+
+
+async def test_missing_note_warning_follows_board_visibility(tortoise_db: None) -> None:
+    await _seed(_catalog(_OLD))
+    store = ScoreStore()
+    await store.set_visibility(_BENCHMARK, "private")
+    assert (await _seed(_catalog(_NEW))).unnoted == []
+
+    await store.set_visibility(_BENCHMARK, "public")
+    assert (await _seed(_catalog(_NEW))).unnoted == [_BENCHMARK]
 
 
 async def test_the_revisions_api_returns_each_revisions_note(

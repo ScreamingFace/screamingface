@@ -19,9 +19,10 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from tortoise.transactions import in_transaction
 
 from .config import Settings
-from .db import close_db, init_db
+from .db import DEFAULT_CONNECTION, close_db, init_db
 from .logs import configure as configure_logging
 from .scores.revisions import (
     record_revision_notes,
@@ -304,7 +305,7 @@ class SeedReport:
     """The catalogue was unreadable AND this board has never been seeded from one."""
 
     unnoted: list[str] = field(default_factory=list)
-    """Benchmarks whose current revision has older ones on the board but no note (OME-2001).
+    """Public benchmarks whose current revision has older ones on the board but no note (OME-2001).
 
     A reader who switches to an older revision cannot tell what changed. Reported, never fatal:
     a missing line of prose must not stop a deploy.
@@ -574,8 +575,8 @@ async def seed_from_sources(
     Stage 4 — Engine rows win over any surviving configured entry sharing their id.
     Stage 5 — write every row through the same idempotent registration as before.
     Stage 6 — an unreadable catalogue was survivable unless Stage 1 found no seeded row at all.
-    Stage 7 — name each seeded Benchmark whose current revision has older ones on the board but
-    no note (OME-2001), read from the board so a note stored on an earlier deploy counts.
+    Stage 7 — flag public Benchmarks with older revisions and no note on their current revision.
+    Read from the board so a note stored on an earlier deploy counts (OME-2001).
 
     Worked example: the Engine is down, and configuration still lists draco (revision
     ``1c58b30…``, no description) plus hle (no revision). draco is refused twice over — it
@@ -629,11 +630,13 @@ async def seed_from_sources(
         store, configured, {row.id for row in report.seeded}
     )
     report.bootstrap_failed = report.engine_error is not None and not seeded_before
-    # Stage 7 — name every moved Benchmark whose current revision carries no note (OME-2001).
+    # Only public boards offer readers a revision selector.
     report.unnoted = [
         row.id
         for row in report.seeded
-        if row.revision is not None and await unnoted_current_revision(row.id, row.revision)
+        if row.visibility == "public"
+        and row.revision is not None
+        and await unnoted_current_revision(row.id, row.revision)
     ]
     return report
 
@@ -657,8 +660,9 @@ async def seed_benchmarks(benchmarks: Sequence[SeedBenchmark]) -> list[Benchmark
     store = ScoreStore()
     seeded: list[BenchmarkSchema] = []
     for benchmark in benchmarks:
-        seeded.append(
-            await store.register_benchmark(
+        # Publish this revision and its notes together, including corrections on older rows.
+        async with in_transaction(DEFAULT_CONNECTION):
+            row = await store.register_benchmark(
                 benchmark_id=benchmark.id,
                 display_name=benchmark.display_name,
                 description=benchmark.description,
@@ -670,10 +674,8 @@ async def seed_benchmarks(benchmarks: Sequence[SeedBenchmark]) -> list[Benchmark
                 provenance=benchmark.provenance,
                 saturation=benchmark.saturation,
             )
-        )
-        # WHY after registration: it records the current revision's row first, so a moved
-        # Benchmark's note lands on the same deploy that first serves the new revision.
-        await record_revision_notes(benchmark.id, benchmark.revision_notes)
+            await record_revision_notes(benchmark.id, benchmark.revision_notes)
+        seeded.append(row)
     return seeded
 
 
