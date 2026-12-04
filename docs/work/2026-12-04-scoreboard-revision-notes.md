@@ -1,9 +1,9 @@
 ---
 ticket: OME-2001
 stack: scoreboard
-status: in_progress   # planned | in_progress | done | blocked
+status: done   # planned | in_progress | done | blocked
 started: 2026-12-04
-finished:
+finished: 2026-12-04
 ---
 
 # scoreboard-revision-notes — the leaderboard stores each revision's note and serves it
@@ -51,7 +51,15 @@ flags a Benchmark whose current revision has older revisions on the board but no
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:**
-- **Commits:**
-- **Gates:**
-- **Deviations:**
+- **Actual files:** as planned.
+- **Commits:** `fb350b4dd` feat(scoreboard): store each revision's note and serve it with the
+  revision list; this ledger close-out.
+- **Gates:** relevant tests only, per the owner's rule: 151 passed in 12 files (the 2 new ones plus
+  the seed, catalogue, revisions route, revision store, revision review, backfill guard, 0024
+  migration and model files); ruff and pyright clean on the touched files. On `main` the new seed
+  tests fail at collection and both migration tests fail. 8 of 8 hand-made mutants of the new code
+  caught (no mutation tool is set up in the scoreboard).
+- **Deviations:** (1) the `tortoise-dev` companion skill (mandatory in the card) is not installed
+  on this machine; the migration follows the repo's own pattern (#2007's 0026, the 0015 to 0017
+  precedent). (2) The deploy-time flag is a WARNING line in the seed log, never a failed deploy:
+  a missing line of prose must not stop a scoreboard release (my call, stated in the PR).
