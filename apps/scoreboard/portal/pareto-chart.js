@@ -8,11 +8,14 @@
   var logic;
   if (typeof module === "object" && module.exports) {
     logic = require("./leaderboard-logic.js");
-    module.exports = factory(logic);
+    module.exports = factory(logic, require("./pareto-chart-interaction.js"));
   } else {
-    root.SFParetoChart = factory(root.SFLeaderboardLogic);
+    // WHY the second argument may be undefined: the instant tooltip and the legend highlight
+    // are an addition to the chart. A page that did not load pareto-chart-interaction.js still
+    // gets the chart, with the native <title> tooltip drawn below.
+    root.SFParetoChart = factory(root.SFLeaderboardLogic, root.SFParetoChartInteraction);
   }
-})(typeof self !== "undefined" ? self : this, function (L) {
+})(typeof self !== "undefined" ? self : this, function (L, Interaction) {
   "use strict";
 
   var SVG_NS = "http://www.w3.org/2000/svg";
@@ -320,6 +323,14 @@
       (states.length ? "; " + states.join("; ") : "; not on the Pareto frontier");
   }
 
+  // The composition type as an attribute value. It is the same three-way split the marker
+  // shape below makes: fusion (square), unknown (triangle), model (circle).
+  function compositionKind(entry) {
+    if (L.isFusionCandidate(entry)) return "fusion";
+    if (L.isUnknownCandidate(entry)) return "unknown";
+    return "model";
+  }
+
   // Three corners sized and centred to read at the same visual weight as the circle/square
   // markers at this radius — a triangle inscribed at the circle's own radius looks visibly
   // smaller than the circle or square it sits beside, so it is scaled up slightly and its
@@ -348,8 +359,14 @@
   // cannot tell an unidentified composition from a confirmed one) and must never borrow the
   // fusion square (the one mislabeling this ticket names explicitly), so it gets its own
   // honest third shape rather than defaulting into either existing one.
-  function renderMarker(svg, point, x, y, kind, formatScore, formatCost) {
+  //
+  // `index` is the point's place in drawing order (priced points, then cost n/a points). The
+  // group carries it as data-index, with the composition type as data-kind, so the interaction
+  // module can find a hovered point's data and the stylesheet can dim the other types.
+  function renderMarker(svg, point, x, y, kind, formatScore, formatCost, index) {
     var group = svgElement("g", "pareto-chart__point");
+    group.setAttribute("data-index", String(index));
+    group.setAttribute("data-kind", compositionKind(point.entry));
     group.appendChild(svgElement("title", null, null, describePoint(point, formatCost, formatScore)));
     if (point.isLeader) {
       group.appendChild(svgElement("circle", "pareto-chart__leader-ring", { cx: x, cy: y, r: 10 }));
@@ -455,7 +472,7 @@
       }));
     }
 
-    model.priced.forEach(function (point) {
+    model.priced.forEach(function (point, index) {
       renderMarker(
         svg,
         point,
@@ -463,7 +480,8 @@
         box.top + (1 - point.y) * box.height,
         point.isFrontier ? "frontier" : "dominated",
         options.formatScore,
-        options.formatCost
+        options.formatCost,
+        index
       );
     });
 
@@ -481,7 +499,7 @@
         y: box.bottom + 24,
         "text-anchor": "middle",
       }, "Cost n/a"));
-      model.unpriced.forEach(function (point) {
+      model.unpriced.forEach(function (point, index) {
         renderMarker(
           svg,
           point,
@@ -489,7 +507,8 @@
           box.top + (1 - point.y) * box.height,
           "unpriced",
           options.formatScore,
-          options.formatCost
+          options.formatCost,
+          model.priced.length + index
         );
       });
     }
@@ -504,7 +523,18 @@
       if (options.meta) options.meta.textContent = "";
       return null;
     }
-    options.container.appendChild(renderChart(options, model));
+    var svg = renderChart(options, model);
+    options.container.appendChild(svg);
+    if (Interaction) {
+      Interaction.attach({
+        section: options.section,
+        container: options.container,
+        svg: svg,
+        model: model,
+        formatCost: options.formatCost,
+        formatScore: options.formatScore,
+      });
+    }
     if (options.meta) {
       options.meta.textContent = model.priced.length + " priced · " + model.unpriced.length +
         " cost n/a · " + model.costScale + " cost scale.";
