@@ -68,3 +68,19 @@ No existing Benchmark's Cases change: a Case with no PDF takes exactly the code 
   OME-1875 Decisions 5-10, which also keep inspect's filename on each sealed PDF). All 100
   GDP.pdf files open with `%PDF-` at byte 0 (checked by range request on
   `sleepyheeler/GDP.pdf`), so the strict signature check refuses none of them.
+- **Review round (4 Dec, owner-approved fixes):** a PDF now counts against the same 20 as a
+  picture (Bedrock and Vertex count document blocks toward the 20-block threshold), which also
+  bounds PDFs per Case; a document asking for citations is refused; a file name given with a
+  path is sealed as its last segment; the floor is checked from the file's size before
+  encoding; a conformance test ties `MAX_PDF_BASE64_BYTES` to the gateway's
+  `MAX_BLOB_UPLOAD_BYTES`. Test changes inside this PR's own new file: the "PDF does not count"
+  test is replaced by the 19 + 1 / 20 + 1 pair, and the test that only repeated the constant is
+  dropped (owner's call). Gates: 81 passed across `test_pdf_cases.py` (18),
+  `test_case_cap_fits_the_hosts_request_floor.py`, `test_picture_cases.py`,
+  `test_picture_case_cap_raised.py`, `test_picture_case_limits_fit_the_gateway.py`,
+  `test_engine_ci_path_filters.py`; ruff and pyright clean on the 3 touched files. The 4 new
+  behaviour tests fail against the previous importer source.
+- **Owner verify:** one Bedrock probe through OpenRouter with two PDFs of about 10.2 MB of
+  base64 each in one request, to tell whether the 20,000,000 floor is per PDF or per request;
+  the probe values quoted here (15.0 / 15.01 MB) and in the gateway's `blob_limits.py`
+  (14.8 / 15.3 MB) disagree and are corrected once it has run.

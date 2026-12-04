@@ -52,7 +52,7 @@ import base64
 import binascii
 import os
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NoReturn, cast
 
 from screamingface_engine.benchmarks.candidate_input import (
@@ -82,7 +82,10 @@ if TYPE_CHECKING:
 #: blob reference; the inline path keeps its own lower cap, checked when a run is admitted
 #: (``picture_admission.INLINE_CASE_LIMIT_BYTES``; spec 2026-11-11 §5.6, the cap follows the path).
 MAX_CASE_BYTES: int = 28_000_000
-#: The most pictures one Case may carry.
+#: The most pictures and PDFs, counted together, one Case may carry. WHY together: on Amazon
+#: Bedrock and Google Vertex a document block counts toward the same 20-block threshold as a
+#: picture (https://platform.claude.com/docs/en/build-with-claude/vision), so 20 pictures plus
+#: one PDF is 21 there.
 MAX_PICTURES: int = 20
 
 # FEATURE: the hosts' floor (OME-1970) — a sealed Case passes on every host OpenRouter can pick.
@@ -215,11 +218,14 @@ def _user_parts(user: ChatMessage, case_id: int) -> list[ContentPart]:
     # WHY an assert: Stage 1 found a part that is not text, Stage 2 allows it only as a
     # picture or PDF in a user message, and the one message after the system ones is that one.
     assert not isinstance(content, str)
-    # WHY count first: a Case with a hundred pictures is refused before any is decoded. A PDF
-    # is not a picture; its own limit is its floor (``_pdf_part``).
-    count: int = sum(part.type == "image" for part in content)
+    # WHY count first: a Case with a hundred pictures is refused before any is decoded.
+    # INVARIANT: a PDF counts against the same 20 as a picture (see ``MAX_PICTURES``), which
+    # also bounds the PDFs in one Case at 20.
+    count: int = sum(part.type != "text" for part in content)
     if count > MAX_PICTURES:
-        _refuse(case_id, f"{count} pictures; a Case carries at most {MAX_PICTURES}")
+        has_pdf: bool = any(part.type == "document" for part in content)
+        kinds: str = "pictures and PDFs" if has_pdf else "pictures"
+        _refuse(case_id, f"{count} {kinds}; a Case carries at most {MAX_PICTURES}")
     parts: list[ContentPart] = []
     pictures: int = 0
     pdfs: int = 0
@@ -288,11 +294,18 @@ def _pdf_part(document: ContentDocument, case_id: int, number: int) -> FilePart:
        own cache, never a URL;
     2. the type, from the bytes: they must open with ``%PDF-``, whatever inspect's label says
        (inspect guesses a document's type from its file name);
-    3. the floor: at most 20,000,000 bytes of base64. e.g. GDP.pdf's largest, 34,267,973 bytes
-       on disk → 45,690,632 of base64, refused; a 15,000,000-byte file → exactly 20,000,000, kept;
-    4. the part: the base64 under ``application/pdf``, and the file name inspect gives it (the
+    3. what the envelope cannot carry: a document asking for citations (inspect's
+       ``citations=True`` changes Anthropic's request) is refused, as a picture asking for
+       detail ``original`` is;
+    4. the floor: at most 20,000,000 bytes of base64, worked out from the file's size (4
+       letters per 3 bytes, rounded up) so an oversize PDF is refused before it is encoded.
+       e.g. GDP.pdf's largest, 34,267,973 bytes on disk → 45,690,632 of base64, refused; a
+       15,000,000-byte file → exactly 20,000,000, kept;
+    5. the part: the base64 under ``application/pdf``, and the file name inspect gives it (the
        name inspect's own OpenAI provider sends, ``FileFile(filename=…)``), e.g. the Hugging Face
-       file's own name, or ``document.pdf`` for a ``data:`` document given none.
+       file's own name, or ``document.pdf`` for a ``data:`` document given none. Only the last
+       path segment is kept, so a caller-given ``/Users/builder/report.pdf`` seals as
+       ``report.pdf`` and no folder of the builder's disk reaches the Case.
 
     ``number`` counts the Case's PDFs from 1, for the refusal.
     """
@@ -300,16 +313,21 @@ def _pdf_part(document: ContentDocument, case_id: int, number: int) -> FilePart:
     data: bytes = _inline_bytes(document.document, case_id, f"PDF {number}")
     if not data.startswith(_PDF_SIGNATURE):
         _refuse(case_id, f"PDF {number} is not a PDF")
-    encoded: str = base64.b64encode(data).decode("ascii")
-    if len(encoded) > MAX_PDF_BASE64_BYTES:
+    if document.citations:
+        _refuse(case_id, f"PDF {number} asks for citations; the envelope cannot carry them")
+    encoded_size: int = 4 * -(-len(data) // 3)
+    if encoded_size > MAX_PDF_BASE64_BYTES:
         _refuse(
             case_id,
-            f"PDF {number} is {len(encoded):,} bytes as base64; a PDF carries at most "
+            f"PDF {number} is {encoded_size:,} bytes as base64; a PDF carries at most "
             f"{MAX_PDF_BASE64_BYTES:,}",
         )
+    encoded: str = base64.b64encode(data).decode("ascii")
     file: FileData = {"file_data": f"data:{_PDF_MIME};base64,{encoded}"}
-    if document.filename:
-        file["filename"] = document.filename
+    # WHY both separators: the name may have been written on Windows or on POSIX.
+    name: str = PurePosixPath((document.filename or "").replace("\\", "/")).name
+    if name:
+        file["filename"] = name
     return {"type": "file", "file": file}
 
 
