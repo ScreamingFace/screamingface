@@ -30,6 +30,10 @@ random value minted here once per run and sent on the upload and on every call. 
 never reaches another run's file. The token never appears in a repr or a log line.
 INVARIANT: the path is chosen once per run. If the first upload finds no upload route (an older
 gateway), the whole run sends inline, exactly as before this feature.
+INVARIANT: run admission skips the inline cap check in this world, so every call of a run here is
+measured before it is sent, text and inline files together, and one over the inline cap is refused
+by name instead of meeting the gateway's 413 (`admission_skipped`, `message_bytes`,
+`picture_admission.refuse_oversize_call`).
 INVARIANT: a request in inline form is never changed here; the swap returns new containers, so
 the frozen copy's request digest (`capture_outcomes.request_digest`) keeps hashing the inline form.
 
@@ -271,6 +275,56 @@ def reference_run() -> RunCaseFiles | None:
     return run
 
 
+def admission_skipped() -> bool:
+    """Whether this call's Cases were served without the inline cap check of run admission.
+
+    True in a run whose world sends Case files by reference (`picture_admission` checks only a
+    flag-off world), whether its files go by reference, its run turned inline (no upload route)
+    or its body streams; the transport measures such a call before sending it instead.
+    """
+    return _BY_REFERENCE.get() and _RUN_FILES.get() is not None
+
+
+def message_bytes(messages: Sequence[Mapping[str, Any]]) -> int:
+    """The UTF-8 bytes of every string value in ``messages``: what the call carries of its Case.
+
+    Text, a tool result, a blob reference and an inline ``data:`` URI all count; keys and JSON
+    punctuation do not (`picture_admission.INLINE_REQUEST_HEADROOM_BYTES` covers them).
+    e.g. ``{"role": "user", "content": "Tallest bar?"}`` → 4 + 12 = 16.
+    WHY ``isascii`` first: it reads a flag the string already carries, so a 20 MB base64 URI is
+    measured without the copy ``encode`` would make.
+    """
+    total: int = 0
+    pending: list[object] = list(messages)
+    while pending:
+        value: object = pending.pop()
+        if isinstance(value, str):
+            total += len(value) if value.isascii() else len(value.encode("utf-8"))
+        elif isinstance(value, Mapping):
+            pending.extend(value.values())
+        elif isinstance(value, list | tuple):
+            pending.extend(value)
+    return total
+
+
+def inline_file_bytes(messages: Sequence[Mapping[str, Any]]) -> int:
+    """The bytes of every plain inline file part in ``messages``: each ``data:`` URI's length.
+
+    WHY the URI's length: it is ASCII, so its length is the bytes it adds to the request.
+    e.g. one 15,000,000-byte PNG → a 20,000,022-character URI → 20,000,022.
+    """
+    total: int = 0
+    for message in messages:
+        content: object = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            found: tuple[str, str, str, int] | None = _inline_file(part)
+            if found is not None:
+                total += len(found[2])
+    return total
+
+
 @dataclass(frozen=True, slots=True)
 class _InlineFile:
     """One inline file part, measured: what its reference part needs."""
@@ -396,7 +450,10 @@ __all__ = [
     "CaseFileUploader",
     "RunCaseFiles",
     "UploadsUsed",
+    "admission_skipped",
     "current_run_files",
+    "inline_file_bytes",
+    "message_bytes",
     "reference_parts",
     "reference_run",
     "run_case_files",

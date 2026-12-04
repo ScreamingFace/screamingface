@@ -3,10 +3,15 @@ named terminal failure on its own event stream.
 
 JetStream publishes `$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.<stream>.<consumer>`
 when a queue message has been redelivered `max_deliver` times without an ack — the queue
-gave up on the run. The App subscribes, decodes the run's topic from the advisory's
-embedded message (the same env-mapping codec the queue carries), and publishes
-`Terminated(failed)` to the run's stream, so the run's status derivation reads that frame
-like any other terminal outcome instead of a silent disappearance.
+gave up on the run. The App subscribes, reads the queue message the advisory names by its
+stream sequence, decodes the run's topic from it (the same env-mapping codec the queue
+carries), and publishes `Terminated(failed)` to the run's stream, so the run's status
+derivation reads that frame like any other terminal outcome instead of a silent
+disappearance.
+
+INVARIANT (OME-2058): the advisory is read as the BROKER sends it. nats-server 2.10 sends
+`stream_seq` and `deliveries` and no message body. An earlier version read only an embedded
+`message.data`, which the broker never sends, so no run was ever failed.
 
 LAYERING: a shared leaf — it imports only the shared leaves (`adapters.jetstream`,
 `runner_queue`) and the broker client, so both the control plane and the worker half may
@@ -20,12 +25,14 @@ import base64
 import json
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
 import nats
+import nats.errors
 from nats.aio.client import Client
+from nats.js.errors import NotFoundError
 
 from screamingface_engine.adapters.jetstream import JetStreamPublisher, QueueReadError
 from screamingface_engine.candidate_outcomes import (
@@ -34,7 +41,7 @@ from screamingface_engine.candidate_outcomes import (
     publish_outcome,
 )
 from screamingface_engine.run_evidence import publish_landed
-from screamingface_engine.runner_queue import topic_of_message
+from screamingface_engine.runner_queue import UNDECODABLE_BODY_ERRORS, topic_of_message
 from screamingface_engine.subjects import RUN_QUEUE_STREAM
 from url4.streaming.protocol import (
     ErrorInfo,
@@ -69,12 +76,25 @@ MAX_DELIVERIES = "max_deliveries"
 RETRY_DELAY_S = 5.0
 
 
-def topic_of_advisory(payload: bytes) -> str | None:
-    """The run's topic from a max-deliveries advisory; None when unreadable.
+def stream_seq_of_advisory(payload: bytes) -> int | None:
+    """The queue message's stream sequence from a max-deliveries advisory; None when the
+    payload names none. This is the field a real broker sends (see the module docstring)."""
+    try:
+        seq = json.loads(payload.decode("utf-8"))["stream_seq"]
+    except (KeyError, TypeError, ValueError):
+        return None
+    # `bool` is an `int` in Python; a sequence is a positive integer and nothing else.
+    if isinstance(seq, bool) or not isinstance(seq, int) or seq < 1:
+        return None
+    return seq
 
-    The advisory's `message.data` is the original queue message's body, base64-encoded —
-    the same env mapping `encode_message` wrote — so the topic is read through the queue's
-    own codec, the single source of truth for what a message describes.
+
+def topic_of_advisory(payload: bytes) -> str | None:
+    """The run's topic from an advisory that EMBEDS the queue message; None otherwise.
+
+    nats-server 2.10 embeds nothing, so on a real broker this returns None and `_handle`
+    reads the message by `stream_seq_of_advisory` instead. Kept for a payload that does
+    carry `message.data` (the original queue message's body, base64-encoded).
     """
     try:
         advisory = json.loads(payload.decode("utf-8"))
@@ -114,6 +134,10 @@ class MaxDeliveriesAdvisor:
         self._publisher: JetStreamPublisher | None = None
         # The max-deliveries advisories handled (OME-1092): the /metrics collector's input.
         self.advisories_total = 0
+        # Reads one queue message's body by stream sequence; None when the message is gone.
+        # Bound to the live connection by `_serve`; unbound, a real advisory cannot be
+        # resolved to a run and is logged.
+        self._read_queue_message: Callable[[int], Awaitable[bytes | None]] | None = None
 
     async def run(self) -> None:
         """Serve the advisory subscription for the process's lifetime, retrying failures.
@@ -147,17 +171,73 @@ class MaxDeliveriesAdvisor:
         self._nc = nc
         publisher = JetStreamPublisher(self._url)
         self._publisher = publisher
+        self._bind_reader(nc)
         sub = await nc.subscribe(self._subject)
         async for msg in sub.messages:
             await self._handle(publisher, msg.data)
 
+    def _bind_reader(self, nc: Client) -> None:
+        """Read queue messages over `nc`: `get_msg` on the queue stream, by sequence."""
+        js = nc.jetstream()
+
+        async def read(seq: int) -> bytes | None:
+            try:
+                msg = await js.get_msg(self._run_queue_stream, seq)
+            except NotFoundError:
+                return None
+            except (nats.errors.Error, OSError) as exc:
+                raise QueueReadError(f"queue message {seq} unreadable: {exc!r}") from exc
+            return msg.data
+
+        self._read_queue_message = read
+
     async def _handle(self, publisher: Any, payload: bytes) -> None:
-        """Publish the named terminal failure for one advisory, if it decodes."""
+        """Publish the named terminal failure for one advisory.
+
+        INVARIANT: every advisory leaves exactly one log line — the run it failed, or why
+        no run was failed. A give-up that leaves no trace is the fault this fixes.
+        """
         topic = topic_of_advisory(payload)
+        seq = stream_seq_of_advisory(payload)
+        if topic is None:
+            topic = await self._topic_by_sequence(seq)
         if topic is None:
             return
         self.advisories_total += 1
+        logger.info(
+            "max-deliveries advisory: the queue gave up on %s (queue sequence %s)", topic, seq
+        )
         await self._publish_failure(publisher, topic)
+
+    async def _topic_by_sequence(self, seq: int | None) -> str | None:  # noqa: PLR0911 - one exit per outcome
+        """The topic of the queue message at `seq`; None (logged) when it cannot be read.
+
+        The exhausted message stays in the WorkQueue stream (measured, OME-2058), so the
+        read normally succeeds. It is gone when the run was acked in the same moment or
+        the message aged out; then there is no run to name, and nothing is failed.
+        """
+        if seq is None or self._read_queue_message is None:
+            logger.warning("max-deliveries advisory names no readable queue message; skipped")
+            return None
+        try:
+            body = await self._read_queue_message(seq)
+        except QueueReadError:
+            logger.warning(
+                "max-deliveries advisory for queue sequence %d skipped: message unreadable", seq
+            )
+            return None
+        if body is None:
+            logger.warning(
+                "max-deliveries advisory for queue sequence %d skipped: message is gone", seq
+            )
+            return None
+        try:
+            return topic_of_message(body)
+        except UNDECODABLE_BODY_ERRORS:
+            logger.warning(
+                "max-deliveries advisory for queue sequence %d skipped: body names no run", seq
+            )
+            return None
 
     async def _publish_failure(self, publisher: Any, topic: str) -> None:
         """Publish `Terminated(failed, max_deliveries)` to the run's stream — only if the
@@ -224,5 +304,6 @@ __all__ = [
     "MaxDeliveriesAdvisor",
     "RETRY_DELAY_S",
     "advisory_subject_for",
+    "stream_seq_of_advisory",
     "topic_of_advisory",
 ]

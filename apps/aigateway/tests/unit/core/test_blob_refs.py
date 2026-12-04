@@ -108,11 +108,17 @@ def _store_with(*files: tuple[str, StoredMedia], token: str = RUN_1) -> MediaSto
 
 
 def _png_media() -> StoredMedia:
-    return StoredMedia(media_type="image/png", size_bytes=len(PNG), base64_text=PNG_B64)
+    return StoredMedia(
+        media_type="image/png", size_bytes=len(PNG), data_uri=f"data:image/png;base64,{PNG_B64}"
+    )
 
 
 def _pdf_media() -> StoredMedia:
-    return StoredMedia(media_type="application/pdf", size_bytes=len(PDF), base64_text=PDF_B64)
+    return StoredMedia(
+        media_type="application/pdf",
+        size_bytes=len(PDF),
+        data_uri=f"data:application/pdf;base64,{PDF_B64}",
+    )
 
 
 def _run_files(store: MediaStore, token: str | None = RUN_1) -> RunFiles:
@@ -362,4 +368,42 @@ def test_the_lookup_reads_the_store_live_until_the_swap(monkeypatch: pytest.Monk
 
     # WHY: the frozen-copy capture after the provider call keys the file the call actually sent.
     found = files.lookup(PNG_SHA)
-    assert found is not None and found.base64_text == PNG_B64
+    assert found is not None and found.data_uri == f"data:image/png;base64,{PNG_B64}"
+
+
+# --- the swap adds no copy of a file (the store holds each file as its whole data: URI) --------
+
+
+def _sent_url(body: dict[str, Any]) -> str:
+    """The URL of the one image part in a provider body built by `_body(_image_ref())`."""
+    parts: list[dict[str, Any]] = body["messages"][0]["content"]
+    return cast(
+        str, next(part for part in parts if part["type"] == "image_url")["image_url"]["url"]
+    )
+
+
+def test_the_swap_sends_the_stored_uri_itself_and_builds_no_copy() -> None:
+    # WHY identity and not equality: a `data:` URI built per call is a second full copy of the
+    # file for as long as the call runs. Measured 2 Dec 2026, that copy was 1.0 x the resolved
+    # size of a 29,333,782-byte call. `is` fails for any rebuilt string, however equal.
+    media: StoredMedia = _png_media()
+    store: MediaStore = _store_with((PNG_SHA, media))
+
+    first: dict[str, Any] = _run_files(store).inline(_body(_image_ref()))
+    second: dict[str, Any] = _run_files(store).inline(_body(_image_ref()))
+
+    assert _sent_url(first) is media.data_uri
+    # Two calls naming one file share that one string too.
+    assert _sent_url(second) is media.data_uri
+
+
+def test_the_cache_key_lookup_reads_the_stored_uri_itself() -> None:
+    # WHY: the cache key and the frozen-copy capture hash the file through this lookup, in a
+    # worker thread, outside the dispatch byte budget. A copy made here would be memory no
+    # budget counts.
+    media: StoredMedia = _png_media()
+    files: RunFiles = _run_files(_store_with((PNG_SHA, media)))
+
+    found = files.lookup(PNG_SHA)
+
+    assert found is not None and found.data_uri is media.data_uri

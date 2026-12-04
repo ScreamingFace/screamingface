@@ -112,8 +112,14 @@ row 283 is sealed unchanged, and the other 1,158 Cases stay byte-identical.
     approved 2026-12-02).
   - HLE/HLE Diamond were not re-sealed: their picture fits the bytes after the 8000 px resize, and
     a test pins that path to the old single resize; their fingerprints are unchanged.
-- **Owner-verify:** push and open the PR stacked on
-  OME-1970 PR 9; CI's image build as the deployment proof of the Linux seal; whether old entries
+- **Review follow-up (2026-12-04, review of head `45b58b64b`):** merged `main` (OME-1970 PR 9 and the
+  revision-notes rule of OME-2001 had landed). The row now lists `previous_revisions=("863b8c98762520a2",)`
+  and a note on `d2772452f1a9076a`, which `test_previous_revisions_match_board.py` requires (it failed on
+  the merge without them). One appended test, `test_the_shrunk_picture_is_one_resize_of_the_authors_picture`,
+  pins that the byte rounds resize the original: it fails on a mutant that resizes the 8000 px copy and on
+  `main`'s shrink, and passes here. The Fidelity Record's dataset row now states the two shrinks and their
+  method (still not re-audited). `test_draft_feedback_on_page.py[enigmaeval]` passes since the merge.
+- **Owner-verify:** push the branch (the PR targets `main`; OME-1970 PR 9 is merged); CI's image build as the deployment proof of the Linux seal; whether old entries
   under `863b8c98762520a2` exist (they need fresh runs: three Cases are new, so no re-grade);
   Case 283 (20.5 MB) needs blob references on any deployment that uses the inline path; a paid
   smoke on Cases 257, 258 and 283 through OpenRouter.

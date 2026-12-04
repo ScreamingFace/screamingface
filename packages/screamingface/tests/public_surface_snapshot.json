@@ -101,9 +101,12 @@
       "ReproductionError",
       "ReproductionOutcome",
       "RoutedAnswer",
+      "Router",
+      "RoutingPolicy",
       "Run",
       "RunProgress",
       "ScoreMetadataEvent",
+      "ScoringClassifier",
       "ScreamingFaceError",
       "SelfCorrective",
       "Sum",
@@ -1017,12 +1020,14 @@
       "LeaderboardInfo": {
         "kind": "class",
         "members": {
-          "__init__": "method (self, id: 'str', display_name: 'str', description: 'str | None', dataset_url: 'str | None', created_at: 'datetime') -> None",
+          "__init__": "method (self, id: 'str', display_name: 'str', description: 'str | None', dataset_url: 'str | None', created_at: 'datetime', provenance: 'BenchmarkProvenance | None' = None, saturation: 'str | None' = None) -> None",
           "created_at": "field",
           "dataset_url": "field",
           "description": "field",
           "display_name": "field",
-          "id": "field"
+          "id": "field",
+          "provenance": "field",
+          "saturation": "field"
         }
       },
       "LeaderboardRankingNotice": {
@@ -1378,6 +1383,29 @@
           "__init__": "method (self, profile: 'str', revision: 'str', policy: 'str', contract: 'str', classifier: 'str', scores: 'tuple[LabelScore, ...]', selected_label: 'str', selected_model: 'str', answer: 'str') -> None"
         }
       },
+      "Router": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, *, classifier: 'Classifier', policy: 'RoutingPolicy', select: \"Literal['one', 'all']\", candidates: 'Mapping[str, Mapping[str, object]]', synthesizer: 'str | Model | Vote | None' = None, quorum: \"int | Literal['all'] | None\" = None, default: 'str | Model | None' = None, name: 'str | None' = None) -> 'None'",
+          "candidates": "field",
+          "chat": "property",
+          "classifier": "field",
+          "default": "field",
+          "name": "field",
+          "optional": "field",
+          "policy": "field",
+          "quorum": "field",
+          "select": "field",
+          "synthesizer": "field"
+        }
+      },
+      "RoutingPolicy": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, *, match: \"Literal['best', 'exact']\") -> 'None'",
+          "match": "field"
+        }
+      },
       "Run": {
         "kind": "class",
         "members": {
@@ -1425,6 +1453,14 @@
           "old_authors": "field",
           "old_paper_url": "field",
           "source": "field"
+        }
+      },
+      "ScoringClassifier": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, classifier: 'str', *, instructions: 'str | None' = None) -> 'None'",
+          "classifier": "field",
+          "instructions": "field"
         }
       },
       "ScreamingFaceError": {

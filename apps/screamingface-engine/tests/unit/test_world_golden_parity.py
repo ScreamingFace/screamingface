@@ -67,6 +67,10 @@ def _config() -> WorldConfig:
             base_url="http://aigateway.test",
             default_model=MODEL,
             models=(ModelSpec(id=MODEL, web_search=False),),
+            # WHY explicit (OME-1970, follow-up to PR 9): references are on by default now, and a
+            # reference world adds the run's X-AIGW-Run-Token to every call. The golden pins the
+            # pre-refactor inline wire, so it keeps the inline path.
+            blob_refs=False,
         )
     )
 
@@ -140,6 +144,48 @@ async def test_the_run_path_with_identity_sends_its_recorded_headers_and_body() 
     sent = {name.lower(): value for name, value in chats[0].headers.items()}
     engine_owned = {name: value for name, value in sent.items() if name not in _HTTPX_OWN_HEADERS}
 
+    assert engine_owned == {
+        **_GOLDEN_IDENTITY_HEADERS,
+        "x-aigw-execution-timeout-s": "60.0",
+        "x-aigw-queue-timeout-s": "60.0",
+    }
+    assert json.loads(chats[0].content) == _GOLDEN_REQUEST
+    assert result == _GOLDEN_RESULT
+
+
+# --- OME-1970: the same identity run on the default path, Case files by blob reference ----------
+
+
+def _default_config() -> WorldConfig:
+    """The golden world with ``blob_refs`` left at its default, on since OME-1970 PR 10."""
+    return WorldConfig(
+        aigateway=AigatewaySection(
+            base_url="http://aigateway.test",
+            default_model=MODEL,
+            models=(ModelSpec(id=MODEL, web_search=False),),
+        )
+    )
+
+
+async def test_the_default_run_path_sends_the_golden_body_plus_only_the_run_token() -> None:
+    # INVARIANT (review of #2222): the default wire is the golden one plus the run's token, and
+    # nothing else: a text-only call has no file to swap, so its body stays byte-identical.
+    gw = _MockAigateway((MODEL,), responses={MODEL: _GOLDEN_ANSWER}, web_search=False)
+
+    async with gw.client() as client:
+        executor = build_executor(
+            _identity_env(), _default_config(), client=client, benchmarks=BUILTIN_BENCHMARKS
+        )
+        result = await _drain(executor)
+
+    chats = [r for r in gw.requests if r.url.path == "/v1/chat/completions"]
+    assert len(chats) == 1, "the golden run must make exactly one aigateway call"
+    sent = {name.lower(): value for name, value in chats[0].headers.items()}
+    engine_owned = {name: value for name, value in sent.items() if name not in _HTTPX_OWN_HEADERS}
+    token: str = engine_owned.pop("x-aigw-run-token")
+
+    # WHY 43: `secrets.token_urlsafe(32)`, the token `case_file_refs` mints once per run.
+    assert len(token) == 43
     assert engine_owned == {
         **_GOLDEN_IDENTITY_HEADERS,
         "x-aigw-execution-timeout-s": "60.0",

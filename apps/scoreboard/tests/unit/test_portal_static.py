@@ -373,8 +373,8 @@ def test_benchmark_board_carries_the_about_note_under_its_description() -> None:
     note.feed(html)
     assert " ".join("".join(note.parts).split()) == (
         "The leaderboard's top row is the current state of the art. Every submission carries "
-        "its url4 expression, a complete recipe for the run. Copy it with the Copy button in "
-        "the Run Locally column to rerun, verify or build on any score here."
+        "its url4 expression, a complete recipe for the run. Open Run to copy the recipe or replay "
+        "a captured evaluation."
     )
     assert (
         html.index('id="benchmark-desc"')

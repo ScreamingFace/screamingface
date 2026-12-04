@@ -556,3 +556,46 @@ async def test_a_refused_litellm_call_frees_its_request_body(
         assert sent.alive() == 0, "a refused call's request body outlived its call"
     finally:
         await handler.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", _LITELLM_PROVIDERS)
+async def test_a_litellm_call_frees_its_request_body_while_its_collector_lives_on(
+    cyclic_gc_off: None, monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    # FEATURE: the gateway's memory under large requests (OME-1970, OME-2004).
+    # WHY the collector is kept this time: the tests above drop it, as if it died with the
+    # gateway request. In the running gateway it does not. The pooled provider connection,
+    # LiteLLM's logging worker and the inbound keep-alive connection each keep the context it is
+    # bound in, so it outlives the call by seconds to minutes. Measured 2 Dec 2026 in the
+    # gateway's image: two finished 29 MB request bodies were alive beside the call in flight,
+    # held only through the collector.
+    # INVARIANT: a send that got its response no longer holds its request, so the body is freed
+    # by reference counting even with the collector alive.
+    plugin_cls, model, payload = _LITELLM_PROVIDERS[provider]
+    fake = install_fake_transport(monkeypatch)
+    quiet_litellm(monkeypatch)
+    sent = SentRequests(lambda _request: _json_answer(200, payload))
+    fake.respond = sent
+    handler = build_accounting_handler()
+    plugin = plugin_cls()
+    body: dict[str, Any] = plugin.prepare_chat_body(
+        {"model": model, "messages": _picture_messages(), "max_tokens": 1}
+    )
+    body.setdefault("api_base", "https://provider.example/v1")
+    collector = RequestAccountingCollector(
+        provider=provider, requested_model=model, transport=TRANSPORT_LITELLM_ASYNC_HTTP
+    )
+    try:
+        with bound_collector(collector):
+            await plugin.chat_completion({**body, "api_key": "test-key", "client": handler})
+        del body
+        fake.sent.clear()  # the fake's own strong list; production keeps none
+        await _event_loop_settled()
+
+        assert len(sent.refs) == 1
+        assert sent.alive() == 0, "the accounting collector still holds a finished call's request"
+        # The collector is still here, and still has the send's record.
+        assert [record.outcome for record in collector.records()] == ["succeeded"]
+    finally:
+        await handler.close()

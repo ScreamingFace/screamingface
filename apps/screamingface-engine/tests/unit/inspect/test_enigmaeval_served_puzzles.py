@@ -136,3 +136,28 @@ def test_both_potluck_shaped_cases_pass_the_seal_only_after_the_shrink() -> None
         assert content[0] == original[0]
         picture: bytes = base64.b64decode(content[1].image.partition(",")[2])
         assert Image.open(io.BytesIO(picture)).format == "PNG"
+
+
+def test_the_shrunk_picture_is_one_resize_of_the_authors_picture() -> None:
+    """INVARIANT: however many rounds the byte limit takes, the sealed picture is ONE LANCZOS
+    resize of the picture the authors' loader saved, never a resize of an earlier shrunk copy.
+    WHY: each resampling blurs a little more, and the Named Deviation says the picture is
+    shrunk, not shrunk several times over. The stand-in strip is over 8000 px and still over
+    the byte limit at 8000 px, so it takes the side step and then at least one byte round."""
+
+    [sample] = [record_to_sample(_potluck_row(POTLUCK_ROW_258, _noise_strip((300, 9000))))]
+    assert not isinstance(sample.input, str)
+    authors_png: bytes = base64.b64decode(sample.input[1].content[1].image.partition(",")[2])
+
+    [shrunk] = with_shrunk_pictures((POTLUCK_ROW_258,), [sample])
+
+    assert not isinstance(shrunk.input, str)
+    sealed_png: bytes = base64.b64decode(shrunk.input[1].content[1].image.partition(",")[2])
+    sealed_size: tuple[int, int] = Image.open(io.BytesIO(sealed_png)).size
+    # Still over the byte limit at 8000 px tall, so the byte rounds ran (Stage 2b).
+    assert max(sealed_size) < 8000
+    once: io.BytesIO = io.BytesIO()
+    Image.open(io.BytesIO(authors_png)).resize(sealed_size, Image.Resampling.LANCZOS).save(
+        once, format="PNG"
+    )
+    assert sealed_png == once.getvalue()

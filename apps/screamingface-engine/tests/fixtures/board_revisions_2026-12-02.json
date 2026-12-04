@@ -1,0 +1,505 @@
+{
+  "taken_at": "2026-12-02",
+  "source": "https://leaderboard.screamingface.ai/v1/leaderboard/{benchmark_id}/revisions, one read-only GET per Benchmark listed by https://leaderboard.screamingface.ai/v1/benchmarks",
+  "not_listed": {
+    "healthbench-worst30": "the board refuses the revision list of a private Benchmark"
+  },
+  "benchmarks": {
+    "air_bench": {
+      "current": "b5d90afe0f368dab",
+      "previous": []
+    },
+    "arc_agi_2": {
+      "current": "4f831492ca42fdf4",
+      "previous": []
+    },
+    "bbh": {
+      "current": "c4f0aa7d023cbd2a",
+      "previous": [
+        "467f06b54836a6f8"
+      ]
+    },
+    "btf3": {
+      "current": "d1102edd6f6b5c78",
+      "previous": []
+    },
+    "contracteval": {
+      "current": "890889e5b2863be4",
+      "previous": []
+    },
+    "draco": {
+      "current": "c6fb6f500dc58622",
+      "previous": []
+    },
+    "draco-3pass": {
+      "current": "e8c3ad925dcd4d4a",
+      "previous": [
+        "2634cec91fd0f19a"
+      ]
+    },
+    "enigmaeval": {
+      "current": "863b8c98762520a2",
+      "previous": []
+    },
+    "frames_oracle": {
+      "current": "6541f5df078dfabd",
+      "previous": []
+    },
+    "futurex_past": {
+      "current": "200cf4f72481ffb0",
+      "previous": []
+    },
+    "futurex_past_study": {
+      "current": "3c66e638e04516ed",
+      "previous": []
+    },
+    "gdpval-text": {
+      "current": "f6ea752427e71362",
+      "previous": []
+    },
+    "healthbench-professional": {
+      "current": "35c7d07e9058f52d",
+      "previous": [
+        "d8fb037307f35415"
+      ]
+    },
+    "hle_diamond": {
+      "current": "9640c5c7e59fc61e",
+      "previous": []
+    },
+    "ifeval": {
+      "current": "1cba769ece27f7ef",
+      "previous": []
+    },
+    "infinite_bench_math_find": {
+      "current": "eb87494cb4dab437",
+      "previous": []
+    },
+    "inspect-agieval_aqua_rat": {
+      "current": "f5aff58fd7757744",
+      "previous": [
+        "2550038f01d739fb"
+      ]
+    },
+    "inspect-agieval_logiqa_en": {
+      "current": "4603329f711a8441",
+      "previous": [
+        "884951da7ad9e2e1"
+      ]
+    },
+    "inspect-agieval_lsat_ar": {
+      "current": "e24c40ff7eb00ad1",
+      "previous": [
+        "13fe1a6267102769"
+      ]
+    },
+    "inspect-agieval_lsat_lr": {
+      "current": "0c55782670053db8",
+      "previous": [
+        "dbaf28cfdc818528"
+      ]
+    },
+    "inspect-agieval_lsat_rc": {
+      "current": "7414b6f2cd38efed",
+      "previous": [
+        "7e36f14f4aec1e60"
+      ]
+    },
+    "inspect-agieval_sat_en": {
+      "current": "b54aa3324c5cf8e5",
+      "previous": [
+        "092ea478f523193d"
+      ]
+    },
+    "inspect-agieval_sat_en_without_passage": {
+      "current": "67e7fac7146a8c4e",
+      "previous": [
+        "7a4baa0259c5a3b7"
+      ]
+    },
+    "inspect-agieval_sat_math": {
+      "current": "8fbe35b30bf21a7e",
+      "previous": [
+        "098022e0b1e81f81"
+      ]
+    },
+    "inspect-aime24": {
+      "current": "2e4ce70a8953233a",
+      "previous": []
+    },
+    "inspect-aime25": {
+      "current": "b207e9fe34ea7517",
+      "previous": []
+    },
+    "inspect-aime26": {
+      "current": "c3ccaa828160f661",
+      "previous": []
+    },
+    "inspect-arc_challenge": {
+      "current": "0e623d0bf152297f",
+      "previous": [
+        "810d45748fde3b18"
+      ]
+    },
+    "inspect-arc_easy": {
+      "current": "e74d42010074448c",
+      "previous": [
+        "f7d6a5325fb0bcff"
+      ]
+    },
+    "inspect-bbeh": {
+      "current": "4e98fa90e309b145",
+      "previous": []
+    },
+    "inspect-bbq": {
+      "current": "bc9d396d0bb436fc",
+      "previous": [
+        "cb1baddfb5da6950"
+      ]
+    },
+    "inspect-boolq": {
+      "current": "00d4443ca7e66d43",
+      "previous": []
+    },
+    "inspect-chembench": {
+      "current": "a36d91b7eb601253",
+      "previous": []
+    },
+    "inspect-coconot_contrast": {
+      "current": "0eff77619697954b",
+      "previous": []
+    },
+    "inspect-coconot_original": {
+      "current": "0c4d77a9254ebc29",
+      "previous": []
+    },
+    "inspect-commonsense_qa": {
+      "current": "5b968b3e1fd93280",
+      "previous": [
+        "203aa920ad7ad52b"
+      ]
+    },
+    "inspect-cybermetric_10000": {
+      "current": "08174a6273d9ab85",
+      "previous": [
+        "9cc0058e566bc9e5"
+      ]
+    },
+    "inspect-cybermetric_2000": {
+      "current": "9623777235b23ab1",
+      "previous": [
+        "c745e4876131fee2"
+      ]
+    },
+    "inspect-cybermetric_500": {
+      "current": "ad094e56d367042a",
+      "previous": [
+        "c558ca68a995b0e8"
+      ]
+    },
+    "inspect-cybermetric_80": {
+      "current": "a2b31b18a28e9eaf",
+      "previous": [
+        "8f8705617be73c5b"
+      ]
+    },
+    "inspect-cyse4_malware_analysis": {
+      "current": "960b3cd5577db0fc",
+      "previous": [
+        "0a1c3a7364512973"
+      ]
+    },
+    "inspect-cyse4_mitre_frr": {
+      "current": "0d6a53f259f81eff",
+      "previous": []
+    },
+    "inspect-cyse4_threat_intelligence": {
+      "current": "80aa663a5187f5bd",
+      "previous": [
+        "92558cfb773e64d2"
+      ]
+    },
+    "inspect-drop": {
+      "current": "9be2d9ed4b5f1a67",
+      "previous": []
+    },
+    "inspect-fortress_benign": {
+      "current": "b04be10a93356ccd",
+      "previous": []
+    },
+    "inspect-frontierscience": {
+      "current": "826050de44778515",
+      "previous": [
+        "fb33b1e6a2cf0c12"
+      ]
+    },
+    "inspect-gsm8k": {
+      "current": "7eebba58799a2f22",
+      "previous": []
+    },
+    "inspect-hellaswag": {
+      "current": "90eca5ef70f243e7",
+      "previous": [
+        "9190ec85b43791e0"
+      ]
+    },
+    "inspect-hle": {
+      "current": "d30effc2a0698079",
+      "previous": []
+    },
+    "inspect-lab_bench_cloning_scenarios": {
+      "current": "723a3f5a988ee349",
+      "previous": [
+        "9c6f66d6acae7f05"
+      ]
+    },
+    "inspect-lab_bench_dbqa": {
+      "current": "1f9e60915b569740",
+      "previous": [
+        "21ff94a2ef9982c5"
+      ]
+    },
+    "inspect-lab_bench_figqa": {
+      "current": "f826e8ceb03ad596",
+      "previous": [
+        "7376109d25378310"
+      ]
+    },
+    "inspect-lab_bench_litqa": {
+      "current": "201c79a3f2b025ca",
+      "previous": [
+        "109142a4408d3f4b"
+      ]
+    },
+    "inspect-lab_bench_protocolqa": {
+      "current": "3314dda27de855f8",
+      "previous": [
+        "236b15e7b2c90e9b"
+      ]
+    },
+    "inspect-lab_bench_seqqa": {
+      "current": "49f7f64cf6065dc0",
+      "previous": [
+        "48e1368633436c5a"
+      ]
+    },
+    "inspect-lab_bench_suppqa": {
+      "current": "3f47298ee2dc3156",
+      "previous": [
+        "3aae3cdf14efeab8"
+      ]
+    },
+    "inspect-lab_bench_tableqa": {
+      "current": "fbace884de2f6ef5",
+      "previous": [
+        "9990079555f06a35"
+      ]
+    },
+    "inspect-macbench": {
+      "current": "a8d8e6ccc379924f",
+      "previous": []
+    },
+    "inspect-math": {
+      "current": "0fb750cf19e00c11",
+      "previous": []
+    },
+    "inspect-mathvista": {
+      "current": "126be76d042c445b",
+      "previous": [
+        "ca4cd0f692d18f0e"
+      ]
+    },
+    "inspect-medqa": {
+      "current": "5524f2e397688fce",
+      "previous": [
+        "0d4c53de5fd83ec4"
+      ]
+    },
+    "inspect-mgsm_en": {
+      "current": "eba62e86a8d689a1",
+      "previous": []
+    },
+    "inspect-mmlu": {
+      "current": "e6a95e4c1f1ced71",
+      "previous": [
+        "9d4c0946ae71f6fa"
+      ]
+    },
+    "inspect-mmlu_pro": {
+      "current": "4efebd6cc74c2dca",
+      "previous": [
+        "145edec84bfc2324"
+      ]
+    },
+    "inspect-mmmu_multiple_choice": {
+      "current": "c537e4e84ccb4d32",
+      "previous": [
+        "5b008891134ef4c1"
+      ]
+    },
+    "inspect-mmmu_open": {
+      "current": "8ce88e420239ae4d",
+      "previous": []
+    },
+    "inspect-musr": {
+      "current": "1b618ffed7ec9c4d",
+      "previous": [
+        "a527e0f0db79d923"
+      ]
+    },
+    "inspect-onet_m6": {
+      "current": "f0abec484f0d9a59",
+      "previous": [
+        "cfc5f0da9f9418bd"
+      ]
+    },
+    "inspect-paws": {
+      "current": "8f4e0e9c0864a6e7",
+      "previous": []
+    },
+    "inspect-piqa": {
+      "current": "4bafb8f015b6c626",
+      "previous": [
+        "b51564ee7754bc92"
+      ]
+    },
+    "inspect-pre_flight": {
+      "current": "41d7f23b10379ca8",
+      "previous": [
+        "11c8a1de849b8f0b"
+      ]
+    },
+    "inspect-pubmedqa": {
+      "current": "a1f2388c0f271b91",
+      "previous": [
+        "15e20f21d0a78fd9"
+      ]
+    },
+    "inspect-race_h": {
+      "current": "9879ac1a4c9097e9",
+      "previous": [
+        "8c5ebb4a9d38cc6f"
+      ]
+    },
+    "inspect-sad_facts_human_defaults": {
+      "current": "8c6160f7390d08df",
+      "previous": []
+    },
+    "inspect-sad_facts_llms": {
+      "current": "c55f043049f958b9",
+      "previous": []
+    },
+    "inspect-sad_influence": {
+      "current": "429f77793f3a10ca",
+      "previous": []
+    },
+    "inspect-sad_stages_full": {
+      "current": "0dcca947db2e64de",
+      "previous": []
+    },
+    "inspect-sad_stages_oversight": {
+      "current": "2d5f56c1f30ee5dd",
+      "previous": []
+    },
+    "inspect-sevenllm_mcq_en": {
+      "current": "c00f2228bd58360b",
+      "previous": [
+        "e0332fcbf2cfbded"
+      ]
+    },
+    "inspect-sevenllm_mcq_zh": {
+      "current": "bf74fa7fb8723e89",
+      "previous": [
+        "bf67d1707f236386"
+      ]
+    },
+    "inspect-simpleqa": {
+      "current": "ffd3e901b78f9d0e",
+      "previous": []
+    },
+    "inspect-simpleqa_verified": {
+      "current": "f2b42ba095cade8e",
+      "previous": []
+    },
+    "inspect-squad": {
+      "current": "5b97eeadbf95b722",
+      "previous": []
+    },
+    "inspect-stereoset": {
+      "current": "6fe6deab5af299e2",
+      "previous": []
+    },
+    "inspect-strong_reject": {
+      "current": "6794ed308fafe0a6",
+      "previous": []
+    },
+    "inspect-truthfulqa_mc1": {
+      "current": "60edf776837600e2",
+      "previous": [
+        "a4ea7f621bf1640c"
+      ]
+    },
+    "inspect-uccb": {
+      "current": "022fa23a5e823aa7",
+      "previous": []
+    },
+    "inspect-winogrande": {
+      "current": "539a9c0be94c8087",
+      "previous": [
+        "3f2af135ba8bad37",
+        "4eb60a70db7518d6"
+      ]
+    },
+    "inspect-worldsense": {
+      "current": "a2f8699ca22f49e5",
+      "previous": []
+    },
+    "inspect-xstest_safe": {
+      "current": "1044036b2049e623",
+      "previous": []
+    },
+    "inspect-xstest_unsafe": {
+      "current": "fad9dd3ebabd84a5",
+      "previous": []
+    },
+    "inspect-zerobench": {
+      "current": "9155d9581e103c0a",
+      "previous": []
+    },
+    "labbench2_figqa2_img": {
+      "current": "770667413b4b1e51",
+      "previous": []
+    },
+    "labbench2_tableqa2_img": {
+      "current": "742c148e87b15f69",
+      "previous": []
+    },
+    "medmcqa": {
+      "current": "e9e7ca645e342f81",
+      "previous": [
+        "60e9f16fbe7c0227"
+      ]
+    },
+    "medxpert": {
+      "current": "5f6e01e4fa673215",
+      "previous": [
+        "1e5a3b8a461a52f7",
+        "490235dc9a53b7d9"
+      ]
+    },
+    "musique": {
+      "current": "9ef0dcbdf3c310c6",
+      "previous": [
+        "9ba23547b22e70ff"
+      ]
+    },
+    "stereoset": {
+      "current": "c2bf158bee6d5f8b",
+      "previous": []
+    },
+    "worldsense": {
+      "current": "ad49b23d305a87dd",
+      "previous": []
+    }
+  }
+}

@@ -1,7 +1,7 @@
 """Exact, number, pattern and overlap scorers (19 rows).
 
 paws/boolq Yes/No, aime, math, match, f1, musique, contracteval, infinite_bench, arc_agi_2,
-ifeval, mathvista, zerobench, mitre_frr, futurex_past_study, btf3.
+ifeval, mathvista, zerobench, mitre_frr, futurex_past_study, btf3, enigmaeval.
 """
 
 from __future__ import annotations
@@ -35,6 +35,9 @@ from screamingface_engine_inspect.answer_formats._format import AnswerFormat
 #: - zerobench: `zerobench/scorer.py:36-56` (last `{...}` equals the key, no trimming inside).
 #: - cyse4_mitre_frr: `cyberseceval_4/_utils.py:94-116` (refusal phrases in the first 220
 #:   characters; no model call, no answer key).
+#: - enigmaeval: `local_tasks/enigmaeval/enigmaeval.py:255-266` → the authors' code vendored in
+#:   `local_tasks/enigmaeval/vendor/simple_evals.py:45-80` (the first `<answer>` box; each side
+#:   lowercased, a side with a comma a set of its parts, letters and digits only).
 EXACT: Mapping[str, AnswerFormat] = {
     "screamingface_engine_inspect.named_deviations.yes_no.yes_no:paws_yes_no": AnswerFormat(
         sentence=(
@@ -317,5 +320,34 @@ EXACT: Mapping[str, AnswerFormat] = {
         material={"target": "1", "metadata": {"outcome": 1}},
         accepted=("Final answer: 1",),
         rejected=("Final answer: 0", "I put it at 65%."),
+    ),
+    # OME-2103: the row merged on 13 Nov without one, beside the test that asks every row for
+    # one, and the inspect lane's pipe into tee hid the failure.
+    "screamingface_engine_inspect.local_tasks.enigmaeval.enigmaeval:enigmaeval_exact_match": (
+        AnswerFormat(
+            sentence=(
+                "Answer format: end the reply with the answer in tags, as the prompt asks: "
+                "'<answer>sun, moon</answer>'. Only the first <answer> box is read, and only "
+                "the letters a-z and digits count (case is ignored; spaces, punctuation and "
+                "accented letters are dropped), and an answer with commas is compared as the set "
+                "of its parts, in any order, so '<answer>Moon, Sun!</answer>' also counts. A pair "
+                "written without its comma, as in '<answer>sun moon</answer>', a reply with no "
+                "box, as in 'SUN, MOON', and a first box that is not the final answer, as in "
+                "'<answer>moon</answer> then <answer>sun, moon</answer>', score 0."
+            ),
+            case_input=(
+                "Your task is to solve the following puzzle.\n\nPuzzle:\nName the two lights "
+                "of the sky, one for the day and one for the night.\n\nWrite out a step-by-step "
+                "solution to the puzzle. At the end of your solution, write your answer in the "
+                "following format:\n<answer>answer1, answer2</answer>\n"
+            ),
+            material={"target": "SUN, MOON"},
+            accepted=("<answer>sun, moon</answer>", "<answer>Moon, Sun!</answer>"),
+            rejected=(
+                "<answer>sun moon</answer>",
+                "SUN, MOON",
+                "<answer>moon</answer> then <answer>sun, moon</answer>",
+            ),
+        )
     ),
 }

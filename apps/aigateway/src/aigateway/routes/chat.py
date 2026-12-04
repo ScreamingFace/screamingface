@@ -17,13 +17,15 @@ route-facing stage). This module keeps only the router and the request orchestra
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
+from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from litellm.exceptions import (
     APIConnectionError,
@@ -195,15 +197,20 @@ async def _dispatch_and_finalize_accounting(
 
     Stages, in execution order:
 
-    1. Open the **byte hold**, the exit stack the call's budget bytes and its file leases are
-       entered on (`DispatchHold.release_with`), so this function, not the dispatch layer, says
-       when they are given back.
+    1. Open the **byte hold**, the exit stack the call's budget bytes are entered on
+       (`DispatchHold.release_with`), so this function, not the dispatch layer, says when they
+       are given back.
     2. Dispatch (`_dispatch_with_backpressure`). On a provider failure, classify it, finalize
-       the accounting and render the gateway's own error, all with the bytes still held.
+       the accounting and render the gateway's own error, all with the bytes still held. A
+       cancellation closes the send still open and is raised again as it is.
     3. Detach that error from the provider's exception (`_detached`) and leave the except block,
        so nothing references the provider's exception any more.
-    4. Close the byte hold: the bytes and leases go back only now, then the error is raised.
+    4. Close the byte hold: the bytes go back only now, then the error is raised.
     5. On success, render and finalize the answer.
+
+    The file leases are not this function's to end: the caller still reads the sent files after
+    it returns (the frozen-copy capture), so they end when `chat_completions` does
+    (`_sent_file_leases`).
 
     WHY stages 2-4 (review of #2164): the provider's exception, its traceback frames and a
     LiteLLM exception's ``request`` (an ``httpx.Request`` whose content is the encoded body) all
@@ -228,8 +235,6 @@ async def _dispatch_and_finalize_accounting(
         swap: dict[str, Any] = {}
         # WHY only when there are references: an inline call's dispatch is called exactly as before.
         if files is not None:
-            # INVARIANT: pushed first, so it runs last: the leases outlive the budget bytes.
-            byte_hold.callback(files.release_leases)
             swap = {
                 "in_slot": files.inline,
                 "hold": DispatchHold(
@@ -242,6 +247,16 @@ async def _dispatch_and_finalize_accounting(
                 provider_response = await _dispatch_with_backpressure(
                     request, plugin, provider, dispatch_body, on_dispatch=on_dispatch, **swap
                 )
+        except asyncio.CancelledError as exc:
+            # WHY (review of #2215): a cancellation (the server shutting down, the caller's task
+            # cancelled) is not an `Exception`, so no arm below sees it, and no response hook
+            # ever fires for the send it interrupted. That send stayed open, and an open send
+            # holds its request, body included, for as long as the collector lives: seconds to
+            # minutes after the call (see `_PendingSend.request_ref`).
+            # INVARIANT: the cancellation itself is raised again unchanged; this arm only closes
+            # the open send.
+            note_dispatch_failure(accounting, exc)
+            raise
         except BlobUnknown as exc:
             # WHY not the dispatch-failure funnel below: nothing reached the provider, so there is
             # no provider failure to classify, and no credential may be marked for a missing file.
@@ -333,7 +348,7 @@ async def _dispatch_and_finalize_accounting(
         # gateway's own error keeps no link to it.
         if failure is not None:
             failure = _detached(failure)
-    # Stage 4 — the byte hold closed above: the bytes and the leases are back. Now raise.
+    # Stage 4 — the byte hold closed above: the bytes are back. Now raise.
     if failure is not None:
         raise failure
 
@@ -590,6 +605,39 @@ async def _look_up_cache(
         raise logged_blob_unknown(unknown.sha256, stage="cache", provider=provider) from None
 
 
+class _SentFileLeases:
+    """One chat request's Case files, held so their leases end when the route function does."""
+
+    def __init__(self) -> None:
+        """No files yet: `_admit_media` sets them once the request's references are checked."""
+        self.files: RunFiles | None = None
+
+
+async def _sent_file_leases() -> AsyncIterator[_SentFileLeases]:
+    """Run around `chat_completions`: when it ends, however it ends, let go of its sent files.
+
+    INVARIANT (OME-1970 PR 6, review of #2215): the leases end after the LAST reader of a sent
+    file, not when the dispatch ends. After the provider answered, the route still writes the
+    cache entry and the frozen copy, and both read each file's URI through `RunFiles.lookup`.
+    Ending the leases with the dispatch gave a dropped file's memory charge back while its text
+    was still alive. Example: a file the store drops mid-call stays charged through the capture,
+    and its charge and its text go together here.
+
+    WHY a dependency and not a ``finally`` in the route: this also runs when the route is
+    cancelled, and FastAPI ends a ``function``-scoped dependency as soon as the route function
+    returns, before the response is sent.
+    """
+    held = _SentFileLeases()
+    try:
+        yield held
+    finally:
+        if held.files is not None:
+            held.files.release_leases()
+
+
+SentFileLeases = Annotated[_SentFileLeases, Depends(_sent_file_leases, scope="function")]
+
+
 def _admit_media(
     request: Request,
     body: dict[str, Any],
@@ -599,6 +647,7 @@ def _admit_media(
     streaming: bool,
     caller: object,
     request_bytes: int,
+    leases: _SentFileLeases,
 ) -> tuple[dict[str, Any], RunFiles | None]:
     """The data:-only media guard, accounted like the other ingress refusals (OME-1542).
 
@@ -608,6 +657,7 @@ def _admit_media(
     for the same bytes exists. ``None`` for a request with no reference part. ``request_bytes``
     (the body as it arrived) and the inline body cap bound its resolved size (review of #2069),
     and so does the whole byte budget (PR 6): a call that could never fit it is refused here.
+    ``leases`` is handed the files, so their leases end with the route (`_sent_file_leases`).
     """
     try:
         refuse_remote_media(
@@ -646,11 +696,14 @@ def _admit_media(
         if not streaming:
             begin_accounting(request, plugin=plugin, provider=provider, model=body.get("model", ""))
         raise
+    leases.files = files
     return body, files
 
 
 @router.post("/v1/chat/completions")
-async def chat_completions(request: Request, response: Response, current: CurrentAccount) -> Any:
+async def chat_completions(
+    request: Request, response: Response, current: CurrentAccount, leases: SentFileLeases
+) -> Any:
     # INVARIANT: authentication has already succeeded before this route-level boundary parses every
     # repeated header value; refusal therefore precedes body, cache, credential and dispatch work.
     with refusals_as_http():
@@ -735,6 +788,7 @@ async def chat_completions(request: Request, response: Response, current: Curren
         streaming=streaming,
         caller=current.id,
         request_bytes=len(await request.body()),
+        leases=leases,
     )
 
     # OME-303: non-streaming accounting is gateway-owned and default-on. Streaming

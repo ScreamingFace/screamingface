@@ -540,7 +540,8 @@ AIGATEWAY_MODEL = "AIGATEWAY_MODEL"
 
 AIGATEWAY_BLOB_REFS = "AIGATEWAY_BLOB_REFS"
 """``true`` sends Case files by blob reference (OME-1970); the chart's ``config.aigatewayBlobRefs``,
-rendered ``false`` by default. Overrides ``[aigateway] blob_refs`` in the image's `url4.toml`."""
+rendered ``true`` by default since OME-1970 PR 9. Overrides ``[aigateway] blob_refs`` in the image's
+`url4.toml`; unset, that key decides, and with no key the world config's default (on) applies."""
 
 TAVILY_API_KEY = "TAVILY_API_KEY"
 """Injected from the Tavily Secret by `envFrom`, so the Secret's KEY must be this exact name.

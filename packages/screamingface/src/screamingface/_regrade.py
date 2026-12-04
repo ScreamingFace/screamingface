@@ -246,6 +246,8 @@ def regrade_sync(
         # The Engine refuses X-Capture with X-Replay-Frozen-Copy (S6).
         capture=False,
         replay_frozen_copy=plan.pinned_cache,
+        # FEATURE (C12): a Router replay from the copy is checked against the Engine first.
+        require_capabilities=client._capabilities.require,
     )
     # Stage 6 — one cache miss anywhere submits nothing.
     result: CandidateResult = _complete(report, source)
@@ -287,6 +289,8 @@ async def regrade_async(
         answer_seed=source.answer_seed,
         capture=False,
         replay_frozen_copy=plan.pinned_cache,
+        # FEATURE (C12): a Router replay from the copy is checked against the Engine first.
+        require_capabilities=client._capabilities.require,
     )
     # Stage 6 — one cache miss anywhere submits nothing.
     result: CandidateResult = _complete(report, source)

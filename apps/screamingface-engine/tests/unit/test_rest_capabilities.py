@@ -6,8 +6,9 @@ ID it needs is absent.
 STORY: as the SDK, I learn which capability IDs this Engine fleet can run, without a run token,
 and never from a cached or conditional answer.
 INVARIANT defended: the closed ``engine-capabilities-v1`` document with ``private, no-store`` and
-no validator. This release advertises nothing: any configuration but ``[]`` refuses startup,
-``router-v1`` included, because configuration is not fleet evidence. The route joins the App's
+no validator. Default stays ``[]`` (dormant); only ``router-v1`` and
+``classify-frozen-copy-v1`` (paired with ``router-v1``) may be explicitly configured, because
+configuration is not fleet evidence. The route joins the App's
 one composition, so the existing mount-collision guard sees it.
 """
 
@@ -202,7 +203,6 @@ _REFUSED = [
     pytest.param('[" "]', id="blank-id"),
     pytest.param('["a-v1", "a-v1"]', id="duplicate"),
     pytest.param('["unknown-v1"]', id="unknown-id"),
-    pytest.param('["router-v1"]', id="router-v1"),
     pytest.param('["router-v1", "router-v1"]', id="duplicate-router-v1"),
     pytest.param('["classify-frozen-copy-v1"]', id="classify-frozen-copy-v1"),
     pytest.param('["router-input-ref-v1"]', id="router-input-ref-v1"),
@@ -213,7 +213,7 @@ _REFUSED = [
 
 
 @pytest.mark.parametrize("configured", _REFUSED)
-def test_any_configuration_but_the_empty_set_refuses_startup(
+def test_invalid_or_unrecognized_configuration_refuses_startup(
     isolated_env: pytest.MonkeyPatch, configured: str
 ) -> None:
     isolated_env.setenv(_VAR, configured)
@@ -222,11 +222,15 @@ def test_any_configuration_but_the_empty_set_refuses_startup(
     assert "advertised_capabilities" in str(refused.value)
 
 
-def test_the_code_seam_refuses_router_v1_as_the_env_does() -> None:
-    with pytest.raises(ValidationError) as refused:
-        Settings(advertised_capabilities=["router-v1"])
+def test_the_code_seam_refuses_invalid_capabilities_as_the_env_does() -> None:
+    with pytest.raises(ValidationError) as missing_base:
+        Settings(advertised_capabilities=["classify-frozen-copy-v1"])
     # WHY the reason, not only the field: an unknown field is refused too, for another reason.
-    assert "advertises no capability" in str(refused.value)
+    assert "requires 'router-v1'" in str(missing_base.value)
+
+    with pytest.raises(ValidationError) as deferred:
+        Settings(advertised_capabilities=["router-placement-v1"])
+    assert "unrecognized" in str(deferred.value)
 
 
 # --- the existing mount-collision guard ---------------------------------------------------------

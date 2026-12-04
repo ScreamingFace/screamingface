@@ -115,7 +115,7 @@ def _reference_request(picture: bytes) -> tuple[dict[str, Any], dict[str, Refere
         inline, f"data:{media_type};base64,{b64}", reference
     )
     assert by_reference != inline, "the fixture's data URI was not found to replace"
-    return by_reference, {reference.sha256: ReferencedFile(media_type, b64)}
+    return by_reference, {reference.sha256: ReferencedFile(f"data:{media_type};base64,{b64}")}
 
 
 def _projection(body: dict[str, Any]) -> dict[str, Any] | CacheBypass:
@@ -391,15 +391,19 @@ def test_the_response_cache_lookup_hashes_a_reference_request_off_the_event_loop
 
 # --- the twin reproduces the canonical form byte for byte ------------------------------------
 
-_PNG = ReferencedFile("image/png", base64.b64encode(bytes(range(256)) * 9).decode("ascii"))
-_PDF = ReferencedFile("application/pdf", base64.b64encode(b"%PDF-1.7 tiny").decode("ascii"))
+_PNG = ReferencedFile(
+    "data:image/png;base64," + base64.b64encode(bytes(range(256)) * 9).decode("ascii")
+)
+_PDF = ReferencedFile(
+    "data:application/pdf;base64," + base64.b64encode(b"%PDF-1.7 tiny").decode("ascii")
+)
 # Longer than one hashing chunk, so the streamed file crosses chunk boundaries.
 _BIG = ReferencedFile(
-    "image/jpeg", base64.b64encode(random.Random(7).randbytes(3_000_000)).decode()
+    "data:image/jpeg;base64," + base64.b64encode(random.Random(7).randbytes(3_000_000)).decode()
 )
 # Not base64 at all: proves the twin escapes the file's text exactly as json.dumps would, so the
 # digest never depends on the file happening to need no escaping.
-_ODD = ReferencedFile("text/x-odd", 'q"uote\\back\nline\x00nul sep é 😀' * 50_000)
+_ODD = ReferencedFile("data:text/x-odd;base64," + 'q"uote\\back\nline\x00nul sep é 😀' * 50_000)
 _FILES: dict[str, ReferencedFile] = {
     "a" * 64: _PNG,
     "b" * 64: _PDF,
@@ -416,7 +420,7 @@ def _inlined(value: Any) -> Any:
     """``value`` with every reference written as today's ``data:`` URI string."""
     if isinstance(value, BlobReference):
         file = _FILES[value.sha256]
-        return f"data:{file.media_type};base64,{file.base64_text}"
+        return file.data_uri
     if isinstance(value, dict):
         return {k: _inlined(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
