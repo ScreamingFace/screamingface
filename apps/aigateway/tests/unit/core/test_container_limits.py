@@ -13,6 +13,7 @@ total bigger than the pod.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import pytest
@@ -127,6 +128,19 @@ def test_a_limit_within_the_machines_memory_is_read_as_is(
 ) -> None:
     monkeypatch.setattr(container_limits, "physical_memory_bytes", lambda: 16 * GI)
 
+    assert read_memory_limit_bytes(_memory_max(tmp_path, f"{2 * GI}\n")) == 2 * GI
+
+
+@pytest.mark.parametrize(("page_bytes", "pages"), [(-1, -1), (-1, 4096), (4096, -1), (0, 4096)])
+def test_an_indeterminate_sysconf_leaves_the_cgroup_limit_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, page_bytes: int, pages: int
+) -> None:
+    # WHY (review of #2223): `os.sysconf` returns -1 for a value it cannot determine, without
+    # raising, and -1 x -1 = 1 read as a 1-byte machine, clamping a 2 Gi limit to 1 byte.
+    answers: dict[str, int] = {"SC_PAGE_SIZE": page_bytes, "SC_PHYS_PAGES": pages}
+    monkeypatch.setattr(container_limits.os, "sysconf", answers.__getitem__)
+
+    assert container_limits.physical_memory_bytes() is None
     assert read_memory_limit_bytes(_memory_max(tmp_path, f"{2 * GI}\n")) == 2 * GI
 
 
@@ -265,7 +279,8 @@ def test_a_limit_too_small_for_one_call_at_the_cap_refuses_startup(limit_bytes: 
 
 def test_a_raised_resolved_size_cap_raises_the_smallest_limit() -> None:
     # A 50,000,000-byte cap: 385,000,000 + 50,000,000 + 2,048 = 435,002,048 of total, so the
-    # smallest limit is 709,872,960 and a 512 Mi pod refuses; 1 Gi derives 745,183,820.
+    # smallest limit is 729,095,410 (696Mi, the 10% headroom above 512 Mi included) and a 512 Mi
+    # pod refuses; 1 Gi derives 745,183,820.
     # The sizing step alone. `Settings` no longer checks the unset defaults against the cap, so an
     # operator who raises only the cap reaches this path too (`test_memory_sizing_wiring.py`).
     def sized(limit_bytes: int) -> BlobMemorySizing:
@@ -277,7 +292,39 @@ def test_a_raised_resolved_size_cap_raises_the_smallest_limit() -> None:
             resolved_request_max_bytes=50_000_000,
         )
 
-    with pytest.raises(MemoryLimitTooSmallError, match="709,872,960"):
+    with pytest.raises(MemoryLimitTooSmallError, match=r"729,095,410 bytes \(696Mi\)"):
         sized(512 * MI)
     assert sized(1 * GI).memory_max_bytes == 745_183_820
     assert sized(1 * GI).dispatch_max_bytes >= 50_000_000
+
+
+_RECOMMENDED = re.compile(r"give the pod at least ([\d,]+) bytes \((\d+)Mi\)")
+
+
+@pytest.mark.parametrize("cap", [30_000_000, 30_200_000, 50_000_000, 200_000_000])
+def test_the_recommended_limit_starts_and_one_byte_less_refuses(cap: int) -> None:
+    # STORY (review of #2223): an operator who raises the resolved-size cap follows the refusal's
+    # "give the pod at least X". X must start, and so must its whole-MiB rounding, the unit a pod
+    # limit is written in; one byte less must refuse, so X is the least, not merely enough. Before
+    # the fix X forgot the 10% headroom above 512 Mi: 709,872,960 at a 50,000,000 cap, refused.
+    def sized(limit_bytes: int) -> BlobMemorySizing:
+        """Size for ``limit_bytes`` at the resolved-size ``cap``."""
+        return size_blob_memory(
+            limit_bytes=limit_bytes,
+            explicit_memory_max_bytes=None,
+            explicit_dispatch_max_bytes=None,
+            resolved_request_max_bytes=cap,
+        )
+
+    with pytest.raises(MemoryLimitTooSmallError) as refused:
+        sized(256 * MI)
+    found: re.Match[str] | None = _RECOMMENDED.search(str(refused.value))
+    assert found is not None, "the refusal names a limit in bytes and in Mi"
+    recommended: int = int(found.group(1).replace(",", ""))
+    recommended_mib: int = int(found.group(2))
+
+    assert sized(recommended).memory_max_bytes >= smallest_blob_memory_total(cap)
+    assert sized(recommended_mib * MI).memory_max_bytes >= smallest_blob_memory_total(cap)
+    assert (recommended_mib - 1) * MI < recommended, "the Mi value is the least whole MiB"
+    with pytest.raises(MemoryLimitTooSmallError):
+        sized(recommended - 1)

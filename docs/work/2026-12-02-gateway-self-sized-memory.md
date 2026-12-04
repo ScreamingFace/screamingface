@@ -118,3 +118,17 @@ today's defaults; a limit too small for one call at the cap refuses startup.
     fixture. `DEPLOYMENT.md` gains a "Case-file memory is sized from the pod's memory limit"
     section; the ticket mirror gains this PR's line.
   - 10 new tests, each red without its fix (original code or a mutation of the fix), green with it.
+- **Second review of #2223 (owner, 2026-12-04):**
+  - The refusal's recommended limit is now the exact inverse of the sizing rule
+    (`smallest_limit_for_total`), 10% headroom above 512 Mi included, and is also given in whole
+    MiB (`whole_mib_limit`): at a 50,000,000-byte cap 729,095,410 (696Mi), where it said 709,872,960,
+    which refused. Checked against the sizing rule for 271 caps from 30M to 300M: 0 mismatches.
+  - `physical_memory_bytes` checks each `os.sysconf` value before multiplying: -1 x -1 = 1 had
+    clamped a valid limit to 1 byte (#2231's guard reads the same function).
+  - `DEPLOYMENT.md`: the floor is 512Mi as a whole-MiB limit (not "511 Mi"); the table gains the
+    file store and upload caps as fixed, not derived; a bullet says a raised cap past the store's
+    40,100,000 bytes needs `AIGW_BLOB_STORE_MAX_BYTES` raised too.
+  - New: `test_the_recommended_limit_starts_and_one_byte_less_refuses` (4 caps) and
+    `test_an_indeterminate_sysconf_leaves_the_cgroup_limit_intact` (4 cases); the 2 Gi wiring test
+    pins the store and upload caps unchanged; this PR's own cap test now expects 729,095,410 (696Mi).
+    6 red on the old source, green after; 51 passed in the two files; ruff and pyright clean.
