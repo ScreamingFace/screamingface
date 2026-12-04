@@ -78,7 +78,7 @@ def _file(base64_length: int) -> StoredMedia:
     return StoredMedia(
         media_type="application/pdf",
         size_bytes=base64_length * 3 // 4,
-        base64_text="A" * base64_length,
+        data_uri="data:application/pdf;base64," + "A" * base64_length,
     )
 
 

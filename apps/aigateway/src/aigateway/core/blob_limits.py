@@ -38,9 +38,9 @@ SCOPE_OVERHEAD_BYTES: int = 1024
 #: tracemalloc on 30 Nov 2026 (macOS, CPython 3.12), one 15,000,000-byte upload through the
 #: route (64 KiB chunks) peaks at 40,122,888 bytes, 2.675 per file byte: while the base64 becomes
 #: text, the base64 bytes and the text are both alive (2 × 4/3), after the read buffer was freed
-#: (`core/blob_upload.py::base64_text`). 2.7 leaves ~1% over that. Before the review fixes the
-#: same upload peaked at 4.76 per byte (a `bytes(...)` copy of the buffer, then a whole-file
-#: encode beside it).
+#: (`core/blob_upload.py::prefixed_base64_text`). 2.7 leaves ~1% over that. Before the review
+#: fixes the same upload peaked at 4.76 per byte (a `bytes(...)` copy of the buffer, then a
+#: whole-file encode beside it).
 UPLOAD_RESERVATION_FACTOR: float = 2.7
 #: Added to every reservation for what does not grow with the file: the body chunk in hand
 #: (Starlette hands uvicorn's buffer over in pieces of up to 64 KiB) and the small objects of one
@@ -94,6 +94,15 @@ DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES: int = 40_000_000
 #: resolved bytes, raised the container's memory (cgroup ``memory.peak``) from 265.0 MiB at rest
 #: with its two files stored to 478.5 MiB at its worst wave: 213.5 MiB = 223,870,976 bytes, 7.63
 #: per resolved byte. Other runs measured 5.5-7.6; 7.7 is the worst, rounded up.
+#: WHY it is now generous (2 Dec 2026): a trace of that image showed a call in flight held three
+#: copies (its ``data:`` URIs, LiteLLM's JSON string, httpx's bytes of it) and that the rest was
+#: finished calls' requests still held by the accounting collector. A call no longer builds a
+#: URI (the store holds each file as one, `core/media_store.py::StoredMedia`) and the collector
+#: lets a resolved send's request go (`plugins/taxonomy/collector.py`). That leaves two copies
+#: only for a provider LiteLLM forwards the URI to unchanged (OpenRouter): for Anthropic, LiteLLM
+#: splits the URI into a new string holding the whole base64 (LiteLLM 1.102.1,
+#: ``litellm_core_utils/prompt_templates/factory.py``), a third copy. The factor stays 7.7
+#: until it is measured again at 512 MiB on arm64 and amd64, with both provider shapes.
 DISPATCH_MEMORY_FACTOR: float = 7.7
 
 #: FEATURE (OME-1970, PR 6, review of #2164): the default of ``AIGW_BLOB_MEMORY_MAX_BYTES``, the

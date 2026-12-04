@@ -24,6 +24,7 @@ from aigateway.core.media_store import (
     BlobScope,
     MediaStore,
     StoredMedia,
+    entry_cost,
 )
 
 CALLER_A = "11111111-1111-1111-1111-111111111111"
@@ -41,7 +42,7 @@ def _media(payload: bytes, media_type: str = "image/png") -> tuple[str, StoredMe
     media = StoredMedia(
         media_type=media_type,
         size_bytes=len(payload),
-        base64_text=base64.b64encode(payload).decode("ascii"),
+        data_uri=f"data:{media_type};base64," + base64.b64encode(payload).decode("ascii"),
     )
     return digest, media
 
@@ -302,3 +303,35 @@ def test_the_default_store_keeps_two_largest_files_of_one_run() -> None:
     assert store.get(scope, first_digest) is first
     assert store.get(scope, second_digest) is second
     assert store.held_bytes <= budget
+
+
+# --- a stored file is its whole data: URI (so a model call sends it without copying it) --------
+
+
+def test_a_stored_file_is_charged_its_base64_length_not_its_uri_length() -> None:
+    # WHY: every budget above (the store's 40,100,000, the 262,000,000 total, the validators
+    # that size them) was worked out per base64 byte. The URI's prefix (22 characters here) is
+    # bookkeeping, inside ENTRY_OVERHEAD_BYTES (1,024 against about 417 measured), so holding
+    # the URI must not move any charge by a byte.
+    payload: bytes = b"\x89PNG\r\n\x1a\n" + b"p" * 292
+    _digest, media = _media(payload)
+
+    assert media.data_uri.startswith("data:image/png;base64,")
+    assert media.base64_length == 400
+    assert entry_cost(media) == 400 + ENTRY_OVERHEAD_BYTES
+
+
+@pytest.mark.parametrize(
+    "data_uri",
+    [
+        "iVBORw0KGgo=",  # the bare base64, as the store held it before
+        "data:image/jpeg;base64,iVBORw0KGgo=",  # another type's URI
+        "data:image/png,iVBORw0KGgo=",  # not marked as base64
+    ],
+)
+def test_a_stored_file_must_carry_the_uri_of_its_own_type(data_uri: str) -> None:
+    # WHY: this string goes into the provider request as it is, and the cache key hashes it as
+    # it is. A file stored as `image/png` whose text says anything else would be keyed and sent
+    # as something the upload never checked.
+    with pytest.raises(ValueError, match="must start with its type"):
+        StoredMedia(media_type="image/png", size_bytes=8, data_uri=data_uri)
