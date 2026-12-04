@@ -70,7 +70,8 @@ UPLOAD_TOTAL_TIMEOUT_SECONDS: float = 60.0
 #: cap on purpose: the reference path exists to carry Cases the inline one cannot (an
 #: 18,346,668-byte PDF in base64). It stops one small request from resolving to ~1 GB (40
 #: references to one 20,000,000-byte file). Memory across concurrent resolved calls is the byte
-#: budget's (OME-1970 PR 6); the Engine's ``blob_refs`` flag stays off until then.
+#: budget's (OME-1970 PR 6). The Engine sends references by default: its chart since OME-1970
+#: PR 9, its own world config (local runs) since the follow-up to PR 9.
 DEFAULT_RESOLVED_REQUEST_MAX_BYTES: int = 30_000_000
 
 #: FEATURE (OME-1970, PR 6): the default size of the dispatch byte budget

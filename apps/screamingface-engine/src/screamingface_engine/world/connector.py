@@ -145,6 +145,9 @@ class AigatewayConfig:
     # FEATURE (OME-1970 PR 7): upload each Case file once per run and send blob references
     # (`world/case_file_refs.py`). WHY off by default: a gateway without the upload route is
     # still served inline, and every existing request stays byte-identical until this is on.
+    # AIDEV-NOTE: a run never takes this default: `factory._aigateway_config` copies the world
+    # config's `AigatewaySection.blob_refs`, which is on by default (OME-1970, follow-up to PR 9).
+    # Only a connector built directly (the connector tests) starts here.
     blob_refs: bool = False
 
     def __post_init__(self) -> None:

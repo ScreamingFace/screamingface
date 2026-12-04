@@ -248,7 +248,8 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
   digest, from the stored text's length (no `data:` URI is built). Counting the `x_` keys too
   keeps the total at or above the inline twin's size (about 50 bytes over per reference). This
   check bounds one call; memory across concurrent resolved calls is the gateway-wide dispatch
-  budget above (OME-1970 PR 6), and the Engine's `blob_refs` flag stays off until it lands.
+  budget above (OME-1970 PR 6), which has landed; the Engine's `blob_refs` flag is on by default
+  since PR 9 (the chart) and PR 10 (the Engine's own world config), see 5.6.
 
 ### 5.6 Engine side
 
@@ -281,6 +282,13 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
   review of PR 9).
 - Configuration is explicit: the engine sends references only when its gateway config says the
   gateway accepts them. No probing per request.
+  (Amended 2026-12-02, owner, OME-1970 PR 9 and PR 10.) References are the default: the Engine
+  chart renders `AIGATEWAY_BLOB_REFS=true` (PR 9) and the world config's `blob_refs` defaults to
+  on (PR 10), so a pod and a local run take the same path. Off stays explicit, by
+  `blob_refs = false` in `url4.toml` or `AIGATEWAY_BLOB_REFS=false`; an empty or unknown env
+  value is a config error. The one probe is the run's first upload: no upload route turns the
+  run inline, with the inline cap applied per call (above). A replay sends its files the same
+  way as a live call, by reference with one upload anew on `blob_unknown` (amended 2026-12-03).
 
 ### 5.7 Cache and frozen copies
 

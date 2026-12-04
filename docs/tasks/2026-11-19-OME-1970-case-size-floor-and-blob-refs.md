@@ -1,12 +1,13 @@
 ---
 id: OME-1970
 linear_url: https://linear.app/openmined/issue/OME-1970/check-every-case-against-the-hosts-size-floor-when-it-is-sealed-and
-status: in_progress
+status: done
 type: feature
 priority: high
 labels: [screamingface-engine, agentic, design-session]
 parent: OME-1330
 created: 2026-11-19
+closed: 2026-12-03
 ---
 
 # Check every Case against the hosts' size floor when it is sealed, and send Case files by blob reference
@@ -34,3 +35,8 @@ stack of 10 PRs.
   upload route turns inline and refuses a call over the inline cap by name. Owner-verify: one
   concurrent reference run on dev before promotion. PR 10 closes the ticket. `OME-1978` and
   `OME-1875` follow.
+- 2026-12-03: PR 10 turns references on in the Engine's own world config, so a local run with no
+  setting sends references like a pod; `blob_refs = false` or `AIGATEWAY_BLOB_REFS=false` still
+  sends inline, and an empty env value is a config error. A replay now sends its Case files by
+  reference too, so a Case over the inline cap can be replayed. Closes the ticket.
+  Owner-verify: one concurrent reference run on dev before promotion.
