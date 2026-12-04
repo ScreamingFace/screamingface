@@ -144,6 +144,20 @@
     var python = copyPython(entry, cache, reason, manual.result);
     python.setAttribute("aria-describedby", description.id);
     grid.appendChild(python);
+    var modelText = P.el("div");
+    modelText.appendChild(P.el("strong", "", "Run model"));
+    var modelDescription = P.el("div", "meta", "Your questions · may incur costs");
+    modelDescription.id = id + "-model-description";
+    modelText.appendChild(modelDescription);
+    grid.appendChild(modelText);
+    var modelPython = P.createCopyButton(entry.spec_id, L.runModelSnippet(entry.url4_expression), {
+      compact: true, label: "Copy Python", copiedLabel: "Copied", onResult: manual.result,
+      ariaLabel: "Copy Python to run " + entry.spec_id,
+      title: "Use this model or fusion on your own questions; model calls may incur costs",
+    });
+    modelPython.className = "run-menu-copy";
+    modelPython.setAttribute("aria-describedby", modelDescription.id);
+    grid.appendChild(modelPython);
     panel.appendChild(grid);
     var prompt = agentPrompt(entry.url4_expression);
     panel.appendChild(agentSection(entry, prompt, manual.result));

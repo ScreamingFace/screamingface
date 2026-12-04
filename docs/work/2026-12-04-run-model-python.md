@@ -1,0 +1,61 @@
+---
+ticket: OME-2083
+stack: scoreboard
+status: done
+started: 2026-12-04
+finished: 2026-12-04
+---
+
+# Run model Python — call a submission's model on your own question
+
+## Intent
+
+Add Run model → Copy Python to the existing approved Run-menu grid. The owner approved
+this next step on 4 December. Colab remains separate and does not block this action.
+
+## Planned changes
+
+- Shared snippet builder in `apps/scoreboard/portal/leaderboard-logic.js`.
+- Run-model action in `portal/run-menu.js`, using the existing grid and button styling.
+- Extend menu behavior tests; add structural Python snippet validation.
+- Keep the OME-2083 mirror open for Colab; add this implementation to its record.
+
+## Test plan
+
+- Captured and uncaptured rows copy chat code, independently of replay availability.
+- Opening/copying performs no evaluation or chat request.
+- Exact recipe survives quotes, backslashes, newlines and Unicode in valid Python.
+- Keyboard focus, clipboard success/failure, raw copy and replay retain their contracts.
+- Verify the SDK's existing extraction of a Candidate from an evaluation without network calls.
+- Full scoreboard gates; desktop/mobile previews in light and dark themes.
+
+## Acceptance
+
+The approved menu shows a second grid row, Run model, labelled Your questions · may incur
+costs. Copy Python calls the row's Candidate through the existing SDK chat API. Colab is
+not required or offered in this increment. Existing replay and coding-agent actions work.
+
+## Outcome
+
+- **Actual files:** shared snippet and menu code; menu/unit tests; updated replay integration
+  assertions and exact-blob test manifest; spec, plan and existing OME-2083 mirror. No CSS,
+  API, SDK, database or dependency changes were needed.
+- **Commit:** `feat(scoreboard): copy Python to run a submission model`.
+- **Red/green:** six menu assertions and four Python snippet cases failed before the new
+  action/builder. All 22 menu tests and four snippet cases now pass. Four existing integration
+  assertions needed the additional Copy Python action; existing replay/raw/agent checks remain.
+- **Gates:** full scoreboard gate runner passed against `95a8a0d9b`: append-only approvals,
+  Ruff/format, Pyright, full pytest with coverage, and every required Node suite. The existing
+  SDK model-rule suite also passed (28 tests), including evaluation-to-Candidate extraction
+  and rejection of an evaluation without a Candidate. No paid calls were made.
+- **Preview:** actual FastAPI app with synthetic model/fusion and captured/uncaptured rows
+  on localhost:9283. Desktop 1440px and mobile 390px in both themes visually inspected after
+  animations settled. Copy feedback, correct focus, Escape and layout passed; simulated touch
+  at 320px also verified the denied-clipboard selection fallback. Browser automation closed.
+- **Self-review:** isolated CodeGraph index matched the two changed source files byte-for-byte;
+  traced `renderRunCell` → `createCell` and manually checked the dynamic `L.runModelSnippet`
+  export/call and shared clipboard callback. No actionable issue found. This was a coordinator
+  self-review, not an independent review loop.
+- **Wisdom:** reuse the SDK's existing model extraction rather than duplicate URL4 parsing;
+  one shared snippet supports the later OME-2030 page. Submission text stays a Python literal.
+- **Deviations:** none. This unit is done; OME-2083 remains open for its Colab destinations.

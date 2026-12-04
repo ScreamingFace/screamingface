@@ -53,9 +53,43 @@ function walk(n) {return [n,...n.children.flatMap(walk)];}
 const entry={spec_id:'a <b>',url4_expression:'url4://a/"\\\n',pinned_cache:'cache"\\\n'};
 function parts(h, data=entry, enabled=true) {
  const cell=h.api.createCell(data,enabled);
- const [trigger,copy,agent,raw]=walk(cell).filter(n=>n.tag==='button');
- return {cell,trigger,copy,agent,raw,panel:cell.children[1]};
+ const buttons=walk(cell).filter(n=>n.tag==='button');
+ const named=label=>buttons.find(n=>n.attrs['aria-label']===label);
+ const trigger=named('Run '+data.spec_id),copy=named('Copy Python to replay '+data.spec_id);
+ const model=named('Copy Python to run '+data.spec_id),agent=named('Copy prompt for '+data.spec_id);
+ const raw=named('Copy raw url4 for '+data.spec_id);
+ return {cell,trigger,copy,model,agent,raw,panel:cell.children[1]};
 }
+
+for(const captured of [true,false]) for(const replayEnabled of [true,false])
+ test(`run-model copies chat code independently of replay (captured ${captured}, enabled ${replayEnabled})`,async()=>{
+  const h=harness(),p=parts(h,{...entry,pinned_cache:captured?'cache':null},replayEnabled);
+  p.trigger.fire('click');
+  assert.deepEqual(h.writes,[]);
+  assert.ok(p.model);
+  assert.equal(p.model.disabled,false);
+  const grid=walk(p.panel).find(n=>n.className==='run-menu-grid');
+  assert.deepEqual(grid.children.filter(n=>n.tag==='button'),[p.copy,p.model]);
+  const description=walk(grid).find(n=>n.id===p.model.attrs['aria-describedby']);
+  assert.equal(description.textContent,'Your questions · may incur costs');
+  p.model.fire('click');await Promise.resolve();
+  const logic=require('../../portal/leaderboard-logic.js');
+  assert.deepEqual(h.writes,[logic.runModelSnippet(entry.url4_expression)]);
+  assert.equal(p.model.textContent,'Copied');
+ });
+
+test('run-model clipboard denial selects the same snippet for manual copying',async()=>{
+ const h=harness(),p=parts(h);p.trigger.fire('click');
+ h.writes.push=()=>{throw new Error('denied');};
+ assert.ok(p.model);
+ p.model.fire('click');await Promise.resolve();await Promise.resolve();
+ const manual=walk(p.panel).find(n=>n.className==='run-menu-manual');
+ const field=walk(manual).find(n=>n.tag==='textarea');
+ assert.equal(manual.hidden,false);
+ assert.equal(field.value,require('../../portal/leaderboard-logic.js').runModelSnippet(entry.url4_expression));
+ assert.equal(field.selected,true);
+ assert.equal(h.document.activeElement,field);
+});
 
 test('captured run preserves exact replay and raw clipboard payloads',async()=>{
  const h=harness(),p=parts(h);
@@ -98,9 +132,10 @@ test('outside click/focus, scroll, resize and rerender dismiss without retaining
   close(); assert.equal(p.trigger.attrs['aria-expanded'],'false');assert.equal(h.listenerCount(),0);
  }
 });
-test('uncaptured popup focuses the available prompt action',()=>{
+test('uncaptured popup focuses the available run-model action',()=>{
  const h=harness(),p=parts(h,{...entry,pinned_cache:null});p.trigger.fire('click');
- assert.equal(h.document.activeElement,p.agent);
+ assert.ok(p.model);
+ assert.equal(h.document.activeElement,p.model);
 });
 
 test('a queued scroll that already positioned the trigger does not close the new popup',()=>{
@@ -199,7 +234,7 @@ test('coding-agent action stays available without capture or replay capability',
   assert.equal(button.disabled,false);
   assert.equal(p.copy.disabled,true);
   p.trigger.fire('click');
-  assert.equal(h.document.activeElement,p.agent);
+  assert.equal(h.document.activeElement,p.model);
  }
  assert.equal(walk(parts(harness(),{spec_id:'missing'}).cell).filter(n=>n.tag==='button').length,0);
 });
