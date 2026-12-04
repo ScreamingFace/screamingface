@@ -574,6 +574,14 @@ window.ScorePortal = (function () {
     bestRow.appendChild(el("span", "card-best-label", "Best reproducible"));
     bestRow.appendChild(el("span", "card-best-val mono", best === null ? EM_DASH : formatScore(best)));
     card.appendChild(bestRow);
+    // Attribute only the exact score this card shows, never a stale holder.
+    var holder = board && board.holder;
+    if (holder && best !== null && holder.score === best) {
+      var credit = el("div", "card-holder");
+      credit.appendChild(el("span", "card-holder-spec", holder.spec_id));
+      credit.appendChild(el("span", "", "by " + formatSubmitter(holder.submitted_by)));
+      card.appendChild(credit);
+    }
     return card;
   }
 

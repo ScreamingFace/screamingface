@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="portal.css">
+  <link rel="stylesheet" href="homepage.css">
   <!-- Privacy-friendly analytics by Plausible -->
   <script async src="https://plausible.io/js/pa-ysspwNldM0r_4o-m1utPa.js"></script>
   <script src="board-url.js"></script>
@@ -102,20 +103,37 @@
         </figure>
       </div>
 
-      <section id="benchmarks" class="benchmarks-section" data-section="catalogue">
-        <h2 class="section-label">Browse latest benchmarks</h2>
-
-        <div id="benchmark-controls" class="catalog-controls" hidden>
-          <!-- Collapsed by default behind a quiet button; catalog.js reveals
-               this in place and focuses the input on click. -->
-          <button type="button" id="benchmark-search-toggle" class="btn ghost" aria-expanded="false" aria-controls="benchmark-search-wrap">Search benchmarks</button>
-          <div id="benchmark-search-wrap" class="catalog-search" hidden>
-            <label for="benchmark-search">Search benchmarks</label>
-            <input id="benchmark-search" type="search" placeholder="Name or benchmark ID" aria-controls="benchmark-cards" autocomplete="off">
-          </div>
-          <label class="catalog-scored"><input id="benchmark-scored" type="checkbox" checked> Has scores</label>
-          <p id="benchmark-count" class="catalog-count" role="status" aria-live="polite" aria-atomic="true"></p>
+      <section id="homepage-activity" aria-label="Leaderboard activity">
+        <dl id="activity-totals" class="activity-totals" hidden>
+          <div><dt>Benchmarks with scores</dt><dd id="total-benchmarks">—</dd></div>
+          <div><dt>Submissions</dt><dd id="total-submissions">—</dd></div>
+          <div><dt>Authors</dt><dd id="total-authors">—</dd></div>
+          <div><dt>Latest result, UTC</dt><dd id="total-latest">—</dd></div>
+        </dl>
+        <h2 class="section-label">Latest submissions</h2>
+        <div id="activity-status" class="state" role="status" aria-live="polite">Loading recent submissions…</div>
+        <div id="activity-recent" class="activity-scroll" role="region" aria-label="Latest fusion submissions" tabindex="0" hidden>
+          <table class="activity-table">
+            <thead><tr><th scope="col">Submitted, UTC</th><th scope="col">Submitter</th><th scope="col">Fusion</th><th scope="col">Benchmark</th><th scope="col" class="numeric">Score</th><th scope="col" class="numeric">Cost (USD)</th><th scope="col">Rank</th></tr></thead>
+            <tbody id="activity-rows"></tbody>
+          </table>
         </div>
+      </section>
+
+      <section id="benchmarks" class="benchmarks-section" data-section="catalogue">
+        <div class="catalog-heading">
+          <h2 class="section-label">Browse latest benchmarks</h2>
+          <div id="benchmark-controls" class="catalog-controls" hidden>
+            <div class="catalog-joined">
+              <div id="benchmark-search-wrap" class="catalog-search">
+                <label class="visually-hidden" for="benchmark-search">Search benchmarks</label>
+                <input id="benchmark-search" type="search" placeholder="Search benchmarks" aria-controls="benchmark-cards" autocomplete="off">
+              </div>
+              <label class="catalog-scored"><input id="benchmark-scored" type="checkbox" checked> Has scores</label>
+            </div>
+          </div>
+        </div>
+        <p id="benchmark-count" class="catalog-count" role="status" aria-live="polite" aria-atomic="true"></p>
         <div id="benchmark-status" class="state" role="status" aria-live="polite">Loading…</div>
 
         <div id="benchmark-cards" class="cards" aria-label="Benchmarks" hidden></div>
@@ -138,6 +156,7 @@
 
   <script src="leaderboard-logic.js" defer></script>
   <script src="main.js" defer></script>
+  <script src="homepage.js" defer></script>
   <script src="catalog.js" defer></script>
   <script src="subscribe.js" defer></script>
   <script src="theme.js" defer></script>

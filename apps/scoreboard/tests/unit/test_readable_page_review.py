@@ -96,7 +96,7 @@ def test_unaddressable_board_does_not_break_homepages(
         assert "/benchmarks/draco-3pass/" in page.links
         assert "/benchmarks/empty-board/" in page.links
         assert f"/benchmarks/{ident}/" not in page.links
-        assert page.initial()["/v1/benchmarks/summary"] == summaries
+        assert page.initial()["/v1/homepage"]["benchmarks"] == summaries["benchmarks"]
 
 
 async def _seed_nonfinite_score(kind: str, bad: float) -> str:
