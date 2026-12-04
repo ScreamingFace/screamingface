@@ -118,6 +118,34 @@ none. `DISPATCH_MEMORY_FACTOR` and the 262,000,000 total stay as they are (owner
   (`test_blob_upload.py` follows the rename, recorded in the approval file); a test comment no
   longer names a recycled-id case it does not build. 142 passed in the 6 touched or affected test
   files; ruff and pyright clean.
+- **Review round 2 (2026-12-04, changes requested on #2215):** three asks.
+  - *A cancelled dispatch kept its request.* A cancellation is not an `Exception`, so no failure
+    arm of `_dispatch_and_finalize_accounting` (`routes/chat.py`) closed the send it interrupted,
+    and an open send holds its request. A new arm closes the open send and raises the
+    cancellation again unchanged. Pinned by `tests/unit/test_cancelled_dispatch_releases_request.py`,
+    which keeps the collector alive after the task is cancelled.
+  - *A dropped file's memory charge came back before its text was freed.* The file leases ended
+    with the dispatch, while the call's `RunFiles` kept each sent URI for the cache write and the
+    frozen-copy capture. The leases now end when `chat_completions` does (`_sent_file_leases`,
+    a dependency that runs around the route function), and `RunFiles.release_leases` forgets the
+    sent URIs before it ends the leases. Pinned by `tests/unit/core/test_run_files_lease_lifetime.py`
+    (the charge and a weak reference to the text, asserted together) and
+    `tests/unit/test_chat_lease_outlives_capture.py` (through the app: the file is still leased
+    while the route captures the answer or the error).
+  - *The release claim was wider than what is shown.* Narrowed, not fixed here: a request is let
+    go when its send is answered, closed as failed, or cancelled. A call the provider refuses
+    (400, 413, 429, 500) through LiteLLM is still freed only by the cyclic garbage collector,
+    because LiteLLM's error keeps httpx's response and stream pointing at each other; the 16
+    expected-fail cases of `test_a_refused_litellm_call_frees_its_request_body` pin that, and
+    breaking that loop is OME-2004's follow-up.
+  - **Gates:** the 4 new tests fail on `846914387` and pass here. 288 passed, 16 xfailed in the
+    21 test files that touch the dispatch, the leases or the collector; 385 passed in the 19 that
+    import `routes/chat.py`. ruff check, ruff format and pyright clean on the 5 touched files;
+    the layering check passes. Hand mutants: 4 of 4 killed (the route never ending the leases,
+    the leases ending with the dispatch, a cancellation leaving its send open, the sent URIs kept
+    after the leases end). No existing test file is edited.
+  - **Deviation:** the release is a route dependency, not a `finally` in `chat_completions`:
+    that function sits at the 76-statement lint limit, and the `finally` took it to 80.
 - **Deviations:**
   - 14 lines of 7 existing test files changed, not the "about 9" the owner was asked about:
     `ReferencedFile` had to hold the URI too, or the cache key would have copied each file

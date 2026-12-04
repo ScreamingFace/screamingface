@@ -310,10 +310,26 @@ class RunFiles:
         return frozenset((self._scope, digest) for digest in self._digests)
 
     def release_leases(self) -> None:
-        """End this call's lease on every file `inline` read (PR 6); a second call does nothing.
+        """Let go of every file `inline` read: forget its URI, then end its lease (PR 6).
 
-        The chat route calls it once the dispatch, and its failure handling, are over.
+        The chat route calls it once, after the last reader of a sent file (the cache write and
+        the frozen-copy capture, which read through `lookup`). A second call does nothing.
+
+        Stages, in execution order:
+
+        1. Forget the sent URIs (``_sent``). After this, `lookup` finds only what the store
+           still holds.
+        2. End each lease, which gives a dropped file's memory charge back (`MediaStore.release`).
+
+        WHY this order, in one call (review of #2215): a leased file the store dropped stays
+        charged because this object still holds its text. Ending the lease while ``_sent`` kept
+        the URI put the charge at zero with the text still in memory. Example: an 80,000-character
+        file dropped mid-call stays charged 81,024 bytes through the capture; after this call the
+        charge is 0 and nothing here refers to the text.
         """
+        # Stage 1 — nothing here reads the sent text any more.
+        self._sent = {}
+        # Stage 2 — so its charge can go.
         leased: list[StoredMedia] = self._leased
         self._leased = []
         if self._leases is not None:
