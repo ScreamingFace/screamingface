@@ -47,6 +47,7 @@
   //
   // It sits above and to the right of the marker. At the host's right edge it moves to the
   // marker's left; at the host's top edge it moves below the marker.
+  // A tall tooltip may fit neither above nor below, so keep its bottom inside the host.
   // e.g. marker {left: 100, right: 110, top: 200, bottom: 210}, host 800 wide, tooltip 200x80:
   //   left = 110 + 8 = 118, top = 200 - 8 - 80 = 112.
   function tooltipPosition(marker, host, size) {
@@ -54,6 +55,7 @@
     if (left + size.width > host.width) left = marker.left - TOOLTIP_GAP - size.width;
     var top = marker.top - TOOLTIP_GAP - size.height;
     if (top < 0) top = marker.bottom + TOOLTIP_GAP;
+    top = Math.min(top, Math.floor(host.height - size.height));
     return { left: Math.max(0, Math.round(left)), top: Math.max(0, Math.round(top)) };
   }
 
@@ -111,15 +113,18 @@
   function placeTooltip(tooltip, group, figure) {
     var marker = group.getBoundingClientRect();
     var host = figure.getBoundingClientRect();
+    // CSS top starts inside the figure's border; offsetHeight can round a tooltip down.
+    var borderTop = figure.clientTop || 0;
+    var height = Math.max(tooltip.offsetHeight, tooltip.getBoundingClientRect().height);
     var position = tooltipPosition(
       {
         left: marker.left - host.left,
         right: marker.right - host.left,
-        top: marker.top - host.top,
-        bottom: marker.bottom - host.top,
+        top: marker.top - host.top - borderTop,
+        bottom: marker.bottom - host.top - borderTop,
       },
-      { width: host.width, height: host.height },
-      { width: tooltip.offsetWidth, height: tooltip.offsetHeight }
+      { width: host.width, height: host.height - borderTop },
+      { width: tooltip.offsetWidth, height: height }
     );
     tooltip.style.left = position.left + "px";
     tooltip.style.top = position.top + "px";

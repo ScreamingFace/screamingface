@@ -549,3 +549,68 @@ test("the tooltip still attaches when the chart script loads before the interact
   assert.equal(page.container.querySelectorAll("title").length, 0);
   assert.ok(tooltipOf(page));
 });
+
+test("tooltipPosition keeps a tall tooltip inside the figure when neither side fits", () => {
+  // A wrapped submission name can fit in the figure but not above or below its marker.
+  // Fractional figure heights must not round the tooltip's bottom outside the figure.
+  [300, 300.75].forEach((height) => {
+    const host = { width: 343, height };
+    const size = { width: 220, height: 220 };
+    const position = I.tooltipPosition(
+      { left: 30, right: 40, top: 110, bottom: 120 }, host, size,
+    );
+
+    assert.ok(position.top >= 0);
+    assert.ok(position.top + size.height <= host.height, `figure height ${height}`);
+  });
+});
+
+test("hovering a wrapped submission name keeps the measured tooltip within its figure", () => {
+  withFakeDocument(() => {
+    const page = fakePage();
+    page.figure.rect = { left: 16, right: 359, top: 100, bottom: 400.75, width: 343, height: 300.75 };
+    const name = "long-fusion-".repeat(20);
+    renderPage(page, [
+      chartEntry(name, 0, "1", true, "fusion"),
+      chartEntry("normal", 1, "4", true, "model"),
+    ]);
+    const group = groupFor(page, "fusion");
+    group.rect = { left: 46, right: 56, top: 210, bottom: 220, width: 10, height: 10 };
+    const tooltip = tooltipOf(page);
+    tooltip.offsetWidth = 220;
+    tooltip.offsetHeight = 220;
+
+    group.dispatch("pointerover");
+
+    assert.equal(tooltip.hidden, false);
+    assert.equal(tooltipText(page)[0], name);
+    const top = Number.parseFloat(tooltip.style.top);
+    assert.ok(top >= 0);
+    assert.ok(top + tooltip.offsetHeight <= page.figure.rect.height);
+  });
+});
+
+test("tooltip containment accounts for the figure border and fractional rendered height", () => {
+  [
+    { hostHeight: 407.4140625, tooltipHeight: 233.1484375 },
+    { hostHeight: 400.1, tooltipHeight: 220.49 },
+  ].forEach(({ hostHeight, tooltipHeight }) => {
+    withFakeDocument(() => {
+      const page = fakePage();
+      page.figure.clientTop = 1;
+      page.figure.rect = { left: 16, right: 359, top: 100, bottom: 100 + hostHeight, width: 343, height: hostHeight };
+      renderPage(page);
+      const group = groupFor(page, "fusion");
+      group.rect = { left: 46, right: 56, top: 300, bottom: 310, width: 10, height: 10 };
+      const tooltip = tooltipOf(page);
+      tooltip.offsetHeight = Math.round(tooltipHeight);
+      tooltip.rect.height = tooltipHeight;
+
+      group.dispatch("pointerover");
+
+      // CSS top starts inside the figure's border; offsetHeight rounds away fractions.
+      const bottom = page.figure.clientTop + Number.parseFloat(tooltip.style.top) + tooltipHeight;
+      assert.ok(bottom <= hostHeight, `tooltip bottom ${bottom}, figure height ${hostHeight}`);
+    });
+  });
+});

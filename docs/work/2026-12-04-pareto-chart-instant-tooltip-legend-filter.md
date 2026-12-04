@@ -69,6 +69,34 @@ unknown composition) into buttons that dim every other type. Spec:
   interaction module up when it draws, so script-tag order cannot turn the feature off; and
   5 tests were added (cost n/a point, leave and cancel, redraw, markup-like name, script order).
 
+## Takeover correction — tooltip bottom boundary
+
+- Independent review reproduced a 240-character submission name extending the tooltip
+  42.7 px below the figure at a 375 px viewport. Flipping below the marker did not account
+  for the figure's bottom boundary.
+- Clamped the vertical position to the available figure height. The maximum offset is
+  rounded down so fractional figure heights cannot round a fitting tooltip past the bottom.
+  This correction keeps the existing content and above/below placement preference.
+- Appended two regression tests to the new interaction test file: a tall tooltip that fits
+  neither above nor below its marker (including a fractional figure height), and the hover
+  handler positioning a measured tooltip with a 240-character name and a nonzero figure
+  origin. Before the fix: 25 interaction tests passed and both new tests failed. After the
+  fix: all 87 tests across the interaction file and seven affected chart test files passed.
+- Browser recheck exposed a remaining 0.734 px overflow: CSS positions the tooltip inside
+  the figure's 1 px top border, while `offsetHeight` rounds its fractional rendered height.
+  Placement now accounts for the border and uses the larger of the rounded layout height
+  and rendered height. A third appended regression covers the observed geometry and a case
+  requiring the fractional height measurement; it failed before this follow-up and passed
+  afterward. All 88 targeted tests now pass.
+- Browser geometry checks of the 240-character name at 375 px and 1440 px, in both light
+  and dark themes, keep all four tooltip edges inside the figure. The mobile tooltip ends
+  0.266 px inside the bottom boundary; its width remains 320 px before and after placement.
+- The coordinating session completed the full mandatory scoreboard gate runner against
+  the PR merge base: append-only test check, Ruff, formatting, Pyright, Python tests with
+  coverage, and required Node suites all passed. That run preceded the final border and
+  fractional-height adjustment; the affected 88 Node tests were rerun afterward. Fresh
+  independent review and final visual inspection remain with the coordinating session.
+
 ## Owner-verify
 
 - Merge the PR after CI is green and review.
