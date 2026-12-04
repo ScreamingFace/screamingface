@@ -349,22 +349,26 @@ def test_one_big_picture_inside_the_case_limit_is_saved() -> None:
 
 
 def test_a_case_at_its_limit_is_saved_and_one_over_it_is_refused() -> None:
-    # WHY two pictures: one picture alone stops at the per-picture floor (OME-1970) long
-    # before the Case limit. WHY the margin: the Case is the pictures plus the envelope and
-    # the rendered question.
-    half: int = MAX_CASE_BYTES // 2
-    _input(_figqa_sample(_picture_up_to(half - 500), _picture_up_to(half - 500)))
+    # WHY this many pictures: one picture alone stops at the per-picture floor (OME-1970) long
+    # before the Case limit, so the Case is shared among the fewest pictures that each fit under
+    # it (6 for 28,000,000). WHY the margin: the Case is the pictures plus the envelope and the
+    # rendered question.
+    count: int = MAX_CASE_BYTES // MAX_PICTURE_BASE64_BYTES + 1
+    share: int = MAX_CASE_BYTES // count
+    _input(_figqa_sample(*[_picture_up_to(share - 500)] * count))
 
-    message: str = _refusal(_figqa_sample(_picture_up_to(half), _picture_up_to(half, over=True)))
+    over: list[ContentImage] = [_picture_up_to(share)] * (count - 1)
+    message: str = _refusal(_figqa_sample(*over, _picture_up_to(share, over=True)))
 
     assert f"{MAX_CASE_BYTES:,}" in message
 
 
 def test_a_case_over_its_limit_is_refused() -> None:
-    # WHY two pictures: each is within its own limit, but together they pass the Case's.
-    picture: ContentImage = _picture_up_to(MAX_CASE_BYTES // 2)
+    # WHY this many pictures: each is within its own limit, but together they pass the Case's.
+    picture: ContentImage = _picture_up_to(MAX_PICTURE_BASE64_BYTES)
+    count: int = MAX_CASE_BYTES // MAX_PICTURE_BASE64_BYTES + 1
 
-    message: str = _refusal(_figqa_sample(picture, picture))
+    message: str = _refusal(_figqa_sample(*[picture] * count))
 
     assert f"{MAX_CASE_BYTES:,}" in message
 

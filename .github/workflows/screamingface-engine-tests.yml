@@ -17,6 +17,8 @@ on:
       - "apps/aigateway/tests/fixtures/gateway_error_codes/**"
       # the gateway's max_request_bytes default, read with ast by the gateway-fit tests
       - "apps/aigateway/src/aigateway/config.py"
+      # the gateway's resolved-request cap, read with ast by tests/unit/test_case_cap_fits_the_hosts_request_floor.py
+      - "apps/aigateway/src/aigateway/core/blob_limits.py"
       # the SDK flow operator fixture that tests/unit/test_sdk_flow_catalog_fixture.py binds
       - "packages/screamingface/tests/_combine_flow_fixtures.py"
       # the SDK surface files that tests/unit/test_chat_recipe_check.py and _chat_corpus.py read
@@ -76,6 +78,8 @@ on:
       - "apps/aigateway/tests/fixtures/gateway_error_codes/**"
       # the gateway's max_request_bytes default, read with ast by the gateway-fit tests
       - "apps/aigateway/src/aigateway/config.py"
+      # the gateway's resolved-request cap, read with ast by tests/unit/test_case_cap_fits_the_hosts_request_floor.py
+      - "apps/aigateway/src/aigateway/core/blob_limits.py"
       # the SDK flow operator fixture that tests/unit/test_sdk_flow_catalog_fixture.py binds
       - "packages/screamingface/tests/_combine_flow_fixtures.py"
       # the SDK surface files that tests/unit/test_chat_recipe_check.py and _chat_corpus.py read
