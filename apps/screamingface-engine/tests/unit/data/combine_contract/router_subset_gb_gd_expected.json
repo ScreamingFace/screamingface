@@ -1,0 +1,755 @@
+{
+  "schema": "w952.router-subset-gb-gd-oracle.v1",
+  "pinned_commit": "2c162cd4971cc2905b076c78d9768ad0f3ebf3a5",
+  "fixture_dir": "apps/screamingface-engine/tests/unit/data/combine_contract",
+  "fixtures": {
+    "router_subset_gb_numeric_two.url4": "ae6600fd6715e548422c1ffa66acdd20cba27fe3a047939ca995b66cf1a28b79",
+    "router_subset_gd_default.url4": "f567a3529adac2536371f16a88528e718cc25b018ae11dd1dc3a5bb4e531590a"
+  },
+  "reused_approved_controls": {
+    "router_subset_ga_all.url4": "76caba9b41218dcb04ef8b664f9899b2f82bb549a0105904670e2bef53762dbd"
+  },
+  "rows": [
+    {
+      "row": "GB+",
+      "fixture": "router_subset_gb_numeric_two.url4",
+      "evidence_level": "subsystem_only_pending_subset_runtime",
+      "injection": {
+        "selector_reply": "code, math",
+        "members": {
+          "code": "4",
+          "math": "4"
+        }
+      },
+      "expected": {
+        "result": {
+          "value": "4"
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": [
+            "answered",
+            null,
+            null
+          ],
+          "model_3": [
+            "answered",
+            null,
+            null
+          ],
+          "synthesis_1": [
+            "answered",
+            null,
+            null
+          ]
+        },
+        "gateway_chat_posts": {
+          "general": 1,
+          "code": 1,
+          "math": 1
+        },
+        "floor_proof": {
+          "floor": 2,
+          "selected": 2,
+          "answered": 2,
+          "bytes": 132,
+          "sha256": "4360cb22dd07a33cd856a37a2f296df4b1b00b2af878dae531ad39f0778f8ad0"
+        },
+        "combine_input": {
+          "bytes": 217,
+          "sha256": "9894c5748d30253fda0d4d3fcbcd0188b8431ab13373257d05a22168e716d4b7",
+          "panel": "[{\"source_position\": 2, \"source_name\": \"member_2\", \"result\": \"4\"}, {\"source_position\": 3, \"source_name\": \"member_3\", \"result\": \"4\"}]",
+          "status": "answered",
+          "chosen": [
+            "member_2"
+          ],
+          "tie": false
+        },
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:bb7c141e5b128c7249252073bfbb83fd19b22a94e45c529e5c4bb2b30da17f54\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[\"code\",\"math\"],\"unknown\":[],\"parse\":\"ok\"},\"outcome\":\"selected\",\"reason\":\"exact\",\"selected\":[{\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\"},{\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\"}],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"candidate\",\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},{\"role\":\"candidate\",\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"vote\",\"status\":\"answered\",\"reason\":null,\"code\":null},\"status\":\"answered\",\"failure\":null}",
+        "record_sha256": "5e10ba9d7ec7ec7d715c15e9a593cee56609000b4daac27e8d80fce617a8ffe8"
+      }
+    },
+    {
+      "row": "GB-gap",
+      "fixture": "router_subset_gb_numeric_two.url4",
+      "evidence_level": "subsystem_only_pending_subset_runtime",
+      "injection": {
+        "selector_reply": "general, code, math",
+        "members": {
+          "general": "5",
+          "code": 403,
+          "math": "4"
+        }
+      },
+      "expected": {
+        "result": {
+          "value": "5"
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_2": [
+            "failed",
+            "aigateway_http_403",
+            true
+          ],
+          "model_3": [
+            "answered",
+            null,
+            null
+          ],
+          "synthesis_1": [
+            "answered",
+            null,
+            null
+          ]
+        },
+        "gateway_chat_posts": {
+          "general": 2,
+          "code": 1,
+          "math": 1
+        },
+        "floor_proof": {
+          "floor": 2,
+          "selected": 3,
+          "answered": 2,
+          "bytes": 132,
+          "sha256": "6a393198ae4c02fee83ea8ec168846087ad524a9b9b3df82547152ef17af78bc"
+        },
+        "combine_input": {
+          "bytes": 217,
+          "sha256": "9d72008d2272e2118f13727b84a37bf59954f52f1df0eafd1334e402d7670dc4",
+          "panel": "[{\"source_position\": 1, \"source_name\": \"member_1\", \"result\": \"5\"}, {\"source_position\": 3, \"source_name\": \"member_3\", \"result\": \"4\"}]",
+          "status": "answered",
+          "chosen": [
+            "member_1"
+          ],
+          "tie": true
+        },
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:bb7c141e5b128c7249252073bfbb83fd19b22a94e45c529e5c4bb2b30da17f54\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[\"general\",\"code\",\"math\"],\"unknown\":[],\"parse\":\"ok\"},\"outcome\":\"selected\",\"reason\":\"exact\",\"selected\":[{\"index\":0,\"label\":\"general\",\"model\":\"byom_0123456789abcdef0123456789abcdef/general\"},{\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\"},{\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\"}],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"candidate\",\"index\":0,\"label\":\"general\",\"model\":\"byom_0123456789abcdef0123456789abcdef/general\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},{\"role\":\"candidate\",\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"status\":\"failed\",\"code\":\"aigateway_http_403\",\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},{\"role\":\"candidate\",\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":3,\"answered\":2},\"synthesis\":{\"kind\":\"vote\",\"status\":\"answered\",\"reason\":null,\"code\":null},\"status\":\"answered\",\"failure\":null}",
+        "record_sha256": "fa0bebaeec641abb9a810af3bf80106b897400777a9bd78e71c468d71e5806dd"
+      }
+    },
+    {
+      "row": "GB-gap-unselected",
+      "fixture": "router_subset_gb_numeric_two.url4",
+      "evidence_level": "subsystem_only_pending_subset_runtime",
+      "injection": {
+        "selector_reply": "general, math",
+        "members": {
+          "general": "5",
+          "math": "4"
+        }
+      },
+      "expected": {
+        "result": {
+          "value": "5"
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_2": null,
+          "model_3": [
+            "answered",
+            null,
+            null
+          ],
+          "synthesis_1": [
+            "answered",
+            null,
+            null
+          ]
+        },
+        "gateway_chat_posts": {
+          "general": 2,
+          "math": 1
+        },
+        "floor_proof": {
+          "floor": 2,
+          "selected": 2,
+          "answered": 2,
+          "bytes": 132,
+          "sha256": "6a393198ae4c02fee83ea8ec168846087ad524a9b9b3df82547152ef17af78bc"
+        },
+        "combine_input": {
+          "bytes": 217,
+          "sha256": "9d72008d2272e2118f13727b84a37bf59954f52f1df0eafd1334e402d7670dc4",
+          "panel": "[{\"source_position\": 1, \"source_name\": \"member_1\", \"result\": \"5\"}, {\"source_position\": 3, \"source_name\": \"member_3\", \"result\": \"4\"}]",
+          "status": "answered",
+          "chosen": [
+            "member_1"
+          ],
+          "tie": true
+        },
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:bb7c141e5b128c7249252073bfbb83fd19b22a94e45c529e5c4bb2b30da17f54\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[\"general\",\"math\"],\"unknown\":[],\"parse\":\"ok\"},\"outcome\":\"selected\",\"reason\":\"exact\",\"selected\":[{\"index\":0,\"label\":\"general\",\"model\":\"byom_0123456789abcdef0123456789abcdef/general\"},{\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\"}],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"candidate\",\"index\":0,\"label\":\"general\",\"model\":\"byom_0123456789abcdef0123456789abcdef/general\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},{\"role\":\"candidate\",\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"vote\",\"status\":\"answered\",\"reason\":null,\"code\":null},\"status\":\"answered\",\"failure\":null}",
+        "record_sha256": "a57682e3dbcf3c343e88a7c8e11091a29350467b103ce531365b7e2b7f30c995"
+      }
+    },
+    {
+      "row": "GB-tie",
+      "fixture": "router_subset_gb_numeric_two.url4",
+      "evidence_level": "subsystem_only_pending_subset_runtime",
+      "injection": {
+        "selector_reply": "math, code",
+        "members": {
+          "code": "5",
+          "math": "4"
+        }
+      },
+      "expected": {
+        "result": {
+          "value": "5"
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": [
+            "answered",
+            null,
+            null
+          ],
+          "model_3": [
+            "answered",
+            null,
+            null
+          ],
+          "synthesis_1": [
+            "answered",
+            null,
+            null
+          ]
+        },
+        "gateway_chat_posts": {
+          "general": 1,
+          "code": 1,
+          "math": 1
+        },
+        "floor_proof": {
+          "floor": 2,
+          "selected": 2,
+          "answered": 2,
+          "bytes": 132,
+          "sha256": "3f3f1532a9f1028ef489f3b01360563cf194043cad0168e074938c6cdef3dc61"
+        },
+        "combine_input": {
+          "bytes": 217,
+          "sha256": "1f9686bd3de6654530e4e838e85575fb52b951ed5e06de71a71727471b08ac67",
+          "panel": "[{\"source_position\": 2, \"source_name\": \"member_2\", \"result\": \"5\"}, {\"source_position\": 3, \"source_name\": \"member_3\", \"result\": \"4\"}]",
+          "status": "answered",
+          "chosen": [
+            "member_2"
+          ],
+          "tie": true
+        },
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:bb7c141e5b128c7249252073bfbb83fd19b22a94e45c529e5c4bb2b30da17f54\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[\"math\",\"code\"],\"unknown\":[],\"parse\":\"ok\"},\"outcome\":\"selected\",\"reason\":\"exact\",\"selected\":[{\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\"},{\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\"}],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"candidate\",\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},{\"role\":\"candidate\",\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"vote\",\"status\":\"answered\",\"reason\":null,\"code\":null},\"status\":\"answered\",\"failure\":null}",
+        "record_sha256": "ab505697baf7d3df6a302f18a7d396dacb93a94e1ba54045c2cdbcee6ef7f315"
+      }
+    },
+    {
+      "row": "GB-floor",
+      "fixture": "router_subset_gb_numeric_two.url4",
+      "evidence_level": "subsystem_only_pending_subset_runtime",
+      "injection": {
+        "selector_reply": "code, math",
+        "members": {
+          "code": "4",
+          "math": 403
+        }
+      },
+      "expected": {
+        "result": {
+          "error": {
+            "code": "quorum_not_met",
+            "permanent": true
+          }
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": [
+            "answered",
+            null,
+            null
+          ],
+          "model_3": [
+            "failed",
+            "aigateway_http_403",
+            true
+          ],
+          "synthesis_1": null
+        },
+        "gateway_chat_posts": {
+          "general": 1,
+          "code": 1,
+          "math": 1
+        },
+        "floor_proof": null,
+        "combine_input": null,
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:bb7c141e5b128c7249252073bfbb83fd19b22a94e45c529e5c4bb2b30da17f54\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[\"code\",\"math\"],\"unknown\":[],\"parse\":\"ok\"},\"outcome\":\"selected\",\"reason\":\"exact\",\"selected\":[{\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\"},{\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\"}],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"candidate\",\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},{\"role\":\"candidate\",\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"status\":\"failed\",\"code\":\"aigateway_http_403\",\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":1},\"synthesis\":null,\"status\":\"failed\",\"failure\":{\"phase\":\"synthesize\",\"code\":\"quorum_not_met\"}}",
+        "record_sha256": "fdb2ce5153e98de7f53ba62cbe2893fa5d0abd62e3e33c3744ff0a9a6d810725"
+      }
+    },
+    {
+      "row": "GB-abstain",
+      "fixture": "router_subset_gb_numeric_two.url4",
+      "evidence_level": "subsystem_only_pending_subset_runtime",
+      "injection": {
+        "selector_reply": "code, math",
+        "members": {
+          "code": "",
+          "math": ""
+        }
+      },
+      "expected": {
+        "result": {
+          "value": ""
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": [
+            "answered",
+            null,
+            null
+          ],
+          "model_3": [
+            "answered",
+            null,
+            null
+          ],
+          "synthesis_1": [
+            "answered",
+            null,
+            null
+          ]
+        },
+        "gateway_chat_posts": {
+          "general": 1,
+          "code": 1,
+          "math": 1
+        },
+        "floor_proof": {
+          "floor": 2,
+          "selected": 2,
+          "answered": 2,
+          "bytes": 130,
+          "sha256": "cca367ece6b92e8a8a1e70d1d18711aa18bc4434c20f45989345306d6d53249e"
+        },
+        "combine_input": {
+          "bytes": 215,
+          "sha256": "6681eaef6b30b77228b3e0d36791c8bfb9fe7bfc0cfbc780c3023b0a4d697346",
+          "panel": "[{\"source_position\": 2, \"source_name\": \"member_2\", \"result\": \"\"}, {\"source_position\": 3, \"source_name\": \"member_3\", \"result\": \"\"}]",
+          "status": "abstain",
+          "reason": "no_votes",
+          "chosen": []
+        },
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:bb7c141e5b128c7249252073bfbb83fd19b22a94e45c529e5c4bb2b30da17f54\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[\"code\",\"math\"],\"unknown\":[],\"parse\":\"ok\"},\"outcome\":\"selected\",\"reason\":\"exact\",\"selected\":[{\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\"},{\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\"}],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"candidate\",\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},{\"role\":\"candidate\",\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"vote\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null},\"status\":\"abstained\",\"failure\":null}",
+        "record_sha256": "34da921b99355e93a7f8e415f4b6bf11dd5264e68b895f63f73ef08d8da3a363"
+      }
+    },
+    {
+      "row": "GB-fail",
+      "fixture": "router_subset_gb_numeric_two.url4",
+      "evidence_level": "subsystem_only_pending_subset_runtime",
+      "injection": {
+        "selector_reply": "code, math",
+        "members": {
+          "code": "4",
+          "math": "4"
+        },
+        "combine_error": "combine_operator_unknown"
+      },
+      "expected": {
+        "result": {
+          "error": {
+            "code": "combine_operator_unknown",
+            "permanent": true
+          }
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": [
+            "answered",
+            null,
+            null
+          ],
+          "model_3": [
+            "answered",
+            null,
+            null
+          ],
+          "synthesis_1": [
+            "failed",
+            "combine_operator_unknown",
+            true
+          ]
+        },
+        "gateway_chat_posts": {
+          "general": 1,
+          "code": 1,
+          "math": 1
+        },
+        "floor_proof": {
+          "floor": 2,
+          "selected": 2,
+          "answered": 2,
+          "bytes": 132,
+          "sha256": "4360cb22dd07a33cd856a37a2f296df4b1b00b2af878dae531ad39f0778f8ad0"
+        },
+        "combine_input": {
+          "bytes": 217,
+          "sha256": "9894c5748d30253fda0d4d3fcbcd0188b8431ab13373257d05a22168e716d4b7",
+          "panel": "[{\"source_position\": 2, \"source_name\": \"member_2\", \"result\": \"4\"}, {\"source_position\": 3, \"source_name\": \"member_3\", \"result\": \"4\"}]",
+          "error": "combine_operator_unknown",
+          "permanent": true
+        },
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:bb7c141e5b128c7249252073bfbb83fd19b22a94e45c529e5c4bb2b30da17f54\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[\"code\",\"math\"],\"unknown\":[],\"parse\":\"ok\"},\"outcome\":\"selected\",\"reason\":\"exact\",\"selected\":[{\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\"},{\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\"}],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"candidate\",\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},{\"role\":\"candidate\",\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"vote\",\"status\":\"failed\",\"reason\":null,\"code\":\"combine_operator_unknown\"},\"status\":\"failed\",\"failure\":{\"phase\":\"synthesize\",\"code\":\"combine_operator_unknown\"}}",
+        "record_sha256": "43a27a431b53f8b5553d2b6c32f0f3d463ae87091a4bcaea7cc5ef0630600b86"
+      }
+    },
+    {
+      "row": "GD-default",
+      "fixture": "router_subset_gd_default.url4",
+      "evidence_level": "full_runtime_on_2c162cd4",
+      "injection": {
+        "selector_reply": "unknown",
+        "default": "default-answer"
+      },
+      "expected": {
+        "result": {
+          "value": "default-answer"
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": null,
+          "model_3": null,
+          "model_4": [
+            "answered",
+            null,
+            null
+          ],
+          "synthesis_1": null
+        },
+        "gateway_chat_posts": {
+          "general": 1,
+          "default": 1
+        },
+        "floor_proof": null,
+        "writer_request": null,
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:5bddca9fcd2db6b4ec8cdaf422ffe54e54dd4c9672a7829beec42720539094c5\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[],\"unknown\":[\"unknown\"],\"parse\":\"unrecognized\"},\"outcome\":\"default\",\"reason\":\"unknown_only\",\"selected\":[],\"unknown_labels\":[\"unknown\"],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"default\",\"index\":null,\"label\":null,\"model\":\"anthropic/claude-haiku-4-5\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":null,\"synthesis\":null,\"status\":\"answered\",\"failure\":null}",
+        "record_sha256": "e05cdb95403fc04a1101f966755f801758845be882c868ede1124efbfa34c8d0"
+      }
+    },
+    {
+      "row": "GD-default-empty",
+      "fixture": "router_subset_gd_default.url4",
+      "evidence_level": "full_runtime_on_2c162cd4",
+      "injection": {
+        "selector_reply": "",
+        "default": "default-answer"
+      },
+      "expected": {
+        "result": {
+          "value": "default-answer"
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": null,
+          "model_3": null,
+          "model_4": [
+            "answered",
+            null,
+            null
+          ],
+          "synthesis_1": null
+        },
+        "gateway_chat_posts": {
+          "general": 1,
+          "default": 1
+        },
+        "floor_proof": null,
+        "writer_request": null,
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:5bddca9fcd2db6b4ec8cdaf422ffe54e54dd4c9672a7829beec42720539094c5\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[],\"unknown\":[],\"parse\":\"unparsed\"},\"outcome\":\"default\",\"reason\":\"empty\",\"selected\":[],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"default\",\"index\":null,\"label\":null,\"model\":\"anthropic/claude-haiku-4-5\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":null,\"synthesis\":null,\"status\":\"answered\",\"failure\":null}",
+        "record_sha256": "cc4c01bef99ba041ba4eb62ee1e98bae038c182310c87ece067c603ad629f0e1"
+      }
+    },
+    {
+      "row": "GD-default-failed",
+      "fixture": "router_subset_gd_default.url4",
+      "evidence_level": "full_runtime_on_2c162cd4",
+      "injection": {
+        "selector_reply": "unknown",
+        "default": 403
+      },
+      "expected": {
+        "result": {
+          "error": {
+            "code": "aigateway_http_403",
+            "permanent": true
+          }
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": null,
+          "model_3": null,
+          "model_4": [
+            "failed",
+            "aigateway_http_403",
+            true
+          ],
+          "synthesis_1": null
+        },
+        "gateway_chat_posts": {
+          "general": 1,
+          "default": 1
+        },
+        "floor_proof": null,
+        "writer_request": null,
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:5bddca9fcd2db6b4ec8cdaf422ffe54e54dd4c9672a7829beec42720539094c5\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[],\"unknown\":[\"unknown\"],\"parse\":\"unrecognized\"},\"outcome\":\"default\",\"reason\":\"unknown_only\",\"selected\":[],\"unknown_labels\":[\"unknown\"],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"default\",\"index\":null,\"label\":null,\"model\":\"anthropic/claude-haiku-4-5\",\"status\":\"failed\",\"code\":\"aigateway_http_403\",\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":null,\"synthesis\":null,\"status\":\"failed\",\"failure\":{\"phase\":\"default\",\"code\":\"aigateway_http_403\"}}",
+        "record_sha256": "5bd6a7b37dc50c212ce138e6921280f6855a92f6e0a4d64e0a2ba83b034f4ff1"
+      }
+    },
+    {
+      "row": "GD-selected",
+      "fixture": "router_subset_gd_default.url4",
+      "evidence_level": "subsystem_only_pending_subset_runtime",
+      "injection": {
+        "selector_reply": "code, math",
+        "members": {
+          "code": "4",
+          "math": "x = 2"
+        },
+        "writer": "written"
+      },
+      "expected": {
+        "result": {
+          "value": "written"
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": [
+            "answered",
+            null,
+            null
+          ],
+          "model_3": [
+            "answered",
+            null,
+            null
+          ],
+          "model_4": null,
+          "synthesis_1": [
+            "answered",
+            null,
+            null
+          ]
+        },
+        "gateway_chat_posts": {
+          "general": 1,
+          "code": 1,
+          "math": 1,
+          "writer": 1
+        },
+        "floor_proof": {
+          "floor": 2,
+          "selected": 2,
+          "answered": 2,
+          "bytes": 27,
+          "sha256": "74f5c266c59cdd57f41843dbf93ea310d31679fd25fb500e30113671cd3722a0"
+        },
+        "writer_request": {
+          "outputs": "member_2: 4\nmember_3: x = 2",
+          "outputs_sha256": "74f5c266c59cdd57f41843dbf93ea310d31679fd25fb500e30113671cd3722a0"
+        },
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:5bddca9fcd2db6b4ec8cdaf422ffe54e54dd4c9672a7829beec42720539094c5\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[\"code\",\"math\"],\"unknown\":[],\"parse\":\"ok\"},\"outcome\":\"selected\",\"reason\":\"exact\",\"selected\":[{\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\"},{\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\"}],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"candidate\",\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},{\"role\":\"candidate\",\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"model\",\"status\":\"answered\",\"reason\":null,\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"status\":\"answered\",\"failure\":null}",
+        "record_sha256": "ed24424a9cc0350e2266c2777732ddb424e0be2e886da9c830ee2bc511326a47"
+      }
+    },
+    {
+      "row": "GD-no-selection-ga",
+      "fixture": "router_subset_ga_all.url4",
+      "evidence_level": "full_runtime_on_2c162cd4",
+      "injection": {
+        "selector_reply": "unknown"
+      },
+      "expected": {
+        "result": {
+          "value": ""
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": null,
+          "model_3": null,
+          "synthesis_1": null
+        },
+        "gateway_chat_posts": {
+          "general": 1
+        },
+        "floor_proof": null,
+        "writer_request": null,
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:d152647ac50185851aee3f19cab730ecc642fd0289243ffe06e5b9e4a3ada08f\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[],\"unknown\":[\"unknown\"],\"parse\":\"unrecognized\"},\"outcome\":\"no_selection\",\"reason\":\"unknown_only\",\"selected\":[],\"unknown_labels\":[\"unknown\"],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[],\"quorum\":null,\"synthesis\":null,\"status\":\"abstained\",\"failure\":null}",
+        "record_sha256": "6060984237da464e3eb2a896513a20d6493a256a197a4dad30eb528e98b818dc"
+      }
+    },
+    {
+      "row": "GD-no-selection-ga-empty",
+      "fixture": "router_subset_ga_all.url4",
+      "evidence_level": "full_runtime_on_2c162cd4",
+      "injection": {
+        "selector_reply": ""
+      },
+      "expected": {
+        "result": {
+          "value": ""
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": null,
+          "model_3": null,
+          "synthesis_1": null
+        },
+        "gateway_chat_posts": {
+          "general": 1
+        },
+        "floor_proof": null,
+        "writer_request": null,
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:d152647ac50185851aee3f19cab730ecc642fd0289243ffe06e5b9e4a3ada08f\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[],\"unknown\":[],\"parse\":\"unparsed\"},\"outcome\":\"no_selection\",\"reason\":\"empty\",\"selected\":[],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[],\"quorum\":null,\"synthesis\":null,\"status\":\"abstained\",\"failure\":null}",
+        "record_sha256": "ed16adb9ef06614dab14d43ce2baff52b1219a016717334aeca3553d9ea92f35"
+      }
+    },
+    {
+      "row": "GD-no-selection-gb",
+      "fixture": "router_subset_gb_numeric_two.url4",
+      "evidence_level": "full_runtime_on_2c162cd4",
+      "injection": {
+        "selector_reply": "unknown"
+      },
+      "expected": {
+        "result": {
+          "value": ""
+        },
+        "outcomes": {
+          "selector_1": [
+            "answered",
+            null,
+            null
+          ],
+          "model_1": null,
+          "model_2": null,
+          "model_3": null,
+          "synthesis_1": null
+        },
+        "gateway_chat_posts": {
+          "general": 1
+        },
+        "floor_proof": null,
+        "combine_input": null,
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:bb7c141e5b128c7249252073bfbb83fd19b22a94e45c529e5c4bb2b30da17f54\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[],\"unknown\":[\"unknown\"],\"parse\":\"unrecognized\"},\"outcome\":\"no_selection\",\"reason\":\"unknown_only\",\"selected\":[],\"unknown_labels\":[\"unknown\"],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[],\"quorum\":null,\"synthesis\":null,\"status\":\"abstained\",\"failure\":null}",
+        "record_sha256": "8d4cf3f4d90b5cc0944aaa806f75818f69984332a44ab81f8904d98a58433c90"
+      }
+    }
+  ],
+  "negative_controls": {
+    "c5_mutants": [
+      {
+        "name": "default-with-quorum",
+        "engine_refused": true,
+        "sdk_refused": true,
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:5bddca9fcd2db6b4ec8cdaf422ffe54e54dd4c9672a7829beec42720539094c5\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[],\"unknown\":[\"unknown\"],\"parse\":\"unrecognized\"},\"outcome\":\"default\",\"reason\":\"unknown_only\",\"selected\":[],\"unknown_labels\":[\"unknown\"],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"default\",\"index\":null,\"label\":null,\"model\":\"anthropic/claude-haiku-4-5\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":{\"floor\":1,\"selected\":1,\"answered\":1},\"synthesis\":null,\"status\":\"answered\",\"failure\":null}",
+        "record_sha256": "1ea32bbbdb3b95db9d7424b7299b67b9946a0b34fde4c56364c373133b504be3"
+      },
+      {
+        "name": "no-selection-with-synthesis",
+        "engine_refused": true,
+        "sdk_refused": true,
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:d152647ac50185851aee3f19cab730ecc642fd0289243ffe06e5b9e4a3ada08f\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[],\"unknown\":[\"unknown\"],\"parse\":\"unrecognized\"},\"outcome\":\"no_selection\",\"reason\":\"unknown_only\",\"selected\":[],\"unknown_labels\":[\"unknown\"],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[],\"quorum\":null,\"synthesis\":{\"kind\":\"vote\",\"status\":\"abstained\",\"reason\":\"no_votes\",\"code\":null},\"status\":\"abstained\",\"failure\":null}",
+        "record_sha256": "1682e36e86fea89afb31482563c0278dd86e42ae024cb0ed3ee31c30a7631bdf"
+      },
+      {
+        "name": "vote-answered-with-attempts-field",
+        "engine_refused": true,
+        "sdk_refused": true,
+        "record": "{\"schema\":\"screamingface.router-decision.v1\",\"router\":\"router_1\",\"revision\":\"sha256:bb7c141e5b128c7249252073bfbb83fd19b22a94e45c529e5c4bb2b30da17f54\",\"revision_scheme\":\"router-definition-v1\",\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"all\"},\"evidence\":{\"source\":\"llm\",\"labels\":[\"code\",\"math\"],\"unknown\":[],\"parse\":\"ok\"},\"outcome\":\"selected\",\"reason\":\"exact\",\"selected\":[{\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\"},{\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\"}],\"unknown_labels\":[],\"classifier_call\":{\"binding\":\"selector_1\",\"cost\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"branches\":[{\"role\":\"candidate\",\"index\":1,\"label\":\"code\",\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},{\"role\":\"candidate\",\"index\":2,\"label\":\"math\",\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"status\":\"answered\",\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true}],\"quorum\":{\"floor\":2,\"selected\":2,\"answered\":2},\"synthesis\":{\"kind\":\"vote\",\"status\":\"answered\",\"reason\":null,\"code\":null,\"engine_attempts\":1,\"upstream_attempts\":null,\"possibly_billed\":true},\"status\":\"answered\",\"failure\":null}",
+        "record_sha256": "b011d905fd2cb69679210c79f0a17e92e1a07b7f37ff8e3d8b1e434d2c6f851c"
+      }
+    ],
+    "f4_raw_panel_refusals": {
+      "GB+": [
+        "combine_spec_invalid",
+        "combine context panel does not match the spec members"
+      ],
+      "GB-gap-unselected": [
+        "combine_spec_invalid",
+        "combine context panel does not match the spec members"
+      ]
+    }
+  }
+}

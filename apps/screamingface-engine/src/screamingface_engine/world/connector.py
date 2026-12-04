@@ -10,7 +10,7 @@ import logging
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, NoReturn
 from weakref import WeakKeyDictionary
 
@@ -47,7 +47,7 @@ from screamingface_engine.operation_accounting import (
     combine_signal_accounting,
 )
 from screamingface_engine.operation_calls import operation_call_identity, record_operation_call
-from screamingface_engine.operation_provenance import outcome_of
+from screamingface_engine.operation_provenance import CallOutcome, outcome_of
 from screamingface_engine.request_scope import RequestScope, current_scope
 from screamingface_engine.retrieval_policy import (
     RetrievalPolicy,
@@ -59,7 +59,7 @@ from screamingface_engine.world.attachment_parts import (
     attachment_parts,
     place_on_last_user_message,
 )
-from screamingface_engine.world.attempt_facts import AttemptObserver, observed_call
+from screamingface_engine.world.attempt_facts import AttemptObserver, AttemptWitness, observed_call
 from screamingface_engine.world.cache import attempt_body_field
 from screamingface_engine.world.config import ModelSpec, WorldConfigError, provider_of, routes_for
 from screamingface_engine.world.errors import RunnerRequestError
@@ -86,6 +86,12 @@ from screamingface_engine.world.router_definition_set import (
     DefinitionSet,
     current_declarations,
     has_declaration_lease,
+)
+from screamingface_engine.world.router_synthesis import (
+    CheckedModelSynthesis,
+    check_model_synthesis,
+    finish_model_synthesis,
+    require_live_synthesis,
 )
 from screamingface_engine.world.tavily_retrieval_cache import TavilyRetrievalCache
 from screamingface_engine.world.web_tools import (
@@ -270,11 +276,48 @@ class _ModelEndpoint:
         self._tavily_api_key = tavily_api_key
 
     async def __call__(self, request: Request) -> str:
+        checked = check_model_synthesis(
+            request.path,
+            request.context,
+            request.intent,
+            request.params,
+            tuple(request.attachments),
+        )
         # FEATURE (C8): a bound call's outcome, the reply or the error url4 rows, at its boundary.
-        binding = request.params.get(OPERATION_BINDING_PARAM)
-        return await outcome_of(binding, request.path, self._answer(request))
+        source = (
+            request
+            if checked is None
+            else replace(
+                request,
+                path=checked.path,
+                context=checked.context,
+                intent=checked.intent,
+                params=checked.source_params,
+                attachments=checked.attachments,
+            )
+        )
+        binding = source.params.get(OPERATION_BINDING_PARAM)
+        witness = AttemptWitness() if isinstance(binding, str) else None
 
-    async def _answer(self, request: Request) -> str:
+        def finished(outcome: CallOutcome) -> None:
+            if checked is not None:
+                finish_model_synthesis(checked, outcome)
+
+        return await outcome_of(
+            binding,
+            source.path,
+            self._answer(source, checked=checked, witness=witness),
+            attempt_witness=None if witness is None else lambda: witness.entered,
+            on_outcome=finished if checked is not None else None,
+        )
+
+    async def _answer(
+        self,
+        request: Request,
+        *,
+        checked: CheckedModelSynthesis | None = None,
+        witness: AttemptWitness | None = None,
+    ) -> str:
         # The route resolves to its whole spec, so the id and the capabilities it was declared
         # with travel together — the call can never run one route's model under another's flags.
         spec = self._routes[request.path]
@@ -291,7 +334,8 @@ class _ModelEndpoint:
                 current_scope(), None if retry is None else retry.failure_code
             )
             retrieval_policy = current_retrieval_policy()
-            params = apply_retrieval_policy(request.params, retrieval_policy)
+            source_params = request.params if checked is None else checked.egress_params
+            params = apply_retrieval_policy(source_params, retrieval_policy)
             # FEATURE (OME-1038): the run's declared answer seed, stamped AFTER the retrieval
             # ceiling, ONLY inside the Candidate invocation (answering, never benchmark-authored
             # grading — a judge whose pinned params carry no seed must not be re-keyed per
@@ -324,6 +368,8 @@ class _ModelEndpoint:
             # FEATURE (OME-1545, spec F2/F3): the run's url4 files, read and verified before the
             # request is formed; empty for a text-only call, which then stays byte-identical.
             parts = await _attachment_parts(request)
+            if checked is not None:
+                require_live_synthesis(checked)
             # WHY: the identity is the REQUEST's path and params (pre-policy), because
             # OME-843 attribution matches them against the candidate expression's own
             # source text — the policy-applied set may differ from what was written.
@@ -335,7 +381,9 @@ class _ModelEndpoint:
                     intent=request.intent,
                 ),
                 # FEATURE (C8): a bound call's attempt fact, published when the call ends.
-                observed_call(request.params.get(OPERATION_BINDING_PARAM)) as observer,
+                observed_call(
+                    request.params.get(OPERATION_BINDING_PARAM), witness=witness
+                ) as observer,
             ):
                 # OME-1989: tell the Case's refusal watch that this call answered.
                 return note_answer(
