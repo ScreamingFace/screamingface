@@ -31,6 +31,7 @@ from screamingface_engine.operation_provenance import (
     ProvenanceConflict,
     RouterStep,
     Step,
+    SynthesisReservation,
     call_outcome,
     canonical_document,
     claim_step,
@@ -72,7 +73,14 @@ def first_run(step: RouterStep, binding: str) -> None:
         raise benchmark_contract_error(str(conflict)) from None
 
 
-def remember(step: Step, binding: str, text: str, typed: Admission | RouterDraft) -> str:
+def remember(
+    step: Step,
+    binding: str,
+    text: str,
+    typed: Admission | RouterDraft,
+    *,
+    reservation: SynthesisReservation | None = None,
+) -> str:
     """Record ``text`` as this occurrence's ``step`` result (in a capture scope) and return it.
 
     ``typed`` is what the step validated ``text`` as; a later step that proves its context is
@@ -81,7 +89,7 @@ def remember(step: Step, binding: str, text: str, typed: Admission | RouterDraft
     if not provenance_open():
         return text
     try:
-        record_step(step, binding, strict_json(text), typed)
+        record_step(step, binding, strict_json(text), typed, reservation=reservation)
     except ProvenanceConflict as conflict:
         raise benchmark_contract_error(str(conflict)) from None
     return text

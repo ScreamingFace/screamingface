@@ -4,8 +4,8 @@ FEATURE (OME-1795, OME-1822): `factory._gateway_world` installs `/classify` and 
 right after the declared model routes, so each is a direct mount, and a declared model at either
 route fails composition.
 
-FEATURE (Unit 5.2, C4): `factory` installs the Router steps `/ensemble/router/v1/{admit,classify,
-decide,open,join}` after the direct-mount snapshot, beside the branch and combine runtimes, so none
+FEATURE (Unit 5.2/6, C4): `factory` installs the Router steps `/ensemble/router/v1/{admit,classify,
+decide,open,floor,join}` after the direct-mount snapshot, beside the other runtimes, so none
 is a direct mount and every Gateway world serves them, with or without Benchmarks.
 
 FEATURE (Unit 6, C13): the inline entry `/ensemble/router/v1/answer` registers with them; its
@@ -36,6 +36,7 @@ from screamingface_engine.world import (
     router_admit,
     router_answer,
     router_decide,
+    router_floor,
     router_join,
     router_member,
 )
@@ -62,6 +63,7 @@ from screamingface_engine.world.router_steps import (
     ROUTER_ANSWER_ROUTE,
     ROUTER_CLASSIFY_ROUTE,
     ROUTER_DECIDE_ROUTE,
+    ROUTER_FLOOR_ROUTE,
     ROUTER_JOIN_ROUTE,
     ROUTER_MEMBER_ROUTE,
     ROUTER_OPEN_ROUTE,
@@ -233,7 +235,7 @@ def _relayed(exc: ResolutionError) -> ResolutionError:
 
 
 def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
-    """Register the five Router steps, the inline entry and the member read; a taken route fails.
+    """Register the six Router steps, the inline entry and the member read; a taken route fails.
 
     INVARIANT (C8): the classification port is the one `/classify` uses, over the world's own
     Gateway client; ADMIT's preflight reads that client too, so every Router read and call carries
@@ -268,6 +270,7 @@ def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
         (ROUTER_CLASSIFY_ROUTE, scores),
         (ROUTER_DECIDE_ROUTE, _pure(router_decide.decide)),
         (ROUTER_OPEN_ROUTE, _pure(router_decide.open_branch)),
+        (ROUTER_FLOOR_ROUTE, _pure(router_floor.floor)),
         (ROUTER_JOIN_ROUTE, _pure(router_join.join)),
         (ROUTER_ANSWER_ROUTE, answer),
         (ROUTER_MEMBER_ROUTE, _pure(router_member.member)),
