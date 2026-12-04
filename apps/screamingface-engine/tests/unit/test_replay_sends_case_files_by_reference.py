@@ -52,8 +52,9 @@ _BODY: dict[str, Any] = {
 class _ReplayGateway:
     """The upload route (stores any file as PNG) and the replay route, answering in order."""
 
-    def __init__(self, replay_steps: list[httpx.Response]) -> None:
+    def __init__(self, replay_steps: list[httpx.Response], upload_status: int = 201) -> None:
         self._steps: list[httpx.Response] = replay_steps
+        self._upload_status: int = upload_status
         self.uploads: list[httpx.Request] = []
         self.replays: list[httpx.Request] = []
 
@@ -61,6 +62,8 @@ class _ReplayGateway:
         """Record one request, then answer it as its route does."""
         if request.url.path.startswith("/v1/blobs/sha256/"):
             self.uploads.append(request)
+            if self._upload_status != 201:
+                return gateway_error(self._upload_status, "upstream_error")
             digest: str = request.url.path.rsplit("/", 1)[1]
             return httpx.Response(
                 201, json={"ref": f"blob:sha256/{digest}", "media_type": "image/png"}
@@ -147,3 +150,29 @@ async def test_a_replay_in_an_inline_world_sends_the_file_inline_as_before() -> 
     (replay,) = gateway.replays
     assert PNG_URI in replay.content.decode()
     assert TOKEN_HEADER not in replay.headers
+
+
+async def test_a_second_blob_unknown_on_replay_is_permanent() -> None:
+    # WHY (review of #2222): the occurrence is already taken, so a retried replay would read the
+    # next stored entry, a different answer. The failure keeps its code and is never retried.
+    gateway = _ReplayGateway(
+        [gateway_error(503, "blob_unknown"), gateway_error(503, "blob_unknown")]
+    )
+
+    with pytest.raises(ResolutionError) as failed:
+        await _replay(gateway, by_reference=True)
+
+    assert failed.value.code == "x.blob_unknown"
+    assert failed.value.permanent is True
+
+
+async def test_a_failed_upload_on_replay_is_permanent_and_posts_nothing() -> None:
+    # A 500 from the upload route is retryable on a live call; on a replay it comes after the
+    # occurrence is taken, so it ends the replay for good rather than reading the next entry.
+    gateway = _ReplayGateway([_served()], upload_status=500)
+
+    with pytest.raises(ResolutionError) as failed:
+        await _replay(gateway, by_reference=True)
+
+    assert failed.value.permanent is True
+    assert gateway.replays == []

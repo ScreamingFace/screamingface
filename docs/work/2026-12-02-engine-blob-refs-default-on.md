@@ -97,3 +97,17 @@ cache key (OME-1970 decision 2).
   wire is pinned at run level, not only at connector level; the explicit-off tests stay, since
   the inline path is still supported. The spec gets a dated default-on amendment and its "stays
   off" line fixed; the mirror gets this PR's line and closes OME-1970 here (moved from #2212).
+- **Second review of #2222 (owner, 2026-12-04):** a run whose world sends by reference skips
+  run admission's inline cap check, so every call of it is now measured before it is sent, its
+  text and any file still inline together (`case_file_refs.admission_skipped`,
+  `case_file_refs.message_bytes`, `picture_admission.refuse_oversize_call`, which replaces
+  `refuse_oversize_inline_call`): a text-heavy Case and a mixed Case on a turned-inline run are
+  refused by name instead of meeting the gateway's 413. A replay failure after its occurrence is
+  taken (a failed upload, a second `blob_unknown`) is now permanent with its own code, since a
+  retry would read the next occurrence (`gateway_transport._post_replay`). New
+  `tests/unit/test_reference_run_call_size_check.py` (5 tests) and two appended replay tests:
+  the 4 behaviour tests red on the old source, all green after; the other 3 guard what must not
+  change. The owner approved one edit on main (PR 9's turned-inline boundary test: its cap now
+  includes the call's 55 bytes of text; same assertions), recorded in the manifest. 1,022 passed
+  across the 6 touched and related files plus every test importing `case_file_refs`,
+  `picture_admission` or `capture_outcomes`; ruff and pyright clean on the touched files.

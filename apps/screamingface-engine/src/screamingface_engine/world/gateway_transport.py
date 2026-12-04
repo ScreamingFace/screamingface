@@ -1218,26 +1218,33 @@ async def _case_files_by_reference(
     run: case_file_refs.RunCaseFiles | None = case_file_refs.reference_run()
     messages: object = body.get("messages")
     if run is None or body.get("stream") or not isinstance(messages, list):
-        _refuse_oversize_turned_inline(messages)
+        _refuse_oversize_call(messages)
         return headers, body
     sent: list[dict[str, Any]] = await case_file_refs.reference_parts(
         messages, _GatewayUploader(http_client, run.token), run, used
     )
     if run.inline:
-        _refuse_oversize_turned_inline(messages)
+        _refuse_oversize_call(messages)
         return headers, body
+    # WHY after the swap: what travels is the text plus the references, measured exactly; the
+    # run's one upload of each file may already be spent, and is shared by its other calls.
+    _refuse_oversize_call(sent)
     return {**headers, case_file_refs.RUN_TOKEN_HEADER: run.token}, {**body, "messages": sent}
 
 
-def _refuse_oversize_turned_inline(messages: object) -> None:
-    """Refuse by name a call too big to send inline, in a reference run that turned inline.
+def _refuse_oversize_call(messages: object) -> None:
+    """Refuse by name a call whose messages, as sent, are over the inline cap (review of #2222).
 
-    WHY here: only the transport learns the run turned inline (no upload route); the run
-    admission's inline cap check skips a reference world (`picture_admission`).
+    WHY here: run admission's inline cap check skips a reference world (`picture_admission`), and
+    only the transport knows what the call sends: text and references, or text and inline files
+    once the run turned inline (no upload route). Both count against the gateway's body cap.
     """
-    if not case_file_refs.turned_inline() or not isinstance(messages, list):
+    if not case_file_refs.admission_skipped() or not isinstance(messages, list):
         return
-    picture_admission.refuse_oversize_inline_call(case_file_refs.inline_file_bytes(messages))
+    file_bytes: int = case_file_refs.inline_file_bytes(messages)
+    picture_admission.refuse_oversize_call(
+        file_bytes, case_file_refs.message_bytes(messages) - file_bytes
+    )
 
 
 @dataclass(slots=True)
@@ -1416,6 +1423,8 @@ async def _fetch_replay(
     503 ``blob_unknown`` uploads the files anew and repeats the same post once, at the same
     occurrence (the gateway answers it before reading the copy); a second raises
     ``x.blob_unknown``. WHY no deadline check before the repeat: a replay never bills a model.
+    Every failure after the occurrence is taken is permanent (review of #2222): a retry would
+    read the next occurrence, a different stored answer.
     """
     digest = request_digest(body)
     tally = current_capture_tally()
@@ -1425,22 +1434,21 @@ async def _fetch_replay(
         raise RuntimeError("a frozen-copy replay call needs the run's capture tally bound")
     case_key = current_case_key()
     occurrence = tally.next_occurrence(case_key, "chat", digest)
-    sent: _ReferencedPost = await _ReferencedPost.swapped(http_client, headers, body)
-    while True:
-        try:
-            resp, _retried = await _post_completion(
-                http_client,
-                headers={**sent.headers, **call_key_headers(case_key, occurrence)},
-                body=sent.body,
-                path=replay_chat_path(copy_id),
-                observer=observer,
-            )
-        except ResolutionError as exc:
-            # Design §5.3 item 2a: every transport attempt failed, and the copy served nothing. A
-            # retry would read the next occurrence (§5.4), so the failure is permanent, no retry.
-            raise _replay_unavailable() from exc
-        if not await sent.repeat_after(http_client, resp):
-            break
+    try:
+        resp: httpx.Response = await _post_replay(
+            http_client,
+            headers={**headers, **call_key_headers(case_key, occurrence)},
+            body=body,
+            copy_id=copy_id,
+            observer=observer,
+        )
+    except ResolutionError as exc:
+        # WHY permanent (review of #2222): the occurrence is already taken, so a retried replay
+        # would read the next entry, not this call's. An upload that failed or a second
+        # `blob_unknown` (both retryable on a live call) end the replay with their own code.
+        if exc.permanent:
+            raise
+        raise ResolutionError(str(exc), code=exc.code, permanent=True) from exc
     refusal = _replay_refusal(resp)
     if refusal is not None:
         raise refusal
@@ -1452,6 +1460,37 @@ async def _fetch_replay(
     # the original run raised it.
     _raise_for_status(resp, logprobs_requested=_asks_logprobs(body))
     return resp, _REPLAYED
+
+
+async def _post_replay(
+    http_client: httpx.AsyncClient,
+    *,
+    headers: dict[str, str],
+    body: dict,
+    copy_id: str,
+    observer: AttemptObserver | None,
+) -> httpx.Response:
+    """Post one replay call at its taken occurrence, its Case files swapped as a live call's.
+
+    ``headers`` already carry the call key. A 503 ``blob_unknown`` uploads the files anew and
+    posts the same request once more (`_ReferencedPost.repeat_after`).
+    """
+    sent: _ReferencedPost = await _ReferencedPost.swapped(http_client, headers, body)
+    while True:
+        try:
+            resp, _retried = await _post_completion(
+                http_client,
+                headers=sent.headers,
+                body=sent.body,
+                path=replay_chat_path(copy_id),
+                observer=observer,
+            )
+        except ResolutionError as exc:
+            # Design §5.3 item 2a: every transport attempt failed, and the copy served nothing. A
+            # retry would read the next occurrence (§5.4), so the failure is permanent, no retry.
+            raise _replay_unavailable() from exc
+        if not await sent.repeat_after(http_client, resp):
+            return resp
 
 
 _REPLAY_REFUSALS: dict[str, tuple[str, str]] = {

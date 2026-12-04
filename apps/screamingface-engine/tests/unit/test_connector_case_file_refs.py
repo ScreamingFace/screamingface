@@ -39,7 +39,7 @@ from screamingface_engine import job_env
 from screamingface_engine.benchmarks import picture_admission
 from screamingface_engine.runner.main import build_executor
 from screamingface_engine.world import gateway_transport
-from screamingface_engine.world.case_file_refs import run_case_files
+from screamingface_engine.world.case_file_refs import message_bytes, run_case_files
 from screamingface_engine.world.config import (
     AigatewaySection,
     ModelSpec,
@@ -289,7 +289,9 @@ async def test_a_run_turned_inline_still_sends_a_call_at_the_inline_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Boundary: a call exactly at the cap fits, as at run admission (`>` refuses, `==` sends).
-    monkeypatch.setattr(picture_admission, "INLINE_CASE_LIMIT_BYTES", len(PNG_URI))
+    # Its text counts with its picture (review of #2222): picture + 55 bytes of strings.
+    at_cap: int = message_bytes(json.loads(picture_case())["messages"])
+    monkeypatch.setattr(picture_admission, "INLINE_CASE_LIMIT_BYTES", at_cap)
     gateway = FakeGateway(upload_status=404)
     async with gateway.client() as client:
         handler: _ModelEndpoint = endpoint(client, blob_refs=True)
