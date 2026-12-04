@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi.testclient import TestClient
 from tortoise import Tortoise
 
+from aigateway.core import container_limits
 from aigateway.core.secrets.local import _SECRET_ENVELOPE_RE
 from aigateway.core.secrets.mixin import SecretDecryptionError
 from aigateway.db import build_tortoise_config
@@ -23,6 +24,15 @@ from aigateway.db import build_tortoise_config
 # they are sync (AES-GCM is CPU-bound) so the async probe wrapper can call them
 # from inside a running event loop without asyncio.run().
 TEST_SECRET_KEY = b"k" * 32
+# A memory.max that never exists, so no test sizes the gateway from the host's cgroup (OME-2004).
+NO_CGROUP_MEMORY_MAX = Path("/nonexistent/aigateway-tests/memory.max")
+# INVARIANT (OME-2004, PR 3): no test reads the host's cgroup, so a test run inside a container
+# with a memory limit builds the same 262,000,000 / 40,000,000 budgets as one on a laptop. A test
+# that wants a limit writes its own file and monkeypatches `CGROUP_V2_MEMORY_MAX_PATH`, which puts
+# this path back after it.
+# WHY at import, not in a fixture: pytest imports this file before any test module, so the path
+# is already set when one imports `aigateway.main` or reads ``aigateway.main.app``.
+container_limits.CGROUP_V2_MEMORY_MAX_PATH = NO_CGROUP_MEMORY_MAX
 _TEST_AESGCM = AESGCM(TEST_SECRET_KEY)
 
 

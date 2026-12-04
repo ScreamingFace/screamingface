@@ -108,8 +108,8 @@ DISPATCH_MEMORY_FACTOR: float = 7.7
 #: 433.2 MiB. The amd64 image, run under emulation on the same Mac, peaked at 485.1 MiB, 26.9 MiB
 #: left, about 95 MiB of it page cache (the ledger's "Review fixes (2026-12-01, Dmitry)"). A
 #: larger total would let a second call or an upload in beside it, which the pod cannot hold (two
-#: calls at the cap were OOM-killed). A pod given more memory needs a larger total, set with its
-#: limit: 2 Gi → 1,700,000,000 (the ledger).
+#: calls at the cap were OOM-killed). A pod given more memory gets a larger total derived from its
+#: own limit when this is not set (`core/container_limits.py`, OME-2004 PR 3): 2 Gi → 1,711,551,462.
 DEFAULT_BLOB_MEMORY_MAX_BYTES: int = 262_000_000
 
 
@@ -136,6 +136,22 @@ def dispatch_memory_bytes(resolved_bytes: int) -> int:
     return math.ceil(resolved_bytes * DISPATCH_MEMORY_FACTOR)
 
 
+def smallest_blob_memory_total(resolved_request_max_bytes: int) -> int:
+    """The least memory total that still runs one call at the resolved-size cap with its file.
+
+    The startup check on ``AIGW_BLOB_MEMORY_MAX_BYTES`` (`config.py`) and the total derived from
+    the pod's memory limit (`core/container_limits.py`) both refuse anything below it.
+    e.g. cap 30,000,000 → 231,000,000 for the call (7.7 x) + 30,000,000 + 1,024 + 1,024 for its
+    file as the store charges it = 261,002,048.
+    """
+    return (
+        dispatch_memory_bytes(resolved_request_max_bytes)
+        + resolved_request_max_bytes
+        + ENTRY_OVERHEAD_BYTES
+        + SCOPE_OVERHEAD_BYTES
+    )
+
+
 __all__ = [
     "DEFAULT_BLOB_MEMORY_MAX_BYTES",
     "DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES",
@@ -151,5 +167,6 @@ __all__ = [
     "UPLOAD_TOTAL_TIMEOUT_SECONDS",
     "base64_length",
     "dispatch_memory_bytes",
+    "smallest_blob_memory_total",
     "upload_reservation_bytes",
 ]
