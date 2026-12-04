@@ -163,7 +163,8 @@ target-version = "py312"
 # arc_agi_2 → arcprize/arc-agi-benchmarking@9e2828fb (test_local_task_arc_agi_2_vendor.py);
 # enigmaeval → centerforaisafety/simple-evals@6614edf5 (test_local_task_enigmaeval.py);
 # futurex_past → the crowd-wisdom study's metrics.py (test_local_task_futurex_past_study.py);
-# btf3 → the contributor's study reader (test_local_task_btf3.py).
+# btf3 → the contributor's study reader (test_local_task_btf3.py); gdp_pdf →
+# surge-ai/gdp-pdf@7a72a514 (test_local_task_gdp_pdf.py).
 extend-exclude = [
     "src/screamingface_engine_inspect/local_tasks/ifeval/vendor",
     "src/screamingface_engine_inspect/local_tasks/musique/vendor",
@@ -172,6 +173,7 @@ extend-exclude = [
     "src/screamingface_engine_inspect/local_tasks/enigmaeval/vendor",
     "src/screamingface_engine_inspect/local_tasks/futurex_past/vendor",
     "src/screamingface_engine_inspect/local_tasks/btf3/vendor",
+    "src/screamingface_engine_inspect/local_tasks/gdp_pdf/vendor",
     "src/screamingface_engine/combine/operators/_inspect_vendor.py",
 ]
 
@@ -205,6 +207,7 @@ ignore = [
     "src/screamingface_engine_inspect/local_tasks/enigmaeval/vendor",
     "src/screamingface_engine_inspect/local_tasks/futurex_past/vendor",
     "src/screamingface_engine_inspect/local_tasks/btf3/vendor",
+    "src/screamingface_engine_inspect/local_tasks/gdp_pdf/vendor",
     "src/screamingface_engine/combine/operators/_inspect_vendor.py",
 ]
 
@@ -234,6 +237,7 @@ omit = [
     "src/screamingface_engine_inspect/local_tasks/enigmaeval/vendor/*",
     "src/screamingface_engine_inspect/local_tasks/futurex_past/vendor/*",
     "src/screamingface_engine_inspect/local_tasks/btf3/vendor/*",
+    "src/screamingface_engine_inspect/local_tasks/gdp_pdf/vendor/*",
     "src/screamingface_engine/combine/operators/_inspect_vendor.py",
 ]
 
