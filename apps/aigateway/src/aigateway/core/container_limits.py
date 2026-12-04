@@ -60,6 +60,8 @@ MEMORY_LIMIT_RESERVE_BYTES: int = MEMORY_LIMIT_REFERENCE_BYTES - DEFAULT_BLOB_ME
 #: 924.3 MiB, 1,123.7 MiB under the limit; the 1,711,551,462 this derives is within 1% of that.
 MEMORY_LIMIT_HEADROOM_PERCENT: int = 10
 
+_MIB: int = 1024 * 1024
+
 
 class SizingSource(StrEnum):
     """Where a sized value came from, as the startup line names it."""
@@ -105,8 +107,12 @@ def physical_memory_bytes() -> int | None:
     except (AttributeError, OSError, ValueError):
         # WHY fail open: Windows has no `os.sysconf`; the limit is then used unclamped, as before.
         return None
-    physical: int = page_bytes * pages
-    return physical if physical > 0 else None
+    # WHY check each before multiplying (review of #2223): `os.sysconf` returns -1 for a value it
+    # cannot determine, without raising, and -1 x -1 = 1 would read as a 1-byte machine and clamp
+    # a valid limit to 1 byte.
+    if page_bytes <= 0 or pages <= 0:
+        return None
+    return page_bytes * pages
 
 
 def read_memory_limit_bytes(path: Path | None = None) -> int | None:
@@ -145,7 +151,9 @@ def read_memory_limit_bytes(path: Path | None = None) -> int | None:
 def memory_total_for_limit(limit_bytes: int) -> int:
     """The memory total a pod of ``limit_bytes`` can give the Case files.
 
-    The limit minus the fixed reserve, minus 10% of whatever is above 512 Mi (rounded up).
+    The limit minus the fixed reserve, minus 10% of whatever is above 512 Mi (rounded up). Read
+    another way: 262,000,000 at 512 Mi, plus 0.9 of every byte above it; below 512 Mi, the limit
+    less the reserve. `smallest_limit_for_total` inverts it.
     e.g. 512 Mi: 536,870,912 - 274,870,912 = 262,000,000, today's measured default.
          2 Gi: 2,147,483,648 - 274,870,912 - 161,061,274 (10% of 1,610,612,736) = 1,711,551,462.
     The result can be negative for a pod below the reserve; the caller refuses it.
@@ -154,6 +162,35 @@ def memory_total_for_limit(limit_bytes: int) -> int:
     # WHY ceiling division: hold back at least 10%, never a byte less.
     headroom: int = -(-above_reference * MEMORY_LIMIT_HEADROOM_PERCENT // 100)
     return limit_bytes - MEMORY_LIMIT_RESERVE_BYTES - headroom
+
+
+def smallest_limit_for_total(memory_max_bytes: int) -> int:
+    """The smallest memory limit whose `memory_total_for_limit` is at least ``memory_max_bytes``.
+
+    Up to the 512 Mi reference, the total plus the reserve. Above it, the 10% headroom is held back
+    too, so the part above 512 Mi is divided by 0.9, rounded up (x - ceil(x / 10) >= above exactly
+    when x >= ceil(10 x above / 9)).
+    e.g. 261,002,048 (the default cap's total) → 535,872,960, under 512 Mi, so no headroom;
+         435,002,048 (a 50,000,000-byte cap) → 536,870,912 + ceil(173,002,048 x 10 / 9)
+         = 729,095,410, where total + reserve alone would say 709,872,960 and be refused.
+    """
+    above_reference: int = (
+        memory_max_bytes + MEMORY_LIMIT_RESERVE_BYTES - MEMORY_LIMIT_REFERENCE_BYTES
+    )
+    if above_reference <= 0:
+        return memory_max_bytes + MEMORY_LIMIT_RESERVE_BYTES
+    kept_percent: int = 100 - MEMORY_LIMIT_HEADROOM_PERCENT
+    return MEMORY_LIMIT_REFERENCE_BYTES + -(-above_reference * 100 // kept_percent)
+
+
+def whole_mib_limit(limit_bytes: int) -> int:
+    """``limit_bytes`` rounded up to whole MiB, the unit a pod's memory limit is written in.
+
+    WHY round up: the kernel keeps ``memory.max`` in whole pages and rounds a written value down,
+    so a byte-exact limit could land just under the floor; a whole MiB is a whole number of pages.
+    e.g. 535,872,960 → 512 (Mi); 729,095,410 → 696 (Mi).
+    """
+    return -(-limit_bytes // _MIB)
 
 
 def dispatch_budget_for_total(memory_max_bytes: int) -> int:
@@ -188,8 +225,8 @@ def size_blob_memory(
     (the default total gives the 40,000,000 default).
 
     e.g. a 2 Gi pod, nothing set: 1,711,551,462 (derived from the limit) and 222,279,410 (derived
-    from the memory total); a 256 Mi pod, nothing set: refused, 535,872,960 is the least that
-    starts.
+    from the memory total); a 256 Mi pod, nothing set: refused, 535,872,960 (512Mi) is the least
+    that starts.
 
     Args:
         limit_bytes: the container's memory limit (`read_memory_limit_bytes`), or None.
@@ -213,13 +250,15 @@ def size_blob_memory(
     # Stage 2 — a derived total must hold one call at the cap with its file.
     smallest: int = smallest_blob_memory_total(resolved_request_max_bytes)
     if memory_source is SizingSource.LIMIT and memory_max_bytes < smallest:
-        smallest_limit: int = smallest + MEMORY_LIMIT_RESERVE_BYTES
+        # WHY the exact inverse (review of #2223): total + reserve alone forgets the 10% headroom
+        # above 512 Mi, so a raised cap was told a limit that is refused again.
+        smallest_limit: int = smallest_limit_for_total(smallest)
         raise MemoryLimitTooSmallError(
             f"the container's memory limit ({limit_bytes:,} bytes) leaves a Case-file memory "
             f"total of {memory_max_bytes:,}, below {smallest:,}, the memory of one call at "
             f"AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES ({resolved_request_max_bytes:,}) with its file "
-            f"stored; give the pod at least {smallest_limit:,} bytes, or set "
-            "AIGW_BLOB_MEMORY_MAX_BYTES explicitly"
+            f"stored; give the pod at least {smallest_limit:,} bytes "
+            f"({whole_mib_limit(smallest_limit)}Mi), or set AIGW_BLOB_MEMORY_MAX_BYTES explicitly"
         )
 
     # Stage 3 — the dispatch budget.
@@ -257,4 +296,6 @@ __all__ = [
     "physical_memory_bytes",
     "read_memory_limit_bytes",
     "size_blob_memory",
+    "smallest_limit_for_total",
+    "whole_mib_limit",
 ]

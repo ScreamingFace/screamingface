@@ -126,6 +126,10 @@ def test_a_2_gi_pod_builds_its_budgets_at_the_derived_values(
     assert "2,147,483,648" in lines[0]
     assert "1,711,551,462 (derived from the memory limit)" in lines[0]
     assert "222,279,410 (derived from the memory total)" in lines[0]
+    # WHY (review of #2223): only the total and the dispatch budget follow the limit; the file
+    # store and the upload gate keep their settings, so a bigger pod alone stores no more files.
+    assert app.state.media_store.max_bytes == Settings().blob_store_max_bytes == 40_100_000
+    assert app.state.blob_upload_gate.max_bytes == Settings().blob_upload_inflight_max_bytes
 
 
 def test_explicit_env_values_win_and_the_line_says_so(

@@ -1079,21 +1079,29 @@ limit it saw, both values, and where each came from (`env`, `derived from the me
 
 | Value | Env override | Derived as | 512 Mi pod | 2 Gi pod |
 |---|---|---|---|---|
-| Case-file memory total | `AIGW_BLOB_MEMORY_MAX_BYTES` | limit − 274,870,912 − 10% of the limit above 512 Mi | 262,000,000 | 1,711,551,462 |
+| Case-file memory total | `AIGW_BLOB_MEMORY_MAX_BYTES` | limit − 274,870,912 − 10% of the limit above 512 Mi (so 262,000,000 at 512 Mi, plus 0.9 of every byte above it) | 262,000,000 | 1,711,551,462 |
 | Dispatch budget | `AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES` | total / 7.7, at least 40,000,000 | 40,000,000 | 222,279,410 |
+| File store cap | `AIGW_BLOB_STORE_MAX_BYTES` | **fixed, not derived** | 40,100,000 | 40,100,000 |
+| Upload in-flight cap | `AIGW_BLOB_UPLOAD_INFLIGHT_MAX_BYTES` | **fixed, not derived** | 60,000,000 | 60,000,000 |
 
 - **An env value always wins**, even one equal to the default. Set both to pin a pod to fixed values.
 - **No readable limit** (no `memory.max`, a cgroup v1 node, or `max`) keeps 262,000,000 / 40,000,000.
 - **A limit above the node's physical memory** is clamped to the physical memory, with a warning.
 - **The limit is read once, at startup.** A changed limit (a values edit, a VPA resize in place)
   applies after the pod restarts.
-- **Startup refusal:** a pod limit under **535,872,960 bytes** (511 Mi) fails with
+- **Startup refusal:** a pod limit under **535,872,960 bytes** (just over 511 Mi, so **512Mi** is the
+  smallest whole-MiB limit that starts) fails with
   `MemoryLimitTooSmallError`, because the derived total could not hold one call at the 30,000,000-byte
   resolved-size cap with its file. Give the pod more memory, or set `AIGW_BLOB_MEMORY_MAX_BYTES`
   explicitly. The chart's 512 Mi default clears the floor by 997,952 bytes.
 - Raising `AIGW_BLOB_RESOLVED_REQUEST_MAX_BYTES` raises that floor (50,000,000 → a total of at least
-  435,002,048, so a limit of at least 709,872,960). The startup check runs on the values the pod
+  435,002,048, so a limit of at least 729,095,410, written **696Mi**; above 512 Mi the 10% headroom
+  counts too). The refusal names both numbers. The startup check runs on the values the pod
   derives, so a 2 Gi pod starts with only the cap raised.
+- **A bigger pod stores no more files.** The file store keeps at most 40,100,000 bytes of uploaded
+  files (about two of the largest) whatever the limit, so a call whose files together are over it
+  cannot have them all stored at once. Raising the resolved-size cap past that needs
+  `AIGW_BLOB_STORE_MAX_BYTES` raised too.
 - Only the gateway's own process (the image's `aigateway` command, or `uvicorn aigateway.main:app`)
   reads the limit. The Client SDK's local runtime embeds the gateway beside the Engine and the
   scoreboard, so it keeps the defaults.
