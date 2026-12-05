@@ -1,5 +1,5 @@
 ---
-ticket: unfiled   # the Client SDK issue under OME-1837 is filed at PR-open, with the owner's word
+ticket: OME-2129
 stack: screamingface
 status: in_progress   # planned | in_progress | done | blocked
 started: 2026-12-03
