@@ -19,3 +19,8 @@ complete and a nonempty frozen_copy_id, matching ranked-list eligibility. Preser
 quiet unavailable state on failed detail reads. Update the explanatory note and summary
 label so they describe Run options for the latest run. Add tests before implementation;
 verify page/menu behavior and both themes at desktop/mobile sizes before PR update.
+
+
+Alignment polish: give the history Run region the same 8px gap below its label as the
+neighboring metric values; remove its old bottom margin and inline baseline space.
+Verify measured geometry and appearance on desktop/mobile in both themes.

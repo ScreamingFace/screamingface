@@ -63,7 +63,10 @@ td.cell-wrap { white-space: normal; overflow-wrap: break-word; min-width: calc(2
 table .btn { white-space: nowrap; }
 
 /* ---- spec page run region ------------------------------------------- */
-.run-region { margin: 0 0 var(--space-5); }
+/* WHY: Match the metric values' label gap and remove the old Copy block's
+   bottom margin so the action aligns without adding height to the summary. */
+.run-region { margin: var(--space-2) 0 0; }
+.run-region .run-menu { display: flex; align-items: center; }
 .quiet { font-family: var(--f-mono); font-size: var(--text-micro); color: var(--ink-2); }
 
 /* ---- screen-reader-only text ----------------------------------------- */

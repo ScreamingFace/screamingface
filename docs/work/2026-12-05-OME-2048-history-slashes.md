@@ -99,3 +99,25 @@ The first independent review of 5ab2d2f72 was clean: CodeGraph/source traces, 10
   No scope decisions remain. Automated browser closed; loopback preview remains available.
 - Continuation commit: `fix(scoreboard): share Run menu with submission history`.
   Remote CI will rerun on this continuation; the prior head's CI passed including PostgreSQL.
+
+
+## Owner-requested alignment polish
+
+The history Run region retained a 20px bottom margin from the old Copy button and had no
+label-to-control gap. Align its top spacing with the neighboring metric values (8px),
+remove the bottom margin, and use flex layout for the standalone control to avoid inline
+baseline space. Scope: portal.css's history-only run region; shared popup and ranked-list
+button styles stay intact. Verify label/control gaps and summary card geometry in the real
+browser at desktop/mobile sizes, light/dark; run required gates before updating the PR.
+
+
+### Alignment outcome
+
+- History-only CSS now uses an 8px top margin, zero bottom margin and flex layout for
+  the standalone menu. No shared button or popup style changed.
+- Browser measurements: desktop value/control top edges now coincide; all three label
+  gaps are 12.09px (including the label's line box), versus 4.09px for Run before the fix.
+  The summary is 8px shorter. Mobile retains equal label gaps and the 44px button target.
+- Verified 1440×1000 and 390×844, light/dark, with screenshots inspected; popup bounds and
+  Escape/focus restoration pass. Automated browser closed. Full scoreboard gates green.
+- Commit: `fix(scoreboard): align history Run button spacing`.
