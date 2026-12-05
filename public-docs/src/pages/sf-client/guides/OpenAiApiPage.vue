@@ -612,7 +612,8 @@ const errorEnvelope = `{
         Web search is on by default for each step whose model route can search. An OpenRouter route
         can always search. Another route can search only when the Engine has a search key. The
         conversation text of that step then goes to the search provider. To turn it off, set
-        <code>web_search=false</code> on a model in the recipe.
+        <code>web_search=false</code> on a model in the recipe, for example
+        <code>sf.Model(..., params={"web_search": False})</code>.
       </li>
       <li data-limit="web-search-cost">
         Web search adds tokens and cost to each step that searches. For example, on 2026-11-18 one
