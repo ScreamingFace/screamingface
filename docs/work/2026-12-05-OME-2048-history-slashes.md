@@ -185,3 +185,41 @@ remain unchanged; use browser behavior and geometry checks for this CSS-only fix
 - This correction adds no shared behavior, dependency or public contract. Automated
   browser closed; the local synthetic-data preview remains available. No commit,
   push, PR update or ticket-state change was made in this correction round.
+
+
+## Owner-requested scrolling integration
+
+Make the history Run popup follow the same scrolling behavior as PR #2279. Stack
+PR #2280 on `OME-2128-run-menu-scroll`, frozen at
+`4d182d3709dee32d21916f5fa4a4df62252a1674`; merge #2279 first. Integrate its shared
+run-menu implementation, preserving both branches' tests and adding standalone
+history-control coverage for visible movement and fully hidden/header-covered anchors.
+No page-specific scrolling handler. Refresh only the combined menu test's approved
+blob, retaining the original main base. Verify history/ranked, native/fallback,
+desktop/mobile, light/dark; run full scoreboard gates against
+`a513de1e0cbfc21d37ae20d94b8c1154d62e2520` before the independent combined review.
+
+### Scrolling integration outcome
+
+- Shared run-menu.js merged cleanly from #2279. The sole conflict joined appended
+  menu tests; both branches' assertions and the dependency's scrolling harness remain.
+  Added two standalone history regressions (native/fallback) for follow-on-scroll,
+  retaining an exposed edge, and dismissing fully header-covered/offscreen triggers.
+  Both new cases fail against the pre-integration implementation; all 36 menu tests
+  pass with the merged implementation. No separate history scrolling handler was added.
+- Refreshed OME-2048's exact approved menu-test blob while retaining the original
+  main base blob, because pre-push compares against main even for this stacked PR.
+  Full scoreboard gates pass against the original pinned base, including approvals,
+  Ruff lint/format, Pyright, the Python coverage suite and every prescribed portal suite.
+- Actual-app browser matrix: history/ranked × native/fallback × 1440×1000/390×844 ×
+  light/dark (16 combinations), cache disabled by routing. Menus follow a 40px visible
+  scroll by exactly 40px, remain open with 0.75–1.21px exposed below the sticky rail,
+  and close when fully rail-covered or above the viewport. Python/prompt previews
+  stay left/start-aligned; history label/value/control centers remain within 0.504px.
+  Screenshots under output/playwright/ome2048-scroll-*.png; representative screenshots
+  inspected across both surfaces, popover modes, sizes and themes. The synthetic
+  ranked board has only four rows, so its boundary checks used a temporary 1000px
+  page spacer to provide enough scroll range; no tracked fixture or layout change.
+- Browser closed. Merge remains uncommitted with conflicts resolved, pending the
+  coordinator's independent combined review and commit. No push, PR update or
+  ticket-state write occurred during integration. Merge #2279 before #2280.

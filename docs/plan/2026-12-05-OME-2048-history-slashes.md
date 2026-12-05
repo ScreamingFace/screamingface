@@ -26,3 +26,15 @@ between label and value, and a shared 48px value row. Vertically center metric t
 and Run within that row. Center every label and value/control within its card, with equal mobile card heights and the
 responsive mobile stack. Verify geometry and appearance at desktop/mobile sizes
 in both themes, including menu opening and Escape/focus behavior.
+
+
+## Owner-approved scrolling dependency
+
+Stack PR #2280 on PR #2279 (`OME-2128-run-menu-scroll`, frozen at
+`4d182d3709dee32d21916f5fa4a4df62252a1674`); merge #2279 first. History uses the
+shared scrolling behavior: keep the Run menu open and reposition it while any part
+of its trigger remains visible; close without taking focus when it becomes fully
+hidden, including behind the sticky navigation. Preserve centered summary cards and
+left/start-aligned previews. Reuse shared run-menu.js, without a page-specific handler.
+Verify history and ranked menus in native/fallback modes, desktop/mobile, both themes;
+preserve both branches' regression suites and add standalone history scrolling coverage.
