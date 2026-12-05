@@ -105,6 +105,8 @@ _EXPECTED_FAMILIES: dict[str, str] = {
     "futurex_past_study": "free_text",
     # BTF-3 (binary): a local Task; the forecast is read by rule and marked by Brier.
     "btf3": "free_text",
+    # BRIGHT reranking: a local Task; the reply is a JSON list of passage numbers.
+    "bright_rerank": "free_text",
     # OME-1733: LABBench2 FigQA2 and TableQA2 image, graded by the authors' exact-match judge.
     "labbench2_figqa2_img": "judged",
     "labbench2_tableqa2_img": "judged",

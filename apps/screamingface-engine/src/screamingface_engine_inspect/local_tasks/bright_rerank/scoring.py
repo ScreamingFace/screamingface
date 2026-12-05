@@ -1,0 +1,109 @@
+"""BRIGHT reranking's two pure steps: read a ranking out of a reply, score it by nDCG@10.
+
+FEATURE: BRIGHT reranking Benchmark (`docs/spec/2026-11-20-bright-rerank-task.md`, D5 and D7).
+
+Think of a judge at a tasting who was handed numbered glasses and asked to write the numbers
+down from best to worst. `parse_ranking` reads the numbers off the card; `ndcg_at_10` pays for
+each good glass in the first ten places, most for first place and less for each place after.
+
+Worked example: gold ids `{a, b, c}`, reply order `[a, x, b, y]`. `a` is at rank 1 and earns
+1/log2(2) = 1.0; `b` is at rank 3 and earns 1/log2(4) = 0.5; DCG = 1.5. The best possible order
+puts all three gold ids first: 1.0 + 0.631 + 0.5 = 2.131. nDCG@10 = 1.5 / 2.131 = 0.704.
+
+INVARIANT: for the same order, `ndcg_at_10` equals `pytrec_eval`'s `ndcg_cut_10`, which is what
+BRIGHT's `calculate_retrieval_metrics` reports. `pytrec_eval` is a C extension, so the formula
+is restated here and pinned to its outputs by `test_local_task_bright_rerank_scoring.py`.
+
+References:
+    - BRIGHT `rerank.py` and `retrievers.py`: https://github.com/xlang-ai/BRIGHT
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections.abc import Collection, Sequence
+
+CUTOFF = 10
+
+# WHY non-greedy, unlike `rerank.py`'s one greedy pattern: theirs spans from the first
+# ```json to the last fence, so a reply with two fenced blocks never parses. Reading each
+# block alone only ever accepts replies their parser rejects (spec §2).
+_JSON_FENCE = re.compile(r"```json\s*(.+?)```", re.DOTALL)
+_DIGITS = re.compile(r"[0-9]+")
+
+
+def parse_ranking(reply: str, *, candidates: int) -> list[int] | None:
+    """The passage numbers the reply ranked, best first, or `None` when it ranked nothing.
+
+    Args:
+        reply: the Candidate's whole reply.
+        candidates: how many numbered passages the prompt showed (K); valid numbers are 1..K.
+
+    Returns:
+        The last fenced JSON list's passage numbers in 1..K (`3` or `"3"`), first occurrence
+        only. `None` when no fenced block parses as a list: the caller scores that 0 and says
+        so, it never falls back to the retriever's order (spec D5).
+    """
+
+    for block in reversed(_JSON_FENCE.findall(reply)):
+        try:
+            value: object = json.loads(block)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, list):
+            return _valid_numbers(value, candidates)
+    return None
+
+
+def _valid_numbers(entries: Sequence[object], candidates: int) -> list[int]:
+    ranking: list[int] = []
+    for entry in entries:
+        number: int | None = _passage_number(entry)
+        if number is not None and 1 <= number <= candidates and number not in ranking:
+            ranking.append(number)
+    return ranking
+
+
+def _passage_number(entry: object) -> int | None:
+    """The passage number one list entry names: `3` or `"3"`, and nothing else."""
+
+    # WHY `type(...) is int`: `True == 1` and `2.0 == 2`, so an isinstance or equality
+    # check would read `true` as passage 1.
+    if type(entry) is int:
+        return entry
+    # WHY digit strings count (a Named Deviation; `rerank.py` keeps only its integer map's
+    # keys): the prompt asks for "a list of ids in a json format" with no example, so
+    # `["3", "1"]` answers it as well as `[3, 1]`. Dropping them scored a correct ranking 0
+    # for how it was typed. Only ASCII digits: "2.0", "[2]" and "-1" stay unread.
+    if isinstance(entry, str) and _DIGITS.fullmatch(entry):
+        return int(entry)
+    return None
+
+
+def ndcg_at_10(ranked: Sequence[str], gold: Collection[str]) -> float:
+    """nDCG@10 with binary gain: the share of the best possible score this order earned.
+
+    Args:
+        ranked: document ids, best first. Ids past the tenth earn nothing.
+        gold: every gold id of the question, including any the retriever never returned.
+
+    INVARIANT: the ideal DCG counts ALL gold ids (cut at ten), not only those among the
+    candidates, so a question whose gold documents the retriever missed cannot reach 1.0.
+    """
+
+    if not gold:
+        raise ValueError("the question has no gold documents")
+    relevant: frozenset[str] = frozenset(gold)
+    earned: float = sum(
+        _discount(rank) for rank, doc_id in enumerate(ranked[:CUTOFF]) if doc_id in relevant
+    )
+    ideal: float = sum(_discount(rank) for rank in range(min(len(relevant), CUTOFF)))
+    return earned / ideal
+
+
+def _discount(rank: int) -> float:
+    """What a gold document at 0-based `rank` earns: 1.0 at the top, 0.289 in tenth place."""
+
+    return 1.0 / math.log2(rank + 2)

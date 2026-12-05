@@ -168,6 +168,8 @@ _PUBLISHED_REVISIONS: dict[str, str] = {
     # OME-1938: BTF-3, an outside contribution: the binary questions at accuracy with Brier;
     # first id, set the day it was added.
     "btf3": "d1102edd6f6b5c78",
+    # BRIGHT reranking: a local Task over BM25 candidates we published; first id.
+    "bright_rerank": "bd0184b8a241a4aa",
     # OME-1733: LABBench2 FigQA2 and TableQA2 image, a local Task judged by Sonnet 4.5.
     "labbench2_figqa2_img": "770667413b4b1e51",
     "labbench2_tableqa2_img": "742c148e87b15f69",

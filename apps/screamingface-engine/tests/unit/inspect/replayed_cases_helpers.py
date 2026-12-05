@@ -156,4 +156,7 @@ STAND_IN_METADATA: dict[str, dict[str, object]] = {
     "futurex_past_study": {"level": 1, "ground_truth": ["A"]},
     # BTF-3: the scorer reads the resolution (1 = Yes) from the metadata, not the target.
     "btf3": {"outcome": 1},
+    # BRIGHT reranking: the scorer maps the reply's passage numbers to these document ids and
+    # the headline groups by subject.
+    "bright_rerank": {"task": "biology", "doc_ids": ["doc-a", "doc-b", "doc-c"]},
 }
