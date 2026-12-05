@@ -3,7 +3,7 @@
   "branch": "OME-2048-history-slashes",
   "approver": "Filip Boltuzic",
   "date": "2026-12-05",
-  "reason": "Owner requested OME-2048 and then the shared Run menu on the history page: update URL/script fixtures and expand page/menu harness coverage. Existing assertions remain intact. The existing history-note copy assertion follows the newly requested Run actions rather than describing the removed Copy button. Owner also requested history scrolling match PR #2279: retain its scrolling harness and assertions plus standalone history tests in the combined shared-menu suite. The base remains the original main snapshot for pre-push validation.",
+  "reason": "Owner requested OME-2048 and then the shared Run menu on the history page: update URL/script fixtures and expand page/menu harness coverage. Existing assertions remain intact. The existing history-note copy assertion follows the newly requested Run actions rather than describing the removed Copy button. Owner also requested history scrolling match PR #2279: retain its scrolling harness and assertions plus standalone history tests in the combined shared-menu suite. PR #2279 has landed on main; the menu-test base now matches its landed blob for pre-push validation. The approved combined test blob is unchanged.",
   "files": {
     "apps/scoreboard/tests/portal/paper-link.test.js": {
       "base_blob": "f05b8d454e9576bc175feb2842ce0cc6eb042009",
@@ -14,7 +14,7 @@
       "approved_blob": "a07a7c38fcff9cec5b14ba35ab8bc8d88d920e3a"
     },
     "apps/scoreboard/tests/portal/run-menu.test.js": {
-      "base_blob": "7b8fd9e6e51450abe9baf076fd82b9359379e964",
+      "base_blob": "1d268a3c92941a46861cdf4740627aed19f6bbe5",
       "approved_blob": "c6bb7f354f2905fd968132c2fef9a6710ef07128"
     },
     "apps/scoreboard/tests/unit/test_portal_launch_copy.py": {

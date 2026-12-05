@@ -20,9 +20,11 @@ Owner-requested continuation: replace the history page's old Copy button with th
 ranked-list Run menu, including previews/copy feedback, using the newest run and offering
 replay only when fully captured.
 
-Owner-requested scrolling continuation: stack PR #2280 on PR #2279
-(`OME-2128-run-menu-scroll`, frozen at `4d182d3709dee32d21916f5fa4a4df62252a1674`).
-Merge #2279 first; reuse its shared visible-trigger scrolling behavior on history.
+Owner-requested scrolling continuation: PR #2279 landed on main as
+`5a8e40eea0dc869d4a95efeba016ce9a102e4c6e`. PR #2280 integrates that commit
+and reuses its shared visible-trigger scrolling behavior on history.
 Validation and integration details remain in the existing ledger.
 Local integration validation passed: full scoreboard gates, 36 shared-menu tests and
-the 16-case history/ranked browser matrix. Independent combined review is pending.
+the 16-case history/ranked browser matrix. The combined review of
+`39d2aa054f4fbe76f3d012bde065f64591633f84` was clean. Fresh reviews against
+the landed dependency are being prepared; application code and tests are unchanged.

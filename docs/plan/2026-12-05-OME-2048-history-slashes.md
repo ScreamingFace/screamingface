@@ -30,8 +30,9 @@ in both themes, including menu opening and Escape/focus behavior.
 
 ## Owner-approved scrolling dependency
 
-Stack PR #2280 on PR #2279 (`OME-2128-run-menu-scroll`, frozen at
-`4d182d3709dee32d21916f5fa4a4df62252a1674`); merge #2279 first. History uses the
+PR #2279 (`OME-2128-run-menu-scroll`) landed on main as
+`5a8e40eea0dc869d4a95efeba016ce9a102e4c6e`. PR #2280 now integrates that main
+commit for fresh review against the landed dependency. History uses the
 shared scrolling behavior: keep the Run menu open and reposition it while any part
 of its trigger remains visible; close without taking focus when it becomes fully
 hidden, including behind the sticky navigation. Preserve centered summary cards and

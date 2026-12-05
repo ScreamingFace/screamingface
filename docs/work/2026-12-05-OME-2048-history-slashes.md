@@ -220,6 +220,38 @@ desktop/mobile, light/dark; run full scoreboard gates against
   inspected across both surfaces, popover modes, sizes and themes. The synthetic
   ranked board has only four rows, so its boundary checks used a temporary 1000px
   page spacer to provide enough scroll range; no tracked fixture or layout change.
-- Browser closed. Merge remains uncommitted with conflicts resolved, pending the
-  coordinator's independent combined review and commit. No push, PR update or
-  ticket-state write occurred during integration. Merge #2279 before #2280.
+- Browser closed. The integration was committed as
+  `39d2aa054f4fbe76f3d012bde065f64591633f84`; its independent combined review
+  was clean. No push, PR update or ticket-state write occurred during the corrector
+  integration round. The dependency subsequently landed as recorded below.
+
+
+## Landed-dependency review preparation
+
+PR #2279 was squash-merged to main at
+`5a8e40eea0dc869d4a95efeba016ce9a102e4c6e`. Merge that exact main commit into
+PR #2280 without rewriting history, then run fresh independent reviews against it.
+The only merge conflict concerns the already-reviewed standalone menu tests; preserve
+the complete pre-merge source, portal and test trees byte-for-byte. Update only the
+menu-test approval base to main's landed blob, retaining its approved combined blob.
+Other dependency records stay untouched. Run required scoreboard gates against the
+landed main commit; the prior browser matrix applies because application files are
+unchanged. This preparation does not commit, push or change PR/ticket state.
+
+### Landed-dependency preparation outcome
+
+- Resolved only the existing standalone-test conflict, preserving the exact file
+  bytes from `39d2aa054f4fbe76f3d012bde065f64591633f84`. Git confirms identical
+  pre/post subtrees: source `440809eaa524c2a147b4e4048a8a41f79d2ebe8d`, portal
+  `69a1654134f971d49cbfe3e7c1c53bc6b5c95a4b`, tests
+  `af26ba4e5364f51b780f6a800cfce9e0c9edd405`.
+- Updated the menu-test approval base to
+  `1d268a3c92941a46861cdf4740627aed19f6bbe5`; approved blob remains
+  `c6bb7f354f2905fd968132c2fef9a6710ef07128`. All four approval entries match
+  their exact landed-main and current-file blobs. Dependency records are untouched.
+- Full scoreboard gates pass against
+  `5a8e40eea0dc869d4a95efeba016ce9a102e4c6e`: append-only approvals, Ruff
+  lint/format, Pyright, the Python coverage suite and every prescribed portal suite.
+  The prior 16-case browser matrix remains applicable to the unchanged application.
+- Merge is staged and uncommitted, with no unresolved conflicts or preparation
+  questions. Fresh reviews against landed main are next; no external write occurred.
