@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.0](https://github.com/ScreamingFace/screamingface/compare/url4-v2.0.0...url4-v2.1.0) (2026-12-05)
+
+
+### Features
+
+* **url4:** expose authored carrier sites ([#2154](https://github.com/ScreamingFace/screamingface/issues/2154)) ([376f7e1](https://github.com/ScreamingFace/screamingface/commit/376f7e156040961487a79dc5aba60a514246514d))
+* **url4:** inspect executable carriers ([#2131](https://github.com/ScreamingFace/screamingface/issues/2131)) ([b30bf30](https://github.com/ScreamingFace/screamingface/commit/b30bf3056832124108810958659439444c09cbee))
+
 ## [2.0.0](https://github.com/ScreamingFace/screamingface/compare/url4-v1.5.1...url4-v2.0.0) (2026-11-27)
 
 
