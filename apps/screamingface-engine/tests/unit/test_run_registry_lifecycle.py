@@ -274,3 +274,23 @@ async def test_an_expired_runs_topics_can_be_bound_again(registry: Registry) -> 
     await registry.store.bind(ALICE, fresh.id, 0, _topic(0))
 
     assert (await _read(registry, fresh.id)).candidates[0].attempt_id == _topic(0)
+
+
+async def test_an_outcome_that_arrives_after_lost_changes_nothing(registry: Registry) -> None:
+    """STORY (OME-2085): the runner pool is down for days. Reconcile settles the Candidate `lost`
+    at its cutoff. The run queue still holds the message (8 days), so a worker pulls it later,
+    refuses it and sends a `failed` outcome.
+
+    INVARIANT: the first terminal state wins (P1 spec R3). The late outcome is not an error
+    and does not change the Candidate.
+    """
+    run_id = await _run(registry, 1)
+    await _start(registry, run_id, 0)
+    registry.clock.advance(seconds=LOST_AFTER.total_seconds() + 1)
+    assert await registry.store.reconcile() == 1
+
+    await registry.store.settle(_topic(0), CandidateOutcome("failed", "queue_expired"))
+
+    record = await _read(registry, run_id)
+    assert _states(record) == ["lost"]
+    assert record.candidates[0].error_code is None

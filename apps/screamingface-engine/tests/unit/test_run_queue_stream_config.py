@@ -7,6 +7,7 @@ from. Publishing sets
 `duplicate_window`: the queue's `JobAlreadyExists` equivalent, with no lookup table.
 """
 
+import logging
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -119,7 +120,7 @@ async def test_the_queue_stream_is_declared_with_the_spec_properties() -> None:
     # The dedupe window is what makes a retried submission a no-op rather than a second run.
     assert added["duplicate_window"] == 120.0
     # max_age is a storage backstop only — never a correctness mechanism.
-    assert added["max_age"] == 86_400.0
+    assert added["max_age"] == 8 * 86_400.0
 
 
 async def test_duplicate_publish_carries_the_same_dedupe_key() -> None:
@@ -376,3 +377,198 @@ async def test_a_timeout_before_the_send_is_not_an_unknown_outcome() -> None:
         await _queue(_DeclareTimesOut()).publish(encode_message("t1", "'hi'", 60))
 
     assert not isinstance(caught.value, PublishOutcomeUnknown)
+
+
+_DAY_S = 86_400.0
+
+
+def _live_stream(max_age: float, subjects: list[str] | None = None) -> StreamConfig:
+    return StreamConfig(
+        name=RUN_QUEUE_STREAM,
+        subjects=subjects or [f"{RUN_QUEUE_SUBJECT_PREFIX}.>"],
+        retention=RetentionPolicy.WORK_QUEUE,
+        storage=StorageType.FILE,
+        num_replicas=3,
+        max_age=max_age,
+        duplicate_window=120.0,
+    )
+
+
+async def test_a_runner_start_gives_a_live_stream_the_queue_max_age() -> None:
+    """OME-2085 C7: a stream declared with 24 h gets 8 days; the rest of its config stays."""
+    fake = _FakeJetStream()
+    fake.legacy = _live_stream(_DAY_S)
+
+    await _queue(fake, max_age_s=8 * _DAY_S).ensure_stream(update=True)
+
+    assert len(fake.updates) == 1
+    config = fake.updates[0]
+    assert config.max_age == 8 * _DAY_S
+    assert config.subjects == [f"{RUN_QUEUE_SUBJECT_PREFIX}.>"]
+    assert config.retention is RetentionPolicy.WORK_QUEUE
+    assert config.storage is StorageType.FILE
+    assert config.num_replicas == 3
+    assert config.duplicate_window == 120.0
+
+
+async def test_an_app_declaration_leaves_the_live_max_age() -> None:
+    fake = _FakeJetStream()
+    fake.legacy = _live_stream(_DAY_S)
+
+    await _queue(fake, max_age_s=8 * _DAY_S).ensure_stream()
+
+    assert fake.updates == []
+
+
+async def test_an_equal_max_age_is_not_written() -> None:
+    fake = _FakeJetStream()
+    fake.legacy = _live_stream(8 * _DAY_S)
+
+    await _queue(fake, max_age_s=8 * _DAY_S).ensure_stream(update=True)
+
+    assert fake.updates == []
+
+
+async def test_a_new_stream_needs_no_update() -> None:
+    fake = _FakeJetStream()
+
+    await _queue(fake).ensure_stream(update=True)
+
+    assert fake.added[0]["max_age"] == 8 * _DAY_S
+    assert fake.updates == []
+
+
+class _RefusingUpdateJS(_FakeJetStream):
+    async def update_stream(self, config: Any = None, **params: Any) -> object:
+        raise BadRequestError(code=400, err_code=10_052, description="max age change refused")
+
+
+async def test_a_refused_max_age_update_is_logged_not_raised(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Spec section 8: the old retention gives the behaviour before OME-2085, so the pool starts."""
+    caplog.set_level(logging.WARNING, logger="screamingface_engine.runner_queue")
+    fake = _RefusingUpdateJS()
+    fake.legacy = _live_stream(_DAY_S)
+
+    await _queue(fake, max_age_s=8 * _DAY_S).ensure_stream(update=True)
+
+    assert "max_age" in caplog.text
+    assert "max age change refused" in caplog.text
+
+
+async def test_a_legacy_stream_is_widened_and_given_the_new_max_age() -> None:
+    fake = _FakeJetStream()
+    fake.legacy = _live_stream(_DAY_S, subjects=[RUN_QUEUE_SUBJECT])
+
+    await _queue(fake, max_age_s=8 * _DAY_S).ensure_stream(update=True)
+
+    config = fake.updates[-1]
+    assert config.subjects == [f"{RUN_QUEUE_SUBJECT_PREFIX}.>"]
+    assert config.max_age == 8 * _DAY_S
+    assert config.retention is RetentionPolicy.WORK_QUEUE
+    assert config.num_replicas == 3
+    assert config.duplicate_window == 120.0
+
+
+class _InfoFailsOnceJS(_FakeJetStream):
+    """The broker does not answer the first `stream_info`; it answers the next one."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.info_calls = 0
+
+    async def stream_info(self, name: str) -> Any:
+        self.info_calls += 1
+        if self.info_calls == 1:
+            raise nats.errors.TimeoutError
+        return await super().stream_info(name)
+
+
+async def test_a_failed_runner_declaration_is_finished_by_the_next_one() -> None:
+    """INVARIANT (OME-2085 C7): the pool owes the stream its `max_age` until one declaration
+    lands. A broker that fails one time at startup must not leave the 24 h retention for the
+    life of the pod: the claim loop's plain declaration applies it."""
+    fake = _InfoFailsOnceJS()
+    fake.legacy = _live_stream(_DAY_S)
+    queue = _queue(fake, max_age_s=8 * _DAY_S)
+
+    with pytest.raises(nats.errors.TimeoutError):
+        await queue.ensure_stream(update=True)
+    assert fake.updates == []
+
+    await queue.ensure_stream()
+
+    assert [config.max_age for config in fake.updates] == [8 * _DAY_S]
+
+    await queue.ensure_stream()
+
+    assert len(fake.updates) == 1
+    assert fake.info_calls == 2
+
+
+class _CountingRefusalJS(_FakeJetStream):
+    def __init__(self) -> None:
+        super().__init__()
+        self.refusals = 0
+
+    async def update_stream(self, config: Any = None, **params: Any) -> object:
+        self.refusals += 1
+        raise BadRequestError(code=400, err_code=10_052, description="max age change refused")
+
+
+async def test_a_refused_max_age_update_is_not_tried_again() -> None:
+    """A refusal is the broker's answer, not a failure of the call: the pool runs on the old
+    retention and does not ask again on each pull (spec section 8)."""
+    fake = _CountingRefusalJS()
+    fake.legacy = _live_stream(_DAY_S)
+    queue = _queue(fake, max_age_s=8 * _DAY_S)
+
+    await queue.ensure_stream(update=True)
+    await queue.ensure_stream()
+
+    assert fake.refusals == 1
+
+
+@pytest.mark.parametrize("live_max_age", [30 * _DAY_S, 0.0, None])
+async def test_a_runner_start_never_shortens_a_live_stream(
+    live_max_age: float | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """INVARIANT: the pool only raises the retention. A smaller `max_age` deletes at once every
+    message older than it, also a message that a worker holds for a live run. 0 and None are
+    the broker's "no limit". An operator who wants less retention sets it on the broker."""
+    caplog.set_level(logging.INFO, logger="screamingface_engine.runner_queue")
+    fake = _FakeJetStream()
+    fake.legacy = _live_stream(_DAY_S)
+    fake.legacy.max_age = live_max_age
+
+    await _queue(fake, max_age_s=8 * _DAY_S).ensure_stream(update=True)
+
+    assert fake.updates == []
+    assert ("keeps" in caplog.text) == bool(live_max_age)
+
+
+class _UpdateTimesOutOnceJS(_FakeJetStream):
+    def __init__(self) -> None:
+        super().__init__()
+        self.attempts = 0
+
+    async def update_stream(self, config: Any = None, **params: Any) -> object:
+        self.attempts += 1
+        if self.attempts == 1:
+            raise nats.errors.TimeoutError
+        return await super().update_stream(config, **params)
+
+
+async def test_an_unanswered_max_age_update_is_tried_again() -> None:
+    """A timeout is not the broker's refusal. The debt stays, and the next declaration pays it."""
+    fake = _UpdateTimesOutOnceJS()
+    fake.legacy = _live_stream(_DAY_S)
+    queue = _queue(fake, max_age_s=8 * _DAY_S)
+
+    with pytest.raises(nats.errors.TimeoutError):
+        await queue.ensure_stream(update=True)
+
+    await queue.ensure_stream()
+
+    assert [config.max_age for config in fake.updates] == [8 * _DAY_S]
