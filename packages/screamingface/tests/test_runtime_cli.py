@@ -621,6 +621,26 @@ def test_the_local_projection_omits_display_fields_a_benchmark_did_not_declare()
     assert "dataset_url" not in projected
 
 
+def test_local_seed_preserves_current_and_historical_revision_notes() -> None:
+    class Benchmark:
+        id = "medxpert"
+        title = "MedXpertQA"
+        description = "Medical reasoning."
+        revision = "5f6e01e4fa673215"
+
+        def catalog_entry(self) -> dict[str, object]:
+            return {
+                "revision_notes": {
+                    "490235dc9a53b7d9": "Earlier change.",
+                    self.revision: "Latest change.",
+                }
+            }
+
+    benchmark = Benchmark()
+    row = json.loads(scoreboard_seed_json([benchmark]))[0]
+    assert row["revision_notes"] == benchmark.catalog_entry()["revision_notes"]
+
+
 # --- the [runtime] extra preflight (OME-1036) ---------------------------------------------
 
 
