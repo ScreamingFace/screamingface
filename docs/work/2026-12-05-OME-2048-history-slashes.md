@@ -121,3 +121,23 @@ browser at desktop/mobile sizes, light/dark; run required gates before updating 
 - Verified 1440×1000 and 390×844, light/dark, with screenshots inspected; popup bounds and
   Escape/focus restoration pass. Automated browser closed. Full scoreboard gates green.
 - Commit: `fix(scoreboard): align history Run button spacing`.
+
+
+## Owner clarification — align the three summary boxes
+
+Use a history-specific summary grid: uniform card padding, label/value gap and a common
+48px value row. Center metric text and the Run control within that row. This addresses
+cross-card visual alignment rather than only the Run region's margin. Preserve left
+alignment and the mobile stack. Verify value centers and label positions in both themes.
+
+
+### Clarified alignment outcome
+
+- History-only stats class gives every card 20px padding, a 12px label/value gap and
+  a 48px value row. Both number text and Run are centered within the value row.
+- Browser measurements confirm identical label offsets, value offsets and card heights
+  across the three boxes on desktop and mobile, in light/dark. Desktop value centers
+  coincide exactly. Menu opening and Escape/focus checks pass; screenshots inspected.
+- Full scoreboard gates green; no tests altered for this CSS/layout adjustment.
+  Automated browser closed. Fresh-origin preview: http://localhost:9286/spec.html?benchmark=ifeval&spec=ordinary-spec&preview=summary-boxes
+- Commit: `fix(scoreboard): align history summary value rows`.

@@ -27,6 +27,8 @@ label so they describe Run options for the latest run. Add tests before implemen
 verify page/menu behavior and both themes at desktop/mobile sizes before PR update.
 
 
-Alignment polish: give the history Run region the same 8px gap below its label as the
-neighboring metric values; remove its old bottom margin and inline baseline space.
-Verify measured geometry and appearance on desktop/mobile in both themes.
+Alignment polish: give all three history summary boxes 20px padding, a 12px gap
+between label and value, and a shared 48px value row. Vertically center metric text
+and Run within that row. Keep left alignment, equal mobile card heights, and the
+responsive mobile stack. Verify geometry and appearance at desktop/mobile sizes
+in both themes, including menu opening and Escape/focus behavior.
