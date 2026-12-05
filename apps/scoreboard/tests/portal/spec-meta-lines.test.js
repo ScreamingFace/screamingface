@@ -23,6 +23,7 @@ const PAPER = "https://arxiv.org/abs/2610.01234";
 const EDITED = "2026-10-06T12:30:00Z";
 
 function makeNode(tag) {
+  const handlers = {};
   const node = {
     tag,
     children: [],
@@ -55,7 +56,8 @@ function makeNode(tag) {
     getAttribute(name) {
       return name in this.attrs ? this.attrs[name] : null;
     },
-    addEventListener() {},
+    addEventListener(name, callback) { (handlers[name] ||= []).push(callback); },
+    fire(name) { for (const callback of handlers[name] || []) callback({ target: this }); },
     querySelector() {
       return null;
     },
@@ -67,6 +69,7 @@ async function renderSpecPage(score, specId = "spec-1") {
   const page = new URL(PAGE);
   page.searchParams.set("spec", specId);
   const requests = [];
+  const writes = [];
   const ids = {};
   for (const id of [
     "spec-status",
@@ -105,7 +108,7 @@ async function renderSpecPage(score, specId = "spec-1") {
     JSON,
     Math,
     setTimeout,
-    navigator: {},
+    navigator: { clipboard: { writeText: async (text) => { writes.push(text); } } },
     console,
     document: {
       readyState: "complete",
@@ -130,11 +133,11 @@ async function renderSpecPage(score, specId = "spec-1") {
   };
   context.window = context;
   vm.createContext(context);
-  for (const file of ["main.js", "spec.js"]) {
+  for (const file of ["leaderboard-logic.js", "main.js", "run-menu.js", "spec.js"]) {
     vm.runInContext(fs.readFileSync(path.join(PORTAL, file), "utf8"), context, { filename: file });
   }
   await new Promise((resolve) => setTimeout(resolve, 25));
-  return { content: ids["spec-content"], portal: context.ScorePortal, ids, requests };
+  return { content: ids["spec-content"], portal: context.ScorePortal, ids, requests, writes };
 }
 
 const LAST = "2026-10-07T08:00:00Z";
@@ -188,3 +191,47 @@ for (const specId of [
     assert.equal(ids["history-body"].children.length, 1);
   });
 }
+
+
+function descendants(node) {
+  return [node, ...(node.children || []).flatMap(descendants)];
+}
+
+for (const capture of ["complete", "partial", null]) {
+  test("history Run menu uses newest score detail, capture=" + capture, async () => {
+    const expression = "url4://latest/model?value=1&question=hello";
+    const frozenCopy = "123e4567-e89b-12d3-a456-426614174000";
+    const { ids, requests, writes } = await renderSpecPage({
+      id: SCORE_ID, spec_id: "spec-1", url4_expression: expression,
+      capture_status: capture, frozen_copy_id: frozenCopy,
+    });
+    const region = ids["run-region"];
+    assert.equal(region.hidden, false);
+    assert.equal(region.children[0].tag, "div");
+    const nodes = descendants(region);
+    const byLabel = label => nodes.find(n => n.attrs?.["aria-label"] === label);
+    const replay = byLabel("Copy replay code for spec-1");
+    assert.ok(byLabel("Run spec-1"));
+    assert.equal(Boolean(replay.disabled), capture !== "complete");
+    const model = byLabel("Copy model code for spec-1");
+    model.fire("click");
+    await Promise.resolve();
+    assert.deepEqual(writes, [require("../../portal/leaderboard-logic.js").runModelSnippet(expression)]);
+    assert.equal(model.textContent, "Copied");
+    assert.equal(nodes.filter(n => n.tag === "details").length, capture === "complete" ? 3 : 2);
+    assert.equal(requests.filter(u => u.pathname === "/v1/public/scores/" + SCORE_ID).length, 1);
+    assert.equal(requests.filter(u => u.pathname === "/v1/leaderboard/hle").length, 0);
+    if (capture === "complete") {
+      replay.fire("click");
+      await Promise.resolve();
+      assert.equal(writes[1], require("../../portal/leaderboard-logic.js").reproduceSnippet(frozenCopy));
+    }
+  });
+}
+
+test("complete capture without a frozen copy keeps replay unavailable", async () => {
+  const { ids } = await renderSpecPage({ id: SCORE_ID, url4_expression: "url4://latest", capture_status: "complete" });
+  const replay = descendants(ids["run-region"]).find(n => n.attrs?.["aria-label"] === "Copy replay code for spec-1");
+  assert.ok(replay);
+  assert.equal(replay.disabled, true);
+});

@@ -58,3 +58,44 @@ private history behavior, response schemas and adjacent routes remain intact.
 - **Wisdom check:** seven routing lines and one caller change reuse the existing handler,
   avoiding duplicate privacy, serialization and pagination logic. Linear stays In Progress
   pending review/merge; this implementation unit is complete.
+
+
+## Owner-requested continuation — consistent Run control
+
+After reviewing the local preview, the owner requested the history-page Copy button match
+Run on the ranked list. Reuse the shared menu, previews and feedback for the newest public
+score. Map its fully captured frozen copy to replay availability with the same condition
+as the ranked server projection. No API/schema change or new visual design is needed.
+
+Planned files: portal/spec.html, spec.js, run-menu.js and the existing run-menu/page suites;
+refresh their scoped test approval. Verify captured/partial/absent captures, latest vs best
+recipe, previews, copy feedback and keyboard behavior. Recheck desktop/mobile, both themes,
+then full gates and an independent review of the combined change.
+
+The first independent review of 5ab2d2f72 was clean: CodeGraph/source traces, 109 API tests,
+19 page tests; CI Python 3.12/3.13 and PostgreSQL passed on that exact head.
+
+
+### Continuation outcome
+
+- Shared createControl renders the same Run menu in a div; createCell keeps the ranked
+  list's existing table structure. spec.html loads the shared assets; spec.js maps the
+  latest public score's complete capture and frozen copy to replay availability.
+- Updated the explanatory note and latest-run label; the existing copy-contract test
+  and script fixtures follow this owner-requested behavior, with exact-blob approval.
+- Six new menu/page cases failed before implementation; 43 focused portal tests now pass.
+  Full scoreboard gates pass (Ruff, Pyright, Python coverage suite, all portal suites,
+  append-only guard). A stale copy assertion failed the first full run and was updated
+  to match the explicitly requested UI behavior; no production defect was hidden.
+- Real-browser checks at 1440×1000 and 390×844, light/dark: menu stays within viewport;
+  preview and copied payload match; Copied feedback works; Escape restores focus.
+  Additional response-fixture checks covered complete capture, denied clipboard manual
+  fallback, and native/fallback popovers. Original preview data remain synthetic.
+- Fresh independent CodeGraph review of the entire combined change found no remaining
+  verified actionable findings. Reviewer independently ran 43 portal, 93 route and
+  16 imported-history tests. Reviewed implementation patch SHA256:
+  1142925ae23bce63b47a5d90b0fb316b46fcfaefb0e6b580daee965c41f06967.
+- No new dependencies, storage or public API changes beyond the original history alias.
+  No scope decisions remain. Automated browser closed; loopback preview remains available.
+- Continuation commit: `fix(scoreboard): share Run menu with submission history`.
+  Remote CI will rerun on this continuation; the prior head's CI passed including PostgreSQL.

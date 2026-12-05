@@ -3,15 +3,23 @@
   "branch": "OME-2048-history-slashes",
   "approver": "Filip Boltuzic",
   "date": "2026-12-05",
-  "reason": "Owner requested OME-2048: update history URL fixtures for the query endpoint and parameterize the page harness for exact-name regressions. All prior assertions remain.",
+  "reason": "Owner requested OME-2048 and then the shared Run menu on the history page: update URL/script fixtures and expand page/menu harness coverage. Existing assertions remain intact. The existing history-note copy assertion follows the newly requested Run actions rather than describing the removed Copy button.",
   "files": {
     "apps/scoreboard/tests/portal/paper-link.test.js": {
       "base_blob": "f05b8d454e9576bc175feb2842ce0cc6eb042009",
-      "approved_blob": "da5f59077ba370aa401d0d7317b65d2e2581f3a3"
+      "approved_blob": "e49d1418037f6aa073adf127cb5393df7ca0dc8e"
     },
     "apps/scoreboard/tests/portal/spec-meta-lines.test.js": {
       "base_blob": "b37de4d2db41de9b803ed01d75a4a5f2562abcee",
-      "approved_blob": "ef65208f2f644bb13af6ccc5c18f31dff399fe5e"
+      "approved_blob": "a07a7c38fcff9cec5b14ba35ab8bc8d88d920e3a"
+    },
+    "apps/scoreboard/tests/portal/run-menu.test.js": {
+      "base_blob": "7b8fd9e6e51450abe9baf076fd82b9359379e964",
+      "approved_blob": "3cf4f37660ff866e40ab2f9c3b1933f10788377c"
+    },
+    "apps/scoreboard/tests/unit/test_portal_launch_copy.py": {
+      "base_blob": "bfcafb52edd5218f178cba7072f68ebb076772ef",
+      "approved_blob": "d532a436a5511ec7c776b380a6a3659405fed0ad"
     }
   }
 }

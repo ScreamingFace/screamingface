@@ -358,3 +358,19 @@ test('unavailable replay has no preview but other actions keep theirs',()=>{
    assert.equal(walk(button.parentNode.parentNode).filter(n=>n.tag==='details').length,1);
  }
 });
+
+
+for (const native of [true, false]) test(`standalone Run control supports open and Escape (native ${native})`, () => {
+  const h = harness(native);
+  const control = h.api.createControl(entry, true);
+  assert.equal(control.tag, "div");
+  const trigger = walk(control).find(n => n.attrs["aria-label"] === "Run " + entry.spec_id);
+  const panel = control.children[1];
+  trigger.fire("click");
+  assert.equal(trigger.attrs["aria-expanded"], "true");
+  h.emit("keydown", { key: "Escape", preventDefault() {} });
+  assert.equal(trigger.attrs["aria-expanded"], "false");
+  assert.equal(h.document.activeElement, trigger);
+  assert.equal(panel.parentNode, control);
+  assert.equal(h.listenerCount(), 0);
+});

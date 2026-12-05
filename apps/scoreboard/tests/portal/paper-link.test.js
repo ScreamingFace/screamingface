@@ -122,7 +122,7 @@ async function renderSpecPage(score) {
   };
   context.window = context;
   vm.createContext(context);
-  for (const file of ["main.js", "spec.js"]) {
+  for (const file of ["leaderboard-logic.js", "main.js", "run-menu.js", "spec.js"]) {
     vm.runInContext(fs.readFileSync(path.join(PORTAL, file), "utf8"), context, { filename: file });
   }
   await new Promise((resolve) => setTimeout(resolve, 25));

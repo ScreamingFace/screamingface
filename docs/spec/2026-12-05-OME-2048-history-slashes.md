@@ -14,3 +14,14 @@ Unicode, repeated slashes, literal percent escapes and reserved URL characters s
 exactly. Public missing recipes remain empty, missing boards remain 404, limits retain
 their validation/clamping, and private rows remain visible only to their owner. Legacy
 history and external-result history responses keep their contracts.
+
+
+## Owner-approved history-page Run menu
+
+Use the ranked list's shared Run control in a non-table container. Keep its three actions,
+previews, clipboard feedback and raw-url4 copy. The history page continues to target the
+newest run, not the best score. Offer replay only for public detail with capture_status
+complete and a nonempty frozen_copy_id, matching ranked-list eligibility. Preserve the
+quiet unavailable state on failed detail reads. Update the explanatory note and summary
+label so they describe Run options for the latest run. Add tests before implementation;
+verify page/menu behavior and both themes at desktop/mobile sizes before PR update.
