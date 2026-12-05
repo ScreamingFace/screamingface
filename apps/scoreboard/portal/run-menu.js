@@ -40,7 +40,8 @@
     var right = Math.min(window.innerWidth, box.right);
     var top = Math.max(0, box.top);
     var bottom = Math.min(window.innerHeight, box.bottom);
-    var rail = document.querySelector(".rail.stuck");
+    // WHY: portal.css makes the plain rail sticky; this page never adds .stuck.
+    var rail = document.querySelector(".rail");
     if (rail) top = Math.max(top, rail.getBoundingClientRect().bottom);
     for (var parent = trigger.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
       var style = getComputedStyle(parent);

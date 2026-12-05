@@ -36,7 +36,10 @@ function harness(native = true) {
   }
   const document = { body: node('body'), readyState:'loading', createElement:node,
     get activeElement() { return focused; }, getElementById() { return null; },
-    querySelector(selector) { return selector==='.rail.stuck' ? this.rail : null; },
+    querySelector(selector) {
+      const classes=this.rail?.className.split(/\s+/) || [];
+      return selector.startsWith('.') && selector.slice(1).split('.').every(c=>classes.includes(c)) ? this.rail : null;
+    },
     addEventListener(k,f) {(listeners[k] ||= []).push(f);},
     removeEventListener(k,f) {listeners[k]=(listeners[k]||[]).filter(x=>x!==f);},
   };
@@ -402,7 +405,7 @@ for(const native of [true,false]) test(`scroll closes fully hidden anchors only 
   const wrap=h.node('div');wrap.bounds={left:0,right:300,top:0,bottom:700};
   if(item.clip) wrap.overflow={overflowX:'visible',overflowY:'visible',[item.clip]:'auto'};
   h.document.body.appendChild(wrap);wrap.appendChild(p.cell);p.trigger.fire('click');
-  if(item.rail) {h.document.rail=h.node('nav');h.document.rail.bounds.bottom=44;}
+  if(item.rail) {h.document.rail=h.node('div');h.document.rail.className='rail';h.document.rail.bounds.bottom=44;}
   if(item.box) p.trigger.bounds=item.box;
   if(item.disconnected) p.trigger.isConnected=false;
   h.emit('scroll',{target:h.document});h.flushFrames();
@@ -421,4 +424,21 @@ for(const native of [true,false]) test(`closing or switching cancels queued scro
  a.trigger.fire('click');h.emit('scroll',{target:h.document});b.trigger.fire('click');
  assert.equal(h.frameCount(),0);b.trigger.rectReads=0;h.flushFrames();
  assert.equal(b.trigger.rectReads,0);assert.equal(b.trigger.attrs['aria-expanded'],'true');
+});
+
+for(const native of [true,false]) test(`sticky portal rail closes covered anchors but retains an exposed edge (native ${native})`,()=>{
+ for(const railBottom of [44,90.594]) {
+  const h=harness(native),p=parts(h),rail=h.node('div');
+  // WHY: benchmark.html uses plain .rail; portal.css supplies sticky positioning without .stuck.
+  rail.className='rail';rail.bounds={left:0,right:390,top:0,bottom:railBottom};h.document.rail=rail;
+  p.trigger.bounds={left:200,right:288,top:200,bottom:244};p.trigger.fire('click');
+  const focused=h.document.activeElement;
+  p.trigger.bounds={left:200,right:288,top:railBottom-43,bottom:railBottom+1};
+  h.emit('scroll',{target:h.document});h.flushFrames();
+  assert.equal(p.trigger.attrs['aria-expanded'],'true');assert.equal(h.document.activeElement,focused);
+  p.trigger.bounds={left:200,right:288,top:railBottom-44,bottom:railBottom};
+  h.emit('scroll',{target:h.document});h.flushFrames();
+  assert.equal(p.trigger.attrs['aria-expanded'],'false');assert.notEqual(h.document.activeElement,p.trigger);
+  assert.equal(h.listenerCount(),0);assert.equal(h.frameCount(),0);
+ }
 });
