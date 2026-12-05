@@ -7,7 +7,8 @@ const vm = require("node:vm");
 
 function harness(native = true) {
   const listeners = {}, windowListeners = {}, writes = [];
-  let focused = null;
+  let focused = null, frameId = 0;
+  const frames = new Map();
   function node(tag) {
     const handlers = {};
     const n = { tag, children: [], attrs: {}, style: {}, hidden: false, isConnected: true,
@@ -19,8 +20,12 @@ function harness(native = true) {
       addEventListener(k,f) { (handlers[k] ||= []).push(f); },
       fire(k,e={}) { for(const f of handlers[k] || []) f({target:this,...e}); },
       contains(c) { return this===c || this.children.some(n=>n.contains?.(c)); },
-      bounds: {right:375,bottom:750},
-      getBoundingClientRect() { return {...this.bounds}; },
+      bounds: {left:287,top:706,right:375,bottom:750}, rectReads:0,
+      get parentElement() { return this.parentNode; },
+      clientLeft:0, clientTop:0,
+      get clientWidth() { return this.bounds.right-this.bounds.left; },
+      get clientHeight() { return this.bounds.bottom-this.bounds.top; },
+      getBoundingClientRect() { this.rectReads++; return {...this.bounds}; },
       focus() { focused=this; },
       select() { this.selected=true; },
       querySelector() { return this.querySelectorAll()[0]; },
@@ -31,6 +36,10 @@ function harness(native = true) {
   }
   const document = { body: node('body'), readyState:'loading', createElement:node,
     get activeElement() { return focused; }, getElementById() { return null; },
+    querySelector(selector) {
+      const classes=this.rail?.className.split(/\s+/) || [];
+      return selector.startsWith('.') && selector.slice(1).split('.').every(c=>classes.includes(c)) ? this.rail : null;
+    },
     addEventListener(k,f) {(listeners[k] ||= []).push(f);},
     removeEventListener(k,f) {listeners[k]=(listeners[k]||[]).filter(x=>x!==f);},
   };
@@ -38,10 +47,17 @@ function harness(native = true) {
     addEventListener(k,f) {(windowListeners[k] ||= []).push(f);},
     removeEventListener(k,f) {windowListeners[k]=(windowListeners[k]||[]).filter(x=>x!==f);},
   };
+  Object.assign(window, {
+    requestAnimationFrame(fn) { frames.set(++frameId,fn); return frameId; },
+    cancelAnimationFrame(id) { frames.delete(id); },
+    getComputedStyle(n) { return n.overflow || {overflowX:'visible',overflowY:'visible'}; },
+  });
   const context=Object.assign(window,{window,document,navigator:{clipboard:{writeText:async x=>writes.push(x)}},setTimeout(){}});
   for(const file of ['leaderboard-logic.js','main.js','run-menu.js'])
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../portal',file),'utf8'),context);
   return {api:window.SFRunMenu,document,writes,node,
+    frameCount() {return frames.size;},
+    flushFrames() {const pending=[...frames.values()];frames.clear();for(const fn of pending) fn();},
     emit(k,e={}) {for(const f of [...(listeners[k]||[])]) f(e);},
     resize() {for(const f of [...(windowListeners.resize||[])]) f();},
     blur() {for(const f of [...(windowListeners.blur||[])]) f();},
@@ -127,9 +143,9 @@ for(const native of [true,false]) test(`open, focus, Escape and one-open behavio
  assert.equal(h.document.activeElement,b.trigger);
  assert.equal(h.listenerCount(),0);
 });
-test('outside click/focus, scroll, resize and rerender dismiss without retaining listeners',()=>{
+test('outside click/focus, offscreen scroll, resize and rerender dismiss without retaining listeners',()=>{
  const h=harness(),p=parts(h);
- for(const close of [()=>h.emit('click',{target:h.node('outside')}),()=>h.emit('focusin',{target:h.node('outside')}),()=>{p.trigger.bounds.bottom-=10;h.emit('scroll',{target:h.document});},()=>h.resize(),()=>h.api.close()]) {
+ for(const close of [()=>h.emit('click',{target:h.node('outside')}),()=>h.emit('focusin',{target:h.node('outside')}),()=>{p.trigger.bounds.left=400;p.trigger.bounds.right=488;h.emit('scroll',{target:h.document});h.flushFrames();},()=>h.resize(),()=>h.api.close()]) {
   p.trigger.fire('click'); assert.equal(h.listenerCount(),1);
   close(); assert.equal(p.trigger.attrs['aria-expanded'],'false');assert.equal(h.listenerCount(),0);
  }
@@ -142,10 +158,10 @@ test('uncaptured popup focuses the available run-model action',()=>{
 
 test('a queued scroll that already positioned the trigger does not close the new popup',()=>{
  const h=harness(),p=parts(h);p.trigger.fire('click');
- h.emit('scroll',{target:h.document});
+ h.emit('scroll',{target:h.document});h.flushFrames();
  assert.equal(p.trigger.attrs['aria-expanded'],'true');
- p.trigger.bounds.right-=10;h.emit('scroll',{target:h.document});
- assert.equal(p.trigger.attrs['aria-expanded'],'false');
+ p.trigger.bounds.right-=10;h.emit('scroll',{target:h.document});h.flushFrames();
+ assert.equal(p.trigger.attrs['aria-expanded'],'true');
 });
 
 for(const captured of [true,false]) test(`fallback Tab boundaries return to the trigger's page position (captured ${captured})`,()=>{
@@ -356,5 +372,73 @@ test('unavailable replay has no preview but other actions keep theirs',()=>{
   assert.equal(walk(p.copy.parentNode.parentNode).filter(n=>n.tag==='details').length,0);
   for(const button of [p.model,p.agent])
    assert.equal(walk(button.parentNode.parentNode).filter(n=>n.tag==='details').length,1);
+ }
+});
+
+
+// OME-2128: scrolling follows a visible trigger and never explicitly moves focus.
+for(const native of [true,false]) test(`scroll follows the latest anchor once per frame (native ${native})`,()=>{
+ const h=harness(native),p=parts(h);p.trigger.bounds={left:200,right:288,top:200,bottom:244};
+ p.trigger.fire('click');const focused=h.document.activeElement;p.trigger.rectReads=0;
+ for(const bottom of [240,220,210]) {p.trigger.bounds.bottom=bottom;h.emit('scroll',{target:h.document});}
+ assert.equal(p.trigger.attrs['aria-expanded'],'true');assert.equal(p.trigger.rectReads,0);assert.equal(h.frameCount(),1);
+ h.flushFrames();assert.equal(p.panel.style.top,'218px');assert.equal(h.document.activeElement,focused);
+ p.trigger.bounds.bottom=260;h.emit('scroll',{target:h.document});h.flushFrames();
+ assert.equal(p.panel.style.top,'268px');assert.equal(h.frameCount(),0);
+ const pre=h.node('pre');p.panel.appendChild(pre);h.emit('scroll',{target:pre});
+ assert.equal(h.frameCount(),0);assert.equal(p.trigger.attrs['aria-expanded'],'true');
+});
+
+for(const native of [true,false]) test(`scroll closes fully hidden anchors only (native ${native})`,()=>{
+ const cases=[
+  {box:{left:-88,right:0,top:200,bottom:244}},
+  {box:{left:390,right:478,top:200,bottom:244}},
+  {box:{left:200,right:288,top:-44,bottom:0}},
+  {box:{left:200,right:288,top:800,bottom:844}},
+  {disconnected:true},
+  {rail:true,box:{left:200,right:288,top:0,bottom:44}},
+  {clip:'overflowX',box:{left:300,right:388,top:200,bottom:244}},
+  {clip:'overflowY',box:{left:200,right:288,top:700,bottom:744}},
+ ];
+ for(const item of cases) {
+  const h=harness(native),p=parts(h);p.trigger.bounds={left:200,right:288,top:200,bottom:244};
+  const wrap=h.node('div');wrap.bounds={left:0,right:300,top:0,bottom:700};
+  if(item.clip) wrap.overflow={overflowX:'visible',overflowY:'visible',[item.clip]:'auto'};
+  h.document.body.appendChild(wrap);wrap.appendChild(p.cell);p.trigger.fire('click');
+  if(item.rail) {h.document.rail=h.node('div');h.document.rail.className='rail';h.document.rail.bounds.bottom=44;}
+  if(item.box) p.trigger.bounds=item.box;
+  if(item.disconnected) p.trigger.isConnected=false;
+  h.emit('scroll',{target:h.document});h.flushFrames();
+  assert.equal(p.trigger.attrs['aria-expanded'],'false');assert.notEqual(h.document.activeElement,p.trigger);
+  assert.equal(h.listenerCount(),0);assert.equal(h.frameCount(),0);
+ }
+ const h=harness(native),p=parts(h);p.trigger.bounds={left:-87,right:1,top:799,bottom:843};
+ p.trigger.fire('click');h.emit('scroll',{target:h.document});h.flushFrames();
+ assert.equal(p.trigger.attrs['aria-expanded'],'true');
+});
+
+for(const native of [true,false]) test(`closing or switching cancels queued scroll positioning (native ${native})`,()=>{
+ const h=harness(native),a=parts(h),b=parts(h);a.trigger.fire('click');
+ h.emit('scroll',{target:h.document});assert.equal(h.frameCount(),1);
+ h.api.close();assert.equal(h.frameCount(),0);h.flushFrames();assert.equal(a.trigger.attrs['aria-expanded'],'false');
+ a.trigger.fire('click');h.emit('scroll',{target:h.document});b.trigger.fire('click');
+ assert.equal(h.frameCount(),0);b.trigger.rectReads=0;h.flushFrames();
+ assert.equal(b.trigger.rectReads,0);assert.equal(b.trigger.attrs['aria-expanded'],'true');
+});
+
+for(const native of [true,false]) test(`sticky portal rail closes covered anchors but retains an exposed edge (native ${native})`,()=>{
+ for(const railBottom of [44,90.594]) {
+  const h=harness(native),p=parts(h),rail=h.node('div');
+  // WHY: benchmark.html uses plain .rail; portal.css supplies sticky positioning without .stuck.
+  rail.className='rail';rail.bounds={left:0,right:390,top:0,bottom:railBottom};h.document.rail=rail;
+  p.trigger.bounds={left:200,right:288,top:200,bottom:244};p.trigger.fire('click');
+  const focused=h.document.activeElement;
+  p.trigger.bounds={left:200,right:288,top:railBottom-43,bottom:railBottom+1};
+  h.emit('scroll',{target:h.document});h.flushFrames();
+  assert.equal(p.trigger.attrs['aria-expanded'],'true');assert.equal(h.document.activeElement,focused);
+  p.trigger.bounds={left:200,right:288,top:railBottom-44,bottom:railBottom};
+  h.emit('scroll',{target:h.document});h.flushFrames();
+  assert.equal(p.trigger.attrs['aria-expanded'],'false');assert.notEqual(h.document.activeElement,p.trigger);
+  assert.equal(h.listenerCount(),0);assert.equal(h.frameCount(),0);
  }
 });
