@@ -84,7 +84,7 @@ The owner approved the spec and the plan on 2026-12-03. This ledger covers the E
 
 ## Outcome (fill at the end — required before COMMIT)
 
-### PR 1 — the Engine is safe for a long Candidate (built 2026-12-03, not pushed)
+### PR 1 — the Engine is safe for a long Candidate (built 2026-12-03; merged 2026-12-05 as #2256, `b39bff7bf`)
 
 - **Actual files:** as planned for U1 to U6, plus: `worker/loop.py` gained
   `apply_queue_retention` (see Deviations); `rest/routes.py` (one docstring);
@@ -154,7 +154,7 @@ The owner approved the spec and the plan on 2026-12-03. This ledger covers the E
   - Left as it is: `worker_lost` for a message that was given back and never started (spec C8),
     and the chart's fixed 605100 (documented in the template).
 
-### PR 2 — the detached Candidate gets the Run's deadline (built 2026-12-03, not pushed)
+### PR 2 — the detached Candidate gets the Run's deadline (built 2026-12-03; on main after PR 1 merged)
 
 Branch `OME-2085-detached-candidate-enable`, worktree
 `.claude/worktrees/OME-2085-detached-candidate-enable`, stacked on the PR 1 branch at `ce55e0f7c`.
@@ -202,6 +202,8 @@ on main when PR 1 merges.
   - Left as it is: local mode keeps `JOB_DEADLINE_S` = `deadline_s` in the environment mapping
     while the executor gets the time left. Nothing reads that key in local mode.
   - The branch is stacked again on PR 1 after its review fixes.
+  - 2026-12-05: PR 1 merged as #2256. The branch is rebased on main at `b39bff7bf` with no
+    conflict, and the Engine gates are green against main.
 - **Checks before PR 2 is opened (2026-12-04, branch head `0f392575d`, all passed):**
   - **Postgres.** `URL4_CLOUD_TEST_PG=1 uv run pytest -m needs_postgres` (testcontainers,
     `postgres:16`): 347 passed. The 22 reconcile and deadline tests ran with the `[postgres]`
