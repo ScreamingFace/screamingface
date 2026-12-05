@@ -70,6 +70,8 @@ table .btn { white-space: nowrap; }
   grid-template-rows: auto minmax(calc(2 * var(--space-6)), auto);
   gap: var(--space-3);
   padding: var(--space-5);
+  justify-items: center;
+  text-align: center;
 }
 .stats--history .k { display: block; }
 .stats--history .s .v,
@@ -78,6 +80,7 @@ table .btn { white-space: nowrap; }
 .stats--history .run-region:not([hidden]) {
   display: flex;
   align-items: center;
+  justify-content: center;
 }
 .stats--history .s .v { line-height: 1; }
 .run-region .run-menu { display: flex; align-items: center; }

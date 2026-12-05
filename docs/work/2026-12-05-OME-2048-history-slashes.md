@@ -141,3 +141,19 @@ alignment and the mobile stack. Verify value centers and label positions in both
 - Full scoreboard gates green; no tests altered for this CSS/layout adjustment.
   Automated browser closed. Fresh-origin preview: http://localhost:9286/spec.html?benchmark=ifeval&spec=ordinary-spec&preview=summary-boxes
 - Commit: `fix(scoreboard): align history summary value rows`.
+
+
+## Owner-requested centered summary cards
+
+Center every summary label and its value/control within the three equal cards, retaining
+the shared value-row alignment. Scope: history-summary CSS only.
+Check shared horizontal centers and popup behavior on desktop/mobile, both themes, then required gates.
+
+
+### Centered-card outcome
+
+All three labels and numbers/Run are centered within their equal summary cards. Actual
+text/control centers measured within 1px of card centers at 1440px and 390px, light/dark;
+vertical row alignment, popup opening and Escape/focus remain correct. Screenshots inspected,
+automated browser closed, full scoreboard gates green. No new tests for this CSS-only polish.
+Commit: `fix(scoreboard): center history summary cards`.

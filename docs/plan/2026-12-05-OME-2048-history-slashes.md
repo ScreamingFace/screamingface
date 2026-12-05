@@ -23,6 +23,6 @@ verify page/menu behavior and both themes at desktop/mobile sizes before PR upda
 
 Alignment polish: give all three history summary boxes 20px padding, a 12px gap
 between label and value, and a shared 48px value row. Vertically center metric text
-and Run within that row. Keep left alignment, equal mobile card heights, and the
+and Run within that row. Center every label and value/control within its card, with equal mobile card heights and the
 responsive mobile stack. Verify geometry and appearance at desktop/mobile sizes
 in both themes, including menu opening and Escape/focus behavior.
