@@ -376,6 +376,21 @@ test('unavailable replay has no preview but other actions keep theirs',()=>{
 });
 
 
+for (const native of [true, false]) test(`standalone Run control supports open and Escape (native ${native})`, () => {
+  const h = harness(native);
+  const control = h.api.createControl(entry, true);
+  assert.equal(control.tag, "div");
+  const trigger = walk(control).find(n => n.attrs["aria-label"] === "Run " + entry.spec_id);
+  const panel = control.children[1];
+  trigger.fire("click");
+  assert.equal(trigger.attrs["aria-expanded"], "true");
+  h.emit("keydown", { key: "Escape", preventDefault() {} });
+  assert.equal(trigger.attrs["aria-expanded"], "false");
+  assert.equal(h.document.activeElement, trigger);
+  assert.equal(panel.parentNode, control);
+  assert.equal(h.listenerCount(), 0);
+});
+
 // OME-2128: scrolling follows a visible trigger and never explicitly moves focus.
 for(const native of [true,false]) test(`scroll follows the latest anchor once per frame (native ${native})`,()=>{
  const h=harness(native),p=parts(h);p.trigger.bounds={left:200,right:288,top:200,bottom:244};
@@ -441,4 +456,42 @@ for(const native of [true,false]) test(`sticky portal rail closes covered anchor
   assert.equal(p.trigger.attrs['aria-expanded'],'false');assert.notEqual(h.document.activeElement,p.trigger);
   assert.equal(h.listenerCount(),0);assert.equal(h.frameCount(),0);
  }
+});
+
+
+// OME-2048: history uses a standalone control inside centered summary cards.
+for (const native of [true, false]) test(`standalone history scrolling follows visible controls and dismisses hidden ones (native ${native})`, () => {
+  const h = harness(native);
+  const stats = h.node("div"), card = h.node("div"), region = h.node("div");
+  const control = h.api.createControl(entry, true);
+  h.document.body.appendChild(stats); stats.appendChild(card);
+  card.appendChild(region); region.appendChild(control);
+  const trigger = walk(control).find(n => n.attrs["aria-label"] === "Run " + entry.spec_id);
+  const panel = control.children[1];
+  const rail = h.node("div"); rail.className = "rail";
+  rail.bounds = { left: 0, right: 390, top: 0, bottom: 90 };
+  h.document.rail = rail;
+  for (const hidden of [
+    { left: 200, right: 288, top: 46, bottom: 90 }, // Fully behind the sticky mobile rail.
+    { left: 200, right: 288, top: 800, bottom: 844 }, // Fully below the viewport.
+  ]) {
+    trigger.bounds = { left: 200, right: 288, top: 200, bottom: 244 };
+    trigger.fire("click");
+    const focused = h.document.activeElement;
+    trigger.bounds = { left: 200, right: 288, top: 160, bottom: 204 };
+    h.emit("scroll", { target: h.document }); h.flushFrames();
+    assert.equal(trigger.attrs["aria-expanded"], "true");
+    assert.equal(panel.style.top, "212px");
+    assert.equal(h.document.activeElement, focused);
+    trigger.bounds = { left: 200, right: 288, top: 47, bottom: 91 };
+    h.emit("scroll", { target: h.document }); h.flushFrames();
+    assert.equal(trigger.attrs["aria-expanded"], "true", "one exposed pixel retains the menu");
+    trigger.bounds = hidden;
+    h.emit("scroll", { target: h.document }); h.flushFrames();
+    assert.equal(trigger.attrs["aria-expanded"], "false");
+    assert.notEqual(h.document.activeElement, trigger);
+    assert.equal(panel.parentNode, control);
+    assert.equal(h.listenerCount(), 0);
+    assert.equal(h.frameCount(), 0);
+  }
 });

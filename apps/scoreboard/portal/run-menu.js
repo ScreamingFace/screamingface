@@ -148,8 +148,8 @@
     return button;
   }
 
-  function createCell(entry, showReproduce) {
-    var cell = P.el("td", "col-run");
+  function createMenu(entry, showReproduce, tag, className) {
+    var cell = P.el(tag, className);
     if (!entry.url4_expression) { cell.textContent = P.EM_DASH; return cell; }
     var id = "run-menu-" + (++nextId);
     var trigger = P.el("button", "btn run-menu-trigger", "Run");
@@ -276,5 +276,14 @@
       close(true);
     }
   });
-  window.SFRunMenu = { createCell: createCell, close: close };
+  // Keep the same menu behavior in table cells and standalone page summaries.
+  function createCell(entry, showReproduce) {
+    return createMenu(entry, showReproduce, "td", "col-run");
+  }
+
+  function createControl(entry, showReproduce) {
+    return createMenu(entry, showReproduce, "div", "run-menu");
+  }
+
+  window.SFRunMenu = { createCell: createCell, createControl: createControl, close: close };
 })(window.ScorePortal, window.SFLeaderboardLogic);

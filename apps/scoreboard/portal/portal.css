@@ -63,7 +63,29 @@ td.cell-wrap { white-space: normal; overflow-wrap: break-word; min-width: calc(2
 table .btn { white-space: nowrap; }
 
 /* ---- spec page run region ------------------------------------------- */
-.run-region { margin: 0 0 var(--space-5); }
+/* WHY: Metrics and actions have different intrinsic heights. A shared value
+   row centers them together instead of aligning the button above the numbers. */
+.stats--history .s {
+  display: grid;
+  grid-template-rows: auto minmax(calc(2 * var(--space-6)), auto);
+  gap: var(--space-3);
+  padding: var(--space-5);
+  justify-items: center;
+}
+/* WHY: Center summary text without passing that alignment to Run code previews. */
+.stats--history .k,
+.stats--history .s .v { text-align: center; }
+.stats--history .k { display: block; }
+.stats--history .s .v,
+.stats--history .run-region { margin: 0; min-height: calc(2 * var(--space-6)); }
+.stats--history .s .v,
+.stats--history .run-region:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.stats--history .s .v { line-height: 1; }
+.run-region .run-menu { display: flex; align-items: center; }
 .quiet { font-family: var(--f-mono); font-size: var(--text-micro); color: var(--ink-2); }
 
 /* ---- screen-reader-only text ----------------------------------------- */
