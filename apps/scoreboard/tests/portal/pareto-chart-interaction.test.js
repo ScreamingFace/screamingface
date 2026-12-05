@@ -614,3 +614,36 @@ test("tooltip containment accounts for the figure border and fractional rendered
     });
   });
 });
+
+for (const pinned of [null, "model"]) {
+  test(`redraw preserves Fusion hover until leave with ${pinned || "nothing"} pinned`, () => {
+    withFakeDocument(() => {
+      const page = fakePage();
+      renderPage(page);
+      if (pinned) page.buttons[pinned].dispatch("click");
+      page.buttons.fusion.dispatch("pointerenter", { pointerType: "mouse" });
+
+      // INVARIANT: redraw does not imply pointerleave; the same legend remains under the mouse.
+      for (let redraw = 0; redraw < 3; redraw += 1) {
+        renderPage(page);
+        assert.equal(page.container.getAttribute("data-highlight-kind"), "fusion");
+        assert.equal(page.container.getAttribute("data-pinned-kind"), pinned);
+        assert.equal(page.buttons.model.getAttribute("aria-pressed"), pinned ? "true" : "false");
+        assert.equal(page.buttons.fusion.getAttribute("aria-pressed"), "false");
+      }
+
+      page.buttons.fusion.dispatch("pointerleave");
+      assert.equal(page.container.getAttribute("data-highlight-kind"), pinned);
+      renderPage(page);
+      assert.equal(page.container.getAttribute("data-highlight-kind"), pinned);
+      for (const event of ["pointerenter", "pointerleave", "click"]) {
+        assert.equal(page.buttons.fusion.listeners[event].length, 1);
+      }
+
+      page.buttons.fusion.dispatch("click");
+      assert.equal(page.container.getAttribute("data-highlight-kind"), "fusion");
+      page.buttons.fusion.dispatch("click");
+      assert.equal(page.container.getAttribute("data-highlight-kind"), null);
+    });
+  });
+}

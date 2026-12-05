@@ -178,11 +178,12 @@
   // reads to dim every other type.
   function bindLegend(section, container) {
     var buttons = toArray(section.querySelectorAll("[data-pareto-kind]"));
-    var preview = null;
+    // WHY: redraw replaces the SVG but keeps the container and already-bound legend.
+    // Share preview state so redraw and the original listeners observe the same hover.
 
     function sync() {
       var pinned = container.getAttribute("data-pinned-kind");
-      var kind = effectiveKind(pinned, preview);
+      var kind = effectiveKind(pinned, container.getAttribute("data-preview-kind"));
       if (kind) container.setAttribute("data-highlight-kind", kind);
       else container.removeAttribute("data-highlight-kind");
       buttons.forEach(function (button) {
@@ -200,11 +201,11 @@
         // WHY mouse only: a touch fires pointerenter with the tap and no pointerleave until the
         // next tap elsewhere, so a touch preview would stay on after the tap that unpins.
         if (event && event.pointerType && event.pointerType !== "mouse") return;
-        preview = kind;
+        container.setAttribute("data-preview-kind", kind);
         sync();
       });
       button.addEventListener("pointerleave", function () {
-        preview = null;
+        container.removeAttribute("data-preview-kind");
         sync();
       });
       button.addEventListener("click", function () {
