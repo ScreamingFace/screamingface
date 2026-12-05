@@ -38,6 +38,11 @@ _EXECUTION_OWNED_PARAMS = frozenset(
 _WEB_SEARCH = "web_search"
 
 
+def is_web_search_off(name: str, value: object) -> bool:
+    """Whether an assignment is the Engine-owned search opt-out rather than a provider param."""
+    return name == _WEB_SEARCH and value is False
+
+
 def prompt(value: object | None, label: str) -> str | None:
     if value is None:
         return None
@@ -55,7 +60,7 @@ def params(value: object | None, label: str) -> GenerationParams:
         raise TypeError(f"{label} must be a mapping or None")
     selected: dict[str, GenerationScalar] = {}
     for name, item in value.items():
-        if name == _WEB_SEARCH and item is False:
+        if is_web_search_off(name, item):
             selected[name] = item
             continue
         selected_name = _parameter_name(name, label)
