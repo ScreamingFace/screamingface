@@ -4,6 +4,11 @@
 
 ### Added
 
+* `Client.route_answer(profile, input)` accepts an authored `sf.Router` and returns a typed
+  `RouterAnswer`. Set `capture=True` to get frozen-copy metadata, or pass `pinned_cache` to
+  replay that copy without making a live provider call. Inline Router calls do not register
+  a Run, so their `run_id` is `None`. Calls with a named string profile are unchanged.
+
 * A root `sf.Router` can select one model per benchmark Case. Use `sf.ScoringClassifier` with
   `sf.RoutingPolicy(match="best")`, or a label classifier with `sf.RoutingPolicy(match="exact")`.
   A successful classification with no usable selection uses `default=` when set, or abstains
