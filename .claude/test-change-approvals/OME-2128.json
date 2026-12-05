@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2128",
+  "branch": "OME-2128-run-menu-scroll",
+  "approver": "Filip Boltuzic",
+  "date": "2026-12-05",
+  "reason": "Owner approved the local proposal and requested implementation: keep Run open while scrolling its visible trigger. Replace the two prior immediate-dismiss-on-small-scroll assertions with visible-anchor retention and offscreen dismissal. Extend the fake DOM/frame harness and append regression cases. All existing copy, preview, focus, outside/resize/rerender and keyboard dismissal contracts remain.",
+  "files": {
+    "apps/scoreboard/tests/portal/run-menu.test.js": {
+      "base_blob": "7b8fd9e6e51450abe9baf076fd82b9359379e964",
+      "approved_blob": "472e8824ff37c43e68eb779b3fbde6a66f7e6b4c"
+    }
+  }
+}

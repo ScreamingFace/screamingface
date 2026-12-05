@@ -3,12 +3,15 @@
   "use strict";
   var nextId = 0;
   var active = null;
+  var scrollFrame = null;
   var clientDocs = "https://docs.screamingface.ai/sf-client/guides/leaderboards";
   var replayHint = "Replays recorded answers and checks the published score; requires a replay-capable Engine and Gateway";
 
   function close(restoreFocus) {
     if (!active) return;
     var item = active;
+    if (scrollFrame !== null) cancelAnimationFrame(scrollFrame);
+    scrollFrame = null;
     active = null;
     if (item.native) item.panel.hidePopover();
     else {
@@ -30,12 +33,41 @@
     close(active && active.panel.contains(document.activeElement));
   }
 
+  // WHY: a button can leave the scrolling table while still inside the viewport.
+  function triggerVisible(trigger, box) {
+    if (!trigger.isConnected) return false;
+    var left = Math.max(0, box.left);
+    var right = Math.min(window.innerWidth, box.right);
+    var top = Math.max(0, box.top);
+    var bottom = Math.min(window.innerHeight, box.bottom);
+    var rail = document.querySelector(".rail.stuck");
+    if (rail) top = Math.max(top, rail.getBoundingClientRect().bottom);
+    for (var parent = trigger.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+      var style = getComputedStyle(parent);
+      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      var clip = parent.getBoundingClientRect();
+      if (style.overflowX !== "visible") {
+        left = Math.max(left, clip.left + parent.clientLeft);
+        right = Math.min(right, clip.left + parent.clientLeft + parent.clientWidth);
+      }
+      if (style.overflowY !== "visible") {
+        top = Math.max(top, clip.top + parent.clientTop);
+        bottom = Math.min(bottom, clip.top + parent.clientTop + parent.clientHeight);
+      }
+    }
+    return right > left && bottom > top;
+  }
+
   function scrolled(event) {
-    // Scrolling inside a short viewport's popup must not dismiss its own controls.
-    if (!active || active.panel.contains(event.target)) return;
-    var box = active.trigger.getBoundingClientRect();
-    // A click can scroll the trigger into view before opening, then deliver that scroll later.
-    if (box.right !== active.anchor.right || box.bottom !== active.anchor.bottom) moved();
+    if (!active || active.panel.contains(event.target) || scrollFrame !== null) return;
+    // WHY: a wheel gesture can emit many events; measure and position once per frame.
+    scrollFrame = requestAnimationFrame(function () {
+      scrollFrame = null;
+      if (!active) return;
+      var box = active.trigger.getBoundingClientRect();
+      if (!triggerVisible(active.trigger, box)) { close(false); return; }
+      position(active, box);
+    });
   }
 
   function open(item) {
@@ -55,9 +87,8 @@
     document.addEventListener("scroll", scrolled, true);
   }
 
-  function position(item) {
-    var box = item.trigger.getBoundingClientRect();
-    item.anchor = box;
+  function position(item, box) {
+    box = box || item.trigger.getBoundingClientRect();
     item.panel.style.left = Math.max(12, Math.min(box.right - item.panel.offsetWidth,
       window.innerWidth - item.panel.offsetWidth - 12)) + "px";
     item.panel.style.top = Math.max(12, Math.min(box.bottom + 8,
