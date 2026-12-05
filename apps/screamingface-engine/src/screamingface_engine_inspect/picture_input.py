@@ -1,33 +1,35 @@
 # pyright: reportMissingImports=false
 # WHY file-level: the capture path imports the `inspect` extra's packages, absent in the
 # default (extra-less) install the typecheck gate runs against.
-"""A Case whose prompt holds pictures, saved with the pictures inside it (OME-1271).
+"""A Case whose prompt holds pictures or PDFs, saved with them inside it (OME-1271, OME-1875).
 
 FEATURE: Task replay captures what the eval's own solvers hand the model at their first
 ``generate``. Some evals hand it pictures (LAB-Bench FigQA: one figure, then the question).
 Think of it as stapling the photo to the exam paper: the Case input becomes the v2
 candidate-input envelope, each picture inline as a ``data:`` URI (RFC 2397), so every run
-serves the picture in place and nothing is ever fetched or read from disk again.
+serves the picture in place and nothing is ever fetched or read from disk again. A PDF
+(GDP.pdf's report, inspect's ``ContentDocument``) travels the same way, as a v2 ``file`` part.
 
 Stages, in execution order (``picture_case_text``):
 
-    Stage 1 — any picture at all? A Case whose parts are all text is not this module's: the
+    Stage 1 — any picture or PDF at all? A Case whose parts are all text is not this module's: the
               caller writes it exactly as before, so no text Benchmark changes.
-    Stage 2 — the shape: only text and pictures; pictures only in a user message; and the
-              one-prompt shape, leading system messages then one user message. Anything else
-              is refused by name.
+    Stage 2 — the shape: only text, pictures and PDFs; pictures and PDFs only in a user
+              message; and the one-prompt shape, leading system messages then one user message.
+              Anything else is refused by name.
     Stage 3 — the parts, in inspect's order: the system text first, as its own text part
               (the fold a text Case makes, since a Benchmark cannot address the Candidate's
-              system role), then the user message's text and pictures as inspect left them.
-              Each picture's bytes come from its ``data:`` URI, or from a file the eval wrote
-              into this import's own cache, and its type is read from the bytes, not from
-              the label.
+              system role), then the user message's text, pictures and PDFs as inspect left
+              them. Each picture's or PDF's bytes come from its ``data:`` URI, or from a file the
+              eval wrote into this import's own cache, and its type is read from the bytes, not
+              from the label.
     Stage 4 — the limits: at most 20 pictures; each picture under the hosts' floor (5 MiB
               of base64, 8000 px a side, 30,000 patches of 32 px), read from its header without
-              decoding a pixel; and 28 MB for the whole Case with its pictures inline. WHY a
-              limit per picture now: OpenRouter picks the host for each call, and the
-              smallest host refuses a picture the Case limit lets through (OME-1970; this
-              reverses the 2026-10-26 "no limit per picture" decision).
+              decoding a pixel; each PDF under 20,000,000 bytes of base64; and 28 MB for the
+              whole Case with its pictures and PDFs inline. WHY a limit per picture and per
+              PDF: OpenRouter picks the host for each call, and the smallest host refuses a
+              picture or PDF the Case limit lets through (OME-1970; this reverses the
+              2026-10-26 "no limit per picture" decision).
     Stage 5 — seal the envelope and read it back with the shared parser, so a Case the
               importer writes is always one the connector and the scorer can open.
 
@@ -35,11 +37,13 @@ Example: FigQA's figure, which inspect_evals labels ``image/jpeg`` without looki
 bytes decide the type), then the question rendered by ``multiple_choice`` →
 ``{"schema":"screamingface.candidate-input.v2","messages":[{"role":"user","content":[
 {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,/9j/4AAQ…"}},
-{"type":"text","text":"Answer the following multiple choice question. …"}]}]}``.
+{"type":"text","text":"Answer the following multiple choice question. …"}]}]}``. A GDP.pdf
+Case is the question, then ``{"type":"file","file":{"file_data":"data:application/pdf;base64,
+JVBERi0…","filename":"cbbbf202-….pdf"}}``.
 
 INVARIANT: a Case this module cannot carry fails the import, naming the Case and the reason;
 it is never dropped (the Case count is part of the published score's denominator), and a
-refusal never quotes a URL, a path or the picture's bytes.
+refusal never quotes a URL, a path or the picture's or PDF's bytes.
 """
 
 from __future__ import annotations
@@ -48,12 +52,14 @@ import base64
 import binascii
 import os
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NoReturn, cast
 
 from screamingface_engine.benchmarks.candidate_input import (
     CandidateInputError,
     ContentPart,
+    FileData,
+    FilePart,
     ImageDetail,
     ImagePart,
     ImageUrl,
@@ -66,7 +72,7 @@ from screamingface_engine_inspect.picture_size import picture_size
 from screamingface_engine_inspect.prepare import PrepareError
 
 if TYPE_CHECKING:
-    from inspect_ai.model import ChatMessage, Content, ContentImage
+    from inspect_ai.model import ChatMessage, Content, ContentDocument, ContentImage
 
 #: The most bytes one Case input may take with its pictures inline: 28,000,000.
 #: WHY (OME-1970 decision 9): every call must fit the smallest request limit of any host
@@ -79,7 +85,10 @@ if TYPE_CHECKING:
 #: blob reference; the inline path keeps its own lower cap, checked when a run is admitted
 #: (``picture_admission.INLINE_CASE_LIMIT_BYTES``; spec 2026-11-11 §5.6, the cap follows the path).
 MAX_CASE_BYTES: int = 28_000_000
-#: The most pictures one Case may carry.
+#: The most pictures and PDFs, counted together, one Case may carry. WHY together: on Amazon
+#: Bedrock and Google Vertex a document block counts toward the same 20-block threshold as a
+#: picture (https://platform.claude.com/docs/en/build-with-claude/vision), so 20 pictures plus
+#: one PDF is 21 there.
 MAX_PICTURES: int = 20
 
 # FEATURE: the hosts' floor (OME-1970) — a sealed Case passes on every host OpenRouter can pick.
@@ -87,6 +96,11 @@ MAX_PICTURES: int = 20
 #: for any Claude call, counts the base64 text, not the file (probed 24 and 26 Nov 2026:
 #: "image exceeds 5 MB maximum: 5599764 bytes > 5242880 bytes"), so about 3.93 MB of file.
 MAX_PICTURE_BASE64_BYTES: int = 5 * 1024 * 1024
+#: The most base64 text one PDF may take: 20,000,000 bytes, the per-PDF floor OME-1970 left to
+#: OME-1875. WHY: Bedrock through OpenRouter refuses a bigger PDF (probed 24 and 26 Nov 2026: a
+#: 15.0 MB file passed, 15.01 MB was refused), and it counts the base64 text like a picture's, so
+#: 15,000,000 bytes of file → 20,000,000 of base64. GDP.pdf's 8 largest are over it as published.
+MAX_PDF_BASE64_BYTES: int = 20_000_000
 #: The longest side one picture may have. Claude's documented limit on every route
 #: (https://platform.claude.com/docs/en/build-with-claude/vision); HLE's Case 250, 14950 px wide,
 #: failed on every Claude Candidate on 6 Nov 2026 with a provider 400.
@@ -118,6 +132,10 @@ _SIGNATURES: tuple[tuple[bytes, str], ...] = (
 #: WebP is a RIFF file whose form type, at bytes 8 to 12, is WEBP.
 _WEBP_RIFF: bytes = b"RIFF"
 _WEBP_FORM: bytes = b"WEBP"
+
+#: The bytes every PDF starts with (ISO 32000-2 §7.5.2, the file header), and its one type.
+_PDF_SIGNATURE: bytes = b"%PDF-"
+_PDF_MIME: str = "application/pdf"
 
 #: inspect's detail values the envelope keeps; ``auto`` is inspect's default and the
 #: provider's, so it is left out.
@@ -169,19 +187,19 @@ def _one_prompt_system_count(messages: Sequence[ChatMessage], case_id: int) -> i
 
     for message in messages:
         for part in [] if isinstance(message.content, str) else message.content:
-            if part.type not in ("text", "image"):
+            if part.type not in ("text", "image", "document"):
                 _refuse(
                     case_id,
-                    f"a {message.role} message carries a {part.type} part; a Case carries text "
-                    "and pictures only",
+                    f"a {message.role} message carries a {part.type} part; a Case carries text, "
+                    "pictures and PDFs only",
                 )
             # WHY user only: Anthropic's OAuth route drops non-text parts from system
-            # messages (spec §1), so the envelope takes pictures in user messages only.
-            if part.type == "image" and not isinstance(message, ChatMessageUser):
+            # messages (spec §1), so the envelope takes pictures and PDFs in user messages only.
+            if part.type != "text" and not isinstance(message, ChatMessageUser):
+                kind: str = "picture" if part.type == "image" else "PDF"
                 _refuse(
                     case_id,
-                    f"a picture is in a {message.role} message; pictures go in the user message "
-                    "only",
+                    f"a {kind} is in a {message.role} message; {kind}s go in the user message only",
                 )
     system_count: int = 0
     while system_count < len(messages) and isinstance(messages[system_count], ChatMessageSystem):
@@ -190,33 +208,41 @@ def _one_prompt_system_count(messages: Sequence[ChatMessage], case_id: int) -> i
         roles: str = ", ".join(message.role for message in messages)
         _refuse(
             case_id,
-            f"a picture is inside a conversation ({roles}); a picture Case is leading system "
+            f"a picture or PDF is inside a conversation ({roles}); such a Case is leading system "
             "text, then one user message",
         )
     return system_count
 
 
 def _user_parts(user: ChatMessage, case_id: int) -> list[ContentPart]:
-    """Stage 3 — the user message's text and pictures, in the order inspect left them."""
+    """Stage 3 — the user message's text, pictures and PDFs, in the order inspect left them."""
 
     content: str | list[Content] = user.content
     # WHY an assert: Stage 1 found a part that is not text, Stage 2 allows it only as a
-    # picture in a user message, and the one message after the system ones is that message.
+    # picture or PDF in a user message, and the one message after the system ones is that one.
     assert not isinstance(content, str)
     # WHY count first: a Case with a hundred pictures is refused before any is decoded.
+    # INVARIANT: a PDF counts against the same 20 as a picture (see ``MAX_PICTURES``), which
+    # also bounds the PDFs in one Case at 20.
     count: int = sum(part.type != "text" for part in content)
     if count > MAX_PICTURES:
-        _refuse(case_id, f"{count} pictures; a Case carries at most {MAX_PICTURES}")
+        has_pdf: bool = any(part.type == "document" for part in content)
+        kinds: str = "pictures and PDFs" if has_pdf else "pictures"
+        _refuse(case_id, f"{count} {kinds}; a Case carries at most {MAX_PICTURES}")
     parts: list[ContentPart] = []
     pictures: int = 0
+    pdfs: int = 0
     for part in content:
         if part.type == "text":
             if not part.text.strip():
                 _refuse(case_id, "a text part of the user message is empty")
             parts.append(TextPart(type="text", text=part.text))
-            continue
-        pictures += 1
-        parts.append(_picture_part(cast("ContentImage", part), case_id, pictures))
+        elif part.type == "document":
+            pdfs += 1
+            parts.append(_pdf_part(cast("ContentDocument", part), case_id, pdfs))
+        else:
+            pictures += 1
+            parts.append(_picture_part(cast("ContentImage", part), case_id, pictures))
     return parts
 
 
@@ -245,7 +271,7 @@ def _picture_part(image: ContentImage, case_id: int, number: int) -> ImagePart:
     ``number`` counts the Case's pictures from 1, for the refusal.
     """
 
-    data: bytes = _picture_bytes(image.image, case_id, number)
+    data: bytes = _inline_bytes(image.image, case_id, f"picture {number}")
     media_type: str | None = _media_type(data)
     if media_type is None:
         _refuse(case_id, f"picture {number} is not a PNG, JPEG, GIF or WebP")
@@ -262,8 +288,56 @@ def _picture_part(image: ContentImage, case_id: int, number: int) -> ImagePart:
     return {"type": "image_url", "image_url": image_url}
 
 
-def _picture_bytes(source: str, case_id: int, number: int) -> bytes:
-    """The picture's bytes, from its ``data:`` URI or a file in this import's own cache.
+def _pdf_part(document: ContentDocument, case_id: int, number: int) -> FilePart:
+    """One PDF as an envelope file part: its bytes inline, checked by signature and floor.
+
+    Stages, in execution order (Stages 3 and 4 of the module, for one PDF):
+
+    1. the bytes, by the same rule as a picture's: a ``data:`` URI, or a file in this import's
+       own cache, never a URL;
+    2. the type, from the bytes: they must open with ``%PDF-``, whatever inspect's label says
+       (inspect guesses a document's type from its file name);
+    3. what the envelope cannot carry: a document asking for citations (inspect's
+       ``citations=True`` changes Anthropic's request) is refused, as a picture asking for
+       detail ``original`` is;
+    4. the floor: at most 20,000,000 bytes of base64, worked out from the file's size (4
+       letters per 3 bytes, rounded up) so an oversize PDF is refused before it is encoded.
+       e.g. GDP.pdf's largest, 34,267,973 bytes on disk → 45,690,632 of base64, refused; a
+       15,000,000-byte file → exactly 20,000,000, kept;
+    5. the part: the base64 under ``application/pdf``, and the file name inspect gives it (the
+       name inspect's own OpenAI provider sends, ``FileFile(filename=…)``), e.g. the Hugging Face
+       file's own name, or ``document.pdf`` for a ``data:`` document given none. Only the last
+       path segment is kept, so a caller-given ``/Users/builder/report.pdf`` seals as
+       ``report.pdf`` and no folder of the builder's disk reaches the Case.
+
+    ``number`` counts the Case's PDFs from 1, for the refusal.
+    """
+
+    data: bytes = _inline_bytes(document.document, case_id, f"PDF {number}")
+    if not data.startswith(_PDF_SIGNATURE):
+        _refuse(case_id, f"PDF {number} is not a PDF")
+    if document.citations:
+        _refuse(case_id, f"PDF {number} asks for citations; the envelope cannot carry them")
+    encoded_size: int = 4 * -(-len(data) // 3)
+    if encoded_size > MAX_PDF_BASE64_BYTES:
+        _refuse(
+            case_id,
+            f"PDF {number} is {encoded_size:,} bytes as base64; a PDF carries at most "
+            f"{MAX_PDF_BASE64_BYTES:,}",
+        )
+    encoded: str = base64.b64encode(data).decode("ascii")
+    file: FileData = {"file_data": f"data:{_PDF_MIME};base64,{encoded}"}
+    # WHY both separators: the name may have been written on Windows or on POSIX.
+    name: str = PurePosixPath((document.filename or "").replace("\\", "/")).name
+    if name:
+        file["filename"] = name
+    return {"type": "file", "file": file}
+
+
+def _inline_bytes(source: str, case_id: int, label: str) -> bytes:
+    """A picture's or PDF's bytes, from its ``data:`` URI or a file in this import's own cache.
+
+    ``label`` names it in a refusal, e.g. ``picture 1`` or ``PDF 1``.
 
     e.g. ``data:image/jpeg;base64,iVBORw0KGgo=`` → the 8 bytes of a PNG signature;
     ``/tmp/task-replay-import-x/cache/inspect_evals/mmmu/validation_1.png`` → that file's bytes.
@@ -272,23 +346,23 @@ def _picture_bytes(source: str, case_id: int, number: int) -> bytes:
     if source.startswith("data:"):
         header, comma, payload = source.partition(",")
         if not comma or not header.endswith(";base64"):
-            _refuse(case_id, f"picture {number} is a data: URI that is not base64")
+            _refuse(case_id, f"{label} is a data: URI that is not base64")
         try:
             return base64.b64decode(payload, validate=True)
         except binascii.Error:
-            _refuse(case_id, f"picture {number} is not valid base64")
+            _refuse(case_id, f"{label} is not valid base64")
     if "://" in source:
         _refuse(
             case_id,
-            f"picture {number} is given by URL; a Case carries its pictures inline, and building "
-            "one never fetches",
+            f"{label} is given by URL; a Case carries its pictures and PDFs inline, and "
+            "building one never fetches",
         )
     root: Path | None = _import_cache_root()
     path: Path = Path(source).resolve()
     if root is None or not path.is_relative_to(root.resolve()):
-        _refuse(case_id, f"picture {number} is a file outside the import's cache")
+        _refuse(case_id, f"{label} is a file outside the import's cache")
     if not path.is_file():
-        _refuse(case_id, f"picture {number} names a file that is not there")
+        _refuse(case_id, f"{label} names a file that is not there")
     return path.read_bytes()
 
 
@@ -371,6 +445,7 @@ def _refuse(case_id: int, detail: str) -> NoReturn:
 
 __all__ = [
     "MAX_CASE_BYTES",
+    "MAX_PDF_BASE64_BYTES",
     "MAX_PICTURES",
     "MAX_PICTURE_BASE64_BYTES",
     "MAX_PICTURE_PATCHES",
