@@ -28,9 +28,13 @@ from screamingface_engine.metrics import publish_conflicts_family
 # The claim-latency buckets: a pull waits up to `PULL_TIMEOUT_S` (5s) for the first
 # message, so the histogram must cover the whole wait.
 _CLAIM_LATENCY_BUCKETS = (0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
-# The run-duration buckets: a run is bounded by `job_deadline_s` (16h), and the worker's
-# hard wall adds the stream grace + margin — the histogram covers the full range.
-_RUN_DURATION_BUCKETS = (1, 5, 15, 60, 300, 900, 3600, 14400)
+# WHY these run-duration buckets: a run ends at `job_deadline_s` (16 h), and the worker's
+# hard wall adds the stream grace and a margin. A detached Run's Candidate can run until its Run's
+# deadline, at most `run_detached_deadline_max_s` (7 days, OME-2085 spec A9). The top bucket is
+# that 7-day limit. A Candidate that used all 7 days ends a few minutes later (the driver's
+# backstop and the worker's teardown), so it counts only in `+Inf`: a count there means "ran to
+# the limit".
+_RUN_DURATION_BUCKETS = (1, 5, 15, 60, 300, 900, 3600, 14400, 57600, 172800, 604800)
 # The hand-off and boot buckets: a warm hand-off is milliseconds, a cold boot (Python start-up
 # plus the imports) is seconds — the histogram shows both ends.
 _HANDOFF_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)

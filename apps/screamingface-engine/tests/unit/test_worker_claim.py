@@ -29,6 +29,7 @@ from screamingface_engine.worker.supervisor import (
     OOM_KILLED,
     QUEUE_EXPIRED,
     WORKER_DRAINING,
+    WORKER_LOST,
 )
 from url4.streaming.protocol import TerminatedData, TerminatedEvent, source_for
 
@@ -1533,3 +1534,53 @@ async def test_concurrent_spawns_from_one_claim_batch_divide_the_io_budget() -> 
 
     assert budgets[0] == 8, "the first spawn of the batch has the pool to itself"
     assert budgets[1] == 4, "the second must divide against its sibling's committed spawn"
+
+
+async def test_a_redelivered_message_past_its_start_window_is_acked_with_a_worker_lost_frame() -> (
+    None
+):
+    topic = "t-lost"
+    publisher = _FakePublisher()
+    msg = _FakeMsg(
+        encode_message(topic, "'hi'", 60),
+        published_at=datetime.now(UTC) - timedelta(seconds=100),
+    )
+    msg.metadata.num_delivered = 2
+    spawned: list[Any] = []
+
+    async def fake_spawn(*args: Any, **kwargs: Any) -> _FakeProcess:
+        spawned.append(args)
+        return _FakeProcess()
+
+    worker = _worker(_FakeQueue(), publisher, spawn=fake_spawn)
+    await worker._supervisor.supervise(msg)
+
+    assert msg.acked
+    assert not spawned
+    assert len(publisher.published) == 1
+    frame = publisher.published[0]
+    assert frame.data.status == "failed"
+    assert frame.data.error is not None and frame.data.error.code == WORKER_LOST
+
+
+async def test_a_redelivered_message_inside_its_start_window_runs_again() -> None:
+    """Inside the start window a second delivery starts from zero, as before OME-2085."""
+    topic = "t-restart"
+    publisher = _FakePublisher()
+    msg = _FakeMsg(encode_message(topic, "'hi'", 60))  # published now
+    msg.metadata.num_delivered = 2
+    spawned: list[Any] = []
+
+    async def fake_spawn(*args: Any, **kwargs: Any) -> _FakeProcess:
+        spawned.append(args)
+        return _FakeProcess()
+
+    worker = _worker(_FakeQueue(), publisher, spawn=fake_spawn)
+    await worker._supervisor.supervise(msg)
+
+    assert len(spawned) == 1
+    assert not any(
+        getattr(e.data, "error", None) is not None
+        and e.data.error.code in (WORKER_LOST, QUEUE_EXPIRED)
+        for e in publisher.published
+    )

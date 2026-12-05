@@ -90,7 +90,7 @@ sequenceDiagram
     end
 
     Note over Worker,Tav: Phase 3 — the runner pool executes the run
-    Worker->>+Bus: pull (round-robin across url4-runq.<bucket>)<br/>claim gates: terminal frame? ⇒ ack+skip;<br/>capability expired? ⇒ queue_expired frame
+    Worker->>+Bus: pull (round-robin across url4-runq.<bucket>)<br/>claim gates: terminal frame? ⇒ ack+skip;<br/>capability expired? ⇒ queue_expired frame<br/>(worker_lost on a second delivery)
     Bus-->>Worker: message (topic, url4, deadline, per-run env)
     Worker->>Worker: fork child: screamingface-engine run<br/>(crash domain = one run)
     Worker->>Bus: in_progress heartbeats (extend ack_wait)

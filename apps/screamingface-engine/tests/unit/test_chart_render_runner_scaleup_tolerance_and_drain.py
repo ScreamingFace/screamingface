@@ -4,8 +4,9 @@ Scale-up: the HPA holds the replica count while the usage ratio stays inside its
 (cluster default 10 %), so 3 pods of 4 slots at demand 13 never get a 4th pod. The chart renders
 `behavior.scaleUp.tolerance` (default "0") so a scale-up follows `ceil(demand / workerSlots)`
 (autoscaling spec D4). Drain: a scale-down may remove a busy pod, so with autoscaling on
-`runnerPool.drainGraceS` must cover the longest run, `config.jobDeadlineS` (spec D5). The
-assertions are against the RENDERED manifest, as in `test_chart_render_runner_autoscaling.py`.
+`runnerPool.drainGraceS` must cover the longest run: the larger of `config.jobDeadlineS` and
+a detached Run's Candidate, 605100 s (spec D5, OME-2085 C12). The assertions are against the
+RENDERED manifest, as in `test_chart_render_runner_autoscaling.py`.
 """
 
 from __future__ import annotations
@@ -29,8 +30,8 @@ _ENABLED = {
     "runnerPool.autoscaling.minReplicas": "2",
     "runnerPool.autoscaling.maxReplicas": "5",
     "runnerPool.maxAckPending": "4",
-    "runnerPool.drainGraceS": "57600",
-    "runnerPool.terminationGracePeriodSeconds": "57625",
+    "runnerPool.drainGraceS": "605100",
+    "runnerPool.terminationGracePeriodSeconds": "605125",
 }
 
 pytestmark = pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
@@ -144,8 +145,10 @@ def test_a_drain_equal_to_the_run_deadline_is_accepted() -> None:
     assert _of_kind(docs, "ScaledObject")
 
 
-def test_a_shorter_run_deadline_allows_a_shorter_drain() -> None:
-    docs = _render(
+def test_a_shorter_run_deadline_does_not_shorten_the_drain() -> None:
+    """OME-2085 C12: a detached Run's Candidate may run 7 days, whatever `config.jobDeadlineS`
+    is, so the drain must still cover 605100 s."""
+    stderr = _refusal(
         **{
             **_ENABLED,
             "config.jobDeadlineS": "600",
@@ -154,7 +157,8 @@ def test_a_shorter_run_deadline_allows_a_shorter_drain() -> None:
         }
     )
 
-    assert _of_kind(docs, "ScaledObject")
+    assert "runnerPool.drainGraceS (600)" in stderr
+    assert "605100" in stderr
 
 
 def test_disabled_ignores_the_drain_rule() -> None:

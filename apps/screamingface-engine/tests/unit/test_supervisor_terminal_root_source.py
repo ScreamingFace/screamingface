@@ -19,7 +19,7 @@ import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -27,7 +27,7 @@ from screamingface_engine import job_env
 from screamingface_engine.runner import main as runner_main
 from screamingface_engine.subjects import RUN_ROOT_NODE
 from screamingface_engine.worker.loop import Worker
-from screamingface_engine.worker.supervisor import CANCELLED, CHILD_EXITED
+from screamingface_engine.worker.supervisor import CANCELLED, CHILD_EXITED, WORKER_LOST
 from screamingface_engine.worker.warm_pool import LaunchFailed
 from url4.streaming.protocol import source_for
 
@@ -228,5 +228,28 @@ async def test_a_redelivered_run_expired_in_the_queue_names_the_root() -> None:
     msg = _Msg("t-redelivered", deadline_s=1, queued_for_s=3600, delivered=2)
     await worker._supervisor.supervise(msg)  # type: ignore[arg-type]
     [frame] = publisher.published
-    assert frame.data.error.code == "queue_expired"
+    assert frame.data.error.code == "worker_lost"
     assert frame.source == _root("t-redelivered")
+
+
+async def test_a_redelivered_run_past_its_start_window_reads_worker_lost() -> None:
+    """OME-2085 C8: the run started on a worker that was lost. `queue_expired` would hide that."""
+    publisher = _Publisher()
+    worker = _worker(publisher, _Launcher(_Proc(code=0)))
+    msg = _Msg("t-lost", deadline_s=1, queued_for_s=3600, delivered=2)
+    await worker._supervisor.supervise(cast(Any, msg))
+    [frame] = publisher.published
+    assert frame.data.status == "failed"
+    assert frame.data.error.code == WORKER_LOST == "worker_lost"
+    assert frame.data.error.message == "the run lost its worker after its start window"
+    assert msg.acked
+
+
+async def test_a_first_delivery_past_its_start_window_stays_queue_expired() -> None:
+    publisher = _Publisher()
+    worker = _worker(publisher, _Launcher(_Proc(code=0)))
+    msg = _Msg("t-never-started", deadline_s=1, queued_for_s=3600)
+    await worker._supervisor.supervise(cast(Any, msg))
+    [frame] = publisher.published
+    assert frame.data.error.code == "queue_expired"
+    assert frame.data.error.message == "the run's capability expired while queued"

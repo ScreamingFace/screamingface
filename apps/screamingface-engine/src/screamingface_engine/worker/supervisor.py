@@ -78,6 +78,10 @@ TerminalStatus = Literal["succeeded", "failed", "stopped", "timed_out"]
 # a named failure rather than silence.
 QUEUE_EXPIRED = "queue_expired"
 """The run's capability expired while it sat in the queue; it was dropped unexecuted."""
+WORKER_LOST = "worker_lost"
+"""A second delivery of a run came after the run's start window. In almost every case the run
+started on a worker that was then lost, and the worker does not start it again from zero
+(OME-2085 spec C8). A message that a worker took and gave back without a start counts too."""
 WORKER_DRAINING = "worker_draining"
 """The worker is draining and stopped the run before it finished."""
 CANCELLED = "cancelled"
@@ -757,21 +761,25 @@ class RunSupervisor:
 
         ORDER MATTERS: the cross-pod probe runs BEFORE the expiry drop. A redelivery of a
         run ANOTHER pod is executing is acked away by the probe and must not also be handed
-        a terminal frame here — publishing QUEUE_EXPIRED would race the live run's own
-        frames, which is the very duplication the probe exists to prevent.
+        a terminal frame here — publishing QUEUE_EXPIRED or WORKER_LOST would race the live
+        run's own frames, which is the very duplication the probe exists to prevent.
         """
         if await self._refuse_duplicate(msg, topic):
             self._endings[topic] = "duplicate"
             return True
         if not self._capability_expired(msg):
             return False
-        await self._publish_terminal(
-            topic,
-            "failed",
-            QUEUE_EXPIRED,
-            "the run's capability expired while queued",
-            started=self._redelivered(msg),
-        )
+        # INVARIANT: OME-2085 spec C8. A second delivery usually means that the run started on
+        # a worker that was lost. Past the start window it is not started again, and
+        # `queue_expired` would hide that the run did start. A message that a worker took and
+        # gave back (a NAK) without a start is also a second delivery; the broker cannot tell
+        # the two apart. The rule is the same for every kind of run.
+        started = self._redelivered(msg)
+        if started:
+            code, message = WORKER_LOST, "the run lost its worker after its start window"
+        else:
+            code, message = QUEUE_EXPIRED, "the run's capability expired while queued"
+        await self._publish_terminal(topic, "failed", code, message, started=started)
         await msg.ack()
         return True
 
@@ -1052,7 +1060,8 @@ class RunSupervisor:
         The run's deadline counts from when the message was PUBLISHED: a message claimed
         after ``deadline_s`` has elapsed has no time left to run, so executing it would
         only produce an immediate timeout. The worker drops it with a named
-        ``queue_expired`` frame instead of executing it late. A message with no readable
+        ``queue_expired`` frame instead of executing it late. A second delivery gets
+        ``worker_lost`` instead (see `_settled_elsewhere_or_expired`). A message with no readable
         timestamp or deadline is treated as not expired — the safe direction.
 
         WHY the stamped header and not `msg.metadata.timestamp`: nats-py's metadata
@@ -1477,4 +1486,5 @@ __all__ = [
     "RunSupervisor",
     "SPAWN_FAILED",
     "WORKER_DRAINING",
+    "WORKER_LOST",
 ]
