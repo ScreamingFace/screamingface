@@ -82,7 +82,7 @@ async function renderSpecPage(score) {
   }
   const bodies = {
     "/v1/benchmarks": { benchmarks: [{ id: "hle", display_name: "HLE" }] },
-    "/v1/leaderboard/hle/spec-1/history?limit=20": {
+    "/v1/leaderboard/hle/history?spec_id=spec-1&limit=20": {
       submissions: [
         {
           id: "11111111-1111-1111-1111-111111111111",

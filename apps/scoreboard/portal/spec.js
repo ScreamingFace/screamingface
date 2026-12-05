@@ -161,7 +161,7 @@
       function () { return []; }
     );
 
-    P.fetchJson("/v1/leaderboard/" + encodeURIComponent(benchmarkId) + "/" + encodeURIComponent(specId) + "/history?limit=20").then(
+    P.fetchJson("/v1/leaderboard/" + encodeURIComponent(benchmarkId) + "/history?spec_id=" + encodeURIComponent(specId) + "&limit=20").then(
       function (data) {
         var submissions = (data && data.submissions) || [];
         if (submissions.length === 0) {

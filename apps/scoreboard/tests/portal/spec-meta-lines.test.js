@@ -63,7 +63,10 @@ function makeNode(tag) {
   return node;
 }
 
-async function renderSpecPage(score) {
+async function renderSpecPage(score, specId = "spec-1") {
+  const page = new URL(PAGE);
+  page.searchParams.set("spec", specId);
+  const requests = [];
   const ids = {};
   for (const id of [
     "spec-status",
@@ -80,7 +83,7 @@ async function renderSpecPage(score) {
   }
   const bodies = {
     "/v1/benchmarks": { benchmarks: [{ id: "hle", display_name: "HLE" }] },
-    "/v1/leaderboard/hle/spec-1/history?limit=20": {
+    ["/v1/leaderboard/hle/history?spec_id=" + encodeURIComponent(specId) + "&limit=20"]: {
       submissions: [
         {
           id: SCORE_ID,
@@ -113,13 +116,14 @@ async function renderSpecPage(score) {
       addEventListener() {},
     },
     fetch: async (url) => {
+      requests.push(new URL(url, PAGE));
       const key = url.replace("https://board.test", "");
       if (!(key in bodies)) return { ok: false, status: 404, text: async () => "" };
       return { ok: true, status: 200, text: async () => JSON.stringify(bodies[key]) };
     },
     location: {
-      href: PAGE,
-      search: "?benchmark=hle&spec=spec-1",
+      href: page.href,
+      search: page.search,
       protocol: "https:",
       origin: "https://board.test",
     },
@@ -130,7 +134,7 @@ async function renderSpecPage(score) {
     vm.runInContext(fs.readFileSync(path.join(PORTAL, file), "utf8"), context, { filename: file });
   }
   await new Promise((resolve) => setTimeout(resolve, 25));
-  return { content: ids["spec-content"], portal: context.ScorePortal };
+  return { content: ids["spec-content"], portal: context.ScorePortal, ids, requests };
 }
 
 const LAST = "2026-10-07T08:00:00Z";
@@ -165,3 +169,22 @@ test("beside a paper link and an edit time, only those two lines render", async 
     { className: "meta mono", texts: ["Metadata edited " + portal.formatDate(EDITED)] },
   ]);
 });
+
+
+for (const specId of [
+  "OpenRouter Auto Router Beta - 537/541 graded (partial) - 2026-11-25",
+  "模型/50%?part=1#result",
+  "recipe%2Fversion",
+  "external-results/123e4567-e89b-12d3-a456-426614174000",
+]) {
+  test("history page preserves the recipe in a query parameter: " + specId, async () => {
+    const { ids, requests } = await renderSpecPage({ id: SCORE_ID, url4_expression: "url4://x" }, specId);
+    const history = requests.filter((url) => url.pathname === "/v1/leaderboard/hle/history");
+    assert.equal(history.length, 1);
+    assert.equal(history[0].searchParams.get("spec_id"), specId);
+    assert.equal(history[0].searchParams.get("limit"), "20");
+    assert.equal(ids["spec-id"].textContent, specId);
+    assert.equal(ids["spec-content"].hidden, false);
+    assert.equal(ids["history-body"].children.length, 1);
+  });
+}

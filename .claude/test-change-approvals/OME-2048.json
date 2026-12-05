@@ -1,0 +1,17 @@
+{
+  "issue": "OME-2048",
+  "branch": "OME-2048-history-slashes",
+  "approver": "Filip Boltuzic",
+  "date": "2026-12-05",
+  "reason": "Owner requested OME-2048: update history URL fixtures for the query endpoint and parameterize the page harness for exact-name regressions. All prior assertions remain.",
+  "files": {
+    "apps/scoreboard/tests/portal/paper-link.test.js": {
+      "base_blob": "f05b8d454e9576bc175feb2842ce0cc6eb042009",
+      "approved_blob": "da5f59077ba370aa401d0d7317b65d2e2581f3a3"
+    },
+    "apps/scoreboard/tests/portal/spec-meta-lines.test.js": {
+      "base_blob": "b37de4d2db41de9b803ed01d75a4a5f2562abcee",
+      "approved_blob": "ef65208f2f644bb13af6ccc5c18f31dff399fe5e"
+    }
+  }
+}
