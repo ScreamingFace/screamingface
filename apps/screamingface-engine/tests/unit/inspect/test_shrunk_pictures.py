@@ -23,6 +23,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import random
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +45,10 @@ from PIL import Image  # noqa: E402
 from replayed_cases_helpers import replay_in_process_over_rows  # noqa: E402
 
 from screamingface_engine_inspect.benchmarks import _task_replay_pins  # noqa: E402
-from screamingface_engine_inspect.picture_input import PictureCaseError  # noqa: E402
+from screamingface_engine_inspect.picture_input import (  # noqa: E402
+    MAX_PICTURE_BASE64_BYTES,
+    PictureCaseError,
+)
 from screamingface_engine_inspect.prepare import (  # noqa: E402
     HLE_OVERSIZED_PICTURE_SAMPLE_IDS,
     TASK_REPLAY_CASES,
@@ -189,7 +193,8 @@ def test_both_hle_rows_name_the_one_oversized_hub_row() -> None:
     for key in ("hle", "hle_diamond"):
         assert TASK_REPLAY_CASES[key].shrunk_picture_sample_ids == HLE_OVERSIZED_PICTURE_SAMPLE_IDS
     for key, spec in TASK_REPLAY_CASES.items():
-        if key not in ("hle", "hle_diamond"):
+        # OME-1978: enigmaeval names its own two Puzzle Potluck pictures (its own constant).
+        if key not in ("hle", "hle_diamond", "enigmaeval"):
             assert spec.shrunk_picture_sample_ids is None, key
 
 
@@ -280,3 +285,91 @@ def test_the_real_task_refuses_when_the_named_row_s_picture_already_fits(
 
     with pytest.raises(PrepareError, match="no picture over 8000 px"):
         replay_in_process_over_rows(key, rows, tmp_path, shrink_named_pictures=True)
+
+
+# ── OME-1978: the per-picture byte limit joins the side limit ─────────────────────────────────
+# Stand-ins here are seeded noise: noise barely compresses, so a small noise picture is as big
+# in bytes as the real Puzzle Potluck strips are, which a flat red-and-blue picture never is.
+
+
+def _noise_png(size: tuple[int, int], seed: int = 1978) -> bytes:
+    """A stand-in RGB PNG of seeded noise: about 3 bytes of file per pixel, the same every run."""
+
+    pixels: bytes = random.Random(seed).randbytes(size[0] * size[1] * 3)
+    buffer: io.BytesIO = io.BytesIO()
+    Image.frombytes("RGB", size, pixels).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _encoded_picture(sample: Sample) -> str:
+    """The base64 text of the one picture a Sample carries, as the seal measures it."""
+
+    assert not isinstance(sample.input, str)
+    content: Any = sample.input[1].content
+    return content[1].image.partition(",")[2]
+
+
+def test_a_picture_within_8000_px_but_over_the_byte_limit_is_shrunk_until_it_fits() -> None:
+    """A 1200×1200 noise PNG is 5,769,824 bytes of base64, over Bedrock's 5,242,880 per picture
+    though both sides fit. WHY shrink it: the seal refuses it, and the host floor is the rule."""
+
+    original: bytes = _noise_png((1200, 1200))
+    assert len(base64.b64encode(original)) > MAX_PICTURE_BASE64_BYTES
+    listed: Sample = _picture_sample("listed", _data_uri(original))
+
+    [kept] = with_shrunk_pictures(("listed",), [listed])
+
+    encoded: str = _encoded_picture(kept)
+    shrunk: Image.Image = _picture_of(kept)
+    assert len(encoded) <= MAX_PICTURE_BASE64_BYTES
+    assert shrunk.format == "PNG" and shrunk.mode == "RGB"
+    assert shrunk.size[0] == shrunk.size[1] < 1200
+
+
+def test_a_tall_strip_over_both_limits_fits_both_and_keeps_most_of_the_byte_budget() -> None:
+    """The Puzzle Potluck shape (row 258 is 1486×10352, 11,996,751 bytes): a 300×9000 noise strip
+    is first brought to 8000 px tall, still over 5 MiB, then scaled again, aspect kept.
+
+    WHY keep most of the budget (at least 90 % of 5,242,880): the shrink takes only what the floor
+    forces. Claude reads at most a 2,576 px long edge anyway, but a model that reads more pixels
+    should get every pixel the hosts let through, not a picture cut down to Claude's size."""
+
+    listed: Sample = _picture_sample("listed", _data_uri(_noise_png((300, 9000))))
+
+    [kept] = with_shrunk_pictures(("listed",), [listed])
+
+    encoded: str = _encoded_picture(kept)
+    width, height = _picture_of(kept).size
+    assert 0.9 * MAX_PICTURE_BASE64_BYTES <= len(encoded) <= MAX_PICTURE_BASE64_BYTES
+    assert height < MAX_PICTURE_SIDE_PX
+    # The aspect is kept: 300 / 9000 of the height, rounded to a whole pixel.
+    assert width == round(height * 300 / 9000)
+
+
+def test_the_byte_shrink_writes_the_same_bytes_every_time() -> None:
+    """WHY: the Case Digest seals the shrunk picture, so two image builds must agree."""
+
+    strip: str = _data_uri(_noise_png((300, 9000)))
+
+    [first] = with_shrunk_pictures(("listed",), [_picture_sample("listed", strip)])
+    [second] = with_shrunk_pictures(("listed",), [_picture_sample("listed", strip)])
+
+    assert len(_encoded_picture(first)) <= MAX_PICTURE_BASE64_BYTES
+    assert _encoded_picture(first) == _encoded_picture(second)
+
+
+def test_a_picture_that_fits_the_bytes_after_the_side_resize_is_resized_once() -> None:
+    """INVARIANT: HLE's picture (671,068 bytes once 8000 px wide) takes the path it took before
+    the byte limit joined, one LANCZOS resize to 8000 px and a PNG save, so hle Case 250 and
+    hle_diamond Case 35 keep the bytes their sealed Case Digests pin."""
+
+    original: bytes = _png(WIDE)
+    listed: Sample = _picture_sample("listed", _data_uri(original))
+
+    [kept] = with_shrunk_pictures(("listed",), [listed])
+
+    once: io.BytesIO = io.BytesIO()
+    Image.open(io.BytesIO(original)).resize((8000, 27), Image.Resampling.LANCZOS).save(
+        once, format="PNG"
+    )
+    assert base64.b64decode(_encoded_picture(kept)) == once.getvalue()
