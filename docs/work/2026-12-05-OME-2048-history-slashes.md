@@ -157,3 +157,31 @@ text/control centers measured within 1px of card centers at 1440px and 390px, li
 vertical row alignment, popup opening and Escape/focus remain correct. Screenshots inspected,
 automated browser closed, full scoreboard gates green. No new tests for this CSS-only polish.
 Commit: `fix(scoreboard): center history summary cards`.
+
+
+## Review correction — preserve Run preview alignment
+
+The accepted P3 finding reproduces on the real history page: the native popup and
+both expanded Python/prompt previews inherit `text-align: center` from the summary
+card. Scope centering to summary labels and values in portal.css, preserving the
+centered card geometry and existing shared menu behavior. Verify native and fallback
+menus at desktop/mobile sizes in both themes, compare the ranked menu, and run the
+scoreboard gates against a513de1e0cbfc21d37ae20d94b8c1154d62e2520. Existing tests
+remain unchanged; use browser behavior and geometry checks for this CSS-only fix.
+
+### Review correction outcome
+
+- Limited `text-align: center` to summary labels and values. Native and fallback
+  history menus and expanded Python/prompt previews now compute `start` (left in
+  this page); the ranked menu retains `left`. Shared menu files are unchanged.
+- Eight browser combinations passed: native/fallback at 1440×1000 and 390×844,
+  light/dark, with cache disabled by routing. Label/value/control centers remain
+  within 0.504px of card centers; cards keep equal heights. Popup width stays within
+  the viewport, and Escape closes it and restores Run focus. All eight viewport
+  screenshots were visually inspected in output/playwright/ome2048-correction-*.png.
+- Full scoreboard gates pass against the pinned base above, including the append-only
+  guard and existing exact-blob test approvals. No tests or approvals changed.
+  The initial sandbox run could not access uv's cache; the authorized rerun passed.
+- This correction adds no shared behavior, dependency or public contract. Automated
+  browser closed; the local synthetic-data preview remains available. No commit,
+  push, PR update or ticket-state change was made in this correction round.

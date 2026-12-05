@@ -71,8 +71,10 @@ table .btn { white-space: nowrap; }
   gap: var(--space-3);
   padding: var(--space-5);
   justify-items: center;
-  text-align: center;
 }
+/* WHY: Center summary text without passing that alignment to Run code previews. */
+.stats--history .k,
+.stats--history .s .v { text-align: center; }
 .stats--history .k { display: block; }
 .stats--history .s .v,
 .stats--history .run-region { margin: 0; min-height: calc(2 * var(--space-6)); }
