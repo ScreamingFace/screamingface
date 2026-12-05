@@ -34,3 +34,19 @@ def test_execution_owned_parameters_are_rejected_on_every_candidate_type(reserve
                 params={reserved: True},
             )
         )
+
+
+def test_model_can_turn_web_search_off() -> None:
+    compiled = compile_candidate(
+        sf.Model("provider/model", params={"web_search": False, "temperature": 0})
+    )
+
+    assert compiled.url4 is not None
+    assert "/provider/model?web_search=false&temperature=0" in compiled.url4
+    assert sf.Url4(compiled.url4).to_python().count("'web_search': False") == 1
+
+
+@pytest.mark.parametrize("value", [True, "false", 0])
+def test_web_search_accepts_only_false(value: bool | str | int) -> None:
+    with pytest.raises(ValueError, match=r"only web_search=False is accepted"):
+        sf.Model("provider/model", params={"web_search": value})

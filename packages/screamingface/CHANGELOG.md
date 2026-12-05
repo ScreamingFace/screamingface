@@ -4,6 +4,11 @@
 
 ### Added
 
+* `sf.Model(..., params={"web_search": False})` turns web search off for that model, as the chat
+  guide describes. Before, the SDK refused every `web_search` value, so a chat call built from
+  `sf.Model` could not opt out of the search that OpenRouter routes run by default. `True` and the
+  other search parameters stay reserved for Benchmark and Engine execution.
+
 * A root `sf.Router` can select one model per benchmark Case. Use `sf.ScoringClassifier` with
   `sf.RoutingPolicy(match="best")`, or a label classifier with `sf.RoutingPolicy(match="exact")`.
   A successful classification with no usable selection uses `default=` when set, or abstains
