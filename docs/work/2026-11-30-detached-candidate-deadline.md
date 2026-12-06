@@ -84,7 +84,7 @@ The owner approved the spec and the plan on 2026-12-03. This ledger covers the E
 
 ## Outcome (fill at the end — required before COMMIT)
 
-### PR 1 — the Engine is safe for a long Candidate (built 2026-12-03, not pushed)
+### PR 1 — the Engine is safe for a long Candidate (built 2026-12-03; merged 2026-12-05 as #2256, `b39bff7bf`)
 
 - **Actual files:** as planned for U1 to U6, plus: `worker/loop.py` gained
   `apply_queue_retention` (see Deviations); `rest/routes.py` (one docstring);
@@ -154,9 +154,89 @@ The owner approved the spec and the plan on 2026-12-03. This ledger covers the E
   - Left as it is: `worker_lost` for a message that was given back and never started (spec C8),
     and the chart's fixed 605100 (documented in the template).
 
-### PR 2 — the detached Candidate gets the Run's deadline
+### PR 2 — the detached Candidate gets the Run's deadline (built 2026-12-03; on main after PR 1 merged)
 
-- **Actual files:**
-- **Commits:**
-- **Gates:**
+Branch `OME-2085-detached-candidate-enable`, worktree
+`.claude/worktrees/OME-2085-detached-candidate-enable`, stacked on the PR 1 branch at `ce55e0f7c`.
+The plan said "after PR 1 merges"; it was built stacked so that it did not wait, and it is rebased
+on main when PR 1 merges.
+
+- **Actual files:** as planned for U7 to U12, plus: `job_env.child_deadline_s` and
+  `job_env.deadline_at_to_env` / `deadline_at_from_env` (see Deviations); `unclaimed.py` (one
+  comment); new tests `tests/unit/test_job_env_deadline_at.py`,
+  `tests/unit/test_inprocess_deadline_at.py`; `.claude/test-change-approvals/OME-2085.json` gained
+  the six test fakes (one parameter line each) and now names this branch.
+- **Commits:** `51dd18f08` U7 (registry and the `lost` rule); `1144594f5` U8 + U10 (message field,
+  port, queue runner record, local mode); `a939d7e4f` U9 (worker); `485f9db6a` U11 (driver);
+  `ec84eb71c` U12 (text).
+- **Gates:** `uv run .claude/scripts/run_gates.py screamingface-engine` green on 2026-12-03, with
+  the broker unreachable: approved test transitions (6), append-only check, ruff check, ruff
+  format, pyright, layering, pytest with coverage. Real-broker files against NATS 2.10.29:
+  104 passed, 0 skipped before the review fixes, and 70 passed, 0 skipped on the queue and claims
+  files after them.
+- **Build:** the `tiered-build` workflow built U7 to U11; it stopped on a check of its own that
+  named a test file that does not exist (`tests/unit/test_run_driver_stops.py`), with every real
+  check green. U12 (text) and the approval record were done in the main loop. Then an Opus design
+  review against the spec: accept with fixes, no correctness defect, no structural finding.
 - **Deviations:**
+  - `deadline_left_s` returns None for a message without the new field; the run keeps the
+    `JOB_DEADLINE_S` of its message. The spec said "the new field first, else `JOB_DEADLINE_S`",
+    but no caller used that fallback. One rule, `job_env.child_deadline_s`, gives the child's
+    limit in the worker and in local mode (whole seconds, rounded up, never below 1 s). Spec §4.3
+    and the plan's U9 say this now.
+  - `deadline_at_to_env` refuses a naive time, so a programming error fails before the publish and
+    not later in a comparison of an aware time with a naive one.
+  - The hold of an uncertain publish does not change (the plan's U10 asked for a later end time):
+    a hold ends at the reservation lease of 1 h, so the change had no effect. The plan says so now.
+  - The `lost` rule uses `NOT IN` the detached Runs that have a deadline, so the subquery holds the
+    few detached Runs and not almost every Run.
+  - U8 and U10 are one commit: both change `adapters/queue_runner.py`.
+- **Code review round (2026-12-03; owner: "yeah, do it"):** no important finding; three small.
+  - The refusal text names the limit that ended the run. A message refused for a passed
+    `deadline_at` reads "the Run's deadline passed before the run started" (`queue_expired`) or
+    "the run lost its worker and the Run's deadline has passed" (`worker_lost`). The codes do not
+    change. Before, a Run with a 2 h deadline read "after its start window".
+  - Local mode refuses a run whose deadline has passed, as the worker does (owner decision): it
+    ends `failed` / `queue_expired` and builds no executor. The earlier test that pinned a 1 s
+    run for this case is replaced; it was new on this branch.
+  - Left as it is: local mode keeps `JOB_DEADLINE_S` = `deadline_s` in the environment mapping
+    while the executor gets the time left. Nothing reads that key in local mode.
+  - The branch is stacked again on PR 1 after its review fixes.
+  - 2026-12-05: PR 1 merged as #2256. The branch is rebased on main at `b39bff7bf` with no
+    conflict, and the Engine gates are green against main.
+- **Checks before PR 2 is opened (2026-12-04, branch head `0f392575d`, all passed):**
+  - **Postgres.** `URL4_CLOUD_TEST_PG=1 uv run pytest -m needs_postgres` (testcontainers,
+    `postgres:16`): 347 passed. The 22 reconcile and deadline tests ran with the `[postgres]`
+    parameter, the new `lost` rule tests for a detached Run included.
+  - **Real broker.** The 15 files of the CI `conformance` list against `nats:2.10-alpine -js`:
+    111 passed, 0 skipped.
+  - **Kind cluster `sf-uniform`** (`deploy/kind/up.sh` images of this branch; 2 runner pods × 2
+    slots; bundled NATS; stub gateway). The images were loaded on the worker node only, because
+    the Docker VM had too little disk for two nodes; the control-plane node runs no pod.
+    - K7 and K9: `uv run pytest tests/kind -m kind -q -k "k7 or k9"` → 2 passed.
+    - **Manual rollout check (spec §6 kind check 2)**, with `runnerPool.drainGraceS=600` and
+      `terminationGracePeriodSeconds=625`. One run with a 120 s model call was in a slot, then
+      `kubectl rollout restart` of the runner deployment. Result: the two new pods were Ready in
+      1 s; the idle old pod was gone 7 s after the restart; the old pod that held the run stayed
+      `Terminating` until the run ended at 121 s, and was gone 2 s later. The run has one terminal
+      frame, `succeeded`, and no gap in its frames.
+    - **A real detached Run (not in the plan)**, with Runs on (a throwaway Postgres), and
+      `config.jobDeadlineS=45`. Each Run has one Candidate with a model call of 100 s.
+
+      | Run | `deadline_s` | Candidate | Ended after | Limit that the child got |
+      |---|---|---|---|---|
+      | detached | 300 | `succeeded` | 101 s | 420 s (deadline + 120 s backstop) |
+      | attached | none | `timed_out` | 45 s | 45 s (`jobDeadlineS`) |
+      | detached, 200 s call | 75 | `stopped` / `cancelled`, Run `interrupted` | 75.1 s (0.1 s after `deadline_at`) | 195 s |
+
+      The App log and the runner logs show no error and no pod restarted. The broker shows
+      `url4-runq` with `max_age` 691 200 s (8 days) and no message left, and `KV_url4-claims`
+      with 608 400 s (7 days + 1 h).
+    - Seen, not from this change: the attached Candidate that ends `timed_out` shows
+      `error_code: internal_error`. This branch does not change that path.
+  - **Not checked:** a 7-day run, a Helm render with autoscaling on (the chart unit tests cover
+    it), and a rollback below PR 1 against a broker (spec §8).
+- **Left as it is, from the review:** local mode keeps `JOB_DEADLINE_S = job_deadline_s` in the
+  executor's environment while the real limit is the time left (nothing reads it there for a
+  Candidate); a finished detached Candidate keeps its queue runner record until the Run's deadline
+  + 1 h (memory only; its slot is released at its terminal frame).

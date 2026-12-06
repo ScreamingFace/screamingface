@@ -253,3 +253,49 @@ async def test_a_first_delivery_past_its_start_window_stays_queue_expired() -> N
     [frame] = publisher.published
     assert frame.data.error.code == "queue_expired"
     assert frame.data.error.message == "the run's capability expired while queued"
+
+
+class _EnvLauncher(_Launcher):
+    """A launcher that records the environment each child gets."""
+
+    def __init__(self, proc: Any) -> None:
+        super().__init__(proc)
+        self.envs: list[Any] = []
+
+    async def launch(self, env: Any, *, io_budget: Any) -> Any:
+        self.envs.append(dict(env))
+        return await super().launch(env, io_budget=io_budget)
+
+
+async def test_the_hard_wall_of_a_detached_candidate_follows_its_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OME-2085 spec C4: the child's limit and the hard wall are the time left to the deadline."""
+    # WHY a fixed clock: the time left must be exact, or a slow machine passes the deadline
+    # before the start check and the test fails for the wrong reason.
+    now = datetime.now(UTC)
+    monkeypatch.setattr(
+        "screamingface_engine.worker.supervisor.datetime",
+        SimpleNamespace(now=lambda tz=None: now, fromisoformat=datetime.fromisoformat),
+    )
+    publisher = _Publisher()
+    launcher = _EnvLauncher(_Proc())  # never exits on its own
+    worker = _worker(publisher, launcher)
+    msg = _Msg("t-deadline-at", deadline_s=60)
+    msg.data = json.dumps(
+        {
+            job_env.TOPIC: "t-deadline-at",
+            job_env.EXPRESSION: "'hi'",
+            job_env.JOB_DEADLINE_S: "60",
+            job_env.STREAM_GRACE_S: "0",
+            job_env.JOB_DEADLINE_AT: (now + timedelta(seconds=0.8)).isoformat(),
+        }
+    ).encode()
+
+    await asyncio.wait_for(worker._supervisor.supervise(cast(Any, msg)), timeout=5)
+
+    [env] = launcher.envs
+    assert env[job_env.JOB_DEADLINE_S] == "1"
+    [frame] = publisher.published
+    assert frame.data.status == "timed_out"
+    assert frame.source == _root("t-deadline-at")

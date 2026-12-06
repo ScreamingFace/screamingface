@@ -20,6 +20,7 @@ import pytest_asyncio
 from run_driver_support import SETTINGS, DriverRunner, drivers
 from run_registry_support import (
     DATABASES,
+    T0,
     Registry,
     open_registry,
     postgres_server,  # noqa: F401  (a fixture the Postgres parameter requests)
@@ -489,3 +490,34 @@ async def test_a_pass_with_no_room_and_nothing_overdue_waits_a_third_of_the_leas
 
     await driver.drive_once(run.id)
     assert driver._pause(run.id) == SETTINGS.lease_s / 3
+
+
+# --- OME-2085: a detached Run's Candidate ends at the Run's deadline (spec C1, C11) ---------
+
+
+async def test_a_detached_start_carries_the_runs_deadline_plus_the_backstop(
+    registry: Registry,
+) -> None:
+    run, _ = await registry.store.register(
+        ALICE, start_spec("a", detach=True, deadline=timedelta(days=3))
+    )
+    runner = DriverRunner()
+
+    await drivers(registry.store, runner, registry.clock).drive_once(run.id)
+
+    [start] = runner.starts
+    assert start["deadline_s"] == SETTINGS.job_deadline_s
+    backstop = timedelta(seconds=SETTINGS.lease_s + 4 * SETTINGS.tick_s)
+    assert backstop == timedelta(seconds=120)
+    assert start["deadline_at"] == T0 + timedelta(days=3) + backstop
+
+
+async def test_an_attached_start_carries_no_deadline_at(registry: Registry) -> None:
+    run, _ = await registry.store.register(ALICE, start_spec("a"))
+    runner = DriverRunner()
+
+    await drivers(registry.store, runner, registry.clock).drive_once(run.id)
+
+    [start] = runner.starts
+    assert start.get("deadline_at") is None
+    assert start["deadline_s"] == SETTINGS.job_deadline_s

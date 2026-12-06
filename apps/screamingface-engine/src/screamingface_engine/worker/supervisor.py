@@ -79,9 +79,19 @@ TerminalStatus = Literal["succeeded", "failed", "stopped", "timed_out"]
 QUEUE_EXPIRED = "queue_expired"
 """The run's capability expired while it sat in the queue; it was dropped unexecuted."""
 WORKER_LOST = "worker_lost"
-"""A second delivery of a run came after the run's start window. In almost every case the run
-started on a worker that was then lost, and the worker does not start it again from zero
-(OME-2085 spec C8). A message that a worker took and gave back without a start counts too."""
+"""A second delivery of a run came after the run's start window or after its Run's deadline. In
+almost every case the run started on a worker that was then lost, and the worker does not start
+it again from zero (OME-2085 spec C8). A message that a worker took and gave back without a start
+counts too."""
+# The code and the text of a refused message, by (a second delivery, the Run's deadline passed).
+# WHY two texts for each code: the owner must read the limit that ended the run. A detached Run's
+# deadline can be much shorter than the 16 h start window (OME-2085 spec C5).
+_REFUSALS: dict[tuple[bool, bool], tuple[str, str]] = {
+    (True, True): (WORKER_LOST, "the run lost its worker and the Run's deadline has passed"),
+    (True, False): (WORKER_LOST, "the run lost its worker after its start window"),
+    (False, True): (QUEUE_EXPIRED, "the Run's deadline passed before the run started"),
+    (False, False): (QUEUE_EXPIRED, "the run's capability expired while queued"),
+}
 WORKER_DRAINING = "worker_draining"
 """The worker is draining and stopped the run before it finished."""
 CANCELLED = "cancelled"
@@ -775,10 +785,7 @@ class RunSupervisor:
         # gave back (a NAK) without a start is also a second delivery; the broker cannot tell
         # the two apart. The rule is the same for every kind of run.
         started = self._redelivered(msg)
-        if started:
-            code, message = WORKER_LOST, "the run lost its worker after its start window"
-        else:
-            code, message = QUEUE_EXPIRED, "the run's capability expired while queued"
+        code, message = _REFUSALS[started, self._past_run_deadline(msg)]
         await self._publish_terminal(topic, "failed", code, message, started=started)
         await msg.ack()
         return True
@@ -1071,16 +1078,27 @@ class RunSupervisor:
         on the message (`subjects.ENQUEUED_AT_HEADER`); a message without the stamp (published
         before it existed) falls back to the delivery timestamp — the pre-stamp semantics,
         never worse.
+
+        A message whose `deadline_at` has passed is refused the same way (OME-2085 spec C5); the
+        start window itself does not change.
         """
+        if self._past_run_deadline(msg):
+            return True
+        env = decode_message(msg.data)
         published_at = self._published_at(msg)
-        if published_at is None:
-            return False
         # An unreadable deadline reads as an ABSENT one — "treated as not expired, the safe
         # direction" this docstring already states, now true of a malformed value too.
-        deadline_s = _float_or_none(decode_message(msg.data).get(job_env.JOB_DEADLINE_S))
-        if deadline_s is None:
+        deadline_s = _float_or_none(env.get(job_env.JOB_DEADLINE_S))
+        if published_at is None or deadline_s is None:
             return False
         return (datetime.now(UTC) - published_at).total_seconds() >= deadline_s
+
+    @staticmethod
+    def _past_run_deadline(msg: ClaimedMessage) -> bool:
+        """Whether the message carries a `deadline_at` that has passed (OME-2085 spec C5). A
+        message with no readable `deadline_at` has none, so this is False."""
+        left = job_env.deadline_left_s(decode_message(msg.data), datetime.now(UTC))
+        return left is not None and left <= 0
 
     def _published_at(self, msg: ClaimedMessage) -> datetime | None:
         """The message's enqueue moment: the stamped header first, delivery time as fallback."""
@@ -1102,10 +1120,17 @@ class RunSupervisor:
 
         This is what reaches a warm child in its RUN_SPEC, and what a cold child's environment
         is merged from (`cold_child_env`).
+
+        OME-2085 spec C4: for a message with `deadline_at`, the child's ``JOB_DEADLINE_S`` is the
+        time left to it, never below ``job_env.MIN_DEADLINE_LEFT_S``. The hard wall reads the
+        same mapping (`_hard_wall_s`), so the two timers agree.
         """
         env = dict(decode_message(msg.data))
         # INVARIANT: an incoming queue message cannot escalate deployment privacy policy.
         env[job_env.ACTIVITY_LEVEL] = os.environ.get(job_env.ACTIVITY_LEVEL, "full")
+        left = job_env.deadline_left_s(env, datetime.now(UTC))
+        if left is not None:
+            env[job_env.JOB_DEADLINE_S] = str(job_env.child_deadline_s(left))
         return env
 
     def _child_env(self, msg: ClaimedMessage) -> dict[str, str]:

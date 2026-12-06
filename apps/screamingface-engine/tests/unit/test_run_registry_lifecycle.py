@@ -7,6 +7,7 @@ FEATURE: first-class Runs (OME-1785). Same databases as `test_run_registry_contr
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from run_registry_support import (
     open_registry,
     postgres_server,  # noqa: F401  (a fixture the Postgres parameter requests)
     spec,
+    start_spec,
 )
 
 from screamingface_engine.candidate_outcomes import CandidateOutcome, OutcomeStatus
@@ -294,3 +296,73 @@ async def test_an_outcome_that_arrives_after_lost_changes_nothing(registry: Regi
     record = await _read(registry, run_id)
     assert _states(record) == ["lost"]
     assert record.candidates[0].error_code is None
+
+
+# --- reconcile of a detached Run (OME-2085 spec C6) -------------------------------------
+
+
+async def _detached_run(registry: Registry, deadline: timedelta) -> str:
+    spec_ = start_spec("a", client_key="detached", detach=True, deadline=deadline)
+    return (await registry.store.create(ALICE, spec_)).id
+
+
+async def test_reconcile_leaves_a_detached_runs_candidate_until_after_its_deadline(
+    registry: Registry,
+) -> None:
+    run_id = await _detached_run(registry, timedelta(days=7))
+    await _start(registry, run_id, 0)
+    registry.clock.advance(hours=49)
+
+    assert await registry.store.reconcile() == 0
+
+    registry.clock.now = T0 + timedelta(days=7) + LOST_AFTER
+    assert await registry.store.reconcile() == 0
+    registry.clock.advance(seconds=1)
+    assert await registry.store.reconcile() == 1
+    assert _states(await _read(registry, run_id)) == ["lost"]
+
+
+async def test_reconcile_keeps_the_bind_rule_for_an_attached_run_beside_a_detached_one(
+    registry: Registry,
+) -> None:
+    attached = await _run(registry, 1)
+    await _start(registry, attached, 0)
+    detached = await _detached_run(registry, timedelta(days=7))
+    await registry.store.bind(ALICE, detached, 0, "d" * 64)
+    await registry.store.mark_scheduled("d" * 64)
+    registry.clock.advance(seconds=LOST_AFTER.total_seconds() + 1)
+
+    assert await registry.store.reconcile() == 1
+
+    assert _states(await _read(registry, attached)) == ["lost"]
+    assert _states(await _read(registry, detached)) == ["scheduled"]
+
+
+async def test_reconcile_with_a_lost_stream_still_settles_a_detached_runs_pre_restart_bind(
+    registry: Registry,
+) -> None:
+    """The restart rule (spec R6) does not change for a detached Run."""
+    run_id = await _detached_run(registry, timedelta(days=7))
+    await _start(registry, run_id, 0)
+    registry.clock.advance(minutes=1)
+    restarted = registry.restarted(survives_restart=False)
+
+    assert await restarted.reconcile() == 1
+
+    assert _states(await _read(registry, run_id)) == ["lost"]
+
+
+async def test_reconcile_keeps_the_bind_rule_for_a_detached_run_without_a_deadline(
+    registry: Registry,
+) -> None:
+    """The store never writes this state; the rule must still settle such a Candidate."""
+    from screamingface_engine.runs.models import Run
+
+    run_id = await _detached_run(registry, timedelta(days=7))
+    await _start(registry, run_id, 0)
+    await Run.filter(id=run_id).update(deadline_at=None)
+    registry.clock.advance(seconds=LOST_AFTER.total_seconds() + 1)
+
+    assert await registry.store.reconcile() == 1
+
+    assert _states(await _read(registry, run_id)) == ["lost"]

@@ -119,7 +119,7 @@ class UnclaimedRunWarner:
         Split from the loop that calls it so tests drive the policy with no sleeps.
         """
         ages = self._runs.accepted_ages()
-        # Bounded by the runner's record: a topic the runner forgot (capability expiry) is
+        # Bounded by the runner's record: a topic the runner forgot (its record expired) is
         # forgotten here too.
         self._decided &= ages.keys()
         for topic, age in ages.items():
