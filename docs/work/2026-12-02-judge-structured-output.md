@@ -67,3 +67,36 @@ opt-in per row, so the mean over Attempts leaves it out; every other Benchmark k
 
 Owner-verify: a live GDP.pdf judge call through OpenRouter (paid) is not run; the gateway side is
 pinned by the aigateway's own `response_format` and strict-routing tests.
+
+## Review round, 7 Dec (PR #2220)
+
+Ten review findings, all settled in commit `149c64686`:
+
+- **Attempts the mean leaves out are counted.** `fold_case_attempts` writes
+  `attempts_left_out_<failure code>` on the folded grade's metrics (mean fold only, never an empty
+  answer, no key when the count is 0), and the run's tally adds them up over its graded Cases.
+  A Case whose every Attempt failed carries no count: it has no grade, and the run already shows
+  it as a failed Case in `failures` and coverage. Counting it too would need the shared result
+  builder to hand the tally failed Cases and their Attempts, which the parked path drops.
+- **A blank judge reply is the judge's failure.** `_raise_code` maps `JudgeReplyBlank` to
+  `judge_reply_invalid` (owner, 7 Dec). This holds for every inspect-scored Benchmark, so the
+  pre-existing `test_an_empty_judge_reply_fails_the_case_by_name` now asserts the new code.
+  Still a deviation from Surge: the first blank ends a criterion's calls, where Surge would ask
+  again; declared in `_raise_code`.
+- **Strict decode.** `response_format_b64` is read with `strict_json`: deep nesting, `NaN` and a
+  repeated key are refused by name.
+- **The decode is not the judge's alone.** `model_params` is shared, so a Candidate expression
+  can send `response_format_b64` too. Kept, said in the docstring, pinned by a connector test.
+- **Which criterion never parsed.** The unparsed-judge failure keeps the scorer's own Score
+  metadata on its evidence (Surge's `rubric_grades`).
+- One name for the code (`JUDGE_REPLY_INVALID_CODE`); tests for a NaN outside the headline, the
+  schema on a pass-seeded call, and Surge's 5 tries with and without `redraw_repeats`.
+
+- **Gates:** on the previous head (`d1f80fbf0`) 8 of the new assertions fail and
+  `test_attempt_fold.py` fails at import (its 5 new tests need `run_attempts_left_out`); 6 new
+  tests pass on both by design (they pin behaviour that was untested), each killed by a mutant.
+  Here: 489 passed across 26 test files (the 5 touched plus the mean-fold, judge, redraw, GDP.pdf
+  Task, verdict-count, whole-run, parked-result, seed, egress, aggregation and router-parameter
+  suites); ruff, ruff format, pyright clean on the 9 touched files; 12 of 12 hand mutants killed.
+- **For PR 5:** the GDP.pdf row must set `JudgeSpec.redraw_repeats=True`, or Surge's tries 2 to
+  5 read try 1's cached reply (`test_without_redraws_surges_five_tries_are_one_draw_read_five_times`).
