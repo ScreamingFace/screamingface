@@ -9,6 +9,14 @@
   replay that copy without making a live provider call. Inline Router calls do not register
   a Run, so their `run_id` is `None`. Calls with a named string profile are unchanged.
 
+* A detached Run's Candidates run until the Run's `deadline` (up to 7 days), not for 16 hours at
+  most. This needs an Engine with that change; an older Engine still ends a Candidate after
+  16 hours. Known limit: when the Engine sends Case files by reference, the gateway keeps them for
+  16 hours 20 minutes after the Candidate's first upload.
+* The Engine has a new failure code, `worker_lost`, for every kind of run: a Candidate lost its
+  worker, and the Engine found this more than 16 hours after it queued the Candidate or after the
+  Run's `deadline`, so it does not start the Candidate again. An older Engine reports
+  `queue_expired` for this case. Code that reads `queue_expired` must also read `worker_lost`.
 * A root `sf.Router` can select one model per benchmark Case. Use `sf.ScoringClassifier` with
   `sf.RoutingPolicy(match="best")`, or a label classifier with `sf.RoutingPolicy(match="exact")`.
   A successful classification with no usable selection uses `default=` when set, or abstains
