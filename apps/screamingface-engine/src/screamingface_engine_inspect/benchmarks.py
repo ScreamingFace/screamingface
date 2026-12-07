@@ -241,6 +241,13 @@ class BenchmarkSpec:
     #: Benchmark the owner allowed; the owner reads that scorer's words before turning it on.
     #: Set on ifeval's row only. Benchmark identity when set.
     scorer_draft_feedback: bool = False
+    #: The row's scorer marks a reply whose judge never gave a parseable verdict with a NaN
+    #: headline instead of raising (Surge's GDP.pdf scorer: 5 tries, then the criterion is
+    #: unscored; OME-1875 decision 6). The adapter then fails that Score as
+    #: ``judge_reply_invalid``, so the mean over Attempts leaves the Attempt out and a Case whose
+    #: every Attempt is NaN fails. False everywhere else: a NaN headline stays
+    #: ``invalid_score_value``. Benchmark identity when set, so no other row moves.
+    nan_headline_is_unparsed_judge: bool = False
     #: The revision this Benchmark publishes (its routes, ``Benchmark.revision``): the id
     #: submissions and the leaderboard key on. Hand-set on EVERY row, never computed (OME-1610);
     #: ``test_published_revision.py`` refuses a row without it. None is for test stand-ins only.
@@ -8993,6 +9000,7 @@ def _assemble(spec: BenchmarkSpec) -> ImportedBenchmark:
             + _multiple_correct_pins(spec)
             + _option_marking_pins(spec)
             + _verdict_grades_pins(spec)
+            + _nan_headline_pins(spec)
             + _named_score_pins(spec)
             + _scorer_function_pins(spec)
             + _scorer_dependency_pins(spec)
@@ -9025,6 +9033,7 @@ def _assemble(spec: BenchmarkSpec) -> ImportedBenchmark:
         retrieval_policy=spec.retrieval_policy,
         candidate_input_envelope=spec.candidate_input_envelope,
         scorer_draft_feedback=spec.scorer_draft_feedback,
+        nan_headline_is_unparsed_judge=spec.nan_headline_is_unparsed_judge,
         published_revision=spec.published_revision,
         answer_rule=spec.answer_rule,
         regradable_from=tuple(revision for revision, _digest in spec.regradable_from),
@@ -9912,6 +9921,18 @@ def _verdict_grades_pins(spec: BenchmarkSpec) -> tuple[str, ...]:
     if spec.verdict_grades is None:
         return ()
     return (f"verdict_grades={json.dumps(dict(spec.verdict_grades), sort_keys=True)}",)
+
+
+def _nan_headline_pins(spec: BenchmarkSpec) -> tuple[str, ...]:
+    """The NaN-headline rule as Benchmark identity — a pin only when set, so no published
+    revision moves (OME-1875).
+
+    WHY a pin: it decides whether a never-parsed reply leaves the mean or fails by another name.
+    """
+
+    if not spec.nan_headline_is_unparsed_judge:
+        return ()
+    return ("nan_headline_is_unparsed_judge=True",)
 
 
 def _scorer_factory(spec: BenchmarkSpec) -> Callable[[], Any]:
