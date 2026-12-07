@@ -1034,12 +1034,13 @@ a framework-free port; only `runs/` may import the database stack or own new mig
   `synthesis`), and the JOIN `router_N`, with a new role `router` whose operation kind and label
   suffix are `router` (`_operation_shape`, `:134-155`), as a Gate JOIN's are `gate`.
   - Context dependencies: none for any leaf. A Router call reads `$router_N_admit.input`, which
-    is no reference (`_references`, `url4.py:258-262`: `REFERENCE_END` rejects `router_N`
-    followed by `_admit`), and OPEN helpers. The Model synthesizer reads `$panel_N`, a
-    reference, but the panel's slots are iterations, which `_panel_dependencies`
-    (`url4.py:237-255`) skips, so it adds no dependency. If C19 or Unit 7 makes a panel slot
-    contribute its source, the synthesizer's context dependencies become the candidates, and
-    rule 5's expectation changes with it.
+    is no reference (`_references`, `url4.py:271-275`: `REFERENCE_END` rejects `router_N`
+    followed by `_admit`), and OPEN helpers. The Model synthesizer reads `$router_N_floor` (C4),
+    which is no reference either (`REFERENCE_END` rejects `router_N` followed by `_floor`), so
+    it adds no dependency. Only the FLOOR helper reads `$panel_N`, and FLOOR is no parsed call.
+    So a later change that lets a panel slot contribute its source (`_panel_dependencies`,
+    `url4.py:250-268`) does not reach the synthesizer; rule 5's expectation changes only if the
+    FLOOR binding becomes a reference.
   - Operation dependencies are the DAG edges: the classifier, the candidates and the default have
     none, the synthesizer depends on the candidates in author order, and the JOIN depends on
     every `calls` binding in leaf order.
