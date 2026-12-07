@@ -160,6 +160,13 @@ State on 2026-12-03; the dated entries below say how it got here.
     first publication); the two literal test files were re-pinned in the approval file.
   - The Fidelity Record was audited at `bd0184b8a241a4aa`. Its D3 text was corrected by hand
     for the last-block rule; its sheets were not re-run at the new revision.
+- 2026-12-07, Fidelity Record audited again (`sf-benchmark-fidelity`, at `62a8e9cca`, revision
+  `75f011db271a7f5d`): verdict `not-comparable`, unchanged. The last-block rule changes 0 of
+  the 240 real marks; the nine-digit cap and the never-raises rule add no deviation. The four
+  deviations the earlier record listed as undeclared are on the Task card. One new undeclared
+  deviation, D12: three backticks inside a JSON string end the block early here, where
+  `rerank.py` reads the list (constructed only; no real reply has it).
+  `scripts/fidelity_check.py` lists `bright_rerank` as fresh.
 - OPEN: a full-set paid run; the owner's decision on repeats and `2.0` being read differently
-  from `rerank.py`; a fresh Fidelity Record audit at `75f011db271a7f5d`; whether dev or prod
-  override the chart's default run memory budget.
+  from `rerank.py`; declaring D12 on the Task card; whether dev or prod override the chart's
+  default run memory budget.
