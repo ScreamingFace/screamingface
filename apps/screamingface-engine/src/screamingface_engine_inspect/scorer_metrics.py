@@ -170,6 +170,23 @@ def attempts_reducers(attempts: int) -> dict[str, Any]:
     }
 
 
+#: inspect's name for its ``mean`` reducer (``mean_score``), the default a Task with epochs and
+#: no reducer gets: the average of the epoch marks, key by key for a dict Score. A row names it
+#: by hand (OME-1875: Surge's GDP.pdf task declares no epochs, so ``inspect eval --epochs 5``
+#: reduces with it); the importer still refuses it on a Task that declares it.
+MEAN_SCORE_REDUCER: str = "mean"
+
+
+def row_reducers(attempts: int) -> dict[str, Any]:
+    """Every epoch reducer a hand-written row with ``attempts`` above 1 may name: the ones the
+    importer admits (:func:`attempts_reducers`) and inspect's ``mean``, each from inspect's own
+    factory."""
+
+    from inspect_ai.scorer import mean_score
+
+    return {**attempts_reducers(attempts), MEAN_SCORE_REDUCER: mean_score()}
+
+
 def score_value_as_float(value: Any) -> float:
     """A Score value read as inspect's default ``value_to_float`` reads it: "C" → 1.0,
     "I" → 0.0, a number as itself — the reading inspect's reducers and metrics share."""
