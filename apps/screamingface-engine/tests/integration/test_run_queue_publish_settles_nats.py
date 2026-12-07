@@ -124,3 +124,27 @@ async def test_a_lost_acknowledgement_counts_the_run_once_and_stores_it_once() -
             js_cleanup = await queue._jetstream()  # noqa: SLF001
             await js_cleanup.delete_stream(prefix)
         await queue.close()
+
+
+async def test_a_duplicate_publish_returns_the_first_messages_sequence() -> None:
+    # Measured on NATS 2.10.29 (OME-2058): the duplicate's acknowledgement carries the first
+    # message's `seq` and `duplicate = true`, so the kept sequence stays the stored message's.
+    from screamingface_engine.runner_queue import encode_message  # noqa: PLC0415
+
+    prefix = f"it-seq-{uuid4().hex}"
+    queue = RunQueue(
+        NATS_URL, subject_prefix=prefix, stream=prefix, replicas=1, state_cache_ttl_s=0.0
+    )
+    try:
+        await queue.ensure_stream()
+        message = encode_message(f"{prefix}-run", "'hi'", 60)
+        first = await queue.publish(message, identity=CALLER)
+        other = await queue.publish(encode_message(f"{prefix}-other", "'hi'", 60), identity=CALLER)
+        again = await queue.publish(message, identity=CALLER)
+        assert other == first + 1
+        assert again == first
+    finally:
+        with contextlib.suppress(nats.errors.Error):
+            js_cleanup = await queue._jetstream()  # noqa: SLF001
+            await js_cleanup.delete_stream(prefix)
+        await queue.close()
