@@ -1,6 +1,6 @@
-# Spec — short inline video as a model input (url4, Engine, Gateway)
+# Spec — short inline video as a model input (url4, Engine, Gateway) (OME-2143)
 
-Parent epic: proposed `OME-1330` (vision / multimodal benchmark support); follows `OME-1529`
+Parent epic: `OME-1330` (vision / multimodal benchmark support); follows `OME-1529`
 (image inputs in url4, Done).
 Landings: `aigateway`, `url4-sdk`, `screamingface-engine`, `client-sf` — one sub-issue each.
 Evidence: `docs/work/2026-12-07-video-input-gateway-probe.md`. Code read at `origin/main` `26c2ff41f`.

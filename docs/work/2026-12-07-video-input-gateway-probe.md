@@ -1,5 +1,5 @@
 ---
-ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2143
 stack: repo
 status: done   # planned | in_progress | done | blocked
 started: 2026-12-07
@@ -68,8 +68,8 @@ calls and was dropped).
 4. Size is the open design question: 8 MB per run (`_caps.py:54`) is about 64 s at 1 Mbps or
    about 213 s at 300 kbps; the requested benchmarks average 44 s to 68 min per video.
 
-- **Actual files:** this ledger only.
-- **Commits:** none.
+- **Actual files:** this ledger, `docs/spec/2026-12-07-video-input.md`, `docs/tasks/OME-2143-video-input-spec.md`.
+- **Commits:** see PR (squash-merged).
 - **Gates:** not applicable (no code change).
 - **Deviations:** (1) the Gateway ran in-process, not through `screamingface up` on :9105,
   so the Engine and SDK hops were not exercised; (2) the Gateway's key check uses a free
