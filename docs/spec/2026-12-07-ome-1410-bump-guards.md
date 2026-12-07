@@ -1,6 +1,7 @@
 # OME-1410 — Two bump guards: upstream comparability version and scorer-source hash
 
-**Status: DRAFT, not approved.** No implementation before the owner approves this spec.
+**Status: DRAFT, decisions recorded (owner, 2026-12-07).** No implementation before the owner
+approves the plan (`docs/plan/2026-12-07-ome-1410-bump-guards.md`).
 Ticket: OME-1410 (parent OME-1299). Owner ask, 2026-12-07: "a short spec for the two parts
 of OME-1410 that need no design session (comparability-version test, scorer-source hash check)".
 Facts below were checked on `origin/main` at `b2dcc5034` with the Engine's `inspect` extra
@@ -46,7 +47,8 @@ Out of scope: the bump report (layer 3 rebuild/diff, layer 4 regrade), the paid 
 
 ## D1 — comparability-version table
 
-Evidence: the installed `inspect_evals` ships 206 `*/eval.yaml` files. Each internal eval has
+Evidence: the installed `inspect_evals` 0.20.0 ships 129 `eval.yaml` files directly under the
+package (`inspect_evals/*/eval.yaml`, the ones D1 reads) and 206 counting nested ones. The version field is
 `version: "<int>-<letter>"`, parsed by `inspect_evals.metadata.TaskVersion` into
 `comparability_version` and `interface_version` (e.g. `gsm8k/eval.yaml`: `version: "2-A"`).
 All 77 rows whose Task is `inspect_evals.*` resolve to an `eval.yaml` with a version (46
@@ -106,17 +108,13 @@ Both literals change only in a PR that also moves the pins, so review sees them 
 where 2 is the bump report over all published boards. D1 and D2 are not that report, so after
 them the hold stays (`.github/dependabot.yml`, comments "Remove when OME-1410 ... lands").
 
-## Open questions for the owner
+## Decisions (owner, 2026-12-07)
 
-1. **Q1 — how far D2 hashes.** (a) The scorer's package dir only (recommended: reuses
-   `source_digest`, 14 entries, simple). (b) Also a fixed list of shared dirs
-   (`inspect_evals/utils`, `inspect_ai/_util`) as extra entries. (c) A transitive import walk
-   (AST) per scorer: widest, but brittle and noisy across versions.
-2. **Q2 — drop the version strings from the fingerprint once D2 exists?** (a) No, keep (recommended
-   here: changing it moves no published id but rewrites ~100 literals and is the ticket's
-   design-session question). (b) Yes, in a follow-up after the design session.
-3. **Q3 — D1 granularity.** (a) Pin the full `"2-A"` (recommended: letter changes are rare and
-   cheap to accept). (b) Pin the comparability number only, ignore the letter.
+1. **Q1:** the scorer-source hash covers the scorer's own package directory only. Shared
+   directories and a transitive import walk are not hashed.
+2. **Q2:** the inspect version strings stay in the fingerprint for now. Revisit in the
+   ticket's design session.
+3. **Q3:** the comparability table pins the full version string, for example `"2-A"`.
 
 ## Tests to write first (RED before the tables exist)
 

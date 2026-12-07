@@ -17,9 +17,17 @@ and a hash of each upstream scorer package (D2). Spec only so far:
 
 ## Planned changes
 
+Plan: `docs/plan/2026-12-07-ome-1410-bump-guards.md` (DRAFT, awaiting owner approval).
+Owner decisions Q1-Q3 recorded in the spec, 2026-12-07.
+
+- `apps/screamingface-engine/scripts/upstream_pins.py` (new; prints both tables)
 - `apps/screamingface-engine/tests/unit/inspect/test_upstream_comparability.py` (new)
 - `apps/screamingface-engine/tests/unit/inspect/test_upstream_scorer_sources.py` (new)
-- No source, fingerprint, published-id or Dependabot change.
+- `apps/screamingface-engine/tests/unit/inspect/test_upstream_pins_script.py` (new)
+- `apps/screamingface-engine/justfile` (recipe `upstream-pins`)
+- `apps/screamingface-engine/docs/adding-an-imported-benchmark.md` (two lines)
+- `apps/screamingface-engine/CHANGELOG.md` (one line, if the convention asks)
+- No `src/`, fingerprint, published-id, CI workflow or Dependabot change.
 
 ## Test plan
 
