@@ -1,0 +1,26 @@
+{
+  "issue": "OME-1978",
+  "branch": "OME-1978-enigmaeval-held-out-puzzles",
+  "approver": "owner approved 2026-12-02: the two literal moves (allowed in the OME-1978 dispatch) and the two test edits to test_local_task_enigmaeval.py and test_shrunk_pictures.py (relayed by the coordinator, 2026-12-02)",
+  "date": "2026-12-02",
+  "scope": "Literal moves, the direct consequence of re-sealing enigmaeval with all 1,161 puzzles: test_benchmark_fingerprints.py and test_published_revisions.py each move the enigmaeval literal 863b8c98762520a2 → d2772452f1a9076a (sealed on linux/amd64), with a comment naming the old id and why. Plus two owner-approved test edits: test_local_task_enigmaeval.py imports ENIGMAEVAL_OVERSIZED_PICTURE_SAMPLE_IDS instead of the removed ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP, its module docstring line about held-out puzzles is reworded, and test_the_three_puzzles_over_the_case_cap_are_held_out_in_one_place is replaced by test_every_puzzle_is_served_and_the_two_tall_pictures_are_shrunk_in_one_place (no exclusions, the two shrunk ids, case_count == ROW_COUNT); test_shrunk_pictures.py::test_both_hle_rows_name_the_one_oversized_hub_row also exempts enigmaeval from its 'no other row shrinks' loop (its own constant). test_shrunk_pictures.py otherwise only gains appended tests and one name in its picture_input import. No other row or assertion changes.",
+  "reason": "OME-1978 serves EnigmaEval's three held-out puzzles (two Puzzle Potluck pictures shrunk to the hosts' per-picture floor, the seven-scan PuzzledPint puzzle as stored). The Cases changed, so the Case Digest, the fingerprint and the published revision move; both tables pin every Benchmark's id, so the enigmaeval row moves in the same diff.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/inspect/test_benchmark_fingerprints.py": {
+      "base_blob": "bc71967a33a6663aaaf95b7ffc867f77f2ba2855",
+      "approved_blob": "ad6c919cab708c1b5a9aa2e65d899cac5d43efbe"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_published_revisions.py": {
+      "base_blob": "25ea5dbe166e0a6d3711665bc705a79c67afa138",
+      "approved_blob": "4b2263559c5eec0bbe7d01aa2bb80fbc2a04c658"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_local_task_enigmaeval.py": {
+      "base_blob": "cfe69428b37d37b7965d8aff30e82b9b7cfac668",
+      "approved_blob": "38bb8a1ef1684bc8ac3beda443d0c0211b3efa1a"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_shrunk_pictures.py": {
+      "base_blob": "94d88341b6638c25efc54182786756d9da028657",
+      "approved_blob": "a4213d78392a88e629d9de3179d2dfce55d4508b"
+    }
+  }
+}
