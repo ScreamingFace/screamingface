@@ -677,8 +677,13 @@ class RunQueue:
         *,
         identity: Mapping[str, str] | None = None,
         enqueued_at: datetime | None = None,
-    ) -> None:
-        """Publish one run submission to its caller's bucket, durably.
+    ) -> int:
+        """Publish one run submission to its caller's bucket, durably, and return the stream
+        sequence of its acknowledgement (OME-2058 spec D1).
+
+        INVARIANT: a duplicate of a stored topic is acknowledged with the FIRST message's
+        sequence, so the number always names the stored message. A publish that goes
+        unanswered raises `PublishOutcomeUnknown`: there is no sequence to return.
 
         INVARIANT: `Nats-Msg-Id` is the run's TOPIC, read from the message body itself, so a
         retried submission of the same topic is deduplicated by the broker within
@@ -703,7 +708,7 @@ class RunQueue:
         js = await self._jetstream()
         bucket_subject = self.bucket_subject(identity)
         try:
-            await js.publish(
+            ack = await js.publish(
                 bucket_subject,
                 message,
                 headers={
@@ -714,6 +719,7 @@ class RunQueue:
         except nats.errors.TimeoutError as exc:
             raise PublishOutcomeUnknown from exc
         await self._wake(bucket_subject.encode())
+        return ack.seq
 
     async def pull(
         self,
