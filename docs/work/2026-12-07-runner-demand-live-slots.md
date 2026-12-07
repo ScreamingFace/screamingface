@@ -47,7 +47,8 @@ Spec: `docs/spec/2026-12-07-runner-demand-live-slots.md`.
   plan: one comment in `deploy/helm/values.yaml` (it said that a draining pod's runs count in the
   demand). 9 new test files (8 unit, 1 real-broker); no existing test file changed. No schema
   change, no migration.
-- **Commits:** `fix(engine): count running runs from the runners' slot reports` (this commit).
+- **Commits:** `fix(engine): count running runs from the runners' slot reports`, then
+  `fix(engine): keep the reported running count above the broker's floor` (plan unit 6).
 - **Gates:** `run_gates.py screamingface-engine`: ALL GATES GREEN (append-only check, ruff, format,
   pyright, layering, pytest with coverage). An earlier run ended GATE FAILED while files were
   still being edited; its saved output held no failure line, so the failing gate is not known.
@@ -65,8 +66,14 @@ Spec: `docs/spec/2026-12-07-runner-demand-live-slots.md`.
   - Not done from the review, by choice: the runner id is not the worker id (two ids per
     process); the listener's run loop repeats the max-deliveries advisor's; no test starts the
     App lifespan with the listener.
-- **Open, owner decision (review F1, F2):** with the approved rule, demand can read lower than
-  before in two cases that spec section 5 does not list: (1) a runner that dies with no `gone`
-  report drops out after 45 s while its runs are still the broker's for up to 60 s more, and are
-  then redelivered; (2) a runner whose first report arrives after the 20 s warm-up. Proposed:
-  `running = max(live reported, broker count - draining reported)` and a 35 s warm-up.
+- **Review F1 and F2 (owner approved, 2026-12-07; plan unit 6):** with the first rule, demand
+  could read lower than before in two cases: (1) a runner that dies with no `gone` report drops
+  out after 45 s while its runs are still the broker's for up to 60 s more, and are then
+  redelivered; (2) a runner whose first report arrives after the 20 s warm-up. Now
+  `running = max(live reported, broker count - draining reported)` and the warm-up is 35 s.
+  - Five tests of the first rule changed with the rule, in `test_runner_demand_reported.py` and
+    `test_runner_demand_route_runners.py`. Both files are new on this branch; no test file from
+    `main` changed. For this reason the unit-6 gate run used `--base origin/main` for the
+    append-only check (the default base, `HEAD`, held this branch's first commit).
+  - Without a slot report from a draining runner on an old image, the floor counts its runs
+    (today's number). Spec section 5 lists this.

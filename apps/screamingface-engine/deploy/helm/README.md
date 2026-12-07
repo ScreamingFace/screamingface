@@ -250,12 +250,16 @@ keeps the latest report of each runner in memory and drops a report 45 s after i
 new work. WHY: the broker's `num_ack_pending` can leave out runs that still execute (14 read while
 27 executed, 7 Dec 2026), and the pool then kept too few pods.
 
-`running` falls back to `sum(running_b)`, the broker's count, in three cases: no live runner
-reports (a runner image from before the reports), the first 20 s after the App subscribes (App
-start or a broker reconnect), and a lost subscription. `claimable_b` always uses the broker's
-`running_b`, because the broker's own count decides if it hands out one more message of that
-bucket. Deploy the runner pool before the App: while only a part of the runners reports,
-`running` reads low.
+`running` is never below a floor: `max(0, sum(running_b) - draining)`, the broker's count less
+the busy slots that the draining runners report. WHY: a runner that died with no last report drops
+out of the reports after 45 s, but the broker still holds its runs and gives them out again. A
+runner on an image from before the reports is in the broker's count only. So the deploy order of
+the App and the runner pool does not matter.
+
+`running` is `sum(running_b)`, the broker's count, in two cases: the first 35 s after the App
+subscribes (App start or a broker reconnect), and a lost subscription. `claimable_b` always uses
+the broker's `running_b`, because the broker's own count decides if it hands out one more message
+of that bucket.
 
 The HPA does this exactly only with `scaleUp.tolerance: 0` (the chart default). By default the
 HPA does nothing while `demand / (replicas × workerSlots)` stays within 10 % of 1. Example: 3 pods

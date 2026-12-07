@@ -79,15 +79,33 @@ def test_draining_slots_show_in_their_own_key_and_not_in_running() -> None:
     assert body["runners"]["draining"] == 1
 
 
-def test_with_no_live_runner_running_is_the_broker_count() -> None:
+def test_with_no_live_runner_running_is_the_broker_count_less_the_draining_runs() -> None:
     counts = SlotCounts(live_busy=0, draining_busy=2, live_runners=0, draining_runners=1)
 
     body = _get(_sampled(lambda: counts))
 
-    assert body["running"] == 4
+    assert body["running"] == 2
     assert body["runners"]["source"] == "broker"
-    assert body["runners"]["running_broker"] == body["running"]
+    assert body["runners"]["running_broker"] == 4
     assert body["runners"]["running_draining"] == 2
+
+
+def test_a_live_count_below_the_broker_count_answers_the_broker_count() -> None:
+    # Spec D3 floor: one live runner reports 1 run, the broker still holds 4.
+    counts = SlotCounts(live_busy=1, draining_busy=0, live_runners=1, draining_runners=0)
+
+    body = _get(_sampled(lambda: counts))
+
+    assert body["running"] == 4
+    assert body["demand"] == 4 + body["claimable"]
+    assert body["runners"] == {
+        "source": "broker",
+        "running_broker": 4,
+        "running_reported": 1,
+        "running_draining": 0,
+        "reporting": 1,
+        "draining": 0,
+    }
 
 
 def test_no_counts_answers_today_s_body_without_a_runners_key() -> None:

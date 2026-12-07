@@ -6,7 +6,8 @@ the readings into one number (`claimable_demand`), and serves it on `GET /runner
 KEDA `metrics-api` trigger. The chart's ScaledObject keeps `replicas = ceil(demand / workerSlots)`.
 
 `running` comes from the runners' slot reports when they are available (OME-2133): the busy
-slots of the live runners, from `runner_slots`. Otherwise it is the broker's count, as before.
+slots of the live runners, from `runner_slots`, and never less than the broker's count less the
+runs that draining runners report. Without reports it is the broker's count, as before.
 
 LAYERING: CONTROL PLANE (`check_layering.py` lists it). It imports the shared leaves `runner_queue`
 for `BucketReading` and `runner_slots` for `SlotCounts`. Neither may import this module. It imports
@@ -35,13 +36,14 @@ class RunnerDemand:
     """One demand reading across all buckets.
 
     demand = running + claimable: the scale signal.
-    running = the busy slots of the live runners when at least one live runner reports, else the
-        sum of num_ack_pending over the buckets (the broker's count): runs executing now.
+    running = runs executing now. Without reports: the sum of num_ack_pending over the buckets
+        (the broker's count). With reports: the busy slots of the live runners, or the floor when
+        that is higher. floor = max(0, broker's count - busy slots of the draining runners).
     claimable = queued runs a new pod could claim now: per bucket, min(queued, headroom), where
         headroom = max(0, max_ack_pending - running). A bucket with no cap has headroom = queued.
     queued = sum of num_pending over the bound buckets, held-back runs included (operators only).
     unbound_buckets = consumers that no worker has bound yet (they add 0).
-    running_broker = the broker's count; set ONLY when `running` came from the runners' reports.
+    running_broker = the broker's count; set whenever the table gave counts.
     reported = the report table's counts, whenever the table gave some.
     """
 
@@ -55,7 +57,12 @@ class RunnerDemand:
 
     @property
     def running_source(self) -> Literal["runners", "broker"]:
-        return "broker" if self.running_broker is None else "runners"
+        """Which count gave `running`: `runners` when a live runner reports and the live reports
+        are not below the floor, else `broker`."""
+        reported = self.reported
+        if reported is None or reported.live_runners == 0:
+            return "broker"
+        return "runners" if self.running == reported.live_busy else "broker"
 
     @property
     def broker_count(self) -> int:
@@ -73,9 +80,14 @@ def claimable_demand(
     their cap of 4 with 4 runs queued each, and C has n runs queued. The stream count is 16 + n
     (5 pods), but only one new pod can do work. Here demand = 8 + min(n, 4), so 3 pods.
 
-    OME-2133: with at least one live runner in the reports, `running` is the busy slots of the live
-    runners. The broker's count leaves out runs that still execute. A draining runner's runs are not
-    counted, because their slots take no new work. `claimable` still uses the broker's running.
+    OME-2133: with reports, `running` is the busy slots of the live runners. The broker's count
+    leaves out runs that still execute. A draining runner's runs are not counted, because their
+    slots take no new work. `claimable` still uses the broker's running.
+
+    INVARIANT (spec D3): with reports, `running` is never below the floor: the broker's count less
+    the busy slots that draining runners report. WHY: a runner that died with no last report drops
+    out of the reports, but the broker still holds its runs and gives them out again. A runner on
+    an image from before the reports is in the broker's count only.
     """
     running = 0
     queued = 0
@@ -92,18 +104,19 @@ def claimable_demand(
         running += r.running
         queued += r.queued
         claimable += min(r.queued, headroom)
-    if reported is None or reported.live_runners == 0:
+    if reported is None:
         return RunnerDemand(
             demand=running + claimable,
             running=running,
             claimable=claimable,
             queued=queued,
             unbound_buckets=unbound,
-            reported=reported,
         )
+    floor = max(0, running - reported.draining_busy)
+    counted = max(reported.live_busy, floor)
     return RunnerDemand(
-        demand=reported.live_busy + claimable,
-        running=reported.live_busy,
+        demand=counted + claimable,
+        running=counted,
         claimable=claimable,
         queued=queued,
         unbound_buckets=unbound,
@@ -158,9 +171,10 @@ class RunnerDemandSampler:
         self._log_difference(demand)
 
     def _log_difference(self, demand: RunnerDemand) -> None:
-        if demand.running_broker is None or demand.reported is None:
+        reported = demand.reported
+        if demand.running_broker is None or reported is None or reported.live_runners == 0:
             return
-        if demand.running_broker == demand.running:
+        if demand.running_broker == reported.live_busy:
             return
         now = self._clock()
         last = self._differ_logged_at
@@ -169,9 +183,9 @@ class RunnerDemandSampler:
         self._differ_logged_at = now
         logger.info(
             "runner demand counts differ reported=%d broker=%d draining=%d",
-            demand.running,
+            reported.live_busy,
             demand.running_broker,
-            demand.reported.draining_busy,
+            reported.draining_busy,
         )
 
     def bound(self) -> bool:

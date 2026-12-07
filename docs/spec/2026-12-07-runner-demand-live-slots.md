@@ -99,21 +99,34 @@ that with a warm-up rule.
   `url4.runslots.*` on its own connection and records each report in a
   `SlotReportTable` (`runner_slots.py`, no I/O).
 - The table drops a report 45 s after its last refresh, and at once on `gone`.
-- Warm-up: for 20 s after the subscription starts (App start, reconnect), the
-  table gives no counts. WHY: for up to 15 s it holds only a part of the runners.
+- Warm-up: for 35 s after the subscription starts (App start, reconnect), the
+  table gives no counts. WHY: for up to 15 s it holds only a part of the runners,
+  and a runner's first report can be lost or late. 35 s is two report intervals
+  and 5 s (review F2; owner approved, 2026-12-07; the first value was 20 s).
 - `running` source, for each sample:
-  - the table gives counts and at least one LIVE runner reports: `running` =
-    sum of `busy` over the live reports (source `runners`);
-  - else (warm-up, no listener, no live report): `running` = the broker's count,
-    as today (source `broker`).
+  - the table gives no counts (warm-up, no listener, lost subscription):
+    `running` = the broker's count, as today.
+  - the table gives counts: `running = max(live, floor)`, where
+    `live` = sum of `busy` over the live reports, and
+    `floor = max(0, broker's count - sum of busy over the draining reports)`.
+- `source` is `runners` when at least one live runner reports and `live` is not
+  below the floor. In all other cases it is `broker`.
+- WHY the floor (review F1; owner approved, 2026-12-07; the first rule was
+  `running = live` with no floor): the reports can miss runs that the broker
+  still counts.
+  - A runner that dies with no `gone` report drops out of the table after 45 s.
+    The broker holds its runs for up to 60 s and then gives them out again.
+  - A runner on an image from before the reports is in the broker's count only.
+  - WHY the floor subtracts the draining reports: the broker's count includes the
+    runs on draining runners, and the rule (section 2) keeps those out.
 - `claimable` does not change. It still comes from the broker: per bucket,
   `min(queued, max_ack_pending - broker running)`. WHY: the broker's own count
   decides if the broker hands out one more message from that bucket.
 - `demand = running + claimable`.
 
-WHY a broker fallback, not a 503: the fallback is today's behaviour. A runner pool
-on an older image or a broken subscription then gives today's number, not a frozen
-pod count.
+WHY a broker fallback, not a 503: the fallback is today's behaviour. A broken
+subscription then gives today's number, not a frozen pod count. A runner pool on
+an older image gives today's number through the floor.
 
 ### D4. Both counts side by side
 
@@ -126,25 +139,31 @@ pod count.
 - New gauges, present when the table gives counts:
   `screamingface_engine_runner_demand_running_broker`, `..._running_reported`,
   `..._running_draining`, `..._reporting_runners`.
-- One INFO log line when the reported and broker counts differ, at most one each
-  60 s: `runner demand counts differ reported=… broker=… draining=…`.
+- One INFO log line when at least one live runner reports and the live reported
+  count and the broker count differ, at most one each 60 s:
+  `runner demand counts differ reported=… broker=… draining=…`.
 
 ### D5. What does not change
 
 - How runs execute, claim, renew and ack.
 - The chart values and the infra values (no new setting).
-- The `unclaimed run` warning reads the same `RunnerDemand`; its `running` is
-  now the reported count when the source is `runners`.
+- The `unclaimed run` warning reads the same `RunnerDemand`, so its `running`
+  follows the rule in D3.
 
 ## 5. Known limitations
 
-- A runner whose reports do not arrive for 45 s drops out of the count for that
-  time. The autoscaler then reads low for that moment.
-- For 20 s after an App start or a broker reconnect, demand uses the broker's
+- A runner whose reports do not arrive for 45 s drops out of the reported count
+  for that time. `running` is then the floor. It reads low only if the broker's
+  count is also low for that runner's runs (the fault of section 3).
+- For 35 s after an App start or a broker reconnect, demand uses the broker's
   count (today's number).
-- During a rollout with old runner images, some pods do not report. With at least
-  one live report, `running` reads low until the old pods leave. Deploy the
-  runner pool before the App.
+- During a rollout with old runner images, some pods do not report. The floor
+  counts their runs as the broker counts them (today's number for those pods).
+  The deploy order of the App and the runner pool does not matter.
+- The floor can read high. The broker's count includes the runs of a draining
+  runner that does not report (an old image, a dead process), and those of a
+  draining runner before its `draining` report arrives. This is today's number
+  or less; it never reads lower than the rule.
 - The `draining` report goes out when the claim loop sees the drain signal: up
   to about 6 s after it (one pull window and the 1 s pace). For that time the
   runner still counts as live. This only reads high.
@@ -168,6 +187,8 @@ pod count.
   `runners.running_broker: 4`.
 - A draining runner's busy slots show in `runners.running_draining`, not in
   `running`.
+- With 12 busy slots on live runners, no draining report and a broker count of
+  16, `/runner-demand` answers `running: 16` and `runners.source: "broker"`.
 - With no reports, or in the warm-up, the endpoint answers today's numbers.
 - A failed publish or a broken subscription never fails a run or a sample.
 - Engine gates green; no existing test file changes.

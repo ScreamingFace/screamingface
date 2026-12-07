@@ -27,9 +27,10 @@ REPORT_INTERVAL_S = 15.0
 # The App drops a report this long after its last refresh. WHY 3 intervals: core NATS can lose a
 # message, and two lost reports in a row must not drop a runner from the count.
 REPORT_EXPIRY_S = 45.0
-# After the subscription starts, the table gives no counts for this long. WHY longer than one
-# interval: until every runner has reported once, the table holds only a part of the pool.
-WARMUP_S = 20.0
+# After the subscription starts, the table gives no counts for this long. WHY longer than two
+# intervals: until every runner has reported once, the table holds only a part of the pool, and a
+# runner's first report after the subscribe can be lost or late.
+WARMUP_S = 35.0
 
 
 @dataclass(frozen=True, slots=True)

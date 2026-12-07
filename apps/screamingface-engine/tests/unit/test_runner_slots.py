@@ -211,3 +211,11 @@ def test_the_expiry_covers_three_report_intervals() -> None:
     assert REPORT_EXPIRY_S >= 3 * REPORT_INTERVAL_S
     # INVARIANT (spec D3): the warm-up outlasts one report interval.
     assert WARMUP_S > REPORT_INTERVAL_S
+
+
+def test_the_warm_up_covers_a_lost_first_report() -> None:
+    from screamingface_engine.runner_slots import REPORT_INTERVAL_S
+
+    # INVARIANT (spec D3): a runner whose first report after the subscribe is lost or late still
+    # reports once more inside the warm-up.
+    assert WARMUP_S > 2 * REPORT_INTERVAL_S

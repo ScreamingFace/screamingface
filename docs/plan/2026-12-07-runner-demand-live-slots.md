@@ -152,6 +152,19 @@ exemplar `tests/integration/test_runner_demand_nats.py` (same broker fixture and
 - `CHANGELOG.md`, "Unreleased": one entry (OME-2133).
 - `docs/work/2026-12-07-runner-demand-live-slots.md`: outcome.
 
+## Unit 6. Floor and warm-up (added after the design review; owner approved, 2026-12-07)
+
+- Review F1. `runner_demand.claimable_demand`: with counts,
+  `running = max(live_busy, max(0, broker running - draining_busy))`. `running_broker` is set
+  whenever the table gives counts. `RunnerDemand.running_source` is `runners` when a live runner
+  reports and `running == live_busy`, else `broker`. The "counts differ" line compares the live
+  reported count with the broker's count.
+- Review F2. `runner_slots.WARMUP_S`: 20 s → 35 s.
+- Tests first, in this unit's own test files (`test_runner_demand_reported.py`,
+  `test_runner_demand_route_runners.py`, `test_runner_slots.py`). Five tests of the first rule
+  change with the rule. No test file from `main` changes.
+- Spec D3, section 5 and section 7; `deploy/helm/README.md`; `CHANGELOG.md`.
+
 ## Order and checks
 
 Units 1 → 2 and 3 (independent of each other) → 4 → 5.
