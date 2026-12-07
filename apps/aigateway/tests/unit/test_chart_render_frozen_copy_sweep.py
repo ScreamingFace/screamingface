@@ -71,12 +71,12 @@ def _settings_from(data: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> Set
 def test_the_chart_defaults_reach_the_settings(tmp_path, monkeypatch):
     data = _config_data(tmp_path)
     assert data["AIGW_FROZEN_COPY_SWEEP_INTERVAL_SECONDS"] == "3600"
-    assert data["AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS"] == "86400"
+    assert data["AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS"] == "691200"
     assert data["AIGW_FROZEN_COPY_SWEEP_MAX_ENTRIES"] == "100000"
 
     settings = _settings_from(data, monkeypatch)
     assert settings.frozen_copy_sweep_interval_seconds == 3600
-    assert settings.frozen_copy_open_idle_seconds == 86400
+    assert settings.frozen_copy_open_idle_seconds == 691200
     assert settings.frozen_copy_sweep_max_entries == 100000
 
 
@@ -107,7 +107,7 @@ def test_large_values_from_a_values_file_render_as_plain_integers(tmp_path, monk
 def test_the_prod_values_keep_the_chart_defaults(tmp_path):
     data = _config_data(tmp_path, prod=True)
     assert data["AIGW_FROZEN_COPY_SWEEP_INTERVAL_SECONDS"] == "3600"
-    assert data["AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS"] == "86400"
+    assert data["AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS"] == "691200"
     assert data["AIGW_FROZEN_COPY_SWEEP_MAX_ENTRIES"] == "100000"
 
 

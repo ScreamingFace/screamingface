@@ -304,13 +304,15 @@ class Settings(BaseSettings):
     # copy with no new entry for this long becomes `abandoned`; budget = most entries one run
     # deletes.
     # AIDEV-NOTE: advice, not a check (the idle time has no lower limit tied to the engine, Q18):
-    # keep the idle time above the engine run deadline (16 hours), or the sweep abandons the copy
-    # of a run that is still in progress (spec prd/copy-sweep.md section 4.1).
+    # keep the idle time above the longest engine run, a detached Run's Candidate (up to 7 days,
+    # OME-2085), or the sweep abandons the copy of a run that is still in progress (spec
+    # prd/copy-sweep.md section 4.1). 8 days is the same as the engine run queue retention. This
+    # replaces Q5 (24 hours) of the retention spec (OME-2141).
     frozen_copy_sweep_interval_seconds: int = Field(
         default=3600, ge=60, validation_alias="AIGW_FROZEN_COPY_SWEEP_INTERVAL_SECONDS"
     )
     frozen_copy_open_idle_seconds: int = Field(
-        default=86_400, gt=0, validation_alias="AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS"
+        default=691_200, gt=0, validation_alias="AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS"
     )
     frozen_copy_sweep_max_entries: int = Field(
         default=100_000, ge=1, validation_alias="AIGW_FROZEN_COPY_SWEEP_MAX_ENTRIES"
