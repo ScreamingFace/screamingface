@@ -128,6 +128,15 @@ existing demand sampler. Runs past the grace are rare on a healthy pool.
   accepted before a restart are not checked by the sweep. An exhausted one is still failed
   through the advisory path (fixed in #2251, made durable by D3).
 
+- **Ownership probe before a failure (owner, 2026-12-07; added while building PR 2).** A
+  worker whose start outlasts `ack_wait` gets its message redelivered, and another pod acks
+  that copy as a duplicate. The message is then gone while the first worker is still starting
+  the run, with no frame yet. So before it fails a run, the sweep asks the ownership subject
+  `url4.runown.<topic>`, whose handler has no side effects. A worker that answers holds the
+  run: waiting. Accepted limit: a worker that cannot answer (an old build, or one cut off
+  from the broker) reads as holding nothing. The start time behind this window was read from
+  the worker code, not measured.
+
 ## 6. Broker behaviour, measured
 
 Measured on 2026-12-03 against `nats:2.10-alpine` (server 2.10.29, the image the CI
