@@ -836,8 +836,9 @@ runnerPool:
       # slower scale-down only costs money.
       tolerance: 0
     # WHY down slowly, 1 pod per 60 s after a 300 s window: the ReplicaSet may delete a BUSY pod,
-    # which then drains up to `drainGraceS` while its runs still count in the demand. A slow step
-    # limits that cost (spec D5). With `runnerPool.deletionCost.enabled` (OME-1931), the ReplicaSet
+    # which then drains up to `drainGraceS` and takes no new run. Its runs are not in the demand
+    # (OME-2133), so the HPA can start a new pod for the waiting runs. A slow step limits that
+    # cost (spec D5). With `runnerPool.deletionCost.enabled` (OME-1931), the ReplicaSet
     # deletes idle pods first.
     scaleDown:
       # false renders `selectPolicy: Disabled`: the pool grows on demand and never shrinks by
