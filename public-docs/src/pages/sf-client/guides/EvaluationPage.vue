@@ -47,6 +47,10 @@ const watch = `def observe(event: sf.Event) -> None:
 
 sf.evaluate(haiku, benchmark="medxpert", limit=1, on_event=observe, progress=False)`
 
+const detached = `run = sf.evaluate(haiku, benchmark="medxpert", limit=50, detach=True)
+run.id`
+const detachedOut = `'run_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'`
+
 const saved = `ids = sf.reports.list()          # one SavedReportInfo per saved report
 saved = sf.reports.get(ids[0].id)   # the full Report, reopened from disk
 sf.reports.delete(ids[0].id)        # remove it from disk`
@@ -194,7 +198,7 @@ client.close()`
             <code
               >sf.evaluate(candidates, *, benchmark, limit=None, cases=None, on_event=None,
               progress=None, answer_seed=None, capture=None, pinned_cache=None, score_id=None,
-              url4=None, record_reproduction=True, use_cache=True)</code
+              url4=None, record_reproduction=True, use_cache=True, detach=False, deadline=None)</code
             >
           </td>
           <td>
@@ -203,7 +207,9 @@ client.close()`
             Capture is off by default: with <code>capture=True</code> the run stores a pinned cache,
             so a score can be <RouterLink to="/learn/caching">replayed</RouterLink> later. A replay
             never captures. With <code>use_cache=False</code> every model call is made fresh instead
-            of being answered from the request cache.
+            of being answered from the request cache. With <code>detach=True</code> it returns a
+            <RouterLink to="/sf-client/api/runs">run</RouterLink> instead, and the engine keeps running
+            it after your notebook closes, up to <code>deadline</code> (step 9).
           </td>
         </tr>
         <tr>
@@ -376,8 +382,9 @@ client.close()`
     </p>
 
     <p>
-      <code>sf.reports</code> reopens results on <em>this</em> machine. To find, follow or cancel the
-      run itself (from any notebook signed in as you, for 30 days), use its
+      <code>sf.reports</code> reopens results on <em>this</em> machine, while
+      <code>sf.runs.get(run_id).report()</code> rebuilds the report from the engine on any machine. To
+      find, follow or cancel the run itself (from any notebook signed in as you, for 30 days), use its
       <code>report.run_id</code> and the
       <RouterLink to="/sf-client/guides/managing-experiments">Managing experiments</RouterLink> guide.
     </p>
@@ -471,6 +478,23 @@ client.close()`
       list back. This keeps an older Engine from running and billing every Case. The report JSON
       written by <code>to_json()</code> carries no <code>selected_cases</code> key.
     </p>
+
+    <h3>9 · Run in the background</h3>
+
+    <p>
+      <code>detach=True</code> sends the evaluation to the engine and returns a
+      <RouterLink to="/sf-client/api/runs">run</RouterLink> at once, instead of blocking for the
+      report. The engine runs it after your notebook closes, up to a <code>deadline</code> (48 h by
+      default, 7 days at most), and <code>sf.runs.get(run_id).wait()</code> gives you the report from
+      this machine or any other. A detached run takes no <code>on_event</code> or
+      <code>progress</code>, and you cannot detach a replay. The
+      <RouterLink to="/sf-client/guides/managing-experiments">Managing experiments</RouterLink> guide
+      covers the whole workflow.
+    </p>
+
+    <div class="not-prose">
+      <NbCell :count="11" :code="detached"><NbTextOut :text="detachedOut" /></NbCell>
+    </div>
 
     <h2>When it fails</h2>
 

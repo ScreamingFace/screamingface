@@ -1,13 +1,13 @@
 ---
 id: OME-1964
 linear_url: https://linear.app/openmined/issue/OME-1964/document-the-openai-compatible-chat-endpoint-in-the-public-docs
-status: in_review
+status: done
 type: feature
 priority: medium
 labels: [client-sf, agentic, autonomous]
 parent: OME-1297
 created: 2026-11-18
-closed:
+closed: 2026-12-03
 ---
 
 # Document the OpenAI-compatible chat endpoint in the public docs
@@ -24,3 +24,7 @@ the Python examples and check that the page states each limit.
 - **Changed on 2026-11-24 (owner order):** the Tools section of the page now says that tool calls
   are not available (400 `tools_not_available`). The six limits of a request with tools left the
   page; one new limit names the refusal.
+
+## Close
+
+- 2026-12-03: PR #1937 squash-merged as `8a9df90f9` on 2026-11-25. Linear Done 2026-12-03 with a close-comment that names the PR and the merge commit; checked against `origin/main`. Not filed: the SDK accessor for the Candidate URL4.

@@ -109,8 +109,8 @@ def open_branch(call: StepCall) -> str:
     """``[{}]`` iff the occurrence takes the intent's branch, else ``[]`` (C4).
 
     ``classify`` opens a selector's call when ADMIT accepted; ``c<K>`` and ``default`` open the
-    branch the draft chose. ``panel`` never opens here: a selected subset (``select="all"``) runs
-    its panel in Unit 6, so OPEN refuses it rather than open any of its members.
+    branch the draft chose. A selected subset opens ``panel`` and every selected ``c<K>``; its
+    unselected candidates and default stay closed.
     """
     if call.params:
         raise benchmark_contract_error("router open takes no param")
@@ -135,9 +135,9 @@ def _open_body(intent: str, context: str) -> str:
     # INVARIANT: only the draft DECIDE recorded for its router opens a branch.
     draft = proven_draft(context, "open")
     subset = draft.policy is not None and draft.policy.select == "all"
-    if draft.outcome == "selected" and (intent == "panel" or subset):
-        # WHY (C4): a selected subset runs its panel in Unit 6; 5.2 opens none.
-        raise benchmark_contract_error("router open: a selected subset's panel is not run here")
+    if draft.outcome == "selected" and subset:
+        # INVARIANT (C4): the panel runs once and only selected member slots run inside it.
+        return _OPEN if intent == "panel" or index in draft.selected else _CLOSED
     taken = (
         draft.outcome == "default"
         if index is None

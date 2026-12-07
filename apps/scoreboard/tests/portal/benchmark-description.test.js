@@ -80,6 +80,7 @@ function loadInitDescriptionFold(windowListeners) {
   const window = {
     ScorePortal: { ready() {} },
     SFLeaderboardLogic: L,
+    SFRunMenu: { close() {} },
     addEventListener(name, handler) {
       windowListeners[name] = handler;
     },
@@ -169,6 +170,7 @@ function openBoardWithHeldLeaderboard(fold, desc, button) {
   const page = {};
   const window = {
     SFLeaderboardLogic: L,
+    SFRunMenu: { close() {} },
     addEventListener() {},
     location: { search: "", pathname: "/benchmarks/hle/", hash: "" },
     ScorePortal: {

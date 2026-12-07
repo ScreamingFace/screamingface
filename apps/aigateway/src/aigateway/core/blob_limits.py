@@ -16,7 +16,9 @@ import math
 # WHY 15,000,000 (OME-1970 decision 4): the PDF floor. Probed on 24 and 26 Nov 2026 through
 # OpenRouter pinned to Bedrock, a one-PDF request passed at 14.8 MB on disk (19.73 MB of base64)
 # and was refused at 15.3 MB (20.40 MB of base64, "malformed JSON"), so Bedrock's per-PDF limit is
-# ~20,000,000 bytes of base64, ~15,000,000 on disk. A larger file could not be sent to every host
+# ~20,000,000 bytes of base64, ~15,000,000 on disk. That is per PDF, not per request: Bedrock
+# passed whole requests at 32.0 MB and refused at 32.08 MB (24 Nov), and Vertex's 30,000,000-byte
+# request limit (27 Nov) is the request floor. A larger file could not be sent to every host
 # OpenRouter may pick, so the gateway does not hold one. Pictures have a lower floor (5 MiB of
 # base64), which the importer checks at seal time; this cap is per file of any allowed type.
 MAX_BLOB_UPLOAD_BYTES: int = 15_000_000
@@ -36,9 +38,9 @@ SCOPE_OVERHEAD_BYTES: int = 1024
 #: tracemalloc on 30 Nov 2026 (macOS, CPython 3.12), one 15,000,000-byte upload through the
 #: route (64 KiB chunks) peaks at 40,122,888 bytes, 2.675 per file byte: while the base64 becomes
 #: text, the base64 bytes and the text are both alive (2 × 4/3), after the read buffer was freed
-#: (`core/blob_upload.py::base64_text`). 2.7 leaves ~1% over that. Before the review fixes the
-#: same upload peaked at 4.76 per byte (a `bytes(...)` copy of the buffer, then a whole-file
-#: encode beside it).
+#: (`core/blob_upload.py::prefixed_base64_text`). 2.7 leaves ~1% over that. Before the review
+#: fixes the same upload peaked at 4.76 per byte (a `bytes(...)` copy of the buffer, then a
+#: whole-file encode beside it).
 UPLOAD_RESERVATION_FACTOR: float = 2.7
 #: Added to every reservation for what does not grow with the file: the body chunk in hand
 #: (Starlette hands uvicorn's buffer over in pieces of up to 64 KiB) and the small objects of one
@@ -68,7 +70,8 @@ UPLOAD_TOTAL_TIMEOUT_SECONDS: float = 60.0
 #: cap on purpose: the reference path exists to carry Cases the inline one cannot (an
 #: 18,346,668-byte PDF in base64). It stops one small request from resolving to ~1 GB (40
 #: references to one 20,000,000-byte file). Memory across concurrent resolved calls is the byte
-#: budget's (OME-1970 PR 6); the Engine's ``blob_refs`` flag stays off until then.
+#: budget's (OME-1970 PR 6). The Engine sends references by default: its chart since OME-1970
+#: PR 9, its own world config (local runs) since the follow-up to PR 9.
 DEFAULT_RESOLVED_REQUEST_MAX_BYTES: int = 30_000_000
 
 #: FEATURE (OME-1970, PR 6): the default size of the dispatch byte budget
@@ -91,6 +94,15 @@ DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES: int = 40_000_000
 #: resolved bytes, raised the container's memory (cgroup ``memory.peak``) from 265.0 MiB at rest
 #: with its two files stored to 478.5 MiB at its worst wave: 213.5 MiB = 223,870,976 bytes, 7.63
 #: per resolved byte. Other runs measured 5.5-7.6; 7.7 is the worst, rounded up.
+#: WHY it is now generous (2 Dec 2026): a trace of that image showed a call in flight held three
+#: copies (its ``data:`` URIs, LiteLLM's JSON string, httpx's bytes of it) and that the rest was
+#: finished calls' requests still held by the accounting collector. A call no longer builds a
+#: URI (the store holds each file as one, `core/media_store.py::StoredMedia`) and the collector
+#: lets a resolved send's request go (`plugins/taxonomy/collector.py`). That leaves two copies
+#: only for a provider LiteLLM forwards the URI to unchanged (OpenRouter): for Anthropic, LiteLLM
+#: splits the URI into a new string holding the whole base64 (LiteLLM 1.102.1,
+#: ``litellm_core_utils/prompt_templates/factory.py``), a third copy. The factor stays 7.7
+#: until it is measured again at 512 MiB on arm64 and amd64, with both provider shapes.
 DISPATCH_MEMORY_FACTOR: float = 7.7
 
 #: FEATURE (OME-1970, PR 6, review of #2164): the default of ``AIGW_BLOB_MEMORY_MAX_BYTES``, the
@@ -105,8 +117,8 @@ DISPATCH_MEMORY_FACTOR: float = 7.7
 #: 433.2 MiB. The amd64 image, run under emulation on the same Mac, peaked at 485.1 MiB, 26.9 MiB
 #: left, about 95 MiB of it page cache (the ledger's "Review fixes (2026-12-01, Dmitry)"). A
 #: larger total would let a second call or an upload in beside it, which the pod cannot hold (two
-#: calls at the cap were OOM-killed). A pod given more memory needs a larger total, set with its
-#: limit: 2 Gi → 1,700,000,000 (the ledger).
+#: calls at the cap were OOM-killed). A pod given more memory gets a larger total derived from its
+#: own limit when this is not set (`core/container_limits.py`, OME-2004 PR 3): 2 Gi → 1,711,551,462.
 DEFAULT_BLOB_MEMORY_MAX_BYTES: int = 262_000_000
 
 
@@ -133,6 +145,22 @@ def dispatch_memory_bytes(resolved_bytes: int) -> int:
     return math.ceil(resolved_bytes * DISPATCH_MEMORY_FACTOR)
 
 
+def smallest_blob_memory_total(resolved_request_max_bytes: int) -> int:
+    """The least memory total that still runs one call at the resolved-size cap with its file.
+
+    The startup check on ``AIGW_BLOB_MEMORY_MAX_BYTES`` (`config.py`) and the total derived from
+    the pod's memory limit (`core/container_limits.py`) both refuse anything below it.
+    e.g. cap 30,000,000 → 231,000,000 for the call (7.7 x) + 30,000,000 + 1,024 + 1,024 for its
+    file as the store charges it = 261,002,048.
+    """
+    return (
+        dispatch_memory_bytes(resolved_request_max_bytes)
+        + resolved_request_max_bytes
+        + ENTRY_OVERHEAD_BYTES
+        + SCOPE_OVERHEAD_BYTES
+    )
+
+
 __all__ = [
     "DEFAULT_BLOB_MEMORY_MAX_BYTES",
     "DEFAULT_DISPATCH_INFLIGHT_MAX_BYTES",
@@ -148,5 +176,6 @@ __all__ = [
     "UPLOAD_TOTAL_TIMEOUT_SECONDS",
     "base64_length",
     "dispatch_memory_bytes",
+    "smallest_blob_memory_total",
     "upload_reservation_bytes",
 ]

@@ -178,6 +178,8 @@ class DriverStore(StoreCore):
                 for row in rows
             ),
             waiting=await waiting.count(),
+            detached=run.detached,
+            deadline_at=run.deadline_at,
         )
 
     def _opened(self, run: Run) -> tuple[str | None, bool]:

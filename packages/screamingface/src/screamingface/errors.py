@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
@@ -125,6 +125,75 @@ class ExecutionError(_DiagnosticError):
             code=code,
             status=status,
             permanent=permanent,
+            details=details,
+            hint=hint,
+            trace_id=trace_id,
+        )
+
+
+class RouterExecutionError(ExecutionError):
+    """A sf.Router failed while it ran: the Router's own answer names where and why (C13).
+
+    ``phase`` is the step that failed and ``may_have_billed`` whether a billed attempt ran
+    before it, as the Router recorded it. ``run_id`` is the registered Run's ID, or None for a
+    call that registered no Run (the inline call).
+
+    ``pinned_cache``, ``capture_status`` and ``capture_partial_reasons`` are what an inline call
+    with ``capture=True`` or ``pinned_cache=`` confirmed, as on ``sf.RouterAnswer``: a failed
+    capture that sealed a copy names it here, the caller's only way to pin it.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        phase: Literal["input", "admit", "classify", "decide", "generate", "default", "synthesize"],
+        code: str,
+        run_id: str | None,
+        may_have_billed: bool,
+        trace_id: str | None = None,
+        pinned_cache: str | None = None,
+        capture_status: Literal["complete", "partial"] | None = None,
+        capture_partial_reasons: tuple[str, ...] = (),
+    ) -> None:
+        self.phase: Literal[
+            "input", "admit", "classify", "decide", "generate", "default", "synthesize"
+        ] = phase
+        self.run_id: str | None = run_id
+        self.may_have_billed: bool = may_have_billed
+        self.pinned_cache: str | None = pinned_cache
+        self.capture_status: Literal["complete", "partial"] | None = capture_status
+        self.capture_partial_reasons: tuple[str, ...] = capture_partial_reasons
+        super().__init__(message, code=code, trace_id=trace_id)
+
+
+class RouterResultError(ExecutionError):
+    """A sf.Router call finished, but its result could not be read or decoded (C13).
+
+    The call did its work and may have billed it, so asking again runs it again. ``run_id`` is
+    the registered Run's ID, or None for a call that registered no Run (the inline call), which
+    has no Run to look up.
+    INVARIANT: ``retryable`` is False and ``may_have_billed`` True.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str,
+        run_id: str | None,
+        status: int | None = None,
+        details: object = None,
+        hint: str | None = None,
+        trace_id: str | None = None,
+    ) -> None:
+        self.run_id: str | None = run_id
+        self.may_have_billed: bool = True
+        super().__init__(
+            message,
+            code=code,
+            status=status,
+            permanent=True,
             details=details,
             hint=hint,
             trace_id=trace_id,
@@ -292,5 +361,7 @@ __all__ = [
     "PlanningError",
     "ProviderConnectionError",
     "ReproductionError",
+    "RouterExecutionError",
+    "RouterResultError",
     "ScreamingFaceError",
 ]

@@ -1,0 +1,433 @@
+{
+  "schema": "screamingface.test.router-recipe-metadata.v1",
+  "note": "RED inputs: the seven pre-compiler Router positives and the three non-root Router guards, byte for byte. The compiler output is compared with them by test, not pinned.",
+  "positives": {
+    "choice_scoring": {
+      "candidate": "(router_1_block:0.0:(router_1_admit:0.0:/ensemble/router/v1/admit?binding=router_1&q=({input: '$input'})!'{\"schema\":\"screamingface.router-spec.v1\",\"router\":\"router_1\",\"revision\":\"sha256:046e3d328d6b073ff82c9338989741733aef53c989c862d04f5848ef8c65fe9e\",\"revision_scheme\":\"router-definition-v1\",\"calls\":{\"classifier\":null,\"candidates\":[\"model_1\",\"model_2\"],\"default\":null,\"synthesizer\":null},\"definition\":{\"classifier\":{\"source\":\"scoring\",\"model\":\"standin/laya-choice\",\"contract\":\"classification-scores-v1\",\"input\":\"choice\",\"instructions\":\"Choose exactly one option that best matches the request.\"},\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"best\",\"select\":\"one\"},\"candidates\":[{\"label\":\"technical\",\"model\":{\"model\":\"standin/model-technical\",\"prompt\":null,\"params\":{}},\"description\":\"Programming, debugging, and technical implementation requests.\"},{\"label\":\"general\",\"model\":{\"model\":\"standin/model-general\",\"prompt\":null,\"params\":{}},\"description\":\"General writing, communication, and customer-support requests.\"}],\"default\":null,\"synthesizer\":null,\"quorum\":null}}', router_1_scores:0.0:/ensemble/router/v1/classify($router_1_admit)!'', router_1_decide:0.0:/ensemble/router/v1/decide?binding=router_1&q=({admit: '$router_1_admit', evidence: '$router_1_scores'})!'', router_1_open_c0:0.0:/ensemble/router/v1/open($router_1_decide)!'c0', router_1_c0:0.0:$router_1_open_c0*(model_1:0.0:/standin/model-technical?binding=model_1&q=($router_1_admit.input)!'')!'$model_1', router_1_open_c1:0.0:/ensemble/router/v1/open($router_1_decide)!'c1', router_1_c1:0.0:$router_1_open_c1*(model_2:0.0:/standin/model-general?binding=model_2&q=($router_1_admit.input)!'')!'$model_2', router_1:0.0:/ensemble/router/v1/join?binding=router_1&q=({admit: '$router_1_admit', decision: '$router_1_decide', c0: '$router_1_c0', c1: '$router_1_c1'})!'')!'$router_1', _sf_recipe:0.0:'{\"recipe\":{\"binding\":\"router_1_block\",\"calls\":{\"candidates\":[\"model_1\",\"model_2\"],\"classifier\":null,\"default\":null,\"synthesizer\":null},\"kind\":\"router\",\"name\":\"triage\"},\"schema\":\"screamingface.recipe.v1\"}')!'$router_1_block'",
+      "candidate_sha256": "2cb5e2576f118b19647d5516de422dff92361e1344d218a73f26beb24201f19c",
+      "expected": {
+        "kind": "router",
+        "name": "triage",
+        "models": [
+          "standin/model-technical",
+          "standin/model-general"
+        ],
+        "operations": [
+          [
+            "op_model_1",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_2",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_router_1",
+            "router",
+            "triage router",
+            [
+              "op_model_1",
+              "op_model_2"
+            ]
+          ]
+        ],
+        "seeded": []
+      }
+    },
+    "fixed_scoring_default": {
+      "candidate": "(router_1_block:0.0:(router_1_admit:0.0:/ensemble/router/v1/admit?binding=router_1&q=({input: '$input'})!'{\"schema\":\"screamingface.router-spec.v1\",\"router\":\"router_1\",\"revision\":\"sha256:0c046337c06b1bf9a26be4afb24fb9cae12c5e09926607406eb4894bc656c840\",\"revision_scheme\":\"router-definition-v1\",\"calls\":{\"classifier\":null,\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"default\":\"model_4\",\"synthesizer\":null},\"definition\":{\"classifier\":{\"source\":\"scoring\",\"model\":\"byom_0123456789abcdef0123456789abcdef/model_router_v1\",\"contract\":\"classification-scores-v1\",\"input\":\"text\"},\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"best\",\"select\":\"one\"},\"candidates\":[{\"label\":\"general\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/general\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}},{\"label\":\"code\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}},{\"label\":\"math\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}}],\"default\":{\"model\":\"anthropic/claude-haiku-4-5\",\"prompt\":null,\"params\":{}},\"synthesizer\":null,\"quorum\":null}}', router_1_scores:0.0:/ensemble/router/v1/classify($router_1_admit)!'', router_1_decide:0.0:/ensemble/router/v1/decide?binding=router_1&q=({admit: '$router_1_admit', evidence: '$router_1_scores'})!'', router_1_open_c0:0.0:/ensemble/router/v1/open($router_1_decide)!'c0', router_1_c0:0.0:$router_1_open_c0*(model_1:0.0:/byom_0123456789abcdef0123456789abcdef/general?binding=model_1&max_tokens=64&q=($router_1_admit.input)!'')!'$model_1', router_1_open_c1:0.0:/ensemble/router/v1/open($router_1_decide)!'c1', router_1_c1:0.0:$router_1_open_c1*(model_2:0.0:/byom_0123456789abcdef0123456789abcdef/code?binding=model_2&max_tokens=64&q=($router_1_admit.input)!'')!'$model_2', router_1_open_c2:0.0:/ensemble/router/v1/open($router_1_decide)!'c2', router_1_c2:0.0:$router_1_open_c2*(model_3:0.0:/byom_0123456789abcdef0123456789abcdef/math?binding=model_3&max_tokens=64&q=($router_1_admit.input)!'')!'$model_3', router_1_open_d:0.0:/ensemble/router/v1/open($router_1_decide)!'default', router_1_d:0.0:$router_1_open_d*(model_4:0.0:/anthropic/claude-haiku-4-5?binding=model_4&q=($router_1_admit.input)!'')!'$model_4', router_1:0.0:/ensemble/router/v1/join?binding=router_1&q=({admit: '$router_1_admit', decision: '$router_1_decide', c0: '$router_1_c0', c1: '$router_1_c1', c2: '$router_1_c2', d: '$router_1_d'})!'')!'$router_1', _sf_recipe:0.0:'{\"recipe\":{\"binding\":\"router_1_block\",\"calls\":{\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"classifier\":null,\"default\":\"model_4\",\"synthesizer\":null},\"kind\":\"router\",\"name\":\"triage\"},\"schema\":\"screamingface.recipe.v1\"}')!'$router_1_block'",
+      "candidate_sha256": "85680cbca7202c6c87e190ff5c897a6cce7ac0f5b0248b779c844f95b709ba70",
+      "expected": {
+        "kind": "router",
+        "name": "triage",
+        "models": [
+          "byom_0123456789abcdef0123456789abcdef/general",
+          "byom_0123456789abcdef0123456789abcdef/code",
+          "byom_0123456789abcdef0123456789abcdef/math",
+          "anthropic/claude-haiku-4-5"
+        ],
+        "operations": [
+          [
+            "op_model_1",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_2",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_3",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_4",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_router_1",
+            "router",
+            "triage router",
+            [
+              "op_model_1",
+              "op_model_2",
+              "op_model_3",
+              "op_model_4"
+            ]
+          ]
+        ],
+        "seeded": []
+      }
+    },
+    "llm_selector": {
+      "candidate": "(router_1_block:0.0:(router_1_admit:0.0:/ensemble/router/v1/admit?binding=router_1&q=({input: '$input'})!'{\"schema\":\"screamingface.router-spec.v1\",\"router\":\"router_1\",\"revision\":\"sha256:e84e96324b1fa17562b76f91aa36d7f2b8e836f172c57f2bd13c03c773de7e73\",\"revision_scheme\":\"router-definition-v1\",\"calls\":{\"classifier\":\"selector_1\",\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"default\":null,\"synthesizer\":null},\"definition\":{\"classifier\":{\"source\":\"llm\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/general\",\"prompt\":null,\"params\":{\"max_tokens\":\"16\"}},\"labels\":[\"general\",\"code\",\"math\"],\"prompt\":null,\"multi\":false},\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"one\"},\"candidates\":[{\"label\":\"general\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/general\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}},{\"label\":\"code\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}},{\"label\":\"math\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}}],\"default\":null,\"synthesizer\":null,\"quorum\":null}}', router_1_open_s:0.0:/ensemble/router/v1/open($router_1_admit)!'classify', router_1_sel:0.0:$router_1_open_s*(selector_1:0.0:/byom_0123456789abcdef0123456789abcdef/general?binding=selector_1&max_tokens=16&q=($router_1_admit.input)!'')!'$selector_1', router_1_decide:0.0:/ensemble/router/v1/decide?binding=router_1&q=({admit: '$router_1_admit', evidence: '$router_1_sel'})!'', router_1_open_c0:0.0:/ensemble/router/v1/open($router_1_decide)!'c0', router_1_c0:0.0:$router_1_open_c0*(model_1:0.0:/byom_0123456789abcdef0123456789abcdef/general?binding=model_1&max_tokens=64&q=($router_1_admit.input)!'')!'$model_1', router_1_open_c1:0.0:/ensemble/router/v1/open($router_1_decide)!'c1', router_1_c1:0.0:$router_1_open_c1*(model_2:0.0:/byom_0123456789abcdef0123456789abcdef/code?binding=model_2&max_tokens=64&q=($router_1_admit.input)!'')!'$model_2', router_1_open_c2:0.0:/ensemble/router/v1/open($router_1_decide)!'c2', router_1_c2:0.0:$router_1_open_c2*(model_3:0.0:/byom_0123456789abcdef0123456789abcdef/math?binding=model_3&max_tokens=64&q=($router_1_admit.input)!'')!'$model_3', router_1:0.0:/ensemble/router/v1/join?binding=router_1&q=({admit: '$router_1_admit', decision: '$router_1_decide', c0: '$router_1_c0', c1: '$router_1_c1', c2: '$router_1_c2'})!'')!'$router_1', _sf_recipe:0.0:'{\"recipe\":{\"binding\":\"router_1_block\",\"calls\":{\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"classifier\":\"selector_1\",\"default\":null,\"synthesizer\":null},\"kind\":\"router\",\"name\":\"triage\"},\"schema\":\"screamingface.recipe.v1\"}')!'$router_1_block'",
+      "candidate_sha256": "8f072e44b74b15b94ade3e5f1e7500b4c757a05145db72dbdff187bb7471f1be",
+      "expected": {
+        "kind": "router",
+        "name": "triage",
+        "models": [
+          "byom_0123456789abcdef0123456789abcdef/general",
+          "byom_0123456789abcdef0123456789abcdef/code",
+          "byom_0123456789abcdef0123456789abcdef/math"
+        ],
+        "operations": [
+          [
+            "op_selector_1",
+            "selector",
+            "triage selector",
+            []
+          ],
+          [
+            "op_model_1",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_2",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_3",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_router_1",
+            "router",
+            "triage router",
+            [
+              "op_selector_1",
+              "op_model_1",
+              "op_model_2",
+              "op_model_3"
+            ]
+          ]
+        ],
+        "seeded": []
+      }
+    },
+    "regex_keywords_named": {
+      "candidate": "(router_1_block:0.0:(router_1_admit:0.0:/ensemble/router/v1/admit?binding=router_1&q=({input: '$input'})!'{\"schema\":\"screamingface.router-spec.v1\",\"router\":\"router_1\",\"revision\":\"sha256:23cb1ae727f00ebc4320a0bc8d33944803a20ca67da5d1796314a18823c93985\",\"revision_scheme\":\"router-definition-v1\",\"calls\":{\"classifier\":null,\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"default\":null,\"synthesizer\":null},\"definition\":{\"classifier\":{\"source\":\"regex\",\"rules\":[{\"label\":\"general\",\"pattern\":\"general\",\"ignore_case\":true},{\"label\":\"code\",\"pattern\":\"code\",\"ignore_case\":true},{\"label\":\"math\",\"pattern\":\"math\",\"ignore_case\":true}],\"multi\":false},\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"one\"},\"candidates\":[{\"label\":\"general\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/general\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}},{\"label\":\"code\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}},{\"label\":\"math\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}}],\"default\":null,\"synthesizer\":null,\"quorum\":null}}', router_1_open_s:0.0:/ensemble/router/v1/open($router_1_admit)!'classify', router_1_sel:0.0:$router_1_open_s*(keywords_1:0.0:/ensemble/select/v1/keywords($router_1_admit.input)!'{\"sel_1\":{\"schema\":\"screamingface.keywords.v1\",\"multi\":false,\"rules\":[{\"label\":\"general\",\"pattern\":\"general\",\"ignore_case\":true},{\"label\":\"code\",\"pattern\":\"code\",\"ignore_case\":true},{\"label\":\"math\",\"pattern\":\"math\",\"ignore_case\":true}]}}')!'$keywords_1', router_1_decide:0.0:/ensemble/router/v1/decide?binding=router_1&q=({admit: '$router_1_admit', evidence: '$router_1_sel'})!'', router_1_open_c0:0.0:/ensemble/router/v1/open($router_1_decide)!'c0', router_1_c0:0.0:$router_1_open_c0*(model_1:0.0:/byom_0123456789abcdef0123456789abcdef/general?binding=model_1&max_tokens=64&q=($router_1_admit.input)!'')!'$model_1', router_1_open_c1:0.0:/ensemble/router/v1/open($router_1_decide)!'c1', router_1_c1:0.0:$router_1_open_c1*(model_2:0.0:/byom_0123456789abcdef0123456789abcdef/code?binding=model_2&max_tokens=64&q=($router_1_admit.input)!'')!'$model_2', router_1_open_c2:0.0:/ensemble/router/v1/open($router_1_decide)!'c2', router_1_c2:0.0:$router_1_open_c2*(model_3:0.0:/byom_0123456789abcdef0123456789abcdef/math?binding=model_3&max_tokens=64&q=($router_1_admit.input)!'')!'$model_3', router_1:0.0:/ensemble/router/v1/join?binding=router_1&q=({admit: '$router_1_admit', decision: '$router_1_decide', c0: '$router_1_c0', c1: '$router_1_c1', c2: '$router_1_c2'})!'')!'$router_1', _sf_recipe:0.0:'{\"recipe\":{\"binding\":\"router_1_block\",\"calls\":{\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"classifier\":null,\"default\":null,\"synthesizer\":null},\"kind\":\"router\",\"name\":\"triage\"},\"schema\":\"screamingface.recipe.v1\"}')!'$router_1_block'",
+      "candidate_sha256": "71090b576e1ec907e0ea0bf9e041af9aa417e1f56738307d1371c137e7ce655d",
+      "expected": {
+        "kind": "router",
+        "name": "triage",
+        "models": [
+          "byom_0123456789abcdef0123456789abcdef/general",
+          "byom_0123456789abcdef0123456789abcdef/code",
+          "byom_0123456789abcdef0123456789abcdef/math"
+        ],
+        "operations": [
+          [
+            "op_model_1",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_2",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_3",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_router_1",
+            "router",
+            "triage router",
+            [
+              "op_model_1",
+              "op_model_2",
+              "op_model_3"
+            ]
+          ]
+        ],
+        "seeded": []
+      }
+    },
+    "llm_distinct_classifier_route": {
+      "candidate": "(router_1_block:0.0:(router_1_admit:0.0:/ensemble/router/v1/admit?binding=router_1&q=({input: '$input'})!'{\"schema\":\"screamingface.router-spec.v1\",\"router\":\"router_1\",\"revision\":\"sha256:5c9f919d62e43fc0237fc8adc68010cbd97b2ec9bc9ac03c14a05fd85566944e\",\"revision_scheme\":\"router-definition-v1\",\"calls\":{\"classifier\":\"selector_1\",\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"default\":null,\"synthesizer\":null},\"definition\":{\"classifier\":{\"source\":\"llm\",\"model\":{\"model\":\"standin/llm-selector\",\"prompt\":null,\"params\":{\"max_tokens\":\"16\"}},\"labels\":[\"general\",\"code\",\"math\"],\"prompt\":null,\"multi\":false},\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"one\"},\"candidates\":[{\"label\":\"general\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/general\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}},{\"label\":\"code\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}},{\"label\":\"math\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}}],\"default\":null,\"synthesizer\":null,\"quorum\":null}}', router_1_open_s:0.0:/ensemble/router/v1/open($router_1_admit)!'classify', router_1_sel:0.0:$router_1_open_s*(selector_1:0.0:/standin/llm-selector?binding=selector_1&max_tokens=16&q=($router_1_admit.input)!'')!'$selector_1', router_1_decide:0.0:/ensemble/router/v1/decide?binding=router_1&q=({admit: '$router_1_admit', evidence: '$router_1_sel'})!'', router_1_open_c0:0.0:/ensemble/router/v1/open($router_1_decide)!'c0', router_1_c0:0.0:$router_1_open_c0*(model_1:0.0:/byom_0123456789abcdef0123456789abcdef/general?binding=model_1&max_tokens=64&q=($router_1_admit.input)!'')!'$model_1', router_1_open_c1:0.0:/ensemble/router/v1/open($router_1_decide)!'c1', router_1_c1:0.0:$router_1_open_c1*(model_2:0.0:/byom_0123456789abcdef0123456789abcdef/code?binding=model_2&max_tokens=64&q=($router_1_admit.input)!'')!'$model_2', router_1_open_c2:0.0:/ensemble/router/v1/open($router_1_decide)!'c2', router_1_c2:0.0:$router_1_open_c2*(model_3:0.0:/byom_0123456789abcdef0123456789abcdef/math?binding=model_3&max_tokens=64&q=($router_1_admit.input)!'')!'$model_3', router_1:0.0:/ensemble/router/v1/join?binding=router_1&q=({admit: '$router_1_admit', decision: '$router_1_decide', c0: '$router_1_c0', c1: '$router_1_c1', c2: '$router_1_c2'})!'')!'$router_1', _sf_recipe:0.0:'{\"recipe\":{\"binding\":\"router_1_block\",\"calls\":{\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"classifier\":\"selector_1\",\"default\":null,\"synthesizer\":null},\"kind\":\"router\",\"name\":\"triage\"},\"schema\":\"screamingface.recipe.v1\"}')!'$router_1_block'",
+      "candidate_sha256": "924c82beb2bbd765a3975289cc69db8fe75c09294099c148d94be338fe88001a",
+      "expected": {
+        "kind": "router",
+        "name": "triage",
+        "models": [
+          "byom_0123456789abcdef0123456789abcdef/general",
+          "byom_0123456789abcdef0123456789abcdef/code",
+          "byom_0123456789abcdef0123456789abcdef/math"
+        ],
+        "operations": [
+          [
+            "op_selector_1",
+            "selector",
+            "triage selector",
+            []
+          ],
+          [
+            "op_model_1",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_2",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_3",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_router_1",
+            "router",
+            "triage router",
+            [
+              "op_selector_1",
+              "op_model_1",
+              "op_model_2",
+              "op_model_3"
+            ]
+          ]
+        ],
+        "seeded": []
+      }
+    },
+    "llm_seeded_classifier": {
+      "candidate": "(router_1_block:0.0:(router_1_admit:0.0:/ensemble/router/v1/admit?binding=router_1&q=({input: '$input'})!'{\"schema\":\"screamingface.router-spec.v1\",\"router\":\"router_1\",\"revision\":\"sha256:78c82e37307a87b30c3bb3be1c2766477906ae1f83334f6eea1c2b815277a4ea\",\"revision_scheme\":\"router-definition-v1\",\"calls\":{\"classifier\":\"selector_1\",\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"default\":null,\"synthesizer\":null},\"definition\":{\"classifier\":{\"source\":\"llm\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/general\",\"prompt\":null,\"params\":{\"max_tokens\":\"16\",\"seed\":\"7\"}},\"labels\":[\"general\",\"code\",\"math\"],\"prompt\":null,\"multi\":false},\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"one\"},\"candidates\":[{\"label\":\"general\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/general\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}},{\"label\":\"code\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}},{\"label\":\"math\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}}],\"default\":null,\"synthesizer\":null,\"quorum\":null}}', router_1_open_s:0.0:/ensemble/router/v1/open($router_1_admit)!'classify', router_1_sel:0.0:$router_1_open_s*(selector_1:0.0:/byom_0123456789abcdef0123456789abcdef/general?binding=selector_1&max_tokens=16&seed=7&q=($router_1_admit.input)!'')!'$selector_1', router_1_decide:0.0:/ensemble/router/v1/decide?binding=router_1&q=({admit: '$router_1_admit', evidence: '$router_1_sel'})!'', router_1_open_c0:0.0:/ensemble/router/v1/open($router_1_decide)!'c0', router_1_c0:0.0:$router_1_open_c0*(model_1:0.0:/byom_0123456789abcdef0123456789abcdef/general?binding=model_1&max_tokens=64&q=($router_1_admit.input)!'')!'$model_1', router_1_open_c1:0.0:/ensemble/router/v1/open($router_1_decide)!'c1', router_1_c1:0.0:$router_1_open_c1*(model_2:0.0:/byom_0123456789abcdef0123456789abcdef/code?binding=model_2&max_tokens=64&q=($router_1_admit.input)!'')!'$model_2', router_1_open_c2:0.0:/ensemble/router/v1/open($router_1_decide)!'c2', router_1_c2:0.0:$router_1_open_c2*(model_3:0.0:/byom_0123456789abcdef0123456789abcdef/math?binding=model_3&max_tokens=64&q=($router_1_admit.input)!'')!'$model_3', router_1:0.0:/ensemble/router/v1/join?binding=router_1&q=({admit: '$router_1_admit', decision: '$router_1_decide', c0: '$router_1_c0', c1: '$router_1_c1', c2: '$router_1_c2'})!'')!'$router_1', _sf_recipe:0.0:'{\"recipe\":{\"binding\":\"router_1_block\",\"calls\":{\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"classifier\":\"selector_1\",\"default\":null,\"synthesizer\":null},\"kind\":\"router\",\"name\":\"triage\"},\"schema\":\"screamingface.recipe.v1\"}')!'$router_1_block'",
+      "candidate_sha256": "398243d7cf4928b9ac518201e8bbbaab25b9359a662b6045f380deba90821367",
+      "expected": {
+        "kind": "router",
+        "name": "triage",
+        "models": [
+          "byom_0123456789abcdef0123456789abcdef/general",
+          "byom_0123456789abcdef0123456789abcdef/code",
+          "byom_0123456789abcdef0123456789abcdef/math"
+        ],
+        "operations": [
+          [
+            "op_selector_1",
+            "selector",
+            "triage selector",
+            []
+          ],
+          [
+            "op_model_1",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_2",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_3",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_router_1",
+            "router",
+            "triage router",
+            [
+              "op_selector_1",
+              "op_model_1",
+              "op_model_2",
+              "op_model_3"
+            ]
+          ]
+        ],
+        "seeded": []
+      }
+    },
+    "llm_seeded_candidate": {
+      "candidate": "(router_1_block:0.0:(router_1_admit:0.0:/ensemble/router/v1/admit?binding=router_1&q=({input: '$input'})!'{\"schema\":\"screamingface.router-spec.v1\",\"router\":\"router_1\",\"revision\":\"sha256:e72bd4a3b9dee79d55f1e32d59f8ee933b0a4196f0dc9505a4efb39f69082a67\",\"revision_scheme\":\"router-definition-v1\",\"calls\":{\"classifier\":\"selector_1\",\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"default\":null,\"synthesizer\":null},\"definition\":{\"classifier\":{\"source\":\"llm\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/general\",\"prompt\":null,\"params\":{\"max_tokens\":\"16\"}},\"labels\":[\"general\",\"code\",\"math\"],\"prompt\":null,\"multi\":false},\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"exact\",\"select\":\"one\"},\"candidates\":[{\"label\":\"general\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/general\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\",\"seed\":\"7\"}}},{\"label\":\"code\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/code\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}},{\"label\":\"math\",\"model\":{\"model\":\"byom_0123456789abcdef0123456789abcdef/math\",\"prompt\":null,\"params\":{\"max_tokens\":\"64\"}}}],\"default\":null,\"synthesizer\":null,\"quorum\":null}}', router_1_open_s:0.0:/ensemble/router/v1/open($router_1_admit)!'classify', router_1_sel:0.0:$router_1_open_s*(selector_1:0.0:/byom_0123456789abcdef0123456789abcdef/general?binding=selector_1&max_tokens=16&q=($router_1_admit.input)!'')!'$selector_1', router_1_decide:0.0:/ensemble/router/v1/decide?binding=router_1&q=({admit: '$router_1_admit', evidence: '$router_1_sel'})!'', router_1_open_c0:0.0:/ensemble/router/v1/open($router_1_decide)!'c0', router_1_c0:0.0:$router_1_open_c0*(model_1:0.0:/byom_0123456789abcdef0123456789abcdef/general?binding=model_1&max_tokens=64&seed=7&q=($router_1_admit.input)!'')!'$model_1', router_1_open_c1:0.0:/ensemble/router/v1/open($router_1_decide)!'c1', router_1_c1:0.0:$router_1_open_c1*(model_2:0.0:/byom_0123456789abcdef0123456789abcdef/code?binding=model_2&max_tokens=64&q=($router_1_admit.input)!'')!'$model_2', router_1_open_c2:0.0:/ensemble/router/v1/open($router_1_decide)!'c2', router_1_c2:0.0:$router_1_open_c2*(model_3:0.0:/byom_0123456789abcdef0123456789abcdef/math?binding=model_3&max_tokens=64&q=($router_1_admit.input)!'')!'$model_3', router_1:0.0:/ensemble/router/v1/join?binding=router_1&q=({admit: '$router_1_admit', decision: '$router_1_decide', c0: '$router_1_c0', c1: '$router_1_c1', c2: '$router_1_c2'})!'')!'$router_1', _sf_recipe:0.0:'{\"recipe\":{\"binding\":\"router_1_block\",\"calls\":{\"candidates\":[\"model_1\",\"model_2\",\"model_3\"],\"classifier\":\"selector_1\",\"default\":null,\"synthesizer\":null},\"kind\":\"router\",\"name\":\"triage\"},\"schema\":\"screamingface.recipe.v1\"}')!'$router_1_block'",
+      "candidate_sha256": "935e4850bf8e77aef190abbe415cea07f95fa0594e7e389dcaf8ef8c60a2d8f7",
+      "expected": {
+        "kind": "router",
+        "name": "triage",
+        "models": [
+          "byom_0123456789abcdef0123456789abcdef/general",
+          "byom_0123456789abcdef0123456789abcdef/code",
+          "byom_0123456789abcdef0123456789abcdef/math"
+        ],
+        "operations": [
+          [
+            "op_selector_1",
+            "selector",
+            "triage selector",
+            []
+          ],
+          [
+            "op_model_1",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_2",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_model_3",
+            "model",
+            "triage answer",
+            []
+          ],
+          [
+            "op_router_1",
+            "router",
+            "triage router",
+            [
+              "op_selector_1",
+              "op_model_1",
+              "op_model_2",
+              "op_model_3"
+            ]
+          ]
+        ],
+        "seeded": [
+          "op_model_1 (triage answer)"
+        ]
+      }
+    }
+  },
+  "controls": {
+    "model": {
+      "candidate_sha256": "ec519112a15fb6a5d59bd01114e1cb2f475d793632fabf866ca3ce19d734c67b",
+      "decode_calls": [
+        "model_1"
+      ],
+      "decode_kind": "model",
+      "replay": {
+        "kind": "model",
+        "name": "model-general",
+        "models": [
+          "standin/model-general"
+        ],
+        "operations": [
+          [
+            "op_model_1",
+            "model",
+            "model-general answer",
+            []
+          ]
+        ]
+      }
+    },
+    "gate": {
+      "candidate_sha256": "dc40951e565ecbbcfe8bf7718a323f05f327ae12be264d651e0977b0852bd852",
+      "decode_calls": [
+        "selector_1",
+        "model_1",
+        "model_2",
+        "gate_1"
+      ],
+      "decode_kind": "gate",
+      "replay": {
+        "kind": "gate",
+        "name": "gate",
+        "models": [
+          "standin/model-technical",
+          "standin/model-general",
+          "standin/laya-choice"
+        ],
+        "operations": [
+          [
+            "op_selector_1",
+            "selector",
+            "label model selector",
+            []
+          ],
+          [
+            "op_model_1",
+            "model",
+            "model-technical answer",
+            []
+          ],
+          [
+            "op_model_2",
+            "model",
+            "model-general answer",
+            []
+          ],
+          [
+            "op_gate_1",
+            "gate",
+            "gate gate",
+            [
+              "op_model_1",
+              "op_model_2"
+            ]
+          ]
+        ]
+      }
+    }
+  },
+  "nonroot": {
+    "N20": {
+      "candidate": "(router_1_block:0.0:(router_1_admit:0.0:/ensemble/router/v1/admit?binding=router_1&q=({input: '$input'})!'{\"schema\":\"screamingface.router-spec.v1\",\"router\":\"router_1\",\"revision\":\"sha256:046e3d328d6b073ff82c9338989741733aef53c989c862d04f5848ef8c65fe9e\",\"revision_scheme\":\"router-definition-v1\",\"calls\":{\"classifier\":null,\"candidates\":[\"model_1\",\"model_2\"],\"default\":null,\"synthesizer\":null},\"definition\":{\"classifier\":{\"source\":\"scoring\",\"model\":\"standin/laya-choice\",\"contract\":\"classification-scores-v1\",\"input\":\"choice\",\"instructions\":\"Choose exactly one option that best matches the request.\"},\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"best\",\"select\":\"one\"},\"candidates\":[{\"label\":\"technical\",\"model\":{\"model\":\"standin/model-technical\",\"prompt\":null,\"params\":{}},\"description\":\"Programming, debugging, and technical implementation requests.\"},{\"label\":\"general\",\"model\":{\"model\":\"standin/model-general\",\"prompt\":null,\"params\":{}},\"description\":\"General writing, communication, and customer-support requests.\"}],\"default\":null,\"synthesizer\":null,\"quorum\":null}}', router_1_scores:0.0:/ensemble/router/v1/classify($router_1_admit)!'', router_1_decide:0.0:/ensemble/router/v1/decide?binding=router_1&q=({admit: '$router_1_admit', evidence: '$router_1_scores'})!'', router_1_open_c0:0.0:/ensemble/router/v1/open($router_1_decide)!'c0', router_1_c0:0.0:$router_1_open_c0*(model_1:0.0:/standin/model-technical?binding=model_1&q=($router_1_admit.input)!'')!'$model_1', router_1_open_c1:0.0:/ensemble/router/v1/open($router_1_decide)!'c1', router_1_c1:0.0:$router_1_open_c1*(model_2:0.0:/standin/model-general?binding=model_2&q=($router_1_admit.input)!'')!'$model_2', router_1:0.0:/ensemble/router/v1/join?binding=router_1&q=({admit: '$router_1_admit', decision: '$router_1_decide', c0: '$router_1_c0', c1: '$router_1_c1'})!'')!'$router_1', _sf_recipe:0.0:'{\"recipe\":{\"binding\":\"router_1_block\",\"kind\":\"pipeline\",\"name\":\"triage\",\"named\":true,\"stages\":[{\"binding\":\"router_1_block\",\"calls\":{\"candidates\":[\"model_1\",\"model_2\"],\"classifier\":null,\"default\":null,\"synthesizer\":null},\"kind\":\"router\",\"name\":\"triage\"}]},\"schema\":\"screamingface.recipe.v1\"}')!'$router_1_block'",
+      "candidate_sha256": "8527f66d8d0aa3c9329735e03ff7286cd9cdafb92fca9e691d77e1a3fa291250",
+      "mutation": "Router node as a Pipeline stage"
+    },
+    "N21": {
+      "candidate": "(router_1_block:0.0:(router_1_admit:0.0:/ensemble/router/v1/admit?binding=router_1&q=({input: '$input'})!'{\"schema\":\"screamingface.router-spec.v1\",\"router\":\"router_1\",\"revision\":\"sha256:046e3d328d6b073ff82c9338989741733aef53c989c862d04f5848ef8c65fe9e\",\"revision_scheme\":\"router-definition-v1\",\"calls\":{\"classifier\":null,\"candidates\":[\"model_1\",\"model_2\"],\"default\":null,\"synthesizer\":null},\"definition\":{\"classifier\":{\"source\":\"scoring\",\"model\":\"standin/laya-choice\",\"contract\":\"classification-scores-v1\",\"input\":\"choice\",\"instructions\":\"Choose exactly one option that best matches the request.\"},\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"best\",\"select\":\"one\"},\"candidates\":[{\"label\":\"technical\",\"model\":{\"model\":\"standin/model-technical\",\"prompt\":null,\"params\":{}},\"description\":\"Programming, debugging, and technical implementation requests.\"},{\"label\":\"general\",\"model\":{\"model\":\"standin/model-general\",\"prompt\":null,\"params\":{}},\"description\":\"General writing, communication, and customer-support requests.\"}],\"default\":null,\"synthesizer\":null,\"quorum\":null}}', router_1_scores:0.0:/ensemble/router/v1/classify($router_1_admit)!'', router_1_decide:0.0:/ensemble/router/v1/decide?binding=router_1&q=({admit: '$router_1_admit', evidence: '$router_1_scores'})!'', router_1_open_c0:0.0:/ensemble/router/v1/open($router_1_decide)!'c0', router_1_c0:0.0:$router_1_open_c0*(model_1:0.0:/standin/model-technical?binding=model_1&q=($router_1_admit.input)!'')!'$model_1', router_1_open_c1:0.0:/ensemble/router/v1/open($router_1_decide)!'c1', router_1_c1:0.0:$router_1_open_c1*(model_2:0.0:/standin/model-general?binding=model_2&q=($router_1_admit.input)!'')!'$model_2', router_1:0.0:/ensemble/router/v1/join?binding=router_1&q=({admit: '$router_1_admit', decision: '$router_1_decide', c0: '$router_1_c0', c1: '$router_1_c1'})!'')!'$router_1', _sf_recipe:0.0:'{\"recipe\":{\"binding\":\"gate_1_block\",\"kind\":\"gate\",\"name\":\"gate\",\"otherwise\":\"abstain\",\"panel\":{\"binding\":\"router_1_block\",\"calls\":{\"candidates\":[\"model_1\",\"model_2\"],\"classifier\":null,\"default\":null,\"synthesizer\":null},\"kind\":\"router\",\"name\":\"triage\"},\"then\":\"step\"},\"schema\":\"screamingface.recipe.v1\"}')!'$router_1_block'",
+      "candidate_sha256": "6b7de8a29ad9a64aa05d793b7066a3cc244c4b4e410d4793de11bb1ce88fa0ea",
+      "mutation": "Router node as a Gate panel (the Unit 7 decision-call form)"
+    },
+    "N22": {
+      "candidate": "(router_1_block:0.0:(router_1_admit:0.0:/ensemble/router/v1/admit?binding=router_1&q=({input: '$input'})!'{\"schema\":\"screamingface.router-spec.v1\",\"router\":\"router_1\",\"revision\":\"sha256:046e3d328d6b073ff82c9338989741733aef53c989c862d04f5848ef8c65fe9e\",\"revision_scheme\":\"router-definition-v1\",\"calls\":{\"classifier\":null,\"candidates\":[\"model_1\",\"model_2\"],\"default\":null,\"synthesizer\":null},\"definition\":{\"classifier\":{\"source\":\"scoring\",\"model\":\"standin/laya-choice\",\"contract\":\"classification-scores-v1\",\"input\":\"choice\",\"instructions\":\"Choose exactly one option that best matches the request.\"},\"policy\":{\"type\":\"router-policy\",\"version\":1,\"match\":\"best\",\"select\":\"one\"},\"candidates\":[{\"label\":\"technical\",\"model\":{\"model\":\"standin/model-technical\",\"prompt\":null,\"params\":{}},\"description\":\"Programming, debugging, and technical implementation requests.\"},{\"label\":\"general\",\"model\":{\"model\":\"standin/model-general\",\"prompt\":null,\"params\":{}},\"description\":\"General writing, communication, and customer-support requests.\"}],\"default\":null,\"synthesizer\":null,\"quorum\":null}}', router_1_scores:0.0:/ensemble/router/v1/classify($router_1_admit)!'', router_1_decide:0.0:/ensemble/router/v1/decide?binding=router_1&q=({admit: '$router_1_admit', evidence: '$router_1_scores'})!'', router_1_open_c0:0.0:/ensemble/router/v1/open($router_1_decide)!'c0', router_1_c0:0.0:$router_1_open_c0*(model_1:0.0:/standin/model-technical?binding=model_1&q=($router_1_admit.input)!'')!'$model_1', router_1_open_c1:0.0:/ensemble/router/v1/open($router_1_decide)!'c1', router_1_c1:0.0:$router_1_open_c1*(model_2:0.0:/standin/model-general?binding=model_2&q=($router_1_admit.input)!'')!'$model_2', router_1:0.0:/ensemble/router/v1/join?binding=router_1&q=({admit: '$router_1_admit', decision: '$router_1_decide', c0: '$router_1_c0', c1: '$router_1_c1'})!'')!'$router_1', _sf_recipe:0.0:'{\"recipe\":{\"binding\":\"synthesis_1\",\"kind\":\"fusion\",\"members\":[{\"binding\":\"router_1_block\",\"calls\":{\"candidates\":[\"model_1\",\"model_2\"],\"classifier\":null,\"default\":null,\"synthesizer\":null},\"kind\":\"router\",\"name\":\"triage\"}],\"name\":\"triage\",\"synthesizer\":{\"binding\":\"synthesis_1\",\"kind\":\"model\",\"name\":\"standin/model-general\",\"named\":false,\"role\":\"synthesis\"}},\"schema\":\"screamingface.recipe.v1\"}')!'$router_1_block'",
+      "candidate_sha256": "cbdf08e7f9ebd693b008f3ead78c322596d3e925ff4b67f67a8073d00e80eb44",
+      "mutation": "Router node as a Fusion member"
+    }
+  }
+}

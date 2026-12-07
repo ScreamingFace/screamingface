@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 from decimal import Decimal
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from test_supervisor_terminal_root_source import _Launcher, _Msg, _Proc, _Publisher
@@ -189,3 +189,13 @@ async def test_the_childs_control_reader_is_always_released() -> None:
     await worker._supervisor.supervise(_Msg("t-released"))  # type: ignore[arg-type]
 
     assert len(launcher.forgotten) == 1
+
+
+async def test_a_lost_worker_publishes_failed_worker_lost() -> None:
+    outcomes = InMemoryCandidateOutcomeStream()
+    worker = _worker(_Publisher(), _Launcher(_Proc(code=0)), outcomes)
+    msg = _Msg("t-lost", deadline_s=1, queued_for_s=3600, delivered=2)
+
+    await worker._supervisor.supervise(cast(Any, msg))
+
+    assert await _published(outcomes) == [("t-lost", CandidateOutcome("failed", "worker_lost"))]

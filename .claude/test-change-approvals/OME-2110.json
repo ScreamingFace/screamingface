@@ -1,0 +1,11 @@
+{
+  "issue": "OME-2110",
+  "branch": "OME-2110-engine-router-capabilities",
+  "reason": "Update the discovery tests for explicitly configured Router capabilities while retaining the dormant default and response contract.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_rest_capabilities.py": {
+      "base_blob": "bfea8abcc6bb4e12c62fca307b6a35226b4f5c1a",
+      "approved_blob": "0ece0146bf40026553452625ddb100411f96bf8d"
+    }
+  }
+}

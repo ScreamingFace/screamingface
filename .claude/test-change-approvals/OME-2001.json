@@ -1,0 +1,14 @@
+{
+  "issue": "OME-2001",
+  "branch": "OME-2001-pr1-engine-revision-notes",
+  "approver": "owner",
+  "date": "2026-12-02",
+  "scope": "test_list_is_complete_metadata_and_detail_is_an_exact_selection gains one expected key, \"revision_notes\": {}, in the exact catalogue entry, with a comment naming OME-2001. No assertion removed or loosened.",
+  "reason": "The Engine catalogue now always serves revision_notes ({} when a Benchmark has none), the same always-present shape OME-1909 gave regradable_from. The owner approved this edit in chat on 2026-12-02 when choosing the always-present shape.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_benchmark_foundation.py": {
+      "base_blob": "fd48122df5401d9ee5ea069323128c0ea4050ec9",
+      "approved_blob": "011cf9ea5ad180b6f06787c354e6f624fb850903"
+    }
+  }
+}

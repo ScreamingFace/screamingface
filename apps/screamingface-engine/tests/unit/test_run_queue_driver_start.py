@@ -7,7 +7,7 @@ and "version 3" name the same runs.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -150,3 +150,50 @@ async def test_a_stop_lands_only_once_the_stream_ends_in_a_terminal_frame() -> N
     assert not await runner(None).stop_landed("t1")
     with pytest.raises(QueueReadError):
         await runner(QueueReadError("down")).stop_landed("t1")
+
+
+# --- OME-2085: a detached Run's Candidate carries the Run's deadline (spec C3, plan P7) -------
+
+DEADLINE_AT = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+
+def test_a_start_with_a_deadline_carries_it_in_utc_and_keeps_its_version() -> None:
+    env = decode_message(encode_message("t1", "openai/gpt-5", 60, deadline_at=DEADLINE_AT))
+
+    assert env[job_env.JOB_DEADLINE_AT] == "2026-12-10T12:00:00+00:00"
+    assert env[job_env.JOB_DEADLINE_S] == "60"
+    assert env[job_env.SPEC_VERSION] == job_env.CURRENT_SPEC_VERSION == "2"
+
+
+def test_a_deadline_in_another_zone_is_written_in_utc() -> None:
+    plus_two = datetime(2026, 12, 10, 12, 0, tzinfo=timezone(timedelta(hours=2)))
+
+    env = decode_message(encode_message("t1", "openai/gpt-5", 60, deadline_at=plus_two))
+
+    assert env[job_env.JOB_DEADLINE_AT] == "2026-12-10T10:00:00+00:00"
+
+
+def test_a_start_without_a_deadline_has_no_deadline_key() -> None:
+    """`test_a_start_without_them_is_todays_message_byte_for_byte` pins the whole message."""
+    assert job_env.JOB_DEADLINE_AT not in decode_message(encode_message("t1", "openai/gpt-5", 60))
+
+
+@pytest.mark.asyncio
+async def test_the_queue_runner_carries_the_deadline_into_its_message() -> None:
+    queue = _Queue()
+    runner = QueueJobRunner(
+        queue=queue,
+        publisher=_Publisher(),
+        control=_Control(),
+        clock=lambda: datetime(2026, 11, 12, tzinfo=UTC),
+        capability_lifetime_s=60,
+        depth_ceiling=10,
+        caller_inflight_cap=8,
+    )
+
+    await runner.schedule("t1", "openai/gpt-5", 60, deadline_at=DEADLINE_AT)
+    await runner.schedule("t2", "openai/gpt-5", 60)
+
+    first, second = (decode_message(message) for message in queue.published)
+    assert first[job_env.JOB_DEADLINE_AT] == DEADLINE_AT.isoformat()
+    assert job_env.JOB_DEADLINE_AT not in second

@@ -28,6 +28,14 @@ from screamingface_engine.operation_calls import (
     latest_operation_call,
     record_router_call,
 )
+from screamingface_engine.operation_provenance import (
+    CallOutcome,
+    ProvenanceConflict,
+    call_outcome,
+    recorded_step,
+    step_payload,
+    synthesis_receipt,
+)
 from screamingface_engine.router_decision import (
     DECISION_SCHEMA,
     RouterDecision,
@@ -35,10 +43,18 @@ from screamingface_engine.router_decision import (
     RouterDraft,
     parse_router_decision,
 )
+from screamingface_engine.router_definition import ModelSynthesizer
 from screamingface_engine.router_vocabulary import RouterPolicy
 from screamingface_engine.world.errors import RunnerRequestError
 from screamingface_engine.world.router_decide import candidate_slot
-from screamingface_engine.world.router_evidence import RowFailure
+from screamingface_engine.world.router_evidence import RowFailure, read_error_row
+from screamingface_engine.world.router_floor import (
+    FloorProof,
+    Member,
+    Verdict,
+    selected_model_subset,
+    verdict,
+)
 from screamingface_engine.world.router_provenance import (
     bound_row,
     first_run,
@@ -107,6 +123,10 @@ def join(call: StepCall) -> str:
     if isinstance(admission, Carried):
         ending = _carried(admission, draft, slots)
         record = _record(draft, None, ending)
+    elif _subset(admission.admitted) and draft.outcome == "selected":
+        admission, draft = selected_model_subset(context, "join", router)
+        ending, quorum, synthesis = _accepted_subset(admission, draft, slots)
+        record = _record(draft, admission.admitted, ending, quorum=quorum, synthesis=synthesis)
     else:
         ending = _accepted(admission, draft, slots)
         record = _record(draft, admission.admitted, ending)
@@ -174,9 +194,6 @@ def _check_agrees(admitted: RouterSpec, draft: RouterDraft) -> None:
 def _opened(admitted: RouterSpec, draft: RouterDraft) -> str | None:
     """The slot OPEN opened for ``draft``: the selected candidate, the default, or none."""
     if draft.outcome == "selected":
-        if _subset(admitted):
-            # WHY (C4): a selected subset's panel and record are Unit 6's.
-            raise benchmark_contract_error("router join: a selected subset is not joined here")
         (index,) = draft.selected
         return f"c{index}"
     return _DEFAULT_SLOT if draft.outcome == "default" else None
@@ -263,7 +280,128 @@ def _attempts(fact: AttemptFact) -> dict[str, object]:
     }
 
 
-def _record(draft: RouterDraft, admitted: RouterSpec | None, ending: _Ending) -> RouterDecision:
+def _accepted_subset(
+    admission: Accepted, draft: RouterDraft, slots: dict[str, object]
+) -> tuple[_Ending, dict[str, int], dict[str, object] | None]:
+    if slots.keys() != {"panel"}:
+        raise benchmark_contract_error("router join: a Model subset carries exactly its panel")
+    rows = read_rows(slots["panel"], "join")
+    if len(rows) != 1:
+        raise benchmark_contract_error("router join: the panel iterate left one row")
+    found = verdict(admission, draft)
+    quorum = {"floor": found.floor, "selected": found.selected, "answered": found.answered}
+    branches = [_member_branch(member) for member in found.members if member.fact is not None]
+    classifier = _classifier_call(admission.admitted, draft)
+    if found.failure is not None:
+        code, permanent = found.failure
+        _unconsumed(admission, rows[0], found)
+        return (
+            _Ending("", "failed", _Failure("synthesize", code, permanent), branches, classifier),
+            quorum,
+            None,
+        )
+    text, synthesis, failure = _consumed(admission, rows[0], found)
+    status: Status = "answered" if failure is None else "failed"
+    return _Ending(text, status, failure, branches, classifier), quorum, synthesis
+
+
+def _unconsumed(admission: Accepted, row: str, found: Verdict) -> None:
+    binding = admission.admitted.calls.synthesizer
+    if binding is None:
+        raise benchmark_contract_error("router join: a Model subset has a synthesis binding")
+    failure = found.failure
+    if (
+        recorded_step("floor", admission.admitted.router) is not None
+        or synthesis_receipt(admission.admitted.router) is not None
+        or _outcome(binding) is not None
+        or latest_attempt_fact(binding) is not None
+        or failure is None
+        or RowFailure(*failure) != read_error_row(row)
+    ):
+        raise benchmark_contract_error("router join: a failed FLOOR was consumed or disagrees")
+
+
+def _consumed(
+    admission: Accepted, row: str, found: Verdict
+) -> tuple[str, dict[str, object] | None, _Failure | None]:
+    router, binding = admission.admitted.router, admission.admitted.calls.synthesizer
+    if binding is None:
+        raise benchmark_contract_error("router join: a Model subset has a synthesis binding")
+    proof_text = recorded_step("floor", router)
+    proof = None if proof_text is None else step_payload("floor", router, proof_text)
+    recomputed = found.proof()
+    receipt, outcome = synthesis_receipt(router), _outcome(binding)
+    if (
+        not isinstance(proof, FloorProof)
+        or proof != recomputed
+        or receipt is None
+        or receipt.claim.proof is not proof
+        or receipt.outcome is not outcome
+        or outcome is None
+        or outcome.status == "cancelled"
+    ):
+        raise benchmark_contract_error(
+            "router join: no consumed receipt for the recomputed FLOOR proof"
+        )
+    synthesizer = admission.admitted.definition.synthesizer
+    if not isinstance(synthesizer, ModelSynthesizer):
+        raise benchmark_contract_error("router join: only Model subset synthesis is enabled")
+    read = bound_row(row, binding, synthesizer.model.model, "join")
+    fact = latest_attempt_fact(binding)
+    if fact is None:
+        if (
+            outcome.status != "failed"
+            or outcome.engine_entered_attempt is not False
+            or not isinstance(read, RowFailure)
+        ):
+            raise benchmark_contract_error("router join: a synthesizer lost its attempt evidence")
+        return "", None, _Failure("synthesize", read.code, read.permanent)
+    if outcome.engine_entered_attempt is False:
+        raise benchmark_contract_error("router join: a synthesizer fact contradicts its witness")
+    failed = isinstance(read, RowFailure)
+    synthesis = {
+        "kind": "model",
+        "status": "failed" if failed else "answered",
+        "reason": None,
+        "code": read.code if failed else None,
+        **_attempts(fact),
+    }
+    failure = _Failure("synthesize", read.code, read.permanent) if failed else None
+    return ("" if failed else str(read)), synthesis, failure
+
+
+def _outcome(binding: str | None) -> CallOutcome | None:
+    if binding is None:
+        return None
+    try:
+        return call_outcome(binding)
+    except ProvenanceConflict:
+        raise benchmark_contract_error("router join: a synthesizer ended twice") from None
+
+
+def _member_branch(member: Member) -> dict[str, object]:
+    fact = member.fact
+    if fact is None:
+        raise benchmark_contract_error("router join: a branch has no attempt fact")
+    return {
+        "role": "candidate",
+        "index": member.index,
+        "label": member.label,
+        "model": member.model,
+        "status": fact.status,
+        "code": member.code,
+        **_attempts(fact),
+    }
+
+
+def _record(
+    draft: RouterDraft,
+    admitted: RouterSpec | None,
+    ending: _Ending,
+    *,
+    quorum: dict[str, int] | None = None,
+    synthesis: dict[str, object] | None = None,
+) -> RouterDecision:
     document = draft.document()
     selected: list[dict[str, object]] = []
     if admitted is not None:
@@ -282,8 +420,8 @@ def _record(draft: RouterDraft, admitted: RouterSpec | None, ending: _Ending) ->
         selected=selected,
         classifier_call=ending.classifier_call,
         branches=ending.branches,
-        quorum=None,
-        synthesis=None,
+        quorum=quorum,
+        synthesis=synthesis,
         status=ending.status,
         failure=None if failure is None else {"phase": failure.phase, "code": failure.code},
     )

@@ -80,7 +80,7 @@ Delete these from your values file:
 | --- | --- | --- |
 | `rbac.*` | The App no longer creates Jobs, so it needs no Role/RoleBinding at all — the pool pulls from the queue and `automountServiceAccountToken: false` | none; the RBAC objects are no longer rendered |
 | `runner.resources` | Per-run Pod sizing died with the per-run Pod | `runnerPool.perRunCharge` + `runnerPool.overhead`, which size the *worker* pod as `workerSlots × perRunCharge + overhead` |
-| `runner.jobTtlSeconds` | `ttlSecondsAfterFinished` was the Job's single-use replay guard; a claimed queue message is guarded by the durable consumer instead | none, and none needed — the queue's own max age (24 h, `run_queue_max_age_s`, not chart-exposed) bounds an unclaimed run |
+| `runner.jobTtlSeconds` | `ttlSecondsAfterFinished` was the Job's single-use replay guard; a claimed queue message is guarded by the durable consumer instead | none, and none needed — the queue's own max age (8 days, `run_queue_max_age_s`, not chart-exposed; it must exceed a detached Run's longest deadline, 7 days) bounds an unclaimed run |
 
 `runner.backend` and `runner.image` are **unchanged** and still required.
 
@@ -102,6 +102,9 @@ one Service means the edge contract is defined twice and diverges).
 > **INVARIANT — the timeout contract.** This app holds one long-lived WebSocket per run plus REST
 > calls that legitimately block for `config.syncMaxWaitS`. Whatever serves the edge **must** allow
 > a response to outlive `config.jobDeadlineS` (16 h), or it severs live runs mid-stream.
+>
+> A detached Run's Candidate can run up to 7 days (OME-2085), but this bound does not change:
+> the Run continues without a follower, and a follower whose socket closes can open it again.
 >
 > An `Ingress` has **no portable timeout field**. On Traefik these are static
 > `entryPoints.<name>.transport.respondingTimeouts` settings applied when the *controller* is
@@ -271,8 +274,10 @@ with four slots each run eight runs, and a third caller queues `n` runs. The dem
 - `minReplicas` is greater than `maxReplicas`.
 - `runnerPool.maxAckPending` is not set. The derived value `replicas × workerSlots` has no meaning
   when the replica count changes (OME-1142).
-- `runnerPool.drainGraceS` is less than `config.jobDeadlineS` (the longest run, default 57600 s).
-  `terminationGracePeriodSeconds` must then be at least `drainGraceS + 25`, as always.
+- `runnerPool.drainGraceS` is less than the longest run: the larger of `config.jobDeadlineS`
+  (default 57600 s) and 605100 s (a detached Run's Candidate: `run_detached_deadline_max_s`,
+  7 days, plus 300 s). `terminationGracePeriodSeconds` must then be at least `drainGraceS + 25`
+  (605125 s), as always.
 - `runnerPool.autoscaling.targetPerPod` is greater than `runnerPool.workerSlots`. A pod cannot run
   more runs than its slots, so claimable runs would wait.
 - `runnerPool.autoscaling.targetPerPod` is 0 or less. The values schema refuses this value.
@@ -284,7 +289,11 @@ cap from the broker, so the signal always follows the cap the consumers really h
 
 Why the drain rule: on scale-down Kubernetes can remove a busy pod while idle pods exist. The drain
 keeps that pod's runs only for `drainGraceS` and then stops them. The chart default (30 s) stops
-almost every real run, so the chart refuses it when autoscaling is on. Prod uses 57600 s.
+almost every real run, so the chart refuses it when autoscaling is on. A detached Run's Candidate
+can run up to 7 days (OME-2085), so set `drainGraceS: 605100` and
+`terminationGracePeriodSeconds: 605125` or more. A draining pod with no run in flight leaves at
+once, so only the pods that hold a run stay. Each release can keep old pods, with old code, for up
+to 7 days. Size the namespace quota for them.
 
 **Fail-static.** `GET /runner-demand` answers as follows:
 
@@ -335,7 +344,7 @@ by itself.
    first.
 5. Argo CD: removing `spec.replicas` from a live Deployment drops it to 1 pod once. Use
    server-side apply, or `ignoreDifferences` on the runner Deployment's `/spec/replicas`.
-   Draining pods keep their runs (the render enforces `drainGraceS >= config.jobDeadlineS`), so
+   Draining pods keep their runs (the render enforces `drainGraceS` >= the longest run, 605100 s), so
    no run is lost. Capacity dips until KEDA acts.
 6. Per-env values: in `values/<env>.yaml`, set `runnerPool.autoscaling.enabled: true`,
    `minReplicas`, and `maxReplicas`.

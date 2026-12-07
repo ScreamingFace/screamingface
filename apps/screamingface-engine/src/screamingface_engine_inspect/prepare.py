@@ -199,19 +199,20 @@ def case_digest(prepared: Sequence[PreparedCase]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-#: EnigmaEval puzzles held out of the ``enigmaeval`` Benchmark, by ``task_id``.
-#: WHY held out (owner decision on OME-1874, 2026-11-18, final for this revision): these three
-#: puzzles are over the importer's 8,000,000-byte Case limit (``MAX_CASE_BYTES``) with their
-#: pictures inline, even after the authors' PNG re-save (Puzzle Potluck rows 257 and 258, one
-#: picture each, about 9.7 MB and 12.0 MB inline; PuzzledPint row 283, seven pictures, about
-#: 20.4 MB). Shrinking their pictures to fit was tried and not taken, since it serves pictures
-#: the authors never published.
-#: AIDEV-NOTE: when the Case cap is raised, drop the ids that then fit, re-seal the row's Case
-#: Digest on linux/amd64 and bump the Benchmark's published revision; never a quiet edit.
-ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP: tuple[str, ...] = (
+#: The EnigmaEval puzzles whose one picture is shrunk to the hosts' per-picture floor (OME-1978),
+#: by ``task_id`` (the Task's Sample id): Puzzle Potluck rows 257 (1548×9124 px, 9,690,687 bytes
+#: as the authors send it) and 258 (1486×10352 px, 11,996,751 bytes). Each is over both limits
+#: of the floor, 8000 px a side and 5,242,880 bytes of base64 (``shrunk_pictures.py``).
+#: WHY shrink, not hold out: the team chose the host floor on 24-25 Nov 2026 (OME-1971: every
+#: sealed Case fits the smallest limits of the hosts OpenRouter can pick), and this reverses
+#: OME-1874's "shrinking was tried and not taken" (2026-11-18), which held these two and
+#: PuzzledPint row 283 out over the old 8,000,000-byte Case cap. Claude reads at most a 2,576 px
+#: long edge (Anthropic's vision docs, read 2026-12-02), so a Claude Candidate loses nothing.
+#: Row 283 (``69f3aee766ce8458f2f20fa8``, seven card scans, the largest 4.27 MB, 20.37 MB in all)
+#: is NOT here: every scan fits the floor and the Case fits the 28,000,000-byte cap.
+ENIGMAEVAL_OVERSIZED_PICTURE_SAMPLE_IDS: tuple[str, ...] = (
     "69f3aee766ce8458f2f20eb8",
     "69f3aee766ce8458f2f20eb0",
-    "69f3aee766ce8458f2f20fa8",
 )
 
 #: The HLE Samples whose picture is shrunk to 8000 px on its long side (OME-1970), by inspect_evals
@@ -2318,35 +2319,39 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
     ),
     # enigmaeval — imported by Task replay on 2026-11-13 from
     #   screamingface_engine_inspect.local_tasks.enigmaeval.enigmaeval:enigmaeval.
-    # Sealed on linux/amd64 inside the Engine image (2026-11-13), as the image build replays
+    # Sealed on linux/amd64 inside the Engine image (2026-11-13; re-sealed 2026-12-02 with all
+    #   1,161 puzzles, OME-1978), as the image build replays
     #   it: the Task re-saves every picture as PNG with Pillow, the authors' own loader step
     #   (not a deviation), and Pillow's PNG bytes differ by platform for the same pixels, so a
     #   Mac-sealed digest (dc765b66… on 2026-11-13) never matches the build.
+    # NAMED DEVIATION (OME-1978): Puzzle Potluck rows 257 and 258 have their one picture shrunk
+    #   to the hosts' per-picture floor; see ENIGMAEVAL_OVERSIZED_PICTURE_SAMPLE_IDS. The other
+    #   1,159 Cases are as the authors' loader saves them; the 1,158 served before keep case-set
+    #   digest 58b8cd38… (checked at the re-seal).
     # Case Sources, as recorded at import (review them; the Case Digest pins them):
     #   hugging-face cais/EnigmaEval
     #     pin revision 9ed38dabb105ad900ef850a937014d8653ae9f94
     "enigmaeval": TaskReplayCasesSpec(
         task="screamingface_engine_inspect.local_tasks.enigmaeval.enigmaeval:enigmaeval",
-        case_count=1158,
-        case_digest="2534208d6af2d6c7544bff23a086dd4624080242a77606deff20f08ccc413418",
-        case_set_digest="58b8cd38f362d6ab7c7fd4f5f684d00aabaec10693a0be54f225afda30a66fb4",
+        case_count=1161,
+        case_digest="eb9bc559bf58c36a2614b5964bf9cad6e21c17c5b9472a450bf56436502850c1",
+        case_set_digest="430b153ac8f90c5f6efa4d33cbddcb7150bb604a05fbab461fe8ce44a38a05ab",
         keep_sample_metadata=True,
-        # Owner decision on OME-1874 (2026-11-18): the three puzzles of
-        # ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP are left out, 1,158 of 1,161, until the Case cap is
-        # raised; adding them back is a new revision.
-        excluded_sample_ids=ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP,
+        # OME-1978: every puzzle is served (OME-1874 held three out over the old Case cap).
+        shrunk_picture_sample_ids=ENIGMAEVAL_OVERSIZED_PICTURE_SAMPLE_IDS,
         source_pins={
             "cais/EnigmaEval": "9ed38dabb105ad900ef850a937014d8653ae9f94",
         },
         needs_hf_token=True,
         # License: per source, the authors' enigmaeval/LICENSE.md (owner decision on OME-1874,
         #  2026-11-13: ship all). The Hub card says mit, which covers the authors' code, not the
-        #  puzzles. Over the 1,158 Cases: CC BY-NC-SA 4.0 PuzzledPint 826 and CS50x 33, CC BY-NC
-        #  3.0 CRUMS 6, CC BY-NC-ND 3.0 GMPuzzles 10 (875 non-commercial; they come out if we go
+        #  puzzles. Over the 1,161 Cases: CC BY-NC-SA 4.0 PuzzledPint 827 and CS50x 33, CC BY-NC
+        #  3.0 CRUMS 6, CC BY-NC-ND 3.0 GMPuzzles 10 (876 non-commercial; they come out if we go
         #  commercial; the PNG re-save is a format change only, so no-derivatives holds); the
-        #  authors keep copyright, evaluation use, for MIT Mystery Hunt 68, Puzzle Potluck 31 and
+        #  authors keep copyright, evaluation use, for MIT Mystery Hunt 68, Puzzle Potluck 33 and
         #  Mark Halpin's Labor Day Extravaganza 154 and Cryptic Crossword 29; Ring Toss 1 states
-        #  no licence, served for evaluation use only.
+        #  no licence, served for evaluation use only. The two shrunk pictures are Puzzle Potluck
+        #  (evaluation use); no GMPuzzles (no-derivatives) picture is shrunk.
         license="other",
     ),
     # hle_diamond — imported by Task replay on 2026-11-16 from
@@ -2780,7 +2785,7 @@ def _available_hf_token() -> str | None:
 
 __all__ = [
     "PrepareError",
-    "ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP",
+    "ENIGMAEVAL_OVERSIZED_PICTURE_SAMPLE_IDS",
     "INSPECT_SCORER_PREFIX",
     "LICENSE_TODO",
     "PreparedCase",

@@ -1,6 +1,6 @@
 """What every Router step reads: its binding, its context and the ADMIT result (C4, Unit 5.2).
 
-FEATURE: Router Recipe extension. A Router occurrence compiles to one url4 block of five Engine
+FEATURE: Router Recipe extension. A Router occurrence compiles to one url4 block of six Engine
 steps on the E4c substrate:
 
     router_N_admit  = /ensemble/router/v1/admit?binding=router_N&q=($router_N_input)!'<spec>'
@@ -9,6 +9,7 @@ steps on the E4c substrate:
     router_N_decide = /ensemble/router/v1/decide?binding=router_N&q=({admit, evidence})
     router_N_open_K = /ensemble/router/v1/open($router_N_decide)!'c<K>'                per candidate
     router_N_open_d = /ensemble/router/v1/open($router_N_decide)!'default'             with default
+    router_N_floor  = /ensemble/router/v1/floor?binding=router_N&q=({admit,decision,panel}) subset
     router_N        = /ensemble/router/v1/join?binding=router_N&q=({admit, decision, c<K>?, d?})
 
 ADMIT's result is the one document every later step reads: accepted (``input`` and ``spec``), an
@@ -46,6 +47,7 @@ ROUTER_ADMIT_ROUTE = f"{ROUTER_PREFIX}/admit"
 ROUTER_CLASSIFY_ROUTE = f"{ROUTER_PREFIX}/classify"
 ROUTER_DECIDE_ROUTE = f"{ROUTER_PREFIX}/decide"
 ROUTER_OPEN_ROUTE = f"{ROUTER_PREFIX}/open"
+ROUTER_FLOOR_ROUTE = f"{ROUTER_PREFIX}/floor"
 ROUTER_JOIN_ROUTE = f"{ROUTER_PREFIX}/join"
 ROUTER_ANSWER_ROUTE = f"{ROUTER_PREFIX}/answer"
 """C13: the inline entry, which evaluates one compiled block (`router_answer`)."""
@@ -242,6 +244,7 @@ __all__ = [
     "ROUTER_ANSWER_ROUTE",
     "ROUTER_CLASSIFY_ROUTE",
     "ROUTER_DECIDE_ROUTE",
+    "ROUTER_FLOOR_ROUTE",
     "ROUTER_JOIN_ROUTE",
     "ROUTER_MEMBER_ROUTE",
     "ROUTER_OPEN_ROUTE",

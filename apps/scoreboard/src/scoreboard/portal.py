@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .board_pages import register_board_pages
 from .config import Settings
+from .home_pages import register_home_pages
 
 PUBLIC_ARTIFACTS = (
     "livetruth-latest.jsonl",
@@ -30,6 +31,7 @@ def register_portal(app: FastAPI, settings: Settings) -> None:
     _register_forbidden_artifacts(app)
     _register_public_artifacts(app, artifacts_dir)
     register_board_pages(app, portal_dir)
+    register_home_pages(app, portal_dir)
 
     app.mount("/", StaticFiles(directory=portal_dir, html=True), name="portal")
 

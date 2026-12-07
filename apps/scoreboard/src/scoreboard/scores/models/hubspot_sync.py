@@ -34,10 +34,16 @@ class BaseHubSpotSyncRecord(BaseScoreboardModel):
     # WHY bounded: a skip or failure reason is a short machine-readable code plus, for a HubSpot
     # error, its status. Never a response body, which could echo request data.
     reason = fields.CharField(max_length=128, null=True)
-    # INVARIANT: decided ONCE, when the score is queued, against the board at that moment
-    # (rule B). A retry sends the same answer a first attempt would have; a later, stronger
-    # result on the board never takes it back. NULL only on `skipped` rows, which are never sent.
+    # Rule B, decided when the score is queued, against the board at that moment. True or False
+    # is final: a later, stronger result on the board never takes it back. NULL means either a
+    # `skipped` row (never sent) or, on a pending, failed or sent row, a verdict that waits on a
+    # run whose calls cannot be read; every sync run decides those again (`_recheck`).
     sota_qualified = fields.BooleanField(null=True)
+    # What rule B saw when the verdict had to wait: the score's own value, the best readable solo
+    # reference, and each run whose calls could not be read, with its score. `_recheck` decides
+    # against this snapshot, never the board as it is later, so a run submitted afterwards can
+    # neither award nor take away the flag (#2074 review, 2026-12-02). NULL once decided.
+    sota_snapshot = fields.JSONField(null=True)
     attempts = fields.IntField(default=0)
     next_attempt_at = fields.DatetimeField(null=True)
     created_at = fields.DatetimeField(auto_now_add=True)

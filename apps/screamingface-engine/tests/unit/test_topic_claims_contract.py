@@ -318,7 +318,7 @@ def test_the_bucket_takes_the_event_streams_retention_replicas_and_storage() -> 
 
     events = EventsStreamConfig(max_age_s=3600.0, replicas=3, storage=StorageType.MEMORY)
 
-    config = TopicClaimsBucketConfig.for_events(events)
+    config = TopicClaimsBucketConfig.for_events(events, longest_run_s=0.0)
 
     assert config.bucket == "url4-claims"
     assert (config.max_age_s, config.replicas, config.storage) == (3600.0, 3, StorageType.MEMORY)
@@ -331,4 +331,38 @@ def test_the_pool_builds_the_bucket_from_its_event_stream_settings() -> None:
     claims = build_topic_claims(Settings(events_max_age_s=172_800, events_replicas=3))
 
     assert claims.config.bucket == "url4-claims"
-    assert (claims.config.max_age_s, claims.config.replicas) == (172_800, 3)
+    assert (claims.config.max_age_s, claims.config.replicas) == (7 * 86_400 + 3600, 3)
+
+
+def test_the_bucket_outlasts_the_longest_run() -> None:
+    """OME-2085 C9: a running worker does not renew its claim, so the claim must outlive the run."""
+    from screamingface_engine.adapters.jetstream import EventsStreamConfig
+
+    events = EventsStreamConfig(max_age_s=86_400.0, replicas=1, storage=StorageType.FILE)
+
+    config = TopicClaimsBucketConfig.for_events(events, longest_run_s=7 * 86_400.0)
+
+    assert config.max_age_s == 7 * 86_400.0 + 3600.0
+    assert (config.replicas, config.storage) == (1, StorageType.FILE)
+    assert config.stream_config().duplicate_window == 120.0
+
+
+def test_a_longer_event_retention_still_sets_the_bucket_age() -> None:
+    from screamingface_engine.adapters.jetstream import EventsStreamConfig
+
+    events = EventsStreamConfig(max_age_s=700_000.0, replicas=1, storage=StorageType.FILE)
+
+    config = TopicClaimsBucketConfig.for_events(events, longest_run_s=7 * 86_400.0)
+
+    assert config.max_age_s == 700_000.0
+
+
+def test_the_pool_bucket_outlasts_the_longest_detached_run() -> None:
+    from screamingface_engine.adapters.factory import build_topic_claims
+    from screamingface_engine.config import Settings
+
+    settings = Settings()
+
+    claims = build_topic_claims(settings)
+
+    assert claims.config.max_age_s == settings.run_detached_deadline_max_s + 3600

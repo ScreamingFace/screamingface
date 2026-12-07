@@ -77,7 +77,10 @@ if TYPE_CHECKING:
 #: The most bytes one Case input may take with its pictures inline: 28,000,000.
 #: WHY (OME-1970 decision 9): every call must fit the smallest request limit of any host
 #: OpenRouter can pick, Vertex's 30,000,000 bytes (probed 27 Nov 2026 through OpenRouter:
-#: 29,998,330 bytes passed, 30,040,330 refused). The 2,000,000 left under it are for the
+#: 29,998,330 bytes passed, 30,040,330 refused). Bedrock is not lower: whole requests passed at
+#: 32.0 MB and were refused at 32.08 MB ("Input is too long", probed 24 Nov 2026); its refusal of
+#: one 20.40 MB-of-base64 PDF is a per-PDF limit (aigateway ``MAX_BLOB_UPLOAD_BYTES``), not a
+#: request limit. The 2,000,000 left under it are for the
 #: synthesizer's request, which carries the Case plus the members' answers. Such a Case travels by
 #: blob reference; the inline path keeps its own lower cap, checked when a run is admitted
 #: (``picture_admission.INLINE_CASE_LIMIT_BYTES``; spec 2026-11-11 §5.6, the cap follows the path).

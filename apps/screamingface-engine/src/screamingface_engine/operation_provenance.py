@@ -1,29 +1,12 @@
-"""The internal evidence of one capture scope: attempt facts, call outcomes and Router steps.
+"""Internal evidence for one operation-capture scope (Router contracts C4 and C8).
 
-FEATURE: Router Recipe extension (Unit 5.2, contracts C4, C8). Beside the operation-call
-recorders, `capture_operation_calls` opens one provenance channel that holds three kinds of
-evidence no projection, report, accounting or wire field reads:
+The channel keeps attempt facts, terminal call outcomes, typed Router step documents and one-use
+subset synthesis reservations/receipts. None enters an operation projection or public wire field.
+Facts/outcomes reach every active scope; step and synthesis evidence stays in the innermost scope.
+Every entry is single-assignment, and a duplicate outcome makes that binding ambiguous.
 
-- an **attempt fact** per bound logical model call (C8: what its HTTP attempts did);
-- a **call outcome** per bound logical call: answered with its reply text, failed with its code
-  and permanence, or cancelled, published at the operation boundary even when no HTTP attempt was
-  made;
-- the **step document** of each Router ADMIT and DECIDE, once per step and occurrence binding,
-  with the typed value the step validated it as (its accepted spec, its carried failure, its draft);
-- the **claim** of each Router step (ADMIT, CLASSIFY, DECIDE, JOIN), once per step and binding.
-
-WHY a channel of its own: `OperationCall` and every projection of it stay unchanged, and a later
-Router step can prove that its context is what an earlier step of this occurrence produced.
-INVARIANT: facts and call outcomes reach every active scope (isolated alike, as the recorders);
-step documents and claims live in the innermost scope only. All are single assignment: a second
-claim or step document for one step and binding, identical or not, is refused, and a second outcome
-for one binding never replaces the first but makes that binding's outcome ambiguous, which a Router
-step refuses.
-INVARIANT: no request body, credential or header is kept; a call outcome keeps the reply text
-the operation-call recorder keeps anyway, for the same scope and lifetime.
-INVARIANT: a channel ends with its scope. A task that outlives the scope it started in still
-holds the scope's context; it then sees no scope, reads nothing and writes nothing, not even into
-a scope enclosing the ended one, so a late Router step is refused (C4 `router_unsupported`).
+INVARIANT: an ended scope is a hard cut. A late task reads and writes neither it nor an enclosing
+scope, so no late Router step or synthesis receipt can acquire authority.
 """
 
 from __future__ import annotations
@@ -31,14 +14,14 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import json
-from collections.abc import Awaitable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
-Step = Literal["admit", "decide"]
+Step = Literal["admit", "decide", "floor"]
 """A Router step that records its document for later steps to prove against."""
-RouterStep = Literal["admit", "classify", "decide", "join"]
+RouterStep = Literal["admit", "classify", "decide", "floor", "join"]
 """A Router step that runs at most once per binding and scope."""
 CallStatus = Literal["answered", "failed", "cancelled"]
 
@@ -86,6 +69,28 @@ class CallOutcome:
     output: str = ""
     code: str | None = None
     permanent: bool | None = None
+    engine_entered_attempt: bool | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True, slots=True)
+class SynthesisReservation:
+    router: str
+    binding: str
+    kind: Literal["model"]
+    model: str
+
+
+@dataclass(frozen=True, slots=True)
+class SynthesisClaim:
+    channel: _Channel = field(repr=False, compare=False)
+    reservation: SynthesisReservation
+    proof: object
+
+
+@dataclass(frozen=True, slots=True)
+class SynthesisReceipt:
+    claim: SynthesisClaim
+    outcome: CallOutcome
 
 
 class ProvenanceConflict(ValueError):
@@ -109,6 +114,11 @@ class _Channel:
         default_factory=dict[tuple[Step, str], _Recorded]
     )
     claimed: set[tuple[RouterStep, str]] = field(default_factory=set[tuple[RouterStep, str]])
+    reservations: dict[str, SynthesisReservation] = field(
+        default_factory=dict[str, SynthesisReservation]
+    )
+    synthesis_claimed: set[str] = field(default_factory=set[str])
+    receipts: dict[str, SynthesisReceipt] = field(default_factory=dict[str, SynthesisReceipt])
     ended: bool = False
 
 
@@ -205,7 +215,14 @@ def ended(binding: str, path: str, failure: BaseException, output: str = "") -> 
     )
 
 
-async def outcome_of(binding: object, path: str, answer: Awaitable[str]) -> str:
+async def outcome_of(
+    binding: object,
+    path: str,
+    answer: Awaitable[str],
+    *,
+    attempt_witness: Callable[[], bool | None] | None = None,
+    on_outcome: Callable[[CallOutcome], None] | None = None,
+) -> str:
     """Await one endpoint call and, for a bound call, publish how it ended.
 
     INVARIANT (C8, C11): every terminal bound call publishes one outcome: its reply, its failure
@@ -217,10 +234,31 @@ async def outcome_of(binding: object, path: str, answer: Awaitable[str]) -> str:
     try:
         reply = await answer
     except (Exception, asyncio.CancelledError) as failure:
-        record_call_outcome(ended(binding, path, failure))
+        outcome = ended(binding, path, failure)
+        _publish_outcome(outcome, attempt_witness, on_outcome)
         raise
-    record_call_outcome(CallOutcome(binding, path, "answered", reply))
+    _publish_outcome(CallOutcome(binding, path, "answered", reply), attempt_witness, on_outcome)
     return reply
+
+
+def _publish_outcome(
+    outcome: CallOutcome,
+    witness: Callable[[], bool | None] | None,
+    callback: Callable[[CallOutcome], None] | None,
+) -> None:
+    if witness is not None:
+        outcome = CallOutcome(
+            outcome.binding,
+            outcome.path,
+            outcome.status,
+            outcome.output,
+            outcome.code,
+            outcome.permanent,
+            witness(),
+        )
+    record_call_outcome(outcome)
+    if callback is not None and outcome.status != "cancelled":
+        callback(outcome)
 
 
 def record_call_outcome(outcome: CallOutcome) -> None:
@@ -285,7 +323,14 @@ def claim_step(step: RouterStep, binding: str) -> None:
     claimed.add((step, binding))
 
 
-def record_step(step: Step, binding: str, value: object, typed: object = None) -> None:
+def record_step(
+    step: Step,
+    binding: str,
+    value: object,
+    typed: object = None,
+    *,
+    reservation: SynthesisReservation | None = None,
+) -> None:
     """Keep ``value`` as this scope's ``step`` document for ``binding``, exactly once.
 
     ``typed`` is what the step validated the document as, kept beside it so a later step that
@@ -299,9 +344,14 @@ def record_step(step: Step, binding: str, value: object, typed: object = None) -
     if not active:
         raise ProvenanceConflict(f"router {step} runs outside a capture scope")
     steps = active[-1].steps
-    if (step, binding) in steps:
+    reservations = active[-1].reservations
+    if (step, binding) in steps or (
+        reservation is not None and reservation.binding in reservations
+    ):
         raise ProvenanceConflict(f"router {step} ran twice for one binding")
     steps[(step, binding)] = _Recorded(canonical_document(value), typed)
+    if reservation is not None:
+        reservations[reservation.binding] = reservation
 
 
 def recorded_step(step: Step, binding: str) -> str | None:
@@ -325,16 +375,59 @@ def _recorded(step: Step, binding: str) -> _Recorded | None:
     return active[-1].steps.get((step, binding)) if active else None
 
 
+def synthesis_reservation(binding: str) -> SynthesisReservation | None:
+    active = _active()
+    return active[-1].reservations.get(binding) if active else None
+
+
+def claim_synthesis(reservation: SynthesisReservation, proof: object) -> SynthesisClaim:
+    active = _active()
+    if not active or active[-1].reservations.get(reservation.binding) is not reservation:
+        raise ProvenanceConflict("a synthesis reservation is not in this live scope")
+    channel = active[-1]
+    if reservation.binding in channel.synthesis_claimed:
+        raise ProvenanceConflict("a synthesizer was claimed twice in one scope")
+    channel.synthesis_claimed.add(reservation.binding)
+    return SynthesisClaim(channel, reservation, proof)
+
+
+def synthesis_claim_live(claim: SynthesisClaim) -> bool:
+    active = _active()
+    return bool(active and active[-1] is claim.channel and not claim.channel.ended)
+
+
+def consume_synthesis(claim: SynthesisClaim, outcome: CallOutcome) -> None:
+    if not synthesis_claim_live(claim):
+        return
+    channel, binding = claim.channel, claim.reservation.binding
+    if binding in channel.ambiguous or channel.calls.get(binding) is not outcome:
+        raise ProvenanceConflict("a synthesis receipt does not name its recorded outcome")
+    router = claim.reservation.router
+    if router in channel.receipts:
+        raise ProvenanceConflict("a synthesis receipt was recorded twice")
+    channel.receipts[router] = SynthesisReceipt(claim, outcome)
+
+
+def synthesis_receipt(router: str) -> SynthesisReceipt | None:
+    active = _active()
+    return active[-1].receipts.get(router) if active else None
+
+
 __all__ = [
     "AttemptFact",
     "CallOutcome",
     "CallStatus",
     "ProvenanceConflict",
     "RouterStep",
+    "SynthesisClaim",
+    "SynthesisReceipt",
+    "SynthesisReservation",
     "Step",
     "call_outcome",
     "canonical_document",
     "claim_step",
+    "claim_synthesis",
+    "consume_synthesis",
     "current_attempt_facts",
     "ended",
     "latest_attempt_fact",
@@ -347,4 +440,7 @@ __all__ = [
     "record_step",
     "recorded_step",
     "step_payload",
+    "synthesis_claim_live",
+    "synthesis_receipt",
+    "synthesis_reservation",
 ]
