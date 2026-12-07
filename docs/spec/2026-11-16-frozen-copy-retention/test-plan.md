@@ -1,6 +1,10 @@
 # Test plan — frozen copy retention
 
 **Base:** `origin/main` at `f683cd2e6` (before stack A). Paths are relative to the repo root.
+
+> **Changed 2026-12-07 (`OME-2141`):** the default idle time is 8 days (691 200 s), not 24
+> hours. Where this file says "24 hours" for the idle rule, read the idle time.
+
 The test cases are in the TDD tables of the three PRDs. This file gives the rules that apply to
 all of them, the risk register, and the checks for the release to production.
 
@@ -86,8 +90,9 @@ that a release did what this spec says.
 Before the release, if the operator wants to see what the first run will mark, this query gives
 the open copies that are **not** idle (a copy that got an entry in the last 24 hours, or a copy
 with no entry that was made in the last 24 hours). Each other open copy is marked by the first
-run. If `AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS` is not the default, use its value in place of 24
-hours. No step depends on this query.
+run. The query shows the old default of 24 hours. Use the value of
+`AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS` in its place (8 days by default since `OME-2141`). No step
+depends on this query.
 
 ```sql
 SELECT c.id FROM frozen_copies c

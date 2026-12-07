@@ -20,9 +20,10 @@ from aigateway.config import Settings
 _APP_ROOT = Path(__file__).resolve().parents[2]
 _CHART = _APP_ROOT / "charts" / "aigateway"
 _IDLE_VAR = "AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS"
-# WHY: the longest Candidate of a detached Run is the 7-day Run deadline plus the backstop of
-# the driver (about 120 s; 300 s gives a margin). The idle time must be longer (OME-2085).
-_LONGEST_DETACHED_CANDIDATE_SECONDS = 7 * 86_400 + 300
+# WHY: the longest Candidate of a detached Run is the 7-day Run deadline plus the driver's
+# backstop and the worker's stop margins. The Engine keeps a record of such a run for its
+# deadline + 1 h (`_DEADLINE_RECORD_SLACK`, OME-2085); the idle time must be longer than that.
+_LONGEST_DETACHED_CANDIDATE_SECONDS = 7 * 86_400 + 3600
 
 
 def _settings(**values: object) -> Settings:

@@ -3,6 +3,9 @@
 **Base:** `origin/main` at `f683cd2e6` (before stack A). Paths are relative to the repo root.
 Source tags are defined in `00-overview.md` §3.
 
+> **Changed 2026-12-07 (`OME-2141`):** the default idle time is 8 days (691 200 s), not 24
+> hours. Where this file says "24 hours" for the idle rule, read the idle time.
+
 This spec changes one table, `frozen_copies` (AI Gateway database). It adds no table. The
 scoreboard database does not change.
 

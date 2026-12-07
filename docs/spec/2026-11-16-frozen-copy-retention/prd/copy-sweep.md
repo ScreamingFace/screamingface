@@ -9,6 +9,10 @@ ans:Q24 (ans:Q22 and ans:Q23 reverse ans:Q15 and ans:Q3)
 Paths are relative to the repo root. Gateway source paths that start with `core/`, `routes/`,
 `main.py` or `config.py` are under `apps/aigateway/src/aigateway/`.
 
+> **Changed 2026-12-07 (`OME-2141`):** the default idle time is 8 days (691 200 s), not 24
+> hours. Where this file says "24 hours" for the idle rule, read the idle time. The rule itself
+> does not change. Spec: `docs/spec/2026-12-07-frozen-copy-idle-detached-candidate.md`.
+
 ## 1. Summary
 
 The sweep is a background job in the AI Gateway. No user flow starts it. It serves two rules:
@@ -240,13 +244,14 @@ key in `charts/aigateway/values.yaml` and a line in `templates/configmap.yaml`
   version of this spec had (`…_SWEEP_ENABLED`, `…_UNCLAIMED_EXPIRY_ENABLED`,
   `…_UNCLAIMED_EXPIRY_FROM`) do not exist.
 - This is true for each gateway, also a local or development gateway on SQLite. There, an open
-  copy that is idle for 24 hours is abandoned, and a sealed copy expires after 90 days, because
-  no scoreboard claims it. `[stated ans:Q22]`
+  copy that is idle for the idle time (8 days by default, `OME-2141`) is abandoned, and a
+  sealed copy expires after 90 days, because no scoreboard claims it. `[stated ans:Q22]`
 - The 90-day clock of a copy that exists at the release comes from the database, not from a
   setting (`erd.md` §2.1, `retention_from`). `[stated ans:Q24]`
 - The idle setting has no lower limit. `[stated ans:Q18]` The operator must keep it above the
-  engine deadline of 16 hours
-  `[existing apps/screamingface-engine/src/screamingface_engine/config.py:222]`. A lower value
+  longest engine run. Since `OME-2085` that is a detached Run's Candidate, up to 7 days (it
+  was the engine deadline of 16 hours,
+  `[existing apps/screamingface-engine/src/screamingface_engine/config.py:222]`). A lower value
   abandons the copy of a run that is in progress; the capture of that run then stops, and its
   result reports a partial capture. The time of one model call (1800 seconds,
   `[existing apps/screamingface-engine/url4.toml:56]`) is not the limit, because a run can have
