@@ -19,3 +19,6 @@ OpenMined's team opts out of Plausible from one page, tools.openmined.org/exclud
 - Open redirect: none, because the address is constant.
 - A wrong host list could let previews join the walk. Covered by a test.
 - Live only after Irina's next scoreboard promotion. Docs deploys on merge.
+
+## Approval
+Bennett approved this spec and plan on 2026-12-07, after the code was written. The code came first by mistake, and the spec and plan are recorded here to restore the order.
