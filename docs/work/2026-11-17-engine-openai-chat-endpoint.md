@@ -1,9 +1,9 @@
 ---
 ticket: OME-1963   # filed at PR-open on 2026-11-18, with OME-1964 (docs) and OME-1965 (repo), under epic OME-1297
 stack: screamingface-engine
-status: in_progress   # planned | in_progress | done | blocked
+status: done   # planned | in_progress | done | blocked
 started: 2026-11-17
-finished:
+finished: 2026-11-25
 ---
 
 # engine-openai-chat-endpoint — OpenAI-compatible chat endpoint on the Engine
@@ -691,3 +691,7 @@ refusal with no switch; the tool code stays. PRD `tool-calls.md` §0, scenario T
   Service"): the preview job got HTTP 500 and 502 from the labels API, and two CodeQL jobs
   failed with no finding. The preview job passed on a rerun. A CodeQL run of the default setup
   cannot be run again, so this ledger commit starts a new CI run.
+
+## Landed on main
+
+- PR #1937 squash-merged as `8a9df90f9` on 2026-11-25. Linear OME-1963, OME-1964 and OME-1965 Done 2026-12-03. The epic OME-1297 stays open (pull a published recipe by name is not built).

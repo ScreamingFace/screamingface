@@ -563,7 +563,10 @@ DELETE /runs/{id}   → 202, or 204 when every Candidate is already terminal
   identity. A Candidate named without its start is `422 invalid_request`.
 - **Detach and deadline.** `detach: true` keeps the Run going with nobody following, until its
   `deadline_s` (default 48 h, at most 7 days: `422 deadline_too_long`; without `detach`: `422
-  deadline_needs_detach`). An attached Run's `deadline_at` is `URL4_CLOUD_ORPHAN_GRACE_S` (120 s)
+  deadline_needs_detach`). A detached Run's Candidates run until that deadline, not until the 16 h
+  job deadline of every other run. A Candidate that loses its worker more than 16 h after its
+  start was queued ends `failed` with the code `worker_lost`, and is not started again. An
+  attached Run's `deadline_at` is `URL4_CLOUD_ORPHAN_GRACE_S` (120 s)
   after its creation, and a follower holds it that far ahead: it stops, `stopped_by:
   "orphaned"`, once nobody has followed it for that long.
 - **Context.** `context` is a string the Engine keeps as sent, in the run-results store under

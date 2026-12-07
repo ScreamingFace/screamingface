@@ -115,6 +115,10 @@ def rebuild_decoded(decoded: _DecodedCandidate) -> Rebuilt:
         _with_budget,
     )
 
+    if decoded.topology.kind == "router":
+        # WHY: the sf.Router code rendering is not in the root select="one" slice (C15 render
+        # consumer), so a decoded Router is refused here, never left to the topology walker.
+        raise ValueError(_CANNOT_REBUILD)
     # editable: a model call whose prompt is its role's default comes back with no prompt
     node = _recipe_from_topology(decoded.topology, decoded.calls, editable=True)
     value = _with_budget(decoded.candidate, surface_value(node))

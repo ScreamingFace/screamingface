@@ -1,0 +1,64 @@
+# GDP.pdf
+
+[GDP.pdf](https://arxiv.org/html/2607.11192) (Surge AI, 2026;
+[board](https://surgehq.ai/benchmarks/gdp-pdf)). 100 expert questions, each about one attached
+PDF of about 46 pages on average. A judge checks the reply against each of the task's criteria
+on its own, 1,275 criteria over the 100 tasks, and the reply passes only if every criterion
+passes.
+
+This is a **local Task** (OME-1875): Surge's inspect task,
+[surge-ai/gdp-pdf](https://github.com/surge-ai/gdp-pdf/tree/7a72a514a6ab19c90babb00adc817e4ae86b9c1b)
+at `7a72a514`, with its scorer and judge prompt copied whole (`vendor/scorer.py`) and its Sample
+builder copied function by function (`vendor/dataset.py`). `gdp_pdf.py` holds only what had to
+change. The Benchmark rows are not in this package yet; they land in a later PR of the same
+ticket.
+
+## Copied code and its licence
+
+**Licence: TBD.** Surge's repository is public but has no LICENSE file, so no licence is granted
+yet. The code is copied pending Surge's answer (owner decision 5 on OME-1875, 2 Dec 2026, kept on
+7 Dec). This departs from `futurex_past/grading.py`, which re-implements a source that publishes
+no licence. If Surge declines, the copy is replaced by a re-implementation, which changes this
+package's source hash and so moves the Benchmark's fingerprint.
+
+`tests/unit/inspect/test_local_task_gdp_pdf.py` pins the scorer's code and each copied piece of
+the Sample builder to Surge's sha256, and checks that `vendor/dataset.py` holds nothing else.
+
+## Dataset
+
+The `test` split of [sleepyheeler/GDP.pdf](https://huggingface.co/datasets/sleepyheeler/GDP.pdf)
+at `22254fb4`, a Hugging Face duplicate of Surge's own `surgeai/GDP.pdf`, which is private. The
+loader refuses any row count but 100, and any row whose criteria are not numbered 1 to N with no
+gap.
+
+## The prompt
+
+One user message, no system message: the question, then the PDF, named by its Hugging Face file
+name. The Candidate has no tools.
+
+## Scoring
+
+Each criterion gets its own judge call. The judge sees the reply and that one criterion, never
+the question or the PDF, and must answer `{"score": "0"|"1", "rationale": ...}`.
+
+- A reply that does not parse is asked again, 5 tries in all. After that the criterion is
+  **unscored**: left out of `mean_criteria`'s denominator, and the whole reply is left out of
+  `all_pass` (its value is NaN).
+- `all_pass` is 1.0 only if every criterion passes. It is the headline.
+- `mean_criteria` is the share of the scored criteria that pass.
+- A judge call that **raises** (a provider error, a timeout) fails the Case with that error. The
+  Case is never scored on the criteria that did answer.
+
+The default judge is Surge's, `google/gemini-3.5-flash`; the Benchmark row names the gateway's
+judge.
+
+## Deviations from Surge's harness
+
+| | Surge | Here | Why |
+|---|---|---|---|
+| D1 | The criteria ride each Sample's metadata; there is no target | The criteria are the target, a list in Surge's order | The importer refuses a Case with no target, and the target is private Grading Material (owner decision 7) |
+| D2 | Reads `surgeai/GDP.pdf` with no revision | Reads the pinned duplicate, with task `efb22c1d`'s prompt restored in place of a reviewer's placeholder | Surge's dataset is private; the duplicate snapshots a revision in which that one prompt is a placeholder |
+| D3 | Downloads PDFs into `pdf_cache/` beside its repo | Downloads into the importer's own cache | It is the only place the importer reads a PDF from |
+| D4 | Resolves the judge when the Task is built | Resolves it at the first Case graded | The importer builds the Task in a child with no provider SDK, where resolving raises |
+| D5 | Patches inspect's Google provider; takes 7 task arguments | No patch; `judge_model` only | The Engine never calls a model through inspect's Google provider, and the importer pins the data |
+| D6 | One judge call raises: the other calls of that Case keep running, their replies discarded | The other calls are cancelled before the error leaves the scorer | Up to 29 paid judge calls for a Case already failed. No score changes: the Case fails either way |

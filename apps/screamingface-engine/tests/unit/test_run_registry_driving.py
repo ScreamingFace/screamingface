@@ -711,3 +711,24 @@ async def test_a_repeated_detached_run_naming_no_deadline_matches_whatever_defau
     assert (again.id, created) == (run.id, False)
     with pytest.raises(ClientKeyConflict):
         await shorter.register(ALICE, start_spec(detach=True, deadline=timedelta(hours=1)))
+
+
+# --- OME-2085: the plan carries the Run's deadline (spec C1, section 4.1) -----------------
+
+
+async def test_a_plan_carries_a_detached_runs_flag_and_deadline(registry: Registry) -> None:
+    run = await registry.store.create(ALICE, start_spec(detach=True, deadline=timedelta(hours=3)))
+
+    plan = await registry.store.pending_starts(run.id)
+
+    assert plan is not None
+    assert plan.detached is True
+    assert plan.deadline_at == T0 + timedelta(hours=3)
+
+
+async def test_a_plan_of_an_attached_run_is_not_detached(registry: Registry) -> None:
+    run = await registry.store.create(ALICE, start_spec())
+
+    plan = await registry.store.pending_starts(run.id)
+
+    assert plan is not None and plan.detached is False

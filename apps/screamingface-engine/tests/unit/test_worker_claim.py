@@ -29,6 +29,7 @@ from screamingface_engine.worker.supervisor import (
     OOM_KILLED,
     QUEUE_EXPIRED,
     WORKER_DRAINING,
+    WORKER_LOST,
 )
 from url4.streaming.protocol import TerminatedData, TerminatedEvent, source_for
 
@@ -1533,3 +1534,241 @@ async def test_concurrent_spawns_from_one_claim_batch_divide_the_io_budget() -> 
 
     assert budgets[0] == 8, "the first spawn of the batch has the pool to itself"
     assert budgets[1] == 4, "the second must divide against its sibling's committed spawn"
+
+
+async def test_a_redelivered_message_past_its_start_window_is_acked_with_a_worker_lost_frame() -> (
+    None
+):
+    topic = "t-lost"
+    publisher = _FakePublisher()
+    msg = _FakeMsg(
+        encode_message(topic, "'hi'", 60),
+        published_at=datetime.now(UTC) - timedelta(seconds=100),
+    )
+    msg.metadata.num_delivered = 2
+    spawned: list[Any] = []
+
+    async def fake_spawn(*args: Any, **kwargs: Any) -> _FakeProcess:
+        spawned.append(args)
+        return _FakeProcess()
+
+    worker = _worker(_FakeQueue(), publisher, spawn=fake_spawn)
+    await worker._supervisor.supervise(msg)
+
+    assert msg.acked
+    assert not spawned
+    assert len(publisher.published) == 1
+    frame = publisher.published[0]
+    assert frame.data.status == "failed"
+    assert frame.data.error is not None and frame.data.error.code == WORKER_LOST
+
+
+async def test_a_redelivered_message_inside_its_start_window_runs_again() -> None:
+    """Inside the start window a second delivery starts from zero, as before OME-2085."""
+    topic = "t-restart"
+    publisher = _FakePublisher()
+    msg = _FakeMsg(encode_message(topic, "'hi'", 60))  # published now
+    msg.metadata.num_delivered = 2
+    spawned: list[Any] = []
+
+    async def fake_spawn(*args: Any, **kwargs: Any) -> _FakeProcess:
+        spawned.append(args)
+        return _FakeProcess()
+
+    worker = _worker(_FakeQueue(), publisher, spawn=fake_spawn)
+    await worker._supervisor.supervise(msg)
+
+    assert len(spawned) == 1
+    assert not any(
+        getattr(e.data, "error", None) is not None
+        and e.data.error.code in (WORKER_LOST, QUEUE_EXPIRED)
+        for e in publisher.published
+    )
+
+
+# --- OME-2085: a detached Run's Candidate runs until the Run's deadline (spec C4, C5, C8) ----
+
+
+async def _supervise_and_spawned(msg: _FakeMsg) -> tuple[list[dict[str, Any]], _FakePublisher]:
+    spawns: list[dict[str, Any]] = []
+
+    async def fake_spawn(*args: Any, **kwargs: Any) -> _FakeProcess:
+        spawns.append(kwargs)
+        return _FakeProcess(0)
+
+    publisher = _FakePublisher()
+    worker = _worker(_FakeQueue(), publisher, spawn=fake_spawn)
+    await worker._supervisor.supervise(msg)
+    return spawns, publisher
+
+
+async def test_a_message_with_a_deadline_gives_the_child_the_time_left() -> None:
+    deadline_at = datetime.now(UTC) + timedelta(hours=40)
+    msg = _FakeMsg(encode_message("t-left", "'hi'", 57_600, deadline_at=deadline_at))
+
+    spawns, _ = await _supervise_and_spawned(msg)
+
+    [spawn] = spawns
+    left = float(spawn["env"][job_env.JOB_DEADLINE_S])
+    assert 40 * 3600 - 5 <= left <= 40 * 3600 + 1
+
+
+def test_the_hard_wall_follows_the_time_left() -> None:
+    deadline_at = datetime.now(UTC) + timedelta(hours=40)
+    msg = _FakeMsg(encode_message("t-wall-left", "'hi'", 57_600, deadline_at=deadline_at))
+    worker = _worker(_FakeQueue(), _FakePublisher())
+
+    run_env = worker._supervisor._run_env(msg)
+
+    left = float(run_env[job_env.JOB_DEADLINE_S])
+    assert 40 * 3600 - 5 <= left <= 40 * 3600 + 1
+    grace = float(run_env[job_env.STREAM_GRACE_S])
+    assert worker._supervisor._hard_wall_s(run_env) == left + grace + 30.0
+
+
+async def test_a_message_without_a_deadline_keeps_its_job_deadline() -> None:
+    """guard: today's behaviour."""
+    spawns, _ = await _supervise_and_spawned(_FakeMsg(encode_message("t-plain", "'hi'", 57_600)))
+
+    [spawn] = spawns
+    assert spawn["env"][job_env.JOB_DEADLINE_S] == "57600"
+    assert job_env.JOB_DEADLINE_AT not in spawn["env"]
+
+
+async def test_a_deadline_seconds_away_never_gives_the_child_less_than_the_floor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # WHY a fixed clock: the time left must be exact (see the hard-wall test of a detached
+    # Candidate in `test_supervisor_terminal_root_source.py`).
+    now = datetime.now(UTC)
+    monkeypatch.setattr(
+        "screamingface_engine.worker.supervisor.datetime",
+        SimpleNamespace(now=lambda tz=None: now, fromisoformat=datetime.fromisoformat),
+    )
+    deadline_at = now + timedelta(seconds=0.5)
+    spawns, _ = await _supervise_and_spawned(
+        _FakeMsg(encode_message("t-floor", "'hi'", 57_600, deadline_at=deadline_at))
+    )
+
+    [spawn] = spawns
+    assert spawn["env"][job_env.JOB_DEADLINE_S] == str(job_env.MIN_DEADLINE_LEFT_S) == "1"
+
+
+@pytest.mark.parametrize(("delivered", "code"), [(1, QUEUE_EXPIRED), (2, WORKER_LOST)])
+async def test_a_message_whose_deadline_passed_is_refused(delivered: int, code: str) -> None:
+    deadline_at = datetime.now(UTC) - timedelta(seconds=1)
+    msg = _FakeMsg(encode_message("t-past", "'hi'", 57_600, deadline_at=deadline_at))
+    msg.metadata.num_delivered = delivered
+
+    spawns, publisher = await _supervise_and_spawned(msg)
+
+    assert not spawns
+    assert msg.acked
+    [frame] = publisher.published
+    assert frame.data.status == "failed"
+    assert frame.data.error is not None and frame.data.error.code == code
+
+
+async def test_a_passed_deadline_is_refused_also_without_an_enqueue_stamp() -> None:
+    """The deadline check does not need the stamp that the start window needs."""
+    deadline_at = datetime.now(UTC) - timedelta(seconds=1)
+    msg = _FakeMsg(encode_message("t-no-stamp", "'hi'", 57_600, deadline_at=deadline_at))
+    msg.metadata = SimpleNamespace(timestamp=None, num_delivered=1)
+
+    spawns, publisher = await _supervise_and_spawned(msg)
+
+    assert not spawns
+    [frame] = publisher.published
+    assert frame.data.error is not None and frame.data.error.code == QUEUE_EXPIRED
+
+
+@pytest.mark.parametrize(("delivered", "code"), [(1, QUEUE_EXPIRED), (2, WORKER_LOST)])
+async def test_the_start_window_still_counts_with_a_later_deadline(
+    delivered: int, code: str
+) -> None:
+    """guard: spec C5, the start window does not change."""
+    deadline_at = datetime.now(UTC) + timedelta(hours=40)
+    msg = _FakeMsg(
+        encode_message("t-window", "'hi'", 60, deadline_at=deadline_at),
+        published_at=datetime.now(UTC) - timedelta(seconds=100),
+    )
+    msg.metadata.num_delivered = delivered
+
+    spawns, publisher = await _supervise_and_spawned(msg)
+
+    assert not spawns
+    [frame] = publisher.published
+    assert frame.data.error is not None and frame.data.error.code == code
+
+
+async def test_a_second_delivery_inside_the_start_window_runs_with_the_time_left() -> None:
+    deadline_at = datetime.now(UTC) + timedelta(hours=2)
+    msg = _FakeMsg(
+        encode_message("t-again", "'hi'", 60, deadline_at=deadline_at),
+        published_at=datetime.now(UTC) - timedelta(seconds=10),
+    )
+    msg.metadata.num_delivered = 2
+
+    spawns, _ = await _supervise_and_spawned(msg)
+
+    [spawn] = spawns
+    assert 7190 <= float(spawn["env"][job_env.JOB_DEADLINE_S]) <= 7201
+
+
+async def test_an_unreadable_deadline_at_reads_as_absent() -> None:
+    body = {
+        job_env.TOPIC: "t-bad-at",
+        job_env.EXPRESSION: "'hi'",
+        job_env.JOB_DEADLINE_S: "60",
+        job_env.JOB_DEADLINE_AT: "soon",
+    }
+    spawns, publisher = await _supervise_and_spawned(_FakeMsg(json.dumps(body).encode()))
+
+    [spawn] = spawns
+    assert spawn["env"][job_env.JOB_DEADLINE_S] == "60"
+    assert not publisher.published
+
+
+@pytest.mark.parametrize(
+    ("delivered", "message"),
+    [
+        (1, "the Run's deadline passed before the run started"),
+        (2, "the run lost its worker and the Run's deadline has passed"),
+    ],
+)
+async def test_a_refusal_for_a_passed_deadline_names_the_deadline(
+    delivered: int, message: str
+) -> None:
+    """STORY: a detached Run with a 2 h deadline loses a worker near its end. Its owner must not
+    read "after its start window": the 16 h start window was not the limit that ended the run."""
+    deadline_at = datetime.now(UTC) - timedelta(seconds=1)
+    msg = _FakeMsg(encode_message("t-past-text", "'hi'", 57_600, deadline_at=deadline_at))
+    msg.metadata.num_delivered = delivered
+
+    _, publisher = await _supervise_and_spawned(msg)
+
+    [frame] = publisher.published
+    assert frame.data.error is not None and frame.data.error.message == message
+
+
+@pytest.mark.parametrize(
+    ("delivered", "message"),
+    [
+        (1, "the run's capability expired while queued"),
+        (2, "the run lost its worker after its start window"),
+    ],
+)
+async def test_a_refusal_for_the_start_window_keeps_its_text_with_a_later_deadline(
+    delivered: int, message: str
+) -> None:
+    deadline_at = datetime.now(UTC) + timedelta(hours=40)
+    msg = _FakeMsg(
+        encode_message("t-window-text", "'hi'", 60, deadline_at=deadline_at),
+        published_at=datetime.now(UTC) - timedelta(seconds=100),
+    )
+    msg.metadata.num_delivered = delivered
+
+    _, publisher = await _supervise_and_spawned(msg)
+
+    [frame] = publisher.published
+    assert frame.data.error is not None and frame.data.error.message == message

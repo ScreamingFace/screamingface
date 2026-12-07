@@ -1,12 +1,5 @@
-/* OME-1917: the homepage catalogue search starts collapsed behind a quiet
- * "Search benchmarks" button; clicking it reveals (and re-hides) the search
- * input. Runs on Node's built-in runner, same `vm.runInNewContext` + hand-rolled
- * DOM convention as catalog.test.js, so it needs no package.json or dependency.
- *
- * WHY a separate file instead of extending catalog.test.js: catalog.test.js is a
- * prior test (append-only) and does not exercise the toggle's DOM nodes at all —
- * this file is purely additive.
- */
+/* OME-2071: visible search replaces OME-1917's disclosure by owner decision.
+ * Keep filtering and focus behaviour covered with the existing lightweight DOM harness. */
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -30,7 +23,7 @@ function element(tag) {
   };
 }
 
-// A one-benchmark catalog is enough: this suite is about the disclosure, not the
+// A one-benchmark catalog is enough: this suite is about immediately available search, not the
 // filtering/paging that catalog.test.js already covers.
 const catalog = [{ id: "mmlu", display_name: "MMLU", best_score: 0.9 }];
 
@@ -56,34 +49,31 @@ async function page() {
   return nodes;
 }
 
-test("the search wrap starts collapsed and the toggle starts unexpanded", async () => {
+// OME-2071: the owner chose an always-visible field over the old disclosure.
+test("search is visible immediately without moving keyboard focus", async () => {
   const nodes = await page();
-  assert.equal(nodes["benchmark-search-wrap"].hidden, true);
-  assert.equal(nodes["benchmark-search-toggle"].getAttribute("aria-expanded"), "false");
-});
-
-test("clicking the toggle reveals the search input and focuses it", async () => {
-  const nodes = await page();
-  nodes["benchmark-search-toggle"].fire("click");
   assert.equal(nodes["benchmark-search-wrap"].hidden, false);
-  assert.equal(nodes["benchmark-search-toggle"].getAttribute("aria-expanded"), "true");
-  assert.equal(nodes["benchmark-search"].focused, true);
+  assert.equal(nodes["benchmark-search"].focused, false);
 });
 
-test("clicking the toggle a second time collapses it again", async () => {
+test("typing filters immediately without a disclosure click", async () => {
   const nodes = await page();
-  nodes["benchmark-search-toggle"].fire("click");
-  nodes["benchmark-search-toggle"].fire("click");
-  assert.equal(nodes["benchmark-search-wrap"].hidden, true);
-  assert.equal(nodes["benchmark-search-toggle"].getAttribute("aria-expanded"), "false");
-});
-
-test("expanding and searching still reaches the existing filter path", async () => {
-  const nodes = await page();
-  nodes["benchmark-search-toggle"].fire("click");
+  nodes["benchmark-search"].value = "missing";
+  nodes["benchmark-search"].fire("input");
+  assert.equal(nodes["benchmark-cards"].children.length, 0);
   nodes["benchmark-search"].value = "mmlu";
   nodes["benchmark-search"].fire("input");
-  assert.equal(nodes["benchmark-count"].textContent, "Showing 1 of 1 matching benchmark with scores");
+  assert.equal(nodes["benchmark-cards"].children.length, 1);
+});
+
+test("clearing a search restores cards and keeps the field visible", async () => {
+  const nodes = await page();
+  nodes["benchmark-search"].value = "missing";
+  nodes["benchmark-search"].fire("input");
+  nodes["benchmark-search"].value = "";
+  nodes["benchmark-search"].fire("input");
+  assert.equal(nodes["benchmark-cards"].children.length, 1);
+  assert.equal(nodes["benchmark-search-wrap"].hidden, false);
 });
 
 test("a DOM fixture without the toggle/wrap nodes does not throw (defensive lookup)", async () => {

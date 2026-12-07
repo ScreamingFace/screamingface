@@ -92,6 +92,10 @@ async def _admitted(
     2. Slot. Wait for the provider slot.
     3. Refuse an admission that finished past the deadline (a wakeup can run before the
        overdue timeout callback), giving back what it took.
+    3b. Tell the byte budget the call has its slot (``building``): the real-memory guard counts
+       the call's charge from its bytes until `RAMP_SECONDS` after this, because its body is
+       built only now (`routes/chat_dispatch.py`, the blob-reference swap and the first encode),
+       and a call of 10 MB or more is measured from here (OME-2004 PR 4, review of #2231).
     4. The block runs holding both, outside the admission deadline; on any exit the slot is
        given back, then the bytes, unless ``hold.release_with`` owns them: then its owner (the
        chat route) gives them back once the call's failure has become the gateway's own error
@@ -115,17 +119,24 @@ async def _admitted(
     async with AsyncExitStack() as held:
         # INVARIANT: the only admission deadline. Neither wait below takes a timeout of its own.
         async with asyncio.timeout(queue_s) as admission:
+            building: Callable[[], None] | None = None
             if hold is not None and hold.nbytes > 0:
                 # Stage 1 — bytes, entered on the stack that will give them back.
                 budget: DispatchByteBudget = app.state.blob_dispatch_budget
                 owner: AsyncExitStack = held if hold.release_with is None else hold.release_with
-                await owner.enter_async_context(budget.hold(hold.nbytes, keep=hold.keep))
+                building = await owner.enter_async_context(budget.hold(hold.nbytes, keep=hold.keep))
             # Stage 2 — the slot.
             await held.enter_async_context(provider_slot(app, provider, limit))
         # Stage 3 — refuse a late admission; the exit stack gives back the slot, then the bytes.
         deadline: float | None = admission.when()
         if deadline is not None and asyncio.get_running_loop().time() >= deadline:
             raise TimeoutError
+        # Stage 3b — the call builds its body from here.
+        # AIDEV-NOTE: once only. An overload retry (`core/retry.py`, 0.5 s backoff and up) encodes
+        # the body again inside the same slot, after this ramp is usually over: its spike is not
+        # counted as pending, nor measured; the call's bytes and estimate stay held throughout.
+        if building is not None:
+            building()
         # Stage 4 — the call.
         yield
 

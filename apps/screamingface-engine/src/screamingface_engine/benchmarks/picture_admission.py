@@ -195,6 +195,44 @@ def refuse_oversize_inline_cases(node: Url4Node, rows: Iterable[Mapping[str, obj
         )
 
 
+def refuse_oversize_call(file_bytes: int, other_bytes: int) -> None:
+    """Refuse one call whose Cases skipped run admission when what it sends is over the inline cap.
+
+    FEATURE (OME-1970, review of #2212 and #2222): run admission checks the inline cap only in a
+    world with references off (`refuse_oversize_inline_cases`), so a reference world serves Cases
+    up to the sealed cap, 28,000,000 bytes. The gateway's 12 MiB body cap still applies to what
+    each call sends: its text always, and its files too when they stay inline (the gateway has no
+    upload route, so the run turned inline). Such a call would meet the gateway's 413 on every
+    try, so it is refused here by name instead, before it is sent.
+
+    Example: limit 12,320,768. Files 8,000,000 bytes inline + text 6,000,000 = 14,000,000 →
+    ``intent_error`` "this call's Case files are 8,000,000 bytes inline and the rest of its
+    messages 6,000,000 bytes, 14,000,000 in all; …". With its files by reference the same call is
+    6,000,000 plus a few hundred bytes of references, and is sent.
+
+    Args:
+        file_bytes: the call's inline file parts, as sent (`case_file_refs.inline_file_bytes`).
+        other_bytes: the rest of its messages as sent: text, tool results, references
+            (`case_file_refs.message_bytes` less ``file_bytes``).
+
+    Raises:
+        ResolutionError: ``intent_error`` (permanent), naming the sizes and the cap.
+    """
+
+    total: int = file_bytes + other_bytes
+    # WHY read the module value at call time: the same cap the run admission reads.
+    if total <= INLINE_CASE_LIMIT_BYTES:
+        return
+    logger.info("call refused before sending file_bytes=%d other_bytes=%d", file_bytes, other_bytes)
+    raise ResolutionError(
+        f"this call's Case files are {file_bytes:,} bytes inline and the rest of its messages "
+        f"{other_bytes:,} bytes, {total:,} in all; a request fits a Case of at most "
+        f"{INLINE_CASE_LIMIT_BYTES:,} bytes. Nothing was sent to a model for this call.",
+        code=ErrorCode.INTENT_ERROR,
+        permanent=True,
+    )
+
+
 def register_model_sight(node: Url4Node, reader: ModelSightReader) -> None:
     """Let ``node``'s Cases routes read model input types through ``reader``."""
 
@@ -595,6 +633,7 @@ __all__ = [
     "node_model_routes",
     "refuse_blind_candidate",
     "refuse_blind_models",
+    "refuse_oversize_call",
     "refuse_oversize_inline_cases",
     "register_inline_path",
     "register_model_sight",

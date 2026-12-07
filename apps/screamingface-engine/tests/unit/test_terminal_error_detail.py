@@ -671,6 +671,7 @@ def test_the_control_plane_set_is_exactly_the_supervisors_own_constants() -> Non
     raised = {
         supervisor.CANCELLED,
         supervisor.QUEUE_EXPIRED,
+        supervisor.WORKER_LOST,
         supervisor.DEADLINE_EXCEEDED,
         warm_pool.SPAWN_FAILED,
         queue_runner.CANCELLED,

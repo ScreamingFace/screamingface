@@ -15,7 +15,7 @@ What these tests pin, and why:
   way, and the system text arriving as the first text part (the declared deviation);
 - the marking: set answers, ``|`` alternatives and replies with no tags score as the authors'
   code scores them;
-- the held-out puzzles: the three over the 8 MB Case cap sit in one named constant.
+- the served puzzles: all 1,161, the two tall Puzzle Potluck pictures shrunk by name (OME-1978).
 
 No network, no model: the dataset loader is replaced, and replies are fixed strings. Runs only
 with the `inspect` extra installed.
@@ -61,7 +61,7 @@ from screamingface_engine_inspect.local_tasks.enigmaeval.vendor import (  # noqa
 )
 from screamingface_engine_inspect.picture_input import picture_case_text  # noqa: E402
 from screamingface_engine_inspect.prepare import (  # noqa: E402
-    ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP,
+    ENIGMAEVAL_OVERSIZED_PICTURE_SAMPLE_IDS,
     TASK_REPLAY_CASES,
 )
 
@@ -450,17 +450,18 @@ def test_a_reply_with_no_answer_box_says_so(no_network: None) -> None:
     assert score.explanation == "no <answer> tags in the reply"
 
 
-# ── the held-out puzzles ──────────────────────────────────────────────────────────────────
-def test_the_three_puzzles_over_the_case_cap_are_held_out_in_one_place() -> None:
-    """Pending the team's decision on Cases over the 8 MB cap (OME-1874): one constant holds
-    them, so the call flips in one edit, and the Case count says 1,161 less those three."""
+# ── the served puzzles ────────────────────────────────────────────────────────────────────
+def test_every_puzzle_is_served_and_the_two_tall_pictures_are_shrunk_in_one_place() -> None:
+    """OME-1978 serves the three puzzles OME-1874 held out: one constant names the two Puzzle
+    Potluck pictures shrunk to the hosts' floor, nothing is excluded, and the Case count is the
+    dataset's 1,161."""
 
     spec = TASK_REPLAY_CASES["enigmaeval"]
 
-    assert spec.excluded_sample_ids == ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP
-    assert set(ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP) == {
+    assert spec.excluded_sample_ids is None
+    assert spec.shrunk_picture_sample_ids == ENIGMAEVAL_OVERSIZED_PICTURE_SAMPLE_IDS
+    assert set(ENIGMAEVAL_OVERSIZED_PICTURE_SAMPLE_IDS) == {
         "69f3aee766ce8458f2f20eb8",
         "69f3aee766ce8458f2f20eb0",
-        "69f3aee766ce8458f2f20fa8",
     }
-    assert spec.case_count == enigmaeval.ROW_COUNT - len(ENIGMAEVAL_HELD_OUT_OVER_CASE_CAP)
+    assert spec.case_count == enigmaeval.ROW_COUNT

@@ -18,7 +18,7 @@ from .core.blob_limits import (
     MAX_BLOB_UPLOAD_BYTES,
     SCOPE_OVERHEAD_BYTES,
     base64_length,
-    dispatch_memory_bytes,
+    smallest_blob_memory_total,
     upload_reservation_bytes,
 )
 
@@ -514,7 +514,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_dispatch_budget_fits_one_resolved_request(self) -> Settings:
-        """Refuse a dispatch byte budget too small for one request at the resolved-size cap."""
+        """Refuse a dispatch byte budget too small for one request at the resolved-size cap.
+
+        WHY only a value the environment set (OME-2004, PR 3): an unset budget is sized at startup
+        (`main._with_sized_blob_memory`), which runs this same check on the sized value. Checking
+        the default here would refuse a raised cap on a value the operator never set.
+        """
+        if "blob_dispatch_inflight_max_bytes" not in self.model_fields_set:
+            return self
         if self.blob_dispatch_inflight_max_bytes < self.blob_resolved_request_max_bytes:
             raise ValueError(
                 f"AIGW_BLOB_DISPATCH_INFLIGHT_MAX_BYTES ({self.blob_dispatch_inflight_max_bytes}) "
@@ -530,11 +537,13 @@ class Settings(BaseSettings):
 
         e.g. cap 30,000,000 → 231,000,000 for the call (7.7 x) + 30,000,000 + 1,024 + 1,024 for its
         file as the store charges it = 261,002,048; the default 262,000,000 passes.
+        WHY only a value the environment set (OME-2004, PR 3): an unset total is sized at startup
+        (`main._with_sized_blob_memory`), which runs this same check on the sized value.
         """
+        if "blob_memory_max_bytes" not in self.model_fields_set:
+            return self
         cap: int = self.blob_resolved_request_max_bytes
-        smallest: int = (
-            dispatch_memory_bytes(cap) + cap + ENTRY_OVERHEAD_BYTES + SCOPE_OVERHEAD_BYTES
-        )
+        smallest: int = smallest_blob_memory_total(cap)
         if self.blob_memory_max_bytes < smallest:
             raise ValueError(
                 f"AIGW_BLOB_MEMORY_MAX_BYTES ({self.blob_memory_max_bytes}) is below {smallest}, "

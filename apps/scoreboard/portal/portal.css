@@ -63,7 +63,29 @@ td.cell-wrap { white-space: normal; overflow-wrap: break-word; min-width: calc(2
 table .btn { white-space: nowrap; }
 
 /* ---- spec page run region ------------------------------------------- */
-.run-region { margin: 0 0 var(--space-5); }
+/* WHY: Metrics and actions have different intrinsic heights. A shared value
+   row centers them together instead of aligning the button above the numbers. */
+.stats--history .s {
+  display: grid;
+  grid-template-rows: auto minmax(calc(2 * var(--space-6)), auto);
+  gap: var(--space-3);
+  padding: var(--space-5);
+  justify-items: center;
+}
+/* WHY: Center summary text without passing that alignment to Run code previews. */
+.stats--history .k,
+.stats--history .s .v { text-align: center; }
+.stats--history .k { display: block; }
+.stats--history .s .v,
+.stats--history .run-region { margin: 0; min-height: calc(2 * var(--space-6)); }
+.stats--history .s .v,
+.stats--history .run-region:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.stats--history .s .v { line-height: 1; }
+.run-region .run-menu { display: flex; align-items: center; }
 .quiet { font-family: var(--f-mono); font-size: var(--text-micro); color: var(--ink-2); }
 
 /* ---- screen-reader-only text ----------------------------------------- */
@@ -623,6 +645,59 @@ td.col-open { white-space: nowrap; }
   border-bottom: 9px solid var(--ink-2);
 }
 
+/* The three composition entries of the legend are buttons: pointing at one, or pressing it,
+   dims every other composition type on the chart. They keep the legend's look (no box); the
+   pressed one is underlined, so the state does not depend on colour. */
+.pareto-chart-key--filter {
+  appearance: none;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-bottom: var(--border-strong) solid transparent;
+  border-radius: var(--radius-none);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.pareto-chart-key--filter:hover { color: var(--ink); }
+.pareto-chart-key--filter[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.pareto-chart-key--filter:focus-visible {
+  outline: var(--border-strong) solid var(--focus);
+  outline-offset: 2px;
+}
+/* data-highlight-kind names the one composition type to keep at full strength; every point of
+   another type fades. pareto-chart-interaction.js sets it from the legend buttons. */
+[data-highlight-kind="model"] .pareto-chart__point:not([data-kind="model"]),
+[data-highlight-kind="fusion"] .pareto-chart__point:not([data-kind="fusion"]),
+[data-highlight-kind="unknown"] .pareto-chart__point:not([data-kind="unknown"]) { opacity: 0.15; }
+
+/* The point-details tooltip. It is positioned inside the figure, outside the scrolling chart,
+   so the scroll container cannot clip it. No transition: it must be readable the moment the
+   pointer reaches a point. */
+.pareto-chart-figure { position: relative; }
+.pareto-chart-tooltip {
+  position: absolute;
+  z-index: 1;
+  max-width: 320px;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-hairline) solid var(--ink-3);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--f-mono);
+  font-size: var(--text-micro);
+  pointer-events: none;
+}
+.pareto-chart-tooltip__name { font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.pareto-chart-tooltip__rows {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 var(--space-3);
+  margin: var(--space-1) 0 0;
+}
+.pareto-chart-tooltip__rows dt { color: var(--ink-2); }
+.pareto-chart-tooltip__rows dd { margin: 0; }
+
 [data-theme="dark"] .pareto-chart__frontier-line { stroke: var(--info-solid); }
 [data-theme="dark"] .pareto-chart__frontier-point { fill: var(--info-solid); }
 [data-theme="dark"] .pareto-chart-key__frontier { background: var(--info-solid); }
@@ -865,3 +940,22 @@ td.col-run { white-space: nowrap; }
   color: var(--ink);
 }
 tr.revision-older td { color: var(--ink-2); }
+
+/* Calendar dates stay together; the full timestamp is available on hover. */
+.added-date { white-space: nowrap; }
+.added-date__value { cursor: help; border-bottom: 1px dotted var(--ink-3); }
+.added-date__value:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.added-date-tooltip {
+  position: fixed;
+  z-index: 100;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: var(--space-2);
+  border: var(--border-hairline) solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--f-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}

@@ -1,13 +1,13 @@
 ---
 id: OME-1963
 linear_url: https://linear.app/openmined/issue/OME-1963/serve-an-ensemble-through-an-openai-compatible-chat-endpoint-on-the
-status: in_review
+status: done
 type: feature
 priority: high
 labels: [screamingface-engine, agentic, autonomous]
 parent: OME-1297
 created: 2026-11-18
-closed:
+closed: 2026-12-03
 ---
 
 # Serve an ensemble through an OpenAI-compatible chat endpoint on the Engine
@@ -28,3 +28,7 @@ the final step, and the OpenAI error envelope.
   `tools` or `functions`, a `tool` message or an assistant message with tool calls gets 400
   `tools_not_available` before a run. The refusal is fixed, with no setting; the tool code of
   the final step stays (PRD `tool-calls.md` section 0).
+
+## Close
+
+- 2026-12-03: PR #1937 squash-merged as `8a9df90f9` on 2026-11-25. Linear Done 2026-12-03 with a close-comment that names the PR and the merge commit; checked against `origin/main`. Not checked and not filed: the pi and opencode clients, and the hosted Envoy policy and edge timeout.

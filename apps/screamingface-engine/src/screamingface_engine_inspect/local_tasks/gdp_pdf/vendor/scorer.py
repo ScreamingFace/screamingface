@@ -3,9 +3,10 @@
 Copied whole from surge-ai/gdp-pdf at commit 7a72a514a6ab19c90babb00adc817e4ae86b9c1b:
 https://github.com/surge-ai/gdp-pdf/blob/7a72a514a6ab19c90babb00adc817e4ae86b9c1b/src/gdp_pdf/scorer.py
 
-Licence: the repository has no LICENSE file. The code is copied pending Surge's answer on which
-licence covers it (owner decision 5 on OME-1875, 2 Dec 2026); the same email asks Surge for the
-dataset's file hashes and the PDFs' licence.
+Licence: TBD. The repository is public but has no LICENSE file, so no licence is granted yet.
+The code is copied pending Surge's answer on which licence covers it (owner decision 5 on
+OME-1875, 2 Dec 2026, kept on 7 Dec); the same email asks Surge for the dataset's file hashes
+and the PDFs' licence. When Surge answers: name the licence here and add ``vendor/LICENSE``.
 
 The ONLY change we made: this docstring replaces Surge's (owner rule: a vendored file's
 docstring points at its source). Surge's docstring says what the code below does:

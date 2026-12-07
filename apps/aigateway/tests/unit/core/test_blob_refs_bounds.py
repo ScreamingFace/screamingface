@@ -49,7 +49,11 @@ class ReadCountingStore:
         self.store: MediaStore = MediaStore(max_bytes=10_000_000, scope_ttl_seconds=600)
         scope: BlobScope | None = BlobScope.of(CALLER, RUN_1)
         assert scope is not None
-        media = StoredMedia(media_type="image/png", size_bytes=len(PNG), base64_text=PNG_B64)
+        media = StoredMedia(
+            media_type="image/png",
+            size_bytes=len(PNG),
+            data_uri=f"data:image/png;base64,{PNG_B64}",
+        )
         self.store.put(scope, PNG_SHA, media)
         self.reads: list[str] = []
 

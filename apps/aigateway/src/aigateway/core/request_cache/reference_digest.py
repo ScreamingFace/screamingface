@@ -77,10 +77,12 @@ class BlobReference:
 
 @dataclass(frozen=True, slots=True)
 class ReferencedFile:
-    """One stored file as today's inline request carries it: its media type and its base64."""
+    """One stored file as today's inline request carries it: its whole ``data:`` URI.
 
-    media_type: str
-    base64_text: str
+    e.g. ``ReferencedFile("data:image/png;base64,iVBO")``.
+    """
+
+    data_uri: str
 
 
 # What the digest asks for each reference: the file stored under that SHA-256, or None.
@@ -163,13 +165,13 @@ def canonical_digest_with_references(
     3. Count. The placeholders found must equal the references swapped. They always do, since
        nobody else knows the nonce; a mismatch is refused rather than keyed.
     4. Hash. Feed the text between placeholders as UTF-8, and in each placeholder's place feed
-       ``"data:<media type>;base64,`` plus the stored base64 in 1 MiB slices plus ``"``. A file
-       referenced twice is hashed twice, as it appears twice in today's JSON.
+       ``"`` plus the stored ``data:`` URI in 1 MiB slices plus ``"``. A file referenced twice
+       is hashed twice, as it appears twice in today's JSON.
 
     Worked example: ``{"q": "hi", "file": BlobReference("ab…")}`` with the stored file
-    ``ReferencedFile("image/png", "iVBO")`` and nonce ``n1``. Stage 2 writes
-    ``{"file":"n1.ab…","q":"hi"}``. Stage 4 feeds ``{"file":`` · ``"data:image/png;base64,`` ·
-    ``iVBO`` · ``"`` · ``,"q":"hi"}``, which joined is
+    ``ReferencedFile("data:image/png;base64,iVBO")`` and nonce ``n1``. Stage 2 writes
+    ``{"file":"n1.ab…","q":"hi"}``. Stage 4 feeds ``{"file":`` · ``"`` ·
+    ``data:image/png;base64,iVBO`` · ``"`` · ``,"q":"hi"}``, which joined is
     ``{"file":"data:image/png;base64,iVBO","q":"hi"}``: exactly what `canonical_material`
     writes for the inline request, so the two digests are equal.
 
@@ -206,8 +208,7 @@ def canonical_digest_with_references(
             raise UnknownBlobReference(match[1])
         digest.update(material[position : match.start()].encode("utf-8"))
         digest.update(b'"')
-        _update_escaped(digest, f"data:{file.media_type};base64,")
-        text: str = file.base64_text
+        text: str = file.data_uri
         for start in range(0, len(text), _FILE_SLICE_CHARS):
             _update_escaped(digest, text[start : start + _FILE_SLICE_CHARS])
         digest.update(b'"')

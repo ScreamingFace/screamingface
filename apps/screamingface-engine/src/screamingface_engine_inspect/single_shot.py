@@ -481,6 +481,8 @@ def single_shot_benchmark(
     published_revision: str | None = None,
     answer_rule: AnswerRule | None = None,
     regradable_from: tuple[str, ...] = (),
+    previous_revisions: tuple[str, ...] = (),
+    revision_notes: tuple[tuple[str, str], ...] = (),
     **provenance: Unpack[ProvenanceFields],
 ) -> ImportedBenchmark:
     """Assemble one imported single-shot benchmark from its declarations.
@@ -576,6 +578,11 @@ def single_shot_benchmark(
         regradable_from: the old published revisions a score may be re-graded from (OME-1909),
             already checked against the Case Digest by the caller. Published in the catalog;
             NOT hashed into the revision.
+        previous_revisions: this Benchmark's earlier ids as the leaderboard lists them
+            (OME-2001). NOT hashed into the revision.
+        revision_notes: one short line per revision on what changed, keyed by the current or a
+            previous id (OME-2001); ``Benchmark`` refuses any other id. Published in the
+            catalog; NOT hashed into the revision.
 
     Returns:
         The assembled benchmark, its registration ready for the plugin's entry point.
@@ -720,6 +727,8 @@ def single_shot_benchmark(
         # row like `difficulty`, threaded through verbatim; shapes checked by `Benchmark`.
         answer_rule=answer_rule,
         regradable_from=regradable_from,
+        previous_revisions=previous_revisions,
+        revision_notes=revision_notes,
         **provenance,
         declaration=BenchmarkDeclaration(
             # WHY the row's own policy, threaded through verbatim (OME-1642): the cover sheet

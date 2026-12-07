@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="portal.css">
+  <link rel="stylesheet" href="run-menu.css">
   <!-- Privacy-friendly analytics by Plausible -->
   <script async src="https://plausible.io/js/pa-ysspwNldM0r_4o-m1utPa.js"></script>
   <script src="board-url.js"></script>
@@ -73,7 +74,7 @@
     </div>
 
     <div class="note" data-section="note">
-      <span class="kicker">about</span> The leaderboard's top row is the current state of the art. Every submission carries its <a href="https://docs.screamingface.ai/learn/url4" target="_blank" rel="noopener">url4</a> expression, a complete recipe for the run. Copy it with the Copy button in the Run Locally column to rerun, verify or build on any score here.</div>
+      <span class="kicker">about</span> The leaderboard's top row is the current state of the art. Every submission carries its <a href="https://docs.screamingface.ai/learn/url4" target="_blank" rel="noopener">url4</a> expression, a complete recipe for the run. Open Run to copy the recipe or replay a captured evaluation.</div>
 
     <div id="leaderboard-summary" class="stats stats--two" aria-label="Leaderboard summary" hidden>
       <div class="s"><span class="k">Best score</span><div class="v gain" id="summary-best">—</div></div>
@@ -94,7 +95,7 @@
       <h2>Pareto Frontier (cost/score)</h2>
       <figure class="pareto-chart-figure">
         <!-- The table below is the accessible data source. This SVG is a visual summary with
-             native hover tooltips, so hiding it prevents dozens of duplicate data announcements. -->
+             hover tooltips, so hiding it prevents dozens of duplicate data announcements. -->
         <div
           class="pareto-chart-scroll"
           tabindex="0"
@@ -112,9 +113,12 @@
                composition type, not frontier status or cost. Unknown (missing, or a kind the
                server does not recognise as model/fusion) gets its own triangle rather than
                defaulting into the single-model circle or the fusion square. -->
-          <span class="pareto-chart-key"><span class="pareto-chart-key__single" aria-hidden="true"></span>single model</span>
-          <span class="pareto-chart-key"><span class="pareto-chart-key__fusion" aria-hidden="true"></span>fusion</span>
-          <span class="pareto-chart-key"><span class="pareto-chart-key__unknown" aria-hidden="true"></span>unknown composition</span>
+          <!-- These three are buttons: pointing at one, or pressing it, dims every other
+               composition type on the chart (pareto-chart-interaction.js). The chart is a visual
+               summary, so the buttons change only what a sighted reader sees. -->
+          <button type="button" class="pareto-chart-key pareto-chart-key--filter" data-pareto-kind="model" aria-pressed="false" title="Highlight single models on the chart"><span class="pareto-chart-key__single" aria-hidden="true"></span>single model</button>
+          <button type="button" class="pareto-chart-key pareto-chart-key--filter" data-pareto-kind="fusion" aria-pressed="false" title="Highlight fusions on the chart"><span class="pareto-chart-key__fusion" aria-hidden="true"></span>fusion</button>
+          <button type="button" class="pareto-chart-key pareto-chart-key--filter" data-pareto-kind="unknown" aria-pressed="false" title="Highlight unknown compositions on the chart"><span class="pareto-chart-key__unknown" aria-hidden="true"></span>unknown composition</button>
           <span id="pareto-chart-meta"></span>
         </figcaption>
       </figure>
@@ -166,10 +170,12 @@
        which benchmark.js reads at render time. Both are `defer`, so they execute in
        document order. -->
   <script src="leaderboard-logic.js" defer></script>
+  <script src="pareto-chart-interaction.js" defer></script>
   <script src="pareto-chart.js" defer></script>
   <script src="main.js" defer></script>
   <script src="external-results.js" defer></script>
   <script src="revision-selector.js" defer></script>
+  <script src="run-menu.js" defer></script>
   <script src="benchmark.js" defer></script>
   <script src="subscribe.js" defer></script>
   <script src="theme.js" defer></script>

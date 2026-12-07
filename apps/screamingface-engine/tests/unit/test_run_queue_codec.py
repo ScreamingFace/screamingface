@@ -17,6 +17,7 @@ The two renderings differ in exactly three deliberate ways, each pinned here:
 """
 
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 from screamingface_engine import job_env
 from screamingface_engine.adapters.inprocess import InProcessJobRunner
@@ -140,3 +141,38 @@ def test_the_io_budget_and_extra_models_reach_the_message() -> None:
     assert codec[job_env.IO_CONCURRENCY] == "9"
     assert "openrouter/qwen/qwen2.5-7b-instruct" in codec[job_env.EXTRA_MODELS]
     assert "openrouter/qwen/qwen2.5-7b-instruct" in local[job_env.EXTRA_MODELS]
+
+
+# --- OME-2085: both renderings write the same deadline key (spec C3, section 4.2) ------------
+
+_DEADLINE_AT = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+
+def _deadline_runner(base_env: dict[str, str] | None = None) -> InProcessJobRunner:
+    return InProcessJobRunner(
+        stream=InMemoryEventStream(),
+        executor_factory=lambda env: _NeverExecutor(),
+        base_env=base_env,
+    )
+
+
+def test_the_inprocess_adapter_writes_the_same_deadline_key_as_the_codec() -> None:
+    codec = decode_message(encode_message("topic-a", "'hi'!'go'", 60, deadline_at=_DEADLINE_AT))
+    local = _deadline_runner()._env(  # noqa: SLF001
+        "topic-a", "'hi'!'go'", 60, None, deadline_at=_DEADLINE_AT
+    )
+
+    _assert_same_contract(codec, local)
+    assert local[job_env.JOB_DEADLINE_AT] == _DEADLINE_AT.isoformat()
+
+
+def test_an_ambient_deadline_never_reaches_a_local_run() -> None:
+    stale = {job_env.JOB_DEADLINE_AT: "2020-01-01T00:00:00+00:00"}
+
+    without = _deadline_runner(stale)._env("t", "'hi'", 60, None)  # noqa: SLF001
+    with_one = _deadline_runner(stale)._env(  # noqa: SLF001
+        "t", "'hi'", 60, None, deadline_at=_DEADLINE_AT
+    )
+
+    assert job_env.JOB_DEADLINE_AT not in without
+    assert with_one[job_env.JOB_DEADLINE_AT] == _DEADLINE_AT.isoformat()

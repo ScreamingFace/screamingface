@@ -15,10 +15,14 @@ shape the combine parser reads (``combine/spec.py``); ``input`` is read as a mem
 string goes through the shared envelope reader; no rendered text is ever scanned for pictures.
 The engine learns that shape and nothing else about recipes, member names included.
 
-AIDEV-NOTE: a Fusion used as another Fusion's synthesizer is not read here. The SDK hands its
-synthesizer ``{"input": "{input: '<Case>', outputs: …}", …}``: the inner ``input`` is url4 struct
-text, not JSON, so the picture stays base64 in that text. Fixing it means the SDK compiling that
-input as JSON first (OME-1741).
+FEATURE (OME-1741): a Fusion used as another Fusion's synthesizer. Its synthesizer reads
+``{"input": "<the outer Fusion's context, as JSON text>", "outputs": …}``, so the reader unwraps
+one layer at a time, at most ``MAX_FUSION_LAYERS``, down to the Case, and rebuilds every layer
+around the shown Case. Spec: ``docs/spec/2026-11-30-OME-1741-nested-fusion-pictures.md``.
+
+AIDEV-NOTE: today's SDK hands that synthesizer url4 struct text instead
+(``{"input": "{input: '<Case>', outputs: …}", …}``); that is not a Fusion layer, so it is sent as
+written, exactly as before, until the SDK half of OME-1741 ships.
 """
 
 from __future__ import annotations
@@ -40,6 +44,11 @@ from screamingface_engine.combine.ports import loads_bounded
 from screamingface_engine.combine.spec import _CONTEXT_KEYS  # pyright: ignore[reportPrivateUsage]
 
 _INPUT_KEY = "input"
+# WHY a bound: each layer is one more full JSON parse of a string that can hold megabytes, and a
+# context nests only as deep as a recipe nests Fusions. Eight is far past any recipe written so
+# far; the SDK refuses deeper at compile time (OME-1741 PR 2). Past it the context is sent as
+# written, as before OME-1741 (owner decision 2026-11-30): no Case is refused by the bound.
+MAX_FUSION_LAYERS = 8
 
 
 def fusion_picture_messages(context: str | None) -> list[CandidateMessage] | None:
@@ -47,7 +56,9 @@ def fusion_picture_messages(context: str | None) -> list[CandidateMessage] | Non
 
     Stage 1 — is it a Fusion context? A JSON object with no repeated key, ``input`` as text, exactly
         one of ``outputs`` and ``panel``, and no key the combine parser does not know. Anything
-        else is ``None``, so its bytes are sent as written.
+        else is ``None``, so its bytes are sent as written. While ``input`` is itself such an
+        object (a Fusion used as a synthesizer, OME-1741), the reader steps into it, at most
+        ``MAX_FUSION_LAYERS`` layers; the deepest ``input`` is the Case. Deeper is ``None``.
     Stage 2 — is that input a picture Case? It is read by the members' rules: a broken envelope is
         refused, and a plain prompt or a Case without pictures is ``None``, so a text-only Fusion
         keeps its exact bytes and every golden replays.
@@ -65,11 +76,11 @@ def fusion_picture_messages(context: str | None) -> list[CandidateMessage] | Non
             base64 does not decode; the text names the message and part.
     """
 
-    # Stage 1 — a Fusion context?
-    fusion: dict[str, Any] | None = _fusion_object(context)
-    if fusion is None:
+    # Stage 1 — a Fusion context? Unwrapped layer by layer down to the Case (OME-1741).
+    layers: list[dict[str, Any]] | None = _fusion_layers(context)
+    if layers is None:
         return None
-    case_input: str = fusion[_INPUT_KEY]
+    case_input: str = layers[-1][_INPUT_KEY]
 
     # Stage 2 — a picture Case?
     try:
@@ -101,14 +112,46 @@ def fusion_picture_messages(context: str | None) -> list[CandidateMessage] | Non
                 )
             )
         shown.append({"role": message["role"], "content": shown_parts})
+    text: str = _rebuilt(layers, shown)
+    return [{"role": "user", "content": [*media, {"type": "text", "text": text}]}]
+
+
+def _rebuilt(layers: list[dict[str, Any]], shown: list[dict[str, Any]]) -> str:
+    """The context's text with only the deepest ``input`` replaced by the shown Case."""
+
     # WHY compact: the envelope sits inside `input` as one string, the way the importer writes it.
-    fusion[_INPUT_KEY] = json.dumps(
+    text: str = json.dumps(
         {"schema": CANDIDATE_INPUT_V2_SCHEMA, "messages": shown}, separators=(",", ":")
     )
-    # WHY json.dumps with its defaults: url4 renders the Fusion struct the same way
-    # (`StructNode.resolve`), so the text reads exactly as the Fusion wrote it, `input` aside.
-    text: str = json.dumps(fusion)
-    return [{"role": "user", "content": [*media, {"type": "text", "text": text}]}]
+    # WHY json.dumps with its defaults: url4 renders each Fusion struct the same way
+    # (`StructNode.resolve`), so every layer reads exactly as the Fusion wrote it, the Case aside.
+    for layer in reversed(layers):
+        layer[_INPUT_KEY] = text
+        text = json.dumps(layer)
+    return text
+
+
+def _fusion_layers(context: str | None) -> list[dict[str, Any]] | None:
+    """The context's Fusion layers, outermost first, the last one holding the Case; ``None`` if
+    the context is not a Fusion context, or nests more than ``MAX_FUSION_LAYERS`` of them.
+
+    e.g. ``{"input": "{\"input\": \"<Case>\", \"outputs\": …}", "outputs": …}`` → two layers.
+    An ``input`` that is not itself a Fusion layer (a Case, a prompt, url4 text, broken JSON)
+    ends the unwrap there.
+    """
+
+    outermost: dict[str, Any] | None = _fusion_object(context)
+    if outermost is None:
+        return None
+    layers: list[dict[str, Any]] = [outermost]
+    while (inner := _fusion_object(layers[-1][_INPUT_KEY])) is not None:
+        # INVARIANT (spec step 3, owner decision 2026-11-30): past the bound the whole context is
+        # sent as written, byte for byte as before OME-1741, whatever the Case holds; a picture
+        # down there stays base64 text. Only a recipe the SDK refuses to compile builds one.
+        if len(layers) == MAX_FUSION_LAYERS:
+            return None
+        layers.append(inner)
+    return layers
 
 
 def _fusion_object(context: str | None) -> dict[str, Any] | None:
@@ -174,4 +217,4 @@ def _shown_placeholder(part: ImagePart | FilePart, *, number: int, where: str) -
     return {"placeholder": placeholder.pop("placeholder"), "index": number, **placeholder}
 
 
-__all__ = ["fusion_picture_messages"]
+__all__ = ["MAX_FUSION_LAYERS", "fusion_picture_messages"]

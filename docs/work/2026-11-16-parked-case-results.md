@@ -1,9 +1,9 @@
 ---
 ticket: OME-1932
 stack: screamingface-engine
-status: in_progress   # planned | in_progress | done | blocked
+status: done   # planned | in_progress | done | blocked
 started: 2026-11-16
-finished:
+finished: 2026-11-16
 ---
 
 # parked-case-results — park each Case of the Candidate Result on disk (unit 2 of memory fix 3)
@@ -133,3 +133,7 @@ Case, the same for 1 model and for the 5-member Fusion) and the same at N=500 an
     so `aggregation` needs no lazy import.
   - `reconcile_case_accounting_text` parses each parked Case when a grading registry is bound
     (CPU on the worker thread only; memory stays at one Case).
+
+## Landed on main
+
+- PR #1860 squash-merged as `66962a178` on 2026-11-16 (unit 1: PR #1855, `57ea7341e`, the same day). Linear OME-1932 Done 2026-12-03.

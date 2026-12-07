@@ -321,7 +321,11 @@ def test_a_reference_to_another_callers_upload_gets_blob_unknown(
     store.put(
         other,
         PNG_SHA,
-        StoredMedia(media_type="image/png", size_bytes=len(PNG), base64_text=PNG_B64),
+        StoredMedia(
+            media_type="image/png",
+            size_bytes=len(PNG),
+            data_uri=f"data:image/png;base64,{PNG_B64}",
+        ),
     )
 
     _blob_unknown(_chat(ref_client, _reference_body()))

@@ -3,8 +3,8 @@
 Excerpted from surge-ai/gdp-pdf at commit 7a72a514a6ab19c90babb00adc817e4ae86b9c1b:
 https://github.com/surge-ai/gdp-pdf/blob/7a72a514a6ab19c90babb00adc817e4ae86b9c1b/src/gdp_pdf/dataset.py#L31-L134
 
-Licence: the repository has no LICENSE file; copied pending Surge's answer (owner decision 5 on
-OME-1875, 2 Dec 2026), as ``scorer.py`` beside this file.
+Licence: TBD. The repository is public but has no LICENSE file; copied pending Surge's answer
+(owner decision 5 on OME-1875, 2 Dec 2026, kept on 7 Dec), as ``scorer.py`` beside this file.
 
 Copied unchanged: ``_IMAGE_SUFFIXES`` and ``_RUBRIC_RE`` (L31-L33), ``_make_sample`` and
 ``_attachment_content`` (L59-L81), ``_rubrics_from_row`` (L126-L134). Ours: this docstring and

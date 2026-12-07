@@ -46,7 +46,6 @@
   // the copied snippet. WHY a constant and not a server setting: the page cannot read server
   // settings, and this flips exactly once.
   var SHOW_REPRODUCE_BUTTON = true;
-  var REPRODUCE_HOVER = "Replays recorded answers and checks the published score; requires a replay-capable Engine and Gateway";
 
   function compare(a, b, key, type, dir) {
     // Cost never reaches the generic numeric branch below. That branch is
@@ -203,38 +202,13 @@
     return td;
   }
 
-  // The Run column: Copy url4 for reusing the recipe live, and, for a fully captured run when the
-  // switch is on, Reproduce stacked under it, copying the replay snippet. Same button recipe and
-  // the same copied/failed feedback for both; no new colour.
+  // Keep the table's action cell separate from score/ranking rendering.
   function renderRunCell(entry, showReproduce) {
-    var runTd = document.createElement("td");
-    runTd.className = "col-run";
-    // Guard like spec.js: a missing expression renders as absence, never as
-    // a Copy button that would put "undefined" on the clipboard.
-    if (!entry.url4_expression) {
-      runTd.textContent = P.EM_DASH;
-      return runTd;
-    }
-    var copy = P.createCopyButton(entry.spec_id, entry.url4_expression, { compact: true });
-    var cache = L.reproduceCache(entry, showReproduce);
-    if (cache === null) {
-      runTd.appendChild(copy);
-      return runTd;
-    }
-    var stack = P.el("div", "run-actions");
-    stack.appendChild(copy);
-    stack.appendChild(P.createCopyButton(entry.spec_id, L.reproduceSnippet(cache), {
-      compact: true,
-      label: "Reproduce",
-      // The accessible name starts with the visible label (WCAG 2.5.3), so "click Reproduce" works.
-      ariaLabel: "Reproduce " + entry.spec_id + ": copy the replay code",
-      title: REPRODUCE_HOVER,
-    }));
-    runTd.appendChild(stack);
-    return runTd;
+    return window.SFRunMenu.createCell(entry, showReproduce);
   }
 
   function renderBody(bodyNode) {
+    window.SFRunMenu.close();
     P.clear(bodyNode);
     var barMax = bestScore(state.rows);
     var barMin = lowestScore(state.rows);
@@ -279,7 +253,9 @@
       var backendsTd = P.el("td", null, P.formatProviders(entry.ran_with_providers));
       backendsTd.appendChild(renderOpenness(entry));
       tr.appendChild(backendsTd);
-      tr.appendChild(P.el("td", null, P.formatAuthors(entry.authors)));
+      var authorsTd = P.el("td", null);
+      authorsTd.appendChild(P.formatAuthors(entry.authors, entry.authors_metadata));
+      tr.appendChild(authorsTd);
       tr.appendChild(appendGradedNote(renderScoreCell(entry.score, barMin, barMax), entry));
       // WHY the title: the cell rounds to cents, but the frontier compares the full stored
       // Decimal — so two rows inside one cent render identically while only one is marked. The
@@ -288,7 +264,7 @@
       var costTd = P.el("td", "num", L.formatCost(entry));
       if (L.costNumber(entry) !== null) costTd.title = "$" + entry.run_cost_usd;
       tr.appendChild(costTd);
-      tr.appendChild(P.el("td", null, P.formatDate(entry.submitted_at)));
+      tr.appendChild(P.createAddedDateCell(entry.submitted_at));
 
       tr.appendChild(renderRunCell(entry, SHOW_REPRODUCE_BUTTON));
 
@@ -521,6 +497,19 @@
     var listUnavailable = false;
     var hasRevision = false;
     var hasSubmissions = false;
+    // The initial HTML may predate the revision list. Keep its revision until the list
+    // confirms it or starts a scoped refresh; an explicit user choice takes precedence.
+    var initialRevision;
+
+    function reconcileInitialRevision() {
+      if (initialRevision === undefined || !R || R.requestedRevision(window.location.search)) return false;
+      var selected = R.resolveSelection(revisions, null).selected;
+      if (!selected) return false;
+      var changed = selected.revision !== initialRevision;
+      initialRevision = undefined;
+      if (changed) load(selected.revision);
+      return changed;
+    }
 
     // The line above the table, decided from community runs only: imported reference rows appear
     // under every revision, so they never stand in for this revision's own results.
@@ -538,6 +527,7 @@
     // Everything a board fills in, back to its state before any board loaded. A switch, or a switch
     // that fails, must not leave the previous revision's numbers under the new selection.
     function clearBoard() {
+      window.SFRunMenu.close();
       wrap.hidden = true;
       legend.hidden = true;
       var summary = document.getElementById("leaderboard-summary");
@@ -558,14 +548,27 @@
     function load(revision) {
       var mine = ++generation;
       var scope = revision ? "&revision=" + encodeURIComponent(revision) : "";
-      P.showLoading(statusNode, "Loading leaderboard…");
-      clearBoard();
+      var path = "/v1/leaderboard/" + encodeURIComponent(id) + "?top=50" + scope;
+      var fromInitial = P.hasInitialData && P.hasInitialData(path);
+      if (!fromInitial) {
+        initialRevision = undefined;
+        P.showLoading(statusNode, "Loading leaderboard…");
+        clearBoard();
+      }
       showScopeNote();
 
-      P.fetchJson("/v1/leaderboard/" + encodeURIComponent(id) + "?top=50" + scope).then(
+      P.fetchJson(path).then(
         function (data) {
           if (mine !== generation) return;
           var b = data && data.benchmark;
+          if (fromInitial) {
+            if (!revision) initialRevision = (b && b.revision) || null;
+            if (reconcileInitialRevision()) return;
+            // Pair the initial table with its own frontier, even if Latest has moved.
+            // Unversioned HTML has no frontier scope. A later registration is handled
+            // by reconciliation, never by mixing a fresh unscoped frontier into this table.
+            if (b && b.revision) loadFrontier(b.revision, mine);
+          }
           hasRevision = !!(b && b.revision);
           if (listUnavailable && revision && R) {
             // No selector to show the scope, so a line does; on a private board the URL's revision
@@ -664,10 +667,15 @@
         }
       );
 
-      // Independent of the fetch above: a failure here just leaves the card
-      // hidden (its default state in the markup), never surfaces an error.
+      if (!fromInitial) loadFrontier(revision, mine);
+    }
+
+    // A failed frontier read leaves the card hidden. Initial HTML supplies its own
+    // revision; ordinary network loads retain their existing requested scope.
+    function loadFrontier(revision, mine) {
       P.fetchJson(
-        "/v1/leaderboard/" + encodeURIComponent(id) + "/frontier" + (scope ? "?" + scope.slice(1) : "")
+        "/v1/leaderboard/" + encodeURIComponent(id) + "/frontier" +
+          (revision ? "?revision=" + encodeURIComponent(revision) : "")
       ).then(
         function (data) {
           if (mine === generation) renderFrontier(data);
@@ -785,6 +793,7 @@
           revisions = (data && data.revisions) || [];
           var selected = R.resolveSelection(revisions, null).selected;
           if (selected) renderRevisionSelector(selected);
+          if (reconcileInitialRevision()) return;
           showScopeNote();
           if (loaded === generation) showBoardStatus();
         },

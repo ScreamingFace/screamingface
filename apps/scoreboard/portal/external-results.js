@@ -68,8 +68,7 @@
     tr.appendChild(P.el("td", null, P.EM_DASH));
     tr.appendChild(scoreCell);
     tr.appendChild(P.el("td", "num", P.EM_DASH));
-    var date = P.el("td", null, P.formatDate(row.submitted_at));
-    if (row.submitted_at) date.title = "Imported on " + row.submitted_at;
+    var date = P.createAddedDateCell(row.submitted_at, "Imported on ");
     if (row.observation_revision > 1 && row.baseline_id && row.benchmark_id) {
       var history = P.link("external-result__history", P.pageHref("external-result-history.html?benchmark="
         + encodeURIComponent(row.benchmark_id) + "&result=" + encodeURIComponent(row.baseline_id)), "Updated");

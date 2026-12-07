@@ -30,8 +30,8 @@ _ENABLED = {
     "runnerPool.autoscaling.minReplicas": "2",
     "runnerPool.autoscaling.maxReplicas": "5",
     "runnerPool.maxAckPending": "4",
-    "runnerPool.drainGraceS": "57600",
-    "runnerPool.terminationGracePeriodSeconds": "57625",
+    "runnerPool.drainGraceS": "605100",
+    "runnerPool.terminationGracePeriodSeconds": "605125",
 }
 
 pytestmark = pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")

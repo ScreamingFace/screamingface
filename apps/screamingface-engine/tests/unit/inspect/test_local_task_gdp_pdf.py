@@ -429,3 +429,177 @@ def test_no_criterion_reaches_the_candidate_and_the_scorer_reads_them_all(
 
         assert score.value == {"all_pass": 1.0, "mean_criteria": 1.0}
         assert sorted(c for c, _ in judge.asked) == sorted(criteria)
+
+
+# ── review fixes (7 Dec 2026) ──────────────────────────────────────────────────────────────
+class _JudgeDown(RuntimeError):
+    """The stand-in for a judge call that fails outright (a provider 500, a timeout)."""
+
+
+class _FlakyJudge:
+    """The judge, replaced: one criterion's call raises, every other call answers "met" after
+    ``delay`` seconds. Counts the calls that started and the calls that came back."""
+
+    def __init__(self, failing: str, delay: float = 0.05) -> None:
+        self.failing: str = failing
+        self.delay: float = delay
+        self.started: int = 0
+        self.completed: int = 0
+
+    async def generate(self, prompt: str, config: Any) -> ModelOutput:
+        """Raise for the failing criterion, shortly after starting; answer the others late."""
+
+        self.started += 1
+        if f"criteria: {self.failing}," in prompt:
+            await asyncio.sleep(self.delay / 5)
+            raise _JudgeDown("provider returned 500")
+        await asyncio.sleep(self.delay)
+        self.completed += 1
+        return ModelOutput.from_content("stand-in/judge", _MET)
+
+
+def _state(reply: str = "clEDS, from tenascin-X deficiency.") -> TaskState:
+    """One Candidate reply, in the state the Engine's adapter hands the scorer."""
+
+    return TaskState(
+        model="screamingface/candidate",  # type: ignore[arg-type]
+        sample_id=1,
+        epoch=1,
+        input="unused",
+        messages=[],
+        output=ModelOutput.from_content("screamingface/candidate", reply),
+    )
+
+
+def test_one_raised_judge_call_stops_the_cases_other_criterion_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Owner decision, 7 Dec: a raised judge call fails the Case loudly, and pays for no more.
+
+    WHY: Surge's ``asyncio.gather`` re-raises the first error but leaves its other calls
+    running; on a 30-criterion task that is 29 paid judge calls for a Case already failed.
+    """
+
+    criteria: list[str] = _criteria(_ROWS[0])
+    flaky: _FlakyJudge = _FlakyJudge(failing=criteria[0])
+    monkeypatch.setattr(surge_scorer, "get_model", lambda *_, **__: flaky)
+
+    async def grade_then_look() -> set[asyncio.Task[Any]]:
+        # INVARIANT: the Case still fails with the judge's own error (the adapter's scorer_error).
+        with pytest.raises(_JudgeDown):
+            await task_module.gdp_pdf_rubric("screamingface/judge")(_state(), Target(criteria))
+        still_running: set[asyncio.Task[Any]] = asyncio.all_tasks() - {asyncio.current_task()}
+        await asyncio.sleep(flaky.delay * 2)  # long enough for an uncancelled call to come back
+        return still_running
+
+    still_running: set[asyncio.Task[Any]] = asyncio.run(grade_then_look())
+
+    # All 3 calls were in flight when the first one raised ...
+    assert flaky.started == len(criteria) == 3
+    # ... none was still running once the scorer had raised, and none came back later.
+    assert still_running == set()
+    assert flaky.completed == 0
+
+
+def test_a_failing_case_stops_only_its_own_criterion_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # INVARIANT: Cases are graded at once in one event loop; one Case's judge error must not
+    # cancel another Case's calls, or a single failure would spread to every Case in flight.
+    failing_case: list[str] = _criteria(_ROWS[0])
+    healthy_case: list[str] = _criteria(_ROWS[2])
+    flaky: _FlakyJudge = _FlakyJudge(failing=failing_case[0])
+    monkeypatch.setattr(surge_scorer, "get_model", lambda *_, **__: flaky)
+
+    async def grade_both() -> tuple[Any, Any]:
+        grade = task_module.gdp_pdf_rubric("screamingface/judge")  # one scorer, as one Task has
+        return await asyncio.gather(
+            grade(_state(), Target(failing_case)),
+            grade(_state(), Target(healthy_case)),
+            return_exceptions=True,
+        )
+
+    failed, scored = asyncio.run(grade_both())
+
+    assert isinstance(failed, _JudgeDown)
+    assert isinstance(scored, Score)
+    assert scored.value == {"all_pass": 1.0, "mean_criteria": 1.0}
+    # Only the healthy Case's 2 calls came back; the failing Case's other 2 were cancelled.
+    assert flaky.completed == len(healthy_case) == 2
+
+
+def test_a_task_the_judge_client_started_is_not_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # INVARIANT: only Surge's own criterion calls are cancelled. A judge client may start a
+    # task of its own inside a call (a connection it keeps for every Case); that task is
+    # started under the failing Case's mark too, and must outlive the Case.
+    criteria: list[str] = _criteria(_ROWS[0])
+    client_tasks: list[asyncio.Task[None]] = []
+
+    class _JudgeWithItsOwnTask(_FlakyJudge):
+        async def generate(self, prompt: str, config: Any) -> ModelOutput:
+            """Start the client's long-lived task on the first call, then behave as the parent."""
+
+            if not client_tasks:
+                client_tasks.append(asyncio.ensure_future(asyncio.sleep(self.delay * 4)))
+            return await super().generate(prompt, config)
+
+    flaky: _FlakyJudge = _JudgeWithItsOwnTask(failing=criteria[0])
+    monkeypatch.setattr(surge_scorer, "get_model", lambda *_, **__: flaky)
+
+    async def grade_then_look() -> tuple[bool, bool]:
+        with pytest.raises(_JudgeDown):
+            await task_module.gdp_pdf_rubric("screamingface/judge")(_state(), Target(criteria))
+        client_task: asyncio.Task[None] = client_tasks[0]
+        alive: bool = not client_task.done()
+        await asyncio.wait({client_task})  # until it ends, by itself or by a cancel
+        return alive, client_task.cancelled()
+
+    assert asyncio.run(grade_then_look()) == (True, False)
+    assert flaky.completed == 0  # the Case's own calls were still cancelled
+
+
+def test_no_criterion_stays_in_the_samples_metadata(tmp_path: Path) -> None:
+    # INVARIANT (owner decision 7): each criterion has one home, the target. Surge's
+    # ``_make_sample`` puts them in ``metadata["rubrics"]``; ``criteria_in_target`` must take
+    # that key out, not copy it.
+    sample = task_module.record_to_sample(_ROWS[0], tmp_path / "6050c0f2.pdf")
+
+    assert sample.target == _criteria(_ROWS[0])
+    assert sample.metadata == {
+        "prompt": _ROWS[0]["prompt"],
+        "pdf_path": _ROWS[0]["pdf_path"],
+        "source": "sleepyheeler/GDP.pdf",
+    }
+
+
+def test_the_vendored_dataset_file_holds_only_its_imports_and_the_pinned_pieces() -> None:
+    """WHY: the per-piece hashes pin the 5 copied pieces, but not what else the file holds; a
+    statement added beside them would run at import and pass every hash."""
+
+    source: str = Path(surge_dataset.__file__).read_text(encoding="utf-8")
+    body: list[ast.stmt] = ast.parse(source).body
+    assert isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)  # docstring
+    imports: list[str] = [
+        ast.unparse(node) for node in body[1:] if isinstance(node, ast.Import | ast.ImportFrom)
+    ]
+    pieces: list[str] = [
+        node.name
+        if isinstance(node, ast.FunctionDef)
+        else ast.unparse(node.targets[0])
+        if isinstance(node, ast.Assign)
+        else f"unexpected {type(node).__name__} at line {node.lineno}"
+        for node in body[1:]
+        if not isinstance(node, ast.Import | ast.ImportFrom)
+    ]
+
+    assert sorted(pieces) == sorted(_SURGE_DATASET_SHA256)
+    # Ours, and naming only what the 5 pieces use.
+    assert imports == [
+        "from __future__ import annotations",
+        "import re",
+        "from pathlib import Path",
+        "from inspect_ai.dataset import Sample",
+        "from inspect_ai.model import ChatMessageUser, ContentDocument, ContentImage, ContentText",
+    ]

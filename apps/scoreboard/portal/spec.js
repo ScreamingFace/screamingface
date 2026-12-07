@@ -1,11 +1,11 @@
 /* ScreamingFace Leaderboard Portal — spec history page.
  *
  * Reads ?benchmark=<id>&spec=<spec_id>. The history endpoint deliberately
- * omits url4_expression, so the top "Run Locally" link is built from the most
+ * omits url4_expression, so the top Run menu is built from the most
  * recent submission's score detail via GET /v1/public/scores/{submissions[0].id}
  * (submissions are newest-first). That id is the same Score UUID the scores
  * route accepts. `/v1/scores/*` is behind Cloudflare Access in production, so an
- * anonymous page must not call it. This link intentionally uses the newest
+ * anonymous page must not call it. This menu intentionally uses the newest
  * submission, which may differ from the best-per-spec url4 shown on the
  * leaderboard row.
  */
@@ -52,7 +52,9 @@
     tr.appendChild(P.el("td", null, P.formatDate(s.submitted_at)));
     tr.appendChild(revisionCell(s, benchmarkId, revisions));
     tr.appendChild(P.el("td", "cell-wrap", P.formatSubmitter(s.submitted_by)));
-    tr.appendChild(P.el("td", "cell-wrap", P.formatAuthors(s.authors)));
+    var authorsTd = P.el("td", "cell-wrap");
+    authorsTd.appendChild(P.formatAuthors(s.authors, s.authors_metadata));
+    tr.appendChild(authorsTd);
     tr.appendChild(P.el("td", "num", P.formatScore(s.score)));
     tr.appendChild(P.el("td", "num", P.formatQuestions(s.total_questions)));
     return tr;
@@ -100,7 +102,13 @@
         renderMetadataEdited(contentNode, score);
         if (score && score.url4_expression) {
           P.clear(regionNode);
-          regionNode.appendChild(P.createCopyButton(specId, score.url4_expression));
+          // Match the ranked list: only fully captured public runs offer replay.
+          var entry = {
+            spec_id: specId,
+            url4_expression: score.url4_expression,
+            pinned_cache: score.capture_status === "complete" ? score.frozen_copy_id : null,
+          };
+          regionNode.appendChild(window.SFRunMenu.createControl(entry, true));
           regionNode.hidden = false;
         } else {
           regionNode.hidden = true;
@@ -159,7 +167,7 @@
       function () { return []; }
     );
 
-    P.fetchJson("/v1/leaderboard/" + encodeURIComponent(benchmarkId) + "/" + encodeURIComponent(specId) + "/history?limit=20").then(
+    P.fetchJson("/v1/leaderboard/" + encodeURIComponent(benchmarkId) + "/history?spec_id=" + encodeURIComponent(specId) + "&limit=20").then(
       function (data) {
         var submissions = (data && data.submissions) || [];
         if (submissions.length === 0) {
