@@ -3,7 +3,7 @@ ticket: OME-1875
 stack: screamingface-engine
 status: done
 started: 2026-12-02
-finished: 2026-12-02
+finished: 2026-12-07
 ---
 
 # pdf-shrink — shrink a PDF's pictures until it fits the per-PDF floor (OME-1875, PR 2 of 6)
@@ -79,3 +79,64 @@ and vector content are never rasterized.
 - **Owner-verify:** whether `cbbbf202`'s platform-dependent bytes are acceptable given the row is
   sealed on linux/amd64 (the team's 24–25 Nov decision), and the CI inspect lane change. Neither
   blocks this PR's code.
+
+## Review round (7 Dec)
+
+The stack review found one blocker and nine smaller items on this PR; the owner's notes came back
+on 7 Dec and all ten are done here.
+
+- **Pictures that came out looking different (blocker).** Three changes, as the owner asked:
+  1. *Allowlist.* `is_known_picture_kind` (`pdf_picture_streams.py`) replaces the skip list. A
+     picture is re-encoded only when its filter chain is none, Flate, DCT, JPX or Flate+DCT; its
+     colour space is DeviceGray/RGB/CMYK, ICCBased with 1, 3 or 4 components, or Indexed over
+     one of those with the default `/Decode`; it has at most 8 bits per component, no colour-key
+     `/Mask` array and no `/SMaskInData`. Every other kind keeps its bytes. A picture that
+     decodes to a Pillow mode the shrink cannot write back (16-bit JPEG 2000) stops the import.
+  2. *The JPEG-inside-Flate path applies `/Decode`.* `_decoded_jpeg` maps each sample through
+     the picture's `/Decode` pairs, swapped for CMYK because Pillow reads a CMYK JPEG inverted.
+     CMYK JPEG inside Flate with no `/Decode` had the same cause, so it stays on the allowlist.
+  3. *Rendered check as a gate.* New `pdf_render_check.py`: PDFium renders every page of the
+     original and of the result at 72 dpi, each render is averaged over 1/3-inch cells, and a
+     page whose largest cell gap is over 30 of 255 raises `PdfShrinkError`.
+     `shrink_pdf_to_floor` runs it on everything it returns. Measured 7 Dec on macOS arm64: the
+     8 real shrinks reach 2, 13, 6, 14, 2, 4, 8 and 7; the pictures the shrink once got wrong
+     reach 39 to 255. `pypdfium2==5.13.0` is now named in the `benchmarks` extra; pdfplumber
+     already locked that release, so `uv.lock` gains two lines and no new download.
+- **Ladder order, recode, ICC profile, lossless return** are each pinned by a test, and one test
+  pins the stand-in PDF's shrunk sha256 (the same on macOS arm64 / Python 3.12 and in the
+  `sf-engine-seal:ome1978-amd64` image / Python 3.13).
+- **CI.** The inspect step is back on `--extra inspect`, the one extra the deployed image
+  installs, and leaves out `test_pdf_shrink*.py`; a second step runs those with `--extra
+  benchmarks`. `tests/unit/test_inspect_ci_lane_extras.py` pins both.
+- **A form that draws itself** is entered once (`pdf_placement.py`); the walk no longer hangs.
+- **Unreadable input** (pypdf, Pillow, zlib errors) is re-raised as `PdfShrinkError`.
+- **Bounded inflate.** `inflate` refuses output over 600,000,000 bytes; the lossless step
+  remembers each stream's recompression for the whole shrink.
+- **A soft mask shared by two pictures** is resampled once, from the mask as the PDF has it, to
+  the largest of its pictures' sizes. None of the 8 real PDFs shares a mask.
+- **Stack.** PR 1's branch (`6997a3f6f`) is merged in; the ticket mirror has its PR 2 line.
+
+**Gates (targeted).** `test_pdf_shrink.py`, `test_pdf_shrink_picture_kinds.py`,
+`test_pdf_shrink_malformed.py`: 34 passed. `test_inspect_ci_lane_extras.py` and the four
+`test_engine_ci_*` files plus `test_inspect_suite_location.py`: 102 passed. ruff and pyright
+clean on the 9 touched Python files. 26 hand mutants (one per fix and per pinned behaviour, run on
+a scratch copy of `src/`): 26 killed. Against the pre-fix source: `test_pdf_shrink_picture_kinds.py`
+cannot be imported (no `pdf_render_check`), 4 of 5 `test_pdf_shrink_malformed.py` tests fail and
+the self-drawing form test does not finish in 30 s; the five new tests in `test_pdf_shrink.py`
+pass there, as intended (they pin behaviour that was right and untested).
+
+**Real PDFs after the round (macOS arm64, one process per PDF).** All 8 come out byte-identical
+to the 2 Dec results (same sha256, same steps), and all 8 pass the rendered check. `3f1222b4`
+takes 534 s, down from 651 s (8 processes at once); peak memory moves by −349 to +234 MiB per
+PDF (PDFium and the remembered streams).
+
+**Deviations.** (1) The CI inspect lane is two steps again, reversing deviation (1) above.
+(2) `PdfShrinkError` now lives in `pdf_picture_streams.py` and is re-exported by `pdf_shrink.py`,
+because the stream helpers raise it. (3) The stand-in builders moved to
+`tests/unit/inspect/pdf_shrink_helpers.py`, shared by the three test files; no existing
+assertion changed.
+
+**Rendered check on linux/amd64.** Run inside `sf-engine-seal:ome1978-amd64` (no network) on the
+8 PDFs as shrunk in that image on 2 Dec: all 8 pass, with the same largest cell gaps as on macOS
+arm64 (2, 13, 6, 14, 2, 4, 8, 7). The full shrink was not re-run in the image after this round;
+on macOS arm64 its bytes did not change.

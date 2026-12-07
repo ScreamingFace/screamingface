@@ -16,15 +16,15 @@ INVARIANTS pinned here:
 - the same input gives the same bytes, because the result is sealed into a Case Digest;
 - nothing fitting is an error, never a quietly oversized PDF.
 
-Stand-ins: every PDF is built here with pypdf and Pillow, a few hundred KB at most, and the
-limit is lowered to match (``max_base64_bytes``), so no test holds a real 34 MB GDP.pdf file.
+Stand-ins: every PDF is built with pypdf by ``pdf_shrink_helpers``, a few hundred KB at most,
+and the limit is lowered to match (``max_base64_bytes``), so no test holds a real 34 MB GDP.pdf
+file.
 """
 
 from __future__ import annotations
 
-import base64
+import hashlib
 import io
-import random
 import zlib
 from typing import Any
 
@@ -33,6 +33,16 @@ import pytest
 pytest.importorskip("pypdf")
 pytest.importorskip("PIL")
 
+pytest.importorskip("pypdfium2")
+
+from pdf_shrink_helpers import PAGE_TEXT as _PAGE_TEXT  # noqa: E402
+from pdf_shrink_helpers import b64_len as _b64_len  # noqa: E402
+from pdf_shrink_helpers import image as _image  # noqa: E402
+from pdf_shrink_helpers import images as _images  # noqa: E402
+from pdf_shrink_helpers import noise_rgb as _noise_rgb  # noqa: E402
+from pdf_shrink_helpers import pdf as _pdf  # noqa: E402
+from pdf_shrink_helpers import photo_with_smask_pdf as _photo_with_smask_pdf  # noqa: E402
+from pdf_shrink_helpers import soft_rgb as _soft_rgb  # noqa: E402
 from pypdf import PdfReader, PdfWriter  # noqa: E402
 from pypdf.generic import (  # noqa: E402
     ArrayObject,
@@ -54,104 +64,6 @@ from screamingface_engine_inspect.pdf_shrink import (  # noqa: E402
     ShrunkPdf,
     shrink_pdf_to_floor,
 )
-
-#: Points per inch: PDF user space is 1/72 inch.
-_POINTS_PER_INCH: int = 72
-#: The page's one line of text, extracted before and after the shrink.
-_PAGE_TEXT: str = "Annual report 2025, revenue table"
-
-
-def _b64_len(data: bytes) -> int:
-    """How many bytes ``data`` takes as base64 (the unit the floor is counted in)."""
-
-    return len(base64.b64encode(data))
-
-
-def _noise_rgb(width: int, height: int, seed: int) -> bytes:
-    """Raw RGB bytes of seeded noise: a photo-like picture that JPEG shrinks and Flate cannot."""
-
-    rng: random.Random = random.Random(seed)
-    return bytes(rng.getrandbits(8) for _ in range(width * height * 3))
-
-
-def _image(
-    width: int,
-    height: int,
-    raw: bytes,
-    colour_space: object,
-    smask: StreamObject | None = None,
-) -> StreamObject:
-    """An image XObject stored lossless (Flate), as a PDF producer writes a scanned picture."""
-
-    image: DecodedStreamObject = DecodedStreamObject()
-    image.update(
-        {
-            NameObject("/Type"): NameObject("/XObject"),
-            NameObject("/Subtype"): NameObject("/Image"),
-            NameObject("/Width"): NumberObject(width),
-            NameObject("/Height"): NumberObject(height),
-            NameObject("/ColorSpace"): colour_space,
-            NameObject("/BitsPerComponent"): NumberObject(8),
-        }
-    )
-    image.set_data(raw)
-    encoded: StreamObject = image.flate_encode()
-    if smask is not None:
-        encoded[NameObject("/SMask")] = smask
-    return encoded
-
-
-def _pdf(pictures: list[tuple[StreamObject, float, float]]) -> bytes:
-    """A one-page Letter PDF: one line of Helvetica text, then each picture at (w, h) inches."""
-
-    writer: PdfWriter = PdfWriter()
-    page = writer.add_blank_page(width=8.5 * _POINTS_PER_INCH, height=11 * _POINTS_PER_INCH)
-    font: DictionaryObject = DictionaryObject(
-        {
-            NameObject("/Type"): NameObject("/Font"),
-            NameObject("/Subtype"): NameObject("/Type1"),
-            NameObject("/BaseFont"): NameObject("/Helvetica"),
-        }
-    )
-    xobjects: DictionaryObject = DictionaryObject()
-    ops: list[str] = [f"BT /F1 12 Tf 72 740 Td ({_PAGE_TEXT}) Tj ET"]
-    for index, (picture, w_in, h_in) in enumerate(pictures):
-        name: str = f"/Im{index}"
-        xobjects[NameObject(name)] = writer._add_object(picture)
-        ops.append(
-            f"q {w_in * _POINTS_PER_INCH} 0 0 {h_in * _POINTS_PER_INCH} 72 {100 + 200 * index} cm "
-            f"{name} Do Q"
-        )
-    page[NameObject("/Resources")] = DictionaryObject(
-        {
-            NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)}),
-            NameObject("/XObject"): xobjects,
-        }
-    )
-    content: DecodedStreamObject = DecodedStreamObject()
-    content.set_data("\n".join(ops).encode("ascii"))
-    page[NameObject("/Contents")] = writer._add_object(content)
-    buffer: io.BytesIO = io.BytesIO()
-    writer.write(buffer)
-    return buffer.getvalue()
-
-
-def _photo_with_smask_pdf() -> bytes:
-    """One 1200×600 noise photo drawn at 2×1 inch (600 dpi), with a 1200×600 soft mask."""
-
-    mask: StreamObject = _image(1200, 600, bytes([255]) * (1200 * 600), NameObject("/DeviceGray"))
-    photo: StreamObject = _image(
-        1200, 600, _noise_rgb(1200, 600, seed=7), NameObject("/DeviceRGB"), smask=mask
-    )
-    return _pdf([(photo, 2.0, 1.0)])
-
-
-def _images(pdf: bytes) -> list[Any]:
-    """The page's image XObjects, in resource-name order."""
-
-    resources: Any = PdfReader(io.BytesIO(pdf)).pages[0]["/Resources"]
-    xobjects: Any = resources["/XObject"]
-    return [xobjects[name].get_object() for name in sorted(xobjects)]
 
 
 def test_a_pdf_that_fits_is_returned_byte_identical() -> None:
@@ -347,3 +259,98 @@ def test_the_flate_stand_in_really_is_lossless_flate() -> None:
 
     assert picture["/Filter"] == "/FlateDecode"
     assert zlib.decompress(picture._data) == _noise_rgb(1200, 600, seed=7)
+
+
+def test_the_first_step_that_fits_is_the_highest_dpi_then_quality_then_strict() -> None:
+    """INVARIANT (the ladder's order): dpi high to low, quality 90 before 85 before 75, strict
+    before recode, so a Case is never sealed blurrier than it has to be. A 600 dpi photo with
+    room for half its bytes fits at the very first step; a reordered ladder would name another
+    (quality 75 fits too, and so does recode)."""
+
+    original: bytes = _photo_with_smask_pdf()
+
+    result: ShrunkPdf = shrink_pdf_to_floor(original, max_base64_bytes=_b64_len(original) // 2)
+
+    assert (result.dpi, result.quality, result.mode) == (300, 90, "strict")
+
+
+def test_a_pdf_whose_pictures_are_all_under_the_dpi_shrinks_by_recode() -> None:
+    """3 of GDP.pdf's 8 large PDFs hold no picture above 300 dpi, so resampling changes nothing
+    and they fit only because recode re-encodes big pictures at their own size. A 600×300 px
+    photo drawn at 2×1 inch is exactly 300 dpi: the result is recode, at the same pixel size."""
+
+    photo: StreamObject = _image(600, 300, _soft_rgb(600, 300, seed=11), NameObject("/DeviceRGB"))
+    original: bytes = _pdf([(photo, 2.0, 1.0)])
+
+    result: ShrunkPdf = shrink_pdf_to_floor(original, max_base64_bytes=_b64_len(original) // 2)
+
+    assert (result.dpi, result.quality, result.mode) == (300, 90, "recode")
+    picture: Any = _images(result.data)[0]
+    assert (int(picture["/Width"]), int(picture["/Height"])) == (600, 300)
+    assert picture["/Filter"] == "/DCTDecode"
+
+
+def test_a_photo_with_an_icc_profile_keeps_it() -> None:
+    """A picture's ICC profile says what its colour numbers mean; GDP.pdf ``778c5b52`` has 119
+    such pictures. INVARIANT: a shrunk RGB photo still points at its own 3-component profile,
+    never at plain DeviceRGB."""
+
+    from PIL import ImageCms
+
+    profile: DecodedStreamObject = DecodedStreamObject()
+    profile[NameObject("/N")] = NumberObject(3)
+    profile.set_data(ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes())
+    icc: ArrayObject = ArrayObject([NameObject("/ICCBased"), profile])
+    photo: StreamObject = _image(1200, 600, _noise_rgb(1200, 600, seed=13), icc)
+    original: bytes = _pdf([(photo, 2.0, 1.0)])
+
+    result: ShrunkPdf = shrink_pdf_to_floor(original, max_base64_bytes=_b64_len(original) // 2)
+
+    picture: Any = _images(result.data)[0]
+    assert int(picture["/Width"]) < 1200
+    space: Any = picture["/ColorSpace"]
+    assert space[0] == "/ICCBased"
+    assert int(space[1].get_object()["/N"]) == 3
+    assert space[1].get_object().get_data() == profile.get_data()
+
+
+def test_a_pdf_that_fits_once_duplicates_are_merged_keeps_every_picture() -> None:
+    """Stage 2 comes before any picture changes: a PDF holding the same picture twice fits once
+    the two copies are merged, and the result says ``lossless`` with the picture's pixels, size
+    and coding as they were."""
+
+    raw: bytes = _noise_rgb(600, 300, seed=17)
+    first: StreamObject = _image(600, 300, raw, NameObject("/DeviceRGB"))
+    second: StreamObject = _image(600, 300, raw, NameObject("/DeviceRGB"))
+    original: bytes = _pdf([(first, 2.0, 1.0), (second, 2.0, 1.0)])
+
+    result: ShrunkPdf = shrink_pdf_to_floor(original, max_base64_bytes=_b64_len(original) * 3 // 4)
+
+    assert (result.mode, result.dpi, result.quality) == ("lossless", None, None)
+    for picture in _images(result.data):
+        assert (int(picture["/Width"]), picture["/Filter"]) == (600, "/FlateDecode")
+        assert picture.get_data() == raw
+
+
+def test_the_stand_in_pdf_shrinks_to_these_exact_bytes() -> None:
+    """The shrink reaches into pypdf (``_xobj_to_image``, ``_objects``, ``_data``,
+    ``decoded_self``), and a pypdf or Pillow release can change the bytes it writes without
+    removing any of those names (``9aa846c0`` came out 2,144 bytes apart on pypdf 6.21.4 and
+    7.2.0). INVARIANT: the shrunk bytes are sealed into a Case Digest, so a change to them must
+    be seen.
+
+    AIDEV-NOTE: this fails on any change to the shrunk bytes. If the change is meant (a pypdf or
+    Pillow bump, a change to the shrink), update the hash here AND re-seal GDP.pdf, because its
+    8 shrunk PDFs change too.
+    """
+
+    original: bytes = _photo_with_smask_pdf()
+
+    result: ShrunkPdf = shrink_pdf_to_floor(original, max_base64_bytes=_b64_len(original) // 4)
+
+    # Measured 7 Dec, the same on macOS arm64 (Python 3.12) and in the Engine's linux/amd64 image
+    # (Python 3.13), pypdf 6.21.4 and Pillow 13.0.0.
+    assert (
+        hashlib.sha256(result.data).hexdigest()
+        == "e2af419ec87dc836c7705172e450fe8c28dd41777928299644adc759494f2331"
+    )

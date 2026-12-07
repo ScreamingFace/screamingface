@@ -21,6 +21,9 @@ Stages of :func:`shrink_pdf_to_floor`, in execution order:
               If that fits, it is returned (no picture changed).
     Stage 3 — the ladder, highest resolution first: for dpi in ``DPI_LADDER`` (300 … 100), for
               JPEG quality in ``QUALITY_LADDER`` (90, 85, 75), for mode in strict then recode:
+              - only a picture of a kind the shrink knows is touched (an allowlist, see
+                :func:`~screamingface_engine_inspect.pdf_picture_streams.is_known_picture_kind`);
+                every other kind keeps its bytes;
               - every picture drawn above the dpi (its effective dpi, from where the page draws
                 it, see ``pdf_placement``) is resampled with LANCZOS to that dpi;
               - in recode mode, every picture of 20,000 bytes or more that is already at or
@@ -31,8 +34,12 @@ Stages of :func:`shrink_pdf_to_floor`, in execution order:
                 (never-grow), so a flat diagram stays as it is;
               - a replaced picture's soft mask (its transparency) is resampled to the new size
                 and kept lossless, again only if that is smaller;
-              then Stage 2's lossless rewrite. The first step that fits is returned.
+              then Stage 2's lossless rewrite. The first step that fits is the result.
     Stage 4 — no step fits: :class:`PdfShrinkError`.
+    Stage 5 — the rendered check: every page of the original and of the result is rendered and
+              compared (``pdf_render_check``); a page that looks different is
+              :class:`PdfShrinkError`. This is the one check that does not lean on this module's
+              reading of the PDF format.
 
 Worked example (GDP.pdf ``65993c56``, measured 2 Dec on pypdf 6.21.4 and Pillow 13.0.0):
 34,255,289 bytes, 9 pages, 18 JPEG scans drawn at 599.2 dpi. Stage 2 gives 34,254,665 bytes,
@@ -60,15 +67,20 @@ is sealed on linux/amd64 (measured 2 Dec on GDP.pdf's 8):
 from __future__ import annotations
 
 import io
+import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pypdf import PdfReader, PdfWriter, apply_configuration
+from pypdf.errors import PyPdfError
 
 from screamingface_engine_inspect.pdf_picture_streams import (
+    PICTURE_BUFFER_LIMIT,
     ZLIB_LEVEL,
+    PdfShrinkError,
     decode_pixels,
+    is_known_picture_kind,
     lanczos,
     merge_duplicate_objects,
     redeflate_pictures,
@@ -83,6 +95,7 @@ from screamingface_engine_inspect.pdf_placement import (
     image_xobjects,
     placed_sizes,
 )
+from screamingface_engine_inspect.pdf_render_check import refuse_pages_that_look_different
 from screamingface_engine_inspect.picture_input import MAX_PDF_BASE64_BYTES
 
 #: Target resolutions, highest first. 300 is above both providers' page renders (Claude up to
@@ -104,17 +117,19 @@ _RECODE_MIN_BYTES: int = 20_000
 #: How far above the target dpi a picture must be before it is resampled. WHY: a placement
 #: matrix rounds, so a picture meant for 300 dpi measures 300.3 and must not be resampled for it.
 _DPI_TOLERANCE: float = 1.01
-#: Picture codings left alone: bilevel fax and JBIG2 scans are already 1 bit per pixel, and JPEG
-#: would make them bigger and blurrier.
-_SKIPPED_FILTERS: frozenset[str] = frozenset({"/CCITTFaxDecode", "/JBIG2Decode"})
-#: pypdf refuses to decode a picture over 75,000,000 bytes of pixels. GDP.pdf's largest is
-#: 6582×5111 RGBA, 134,567,208 bytes; this admits it with room, and only inside this module.
-_PICTURE_BUFFER_LIMIT: int = 600_000_000
-
-
-class PdfShrinkError(ValueError):
-    """No ladder step makes the PDF fit: the import stops rather than seal one a provider
-    would refuse."""
+#: What a PDF that cannot be parsed makes pypdf, Pillow and zlib raise. WHY listed: a corrupted
+#: download must stop the import with :class:`PdfShrinkError`, not a library traceback.
+_UNREADABLE: tuple[type[Exception], ...] = (
+    PyPdfError,
+    OSError,
+    zlib.error,
+    KeyError,
+    IndexError,
+    TypeError,
+    AttributeError,
+    ValueError,
+    RecursionError,
+)
 
 
 @dataclass(frozen=True)
@@ -154,33 +169,52 @@ def shrink_pdf_to_floor(data: bytes, *, max_base64_bytes: int = MAX_PDF_BASE64_B
         The bytes to seal and the step that made them (see :class:`ShrunkPdf`).
 
     Raises:
-        PdfShrinkError: even 100 dpi at quality 75 is over the limit.
+        PdfShrinkError: even 100 dpi at quality 75 is over the limit; or the PDF cannot be read;
+            or a page of the result does not look like the original's.
     """
 
     # Stage 1 — INVARIANT: a PDF that fits is never rewritten, so 92 of 100 Cases carry
     # GDP.pdf's own bytes.
     if _base64_length(data) <= max_base64_bytes:
         return ShrunkPdf(data, None, None, "unchanged", len(data))
-    # WHY a scoped configuration, not overwrite_configuration: the raised decode limit applies
-    # to this shrink only, never to the rest of the import.
-    # WHY no jbig2dec: pypdf decodes JBIG2 only by running that external binary, so a decode
-    # would make the result depend on whether a machine has it (a Mac with Homebrew does, the
-    # Engine image does not). With it switched off, any JBIG2 decode fails the same everywhere.
-    with apply_configuration(
-        image_maximum_buffer_size=_PICTURE_BUFFER_LIMIT,
-        zlib_maximum_output_length=_PICTURE_BUFFER_LIMIT,
-        jbig2dec_binary=None,
-    ):
-        builder: _ShrinkBuilder = _ShrinkBuilder(data)
-        # Stage 2 — lossless only.
-        shrunk: bytes = builder.build(None)
+    try:
+        # WHY a scoped configuration, not overwrite_configuration: the raised decode limit
+        # applies to this shrink only, never to the rest of the import.
+        # WHY no jbig2dec: pypdf decodes JBIG2 only by running that external binary, so a decode
+        # would make the result depend on whether a machine has it (a Mac with Homebrew does,
+        # the Engine image does not). With it switched off, any JBIG2 decode fails the same
+        # everywhere.
+        with apply_configuration(
+            image_maximum_buffer_size=PICTURE_BUFFER_LIMIT,
+            zlib_maximum_output_length=PICTURE_BUFFER_LIMIT,
+            jbig2dec_binary=None,
+        ):
+            result: ShrunkPdf = _first_fit(data, max_base64_bytes)
+    except PdfShrinkError:
+        raise
+    except _UNREADABLE as exc:
+        raise PdfShrinkError(
+            f"the PDF ({len(data):,} bytes) could not be read to shrink it: "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
+    # Stage 5 — INVARIANT: no PDF is returned whose pages look different from the original's.
+    refuse_pages_that_look_different(data, result.data)
+    return result
+
+
+def _first_fit(data: bytes, max_base64_bytes: int) -> ShrunkPdf:
+    """Stages 2 to 4: the lossless rewrite if it fits, else the first ladder step that does."""
+
+    builder: _ShrinkBuilder = _ShrinkBuilder(data)
+    # Stage 2 — lossless only.
+    shrunk: bytes = builder.build(None)
+    if _base64_length(shrunk) <= max_base64_bytes:
+        return ShrunkPdf(shrunk, None, None, "lossless", len(data))
+    # Stage 3 — the ladder, highest resolution first; the first fit wins.
+    for step in _ladder():
+        shrunk = builder.build(step)
         if _base64_length(shrunk) <= max_base64_bytes:
-            return ShrunkPdf(shrunk, None, None, "lossless", len(data))
-        # Stage 3 — the ladder, highest resolution first; the first fit wins.
-        for step in _ladder():
-            shrunk = builder.build(step)
-            if _base64_length(shrunk) <= max_base64_bytes:
-                return ShrunkPdf(shrunk, step.dpi, step.quality, step.mode, len(data))
+            return ShrunkPdf(shrunk, step.dpi, step.quality, step.mode, len(data))
     # Stage 4 — nothing fits.
     raise PdfShrinkError(
         f"no picture shrink fits the PDF ({len(data):,} bytes) under {max_base64_bytes:,} bytes "
@@ -218,6 +252,7 @@ class _ShrinkBuilder:
     _decoded: dict[int, Any] = field(default_factory=dict)
     _encoded: dict[tuple[int, int, int, int], tuple[bytes, bool]] = field(default_factory=dict)
     _masks: dict[tuple[int, int, int], bytes | None] = field(default_factory=dict)
+    _redeflated: dict[bytes, bytes | None] = field(default_factory=dict)
     _placements: dict[int, list[tuple[float, float]]] | None = None
 
     def build(self, step: _Step | None) -> bytes:
@@ -227,7 +262,7 @@ class _ShrinkBuilder:
         writer: Any = PdfWriter(clone_from=PdfReader(io.BytesIO(self.original)))
         if step is not None:
             self._shrink_pictures(writer, step)
-        redeflate_pictures(writer)
+        redeflate_pictures(writer, self._redeflated)
         for page in writer.pages:
             page.compress_content_streams(level=ZLIB_LEVEL)
         merge_duplicate_objects(writer)
@@ -245,7 +280,10 @@ class _ShrinkBuilder:
         if self._placements is None:
             self._placements = placed_sizes(writer)
         sizes: dict[int, list[tuple[float, float]]] = self._placements
-        for number, picture in image_xobjects(writer).items():
+        pictures: dict[int, Any] = image_xobjects(writer)
+        #: Object number → soft mask, for each mask whose picture this step replaced.
+        masks: dict[int, Any] = {}
+        for number, picture in pictures.items():
             target: tuple[int, int] | None = _target_size(picture, sizes.get(number), step)
             if target is None:
                 continue
@@ -253,7 +291,9 @@ class _ShrinkBuilder:
             if not self._replace(number, picture, pixels, target, step):
                 continue
             if "/SMask" in picture:
-                self._resample_mask(picture, target)
+                reference: Any = picture.raw_get("/SMask")
+                masks[reference.idnum] = reference.get_object()
+        self._resample_masks(pictures, masks)
 
     def _pixels(self, number: int, picture: Any) -> Any:
         """The picture decoded to RGB, L or CMYK pixels, its soft mask NOT folded in."""
@@ -279,24 +319,54 @@ class _ShrinkBuilder:
         write_picture(picture, encoded, is_jpeg, pixels.mode, size)
         return True
 
-    def _resample_mask(self, picture: Any, size: tuple[int, int]) -> None:
-        """Resample the picture's soft mask to its new size, lossless, unless that is bigger.
+    def _resample_masks(self, pictures: dict[int, Any], masks: dict[int, Any]) -> None:
+        """Resample each soft mask in ``masks`` to its picture's new size, lossless, unless that
+        is bigger.
+
+        INVARIANT: a mask is resampled at most once a step, from the mask as the PDF has it.
+        Two pictures may share one mask and get different sizes; the mask then takes the largest
+        of its pictures' sizes (by pixel count; the first in page order on a tie), a picture this
+        step left alone included. Resampling it once per picture would resample the second time
+        from the first result, and the bytes would depend on the order.
 
         WHY may a mask keep its old size: PDF 1.4 allows a soft mask of other dimensions than its
         picture; GDP.pdf ``3f1222b4``'s masks are nearly black-and-white, and LANCZOS edges made
         some compress worse than the original.
         """
 
-        reference: Any = picture.raw_get("/SMask")
-        mask: Any = reference.get_object()
-        if (int(mask["/Width"]), int(mask["/Height"])) == size:
-            return
-        key: tuple[int, int, int] = (reference.idnum, size[0], size[1])
-        if key not in self._masks:
-            self._masks[key] = resampled_mask(mask, size)
-        resampled: bytes | None = self._masks[key]
-        if resampled is not None:
-            write_mask(mask, resampled, size)
+        sizes: dict[int, tuple[int, int]] = _largest_sharer_sizes(pictures, masks)
+        for number, mask in masks.items():
+            size: tuple[int, int] = sizes[number]
+            if (int(mask["/Width"]), int(mask["/Height"])) == size:
+                continue
+            key: tuple[int, int, int] = (number, size[0], size[1])
+            if key not in self._masks:
+                self._masks[key] = resampled_mask(mask, size)
+            resampled: bytes | None = self._masks[key]
+            if resampled is not None:
+                write_mask(mask, resampled, size)
+
+
+def _largest_sharer_sizes(
+    pictures: dict[int, Any], masks: dict[int, Any]
+) -> dict[int, tuple[int, int]]:
+    """For each soft mask in ``masks`` (by object number), the size of the largest picture that
+    uses it, by pixel count; the first in page order on a tie."""
+
+    sizes: dict[int, tuple[int, int]] = {}
+    for picture in pictures.values():
+        if "/SMask" not in picture:
+            continue
+        # WHY getattr: a mask written inside its picture's dictionary has no object number; it
+        # cannot be shared, and no replaced picture's mask is one.
+        number: int | None = getattr(picture.raw_get("/SMask"), "idnum", None)
+        if number not in masks:
+            continue
+        size: tuple[int, int] = (int(picture["/Width"]), int(picture["/Height"]))
+        largest: tuple[int, int] | None = sizes.get(number)
+        if largest is None or size[0] * size[1] > largest[0] * largest[1]:
+            sizes[number] = size
+    return sizes
 
 
 def _target_size(
@@ -307,7 +377,7 @@ def _target_size(
     Example: 5099×5141 px drawn at 599.2 dpi, step 300 dpi → scale 300 / 599.2 → 2553×2574.
     """
 
-    if not placements or not _resamplable(picture):
+    if not placements or not is_known_picture_kind(picture):
         return None
     width: int = int(picture["/Width"])
     height: int = int(picture["/Height"])
@@ -317,13 +387,6 @@ def _target_size(
         return (max(1, round(width * scale)), max(1, round(height * scale)))
     recode: bool = step.mode == "recode" and len(picture._data) >= _RECODE_MIN_BYTES
     return (width, height) if recode else None
-
-
-def _resamplable(picture: Any) -> bool:
-    """Whether a picture may be re-encoded at all: not a stencil mask (``/ImageMask``, 1 bit,
-    painted in the fill colour) and not a bilevel fax or JBIG2 scan."""
-
-    return not picture.get("/ImageMask") and not _SKIPPED_FILTERS & set(stream_filters(picture))
 
 
 __all__ = [

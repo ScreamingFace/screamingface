@@ -42,8 +42,10 @@ Matrix = list[float]
 _IDENTITY: Matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
 #: Points per inch: PDF user space is 1/72 inch.
 POINTS_PER_INCH: int = 72
-#: How deep Form XObjects may nest before the walk stops. WHY a cap: a malformed PDF can make a
-#: form draw itself, and the walk must end; real PDFs nest two or three deep.
+#: How deep Form XObjects may nest before the walk stops; real PDFs nest two or three deep.
+#: WHY not the only guard: depth alone lets a form that draws itself k times be parsed about
+#: k^13 times (measured 2 Dec: k=3 took 1.85 s, k=4 took 51 s), so a form already being drawn
+#: is also never entered again (the ``drawing`` argument of the walks below).
 _MAX_FORM_DEPTH: int = 12
 
 
@@ -61,7 +63,7 @@ def placed_sizes(pdf: Any) -> dict[int, list[tuple[float, float]]]:
     sizes: dict[int, list[tuple[float, float]]] = {}
     for page in pdf.pages:
         resources: Any = page.get("/Resources")
-        _walk(page.get_contents(), _resolved(resources), _IDENTITY, pdf, sizes, 0)
+        _walk(page.get_contents(), _resolved(resources), _IDENTITY, pdf, sizes, frozenset())
     return sizes
 
 
@@ -75,14 +77,17 @@ def image_xobjects(pdf: Any) -> dict[int, Any]:
 
     found: dict[int, Any] = {}
     for page in pdf.pages:
-        _collect_images(_resolved(page.get("/Resources")), found, 0)
+        _collect_images(_resolved(page.get("/Resources")), found, frozenset())
     return found
 
 
-def _collect_images(resources: Any, found: dict[int, Any], depth: int) -> None:
-    """Add one resources dictionary's images to ``found``, descending into its forms."""
+def _collect_images(resources: Any, found: dict[int, Any], drawing: frozenset[int]) -> None:
+    """Add one resources dictionary's images to ``found``, descending into its forms.
 
-    if resources is None or depth > _MAX_FORM_DEPTH or "/XObject" not in resources:
+    ``drawing`` holds the forms being descended into right now (see :func:`_form_key`).
+    """
+
+    if resources is None or len(drawing) > _MAX_FORM_DEPTH or "/XObject" not in resources:
         return
     xobjects: Any = _resolved(resources["/XObject"])
     for name in xobjects:
@@ -92,7 +97,9 @@ def _collect_images(resources: Any, found: dict[int, Any], depth: int) -> None:
         if subtype == "/Image" and isinstance(reference, IndirectObject):
             found[reference.idnum] = xobject
         elif subtype == "/Form":
-            _collect_images(_resolved(xobject.get("/Resources")), found, depth + 1)
+            key: int = _form_key(reference, xobject)
+            if key not in drawing:
+                _collect_images(_resolved(xobject.get("/Resources")), found, drawing | {key})
 
 
 def effective_dpi(width_px: int, height_px: int, placements: list[tuple[float, float]]) -> float:
@@ -115,11 +122,15 @@ def _walk(
     ctm: Matrix,
     pdf: Any,
     sizes: dict[int, list[tuple[float, float]]],
-    depth: int,
+    drawing: frozenset[int],
 ) -> None:
-    """Stage 1 — run one content stream's graphics-state operators, recording each ``Do``."""
+    """Stage 1 — run one content stream's graphics-state operators, recording each ``Do``.
 
-    if content is None or depth > _MAX_FORM_DEPTH:
+    ``drawing`` holds the forms whose content streams are being run right now, outermost first
+    in time (see :func:`_form_key`); its size is the nesting depth.
+    """
+
+    if content is None or len(drawing) > _MAX_FORM_DEPTH:
         return
     xobjects: Any = _resolved(resources.get("/XObject")) if resources is not None else None
     saved: list[Matrix] = []
@@ -132,7 +143,7 @@ def _walk(
         elif operator == b"cm":
             current = _multiply([float(value) for value in operands], current)
         elif operator == b"Do" and xobjects is not None and operands[0] in xobjects:
-            _draw(xobjects.raw_get(operands[0]), resources, current, pdf, sizes, depth)
+            _draw(xobjects.raw_get(operands[0]), resources, current, pdf, sizes, drawing)
 
 
 def _draw(
@@ -141,9 +152,13 @@ def _draw(
     ctm: Matrix,
     pdf: Any,
     sizes: dict[int, list[tuple[float, float]]],
-    depth: int,
+    drawing: frozenset[int],
 ) -> None:
-    """Stage 2 — record an image's drawn size, or descend into a Form XObject."""
+    """Stage 2 — record an image's drawn size, or descend into a Form XObject.
+
+    INVARIANT: a form that is already being drawn is not entered again. A form drawing itself
+    can never finish in a real renderer either, so nothing a page shows is missed.
+    """
 
     xobject: Any = reference.get_object()
     subtype: Any = xobject.get("/Subtype")
@@ -151,6 +166,9 @@ def _draw(
         a, b, c, d = ctm[:4]
         sizes.setdefault(reference.idnum, []).append((math.hypot(a, b), math.hypot(c, d)))
     elif subtype == "/Form":
+        key: int = _form_key(reference, xobject)
+        if key in drawing:
+            return
         matrix: Matrix = [float(value) for value in xobject.get("/Matrix", _IDENTITY)]
         # WHY fall back to the caller's resources: PDF 1.1 forms may omit their own and inherit.
         own: Any = _resolved(xobject.get("/Resources"))
@@ -160,8 +178,16 @@ def _draw(
             _multiply(matrix, ctm),
             pdf,
             sizes,
-            depth + 1,
+            drawing | {key},
         )
+
+
+def _form_key(reference: Any, form: Any) -> int:
+    """What identifies one Form XObject while it is being drawn: its object number, or, for the
+    rare form written directly inside a resources dictionary, the identity of the parsed object
+    (negated, so it can never equal an object number)."""
+
+    return reference.idnum if isinstance(reference, IndirectObject) else -id(form)
 
 
 def _multiply(first: Matrix, then: Matrix) -> Matrix:

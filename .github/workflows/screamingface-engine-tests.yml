@@ -253,14 +253,27 @@ jobs:
       # and the ~250 extra-independent files are not re-run here. Two guards below:
       # `could not import` refuses the one skip that means "the dependency this lane
       # exists to install is missing"; `no tests ran` refuses an emptied/renamed target.
-      # WHY `benchmarks`, a superset of `inspect` (OME-1875): the GDP.pdf shrink's suite needs
-      # pypdf, which only the build-stage `benchmarks` extra installs; with `inspect` alone its
-      # `importorskip("pypdf")` would trip the `could not import` guard below.
-      - name: Run the inspect suites with the benchmarks extra
+      # WHY `inspect` and nothing more (OME-1875): it is the one extra the deployed Engine image
+      # installs (`uv sync --extra inspect` in the Dockerfile), so a module the Engine imports at
+      # run time that needs a build-only package fails here, not in production.
+      # tests/unit/test_inspect_ci_lane_extras.py pins both steps.
+      - name: Run the inspect suites with the inspect extra
         run: |
-          uv run --extra benchmarks pytest -q -rs tests/unit/inspect | tee inspect.txt
+          uv run --extra inspect pytest -q -rs tests/unit/inspect \
+            --ignore-glob='tests/unit/inspect/test_pdf_shrink*.py' | tee inspect.txt
           if grep -qE "could not import|no tests ran" inspect.txt; then
             echo "::error::the inspect lane proved nothing — missing extra import or empty target dir"
+            exit 1
+          fi
+      # The GDP.pdf shrink's suites need pypdf and PDFium, which only the build-stage
+      # `benchmarks` extra installs (a superset of `inspect`); with `inspect` alone their
+      # `importorskip("pypdf")` would trip the `could not import` guard above.
+      - name: Run the PDF shrink suites with the benchmarks extra
+        run: |
+          uv run --extra benchmarks pytest -q -rs tests/unit/inspect/test_pdf_shrink*.py \
+            | tee pdf_shrink.txt
+          if grep -qE "could not import|no tests ran" pdf_shrink.txt; then
+            echo "::error::the PDF shrink lane proved nothing — missing extra import or no test file"
             exit 1
           fi
       - name: Test report
