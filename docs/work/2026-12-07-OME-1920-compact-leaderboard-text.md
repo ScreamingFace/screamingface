@@ -34,3 +34,15 @@ Implemented the planned portal helper/styles, community and imported row integra
 
 ## Deviations
 No product-scope deviations. Native ellipsis disclosure supplies keyboard/touch and no-script access alongside the requested hover behavior. Public snapshots and browser screenshots remain under /tmp, outside the repository. PostgreSQL-only cases remain for CI; this change adds no database logic.
+
+## Independent review loop — 7 December
+
+Scope: full PR #2291 versus pinned base 5ae779fbe81a61d398e9f914c6b7a6519daf6653. Starting head 2bb8609918f2ce278ba66f17bb5c163c4eed988d; clean task worktree. Ownership confirmed as FilipBolt. User requested review/fix loop; bounded fixes, commits and updates to this draft are authorized. No publishing-ready, merge, external comments or scope expansion. Acceptance and exclusions remain those in the approved spec.
+
+Round 1: fresh independent CodeGraph-assisted reviewer found no remaining verified actionable findings within scope on 2bb8609918f2ce278ba66f17bb5c163c4eed988d. No correction round required.
+- Checked worktree-local CodeGraph traces through server and browser community/imported rendering.
+- Passed 49 Node tests (clipping, disclosure, imported results, author formatting, revision switching) and 85 Python tests (clipping and server-rendered board behavior).
+- Chromium desktop/mobile checks passed: hover persistence, keyboard access, Escape/focus restoration, touch toggle, outside dismissal, viewport positioning and native no-script disclosure. Light/dark screenshots inspected. Full author links, including authors beyond the visible prefix, preserved.
+- Limits: emulated mobile touch; no physical devices, Firefox or Safari. Public LabBench2 fixture plus synthetic long imported names/linked authors.
+- Existing remote Python 3.12/3.13 tests and PostgreSQL regressions passed. Initial CodeQL, preview-disable and CI cost report failures were GitHub installation API rate limits. Preview-disable and cost reports passed on retry. GitHub refused retry of its default-setup CodeQL run; this review-record-only commit gives it a new run. CodeQL completion remains a remote validation prerequisite; no gate is waived.
+- No production/test edits, broader findings, scope decisions or deferrals. PR remains draft. Review covers the unchanged implementation; this follow-up changes only this record.
