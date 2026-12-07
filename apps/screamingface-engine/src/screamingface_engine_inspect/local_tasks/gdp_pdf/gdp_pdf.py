@@ -26,6 +26,7 @@ Execution order, as the importer and the Engine see it:
     4. the Candidate answers, no tools.
     5. at grading, :func:`gdp_pdf_rubric` puts the criteria back in the shape Surge's scorer
        reads and runs it: one judge call per criterion, 5 tries for a reply that won't parse.
+       A judge call that raises fails the Case, and the Case's other calls are cancelled.
 
 Worked example, task ``0fd75f2a`` (Healthcare, 11 criteria): the Candidate sees "According to
 the attached file, which EDS subtype(s) is associated with TNXB gene mutations …" and the PDF
@@ -34,13 +35,14 @@ the attached file, which EDS subtype(s) is associated with TNXB gene mutations �
 parsed: 10 criteria scored, ``all_pass`` NaN (the reply drops out of the headline),
 ``mean_criteria`` = passes over the 10 scored.
 
-Deviations from Surge's ``task.py`` and ``dataset.py``, each with its WHY at the line:
+Deviations from Surge's ``task.py``, ``dataset.py`` and run, each with its WHY at the line:
 
     D1. the criteria ride the target, not the metadata (owner decision 7, 2 Dec);
     D2. the data is a pinned duplicate, with ``efb22c1d``'s prompt restored;
     D3. the PDFs download into the importer's cache, not Surge's ``pdf_cache/``;
     D4. the judge is resolved at the first grading, not when the Task is built;
     D5. no Google-provider patch and no task arguments but ``judge_model``.
+    D6. a judge call that raises cancels the Case's other judge calls (no score changes).
 
 References:
     - Surge's task: https://github.com/surge-ai/gdp-pdf/tree/7a72a514a6ab19c90babb00adc817e4ae86b9c1b
@@ -51,7 +53,9 @@ References:
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
+from contextvars import ContextVar, Token
 from pathlib import Path
 from typing import Any, Final
 
@@ -64,7 +68,10 @@ from screamingface_engine_inspect.local_tasks.gdp_pdf.vendor.dataset import (
     _make_sample,
     _rubrics_from_row,
 )
-from screamingface_engine_inspect.local_tasks.gdp_pdf.vendor.scorer import rubric_scorer
+from screamingface_engine_inspect.local_tasks.gdp_pdf.vendor.scorer import (
+    _score_criterion,
+    rubric_scorer,
+)
 
 # ── pins ───────────────────────────────────────────────────────────────────────────────────
 # WHY a duplicate (D2): Surge's repo is private; this one, made with Hugging Face's "Duplicate
@@ -236,6 +243,13 @@ def gdp_pdf_rubric(judge_model: str = DEFAULT_JUDGE_MODEL) -> Scorer:
        row whose numbers had a gap, so these are Surge's ids).
     3. Run Surge's scorer: one judge call per criterion, all at once; a reply that won't parse
        is asked again up to 5 tries in all, then that criterion is unscored.
+    4. Only if a judge call RAISES (a provider error, a timeout; not a reply that won't parse):
+       cancel this Case's other criterion calls, wait until they have stopped, then re-raise.
+       The Case fails with the judge's error, as it does in Surge's harness; it is never scored
+       on the criteria that did answer (owner decision, 7 Dec). WHY the cancel: Surge starts
+       the calls with ``asyncio.gather``, which re-raises the first error and leaves the others
+       running, up to 29 paid judge calls for a Case already failed. ``vendor/scorer.py`` is
+       pinned to Surge's bytes, so the cancel lives here.
 
     Worked example, criteria ``["States 7.2%", "Names services"]``: replies ``"1"`` and ``"1"``
     → ``{"all_pass": 1.0, "mean_criteria": 1.0}``; ``"1"`` and ``"0"`` → ``{0.0, 0.5}``; ``"1"``
@@ -258,10 +272,55 @@ def gdp_pdf_rubric(judge_model: str = DEFAULT_JUDGE_MODEL) -> Scorer:
             for number, criterion in enumerate(target.target, start=1)
         ]
         state.metadata = {**state.metadata, "rubrics": rubrics}
-        # Stage 3 — Surge's grading, unchanged.
-        return await surge(state, target)
+        # Stage 3 — Surge's grading, unchanged. The mark is copied into every asyncio task
+        # Surge's gather starts under this call, which is how stage 4 finds them.
+        call: object = object()
+        mark: Token[object | None] = _GRADING_CALL.set(call)
+        try:
+            return await surge(state, target)
+        except Exception:
+            # Stage 4 — one judge call raised: stop this Case's other calls, then fail the Case.
+            # WHY not BaseException: when this Case itself is cancelled, gather cancels its own
+            # calls already.
+            leftovers: list[asyncio.Task[Any]] = _running_criterion_calls(call)
+            for leftover in leftovers:
+                leftover.cancel()
+            # INVARIANT: no judge call of this Case is still running when the error leaves here.
+            await asyncio.gather(*leftovers, return_exceptions=True)
+            raise
+        finally:
+            _GRADING_CALL.reset(mark)
 
     return score
+
+
+#: The grading call an asyncio task was started under: one fresh object per Case graded, None
+#: outside grading. asyncio copies the current context into each task it creates, so the
+#: criterion calls Surge's gather starts carry their own Case's object and no other Case's.
+_GRADING_CALL: ContextVar[object | None] = ContextVar("gdp_pdf_grading_call", default=None)
+
+
+def _running_criterion_calls(call: object) -> list[asyncio.Task[Any]]:
+    """The criterion calls one grading call started that have not finished yet.
+
+    A task counts only if it passes both checks. It carries ``call``, so it belongs to this Case
+    and not to another Case graded at the same time in the same event loop. And it runs Surge's
+    ``_score_criterion``, so it is one of gather's own calls: cancelling it also cancels the
+    judge request it is waiting on, while any helper task a judge client started under the same
+    mark (a connection it shares with other Cases) is left alone. INVARIANT: the task doing
+    the grading carries its own mark and is never returned; cancelling it and then waiting for
+    it would hang the Case.
+    """
+
+    grading: asyncio.Task[Any] | None = asyncio.current_task()
+    return [
+        running
+        for running in asyncio.all_tasks()
+        if running is not grading
+        and not running.done()
+        and running.get_context().get(_GRADING_CALL) is call
+        and getattr(running.get_coro(), "cr_code", None) is _score_criterion.__code__
+    ]
 
 
 # ── the Task ───────────────────────────────────────────────────────────────────────────────
