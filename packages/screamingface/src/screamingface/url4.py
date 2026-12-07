@@ -358,7 +358,7 @@ def _validate_topology(
     if value.kind in {"corrective_loop", "self_corrective"}:
         _validate_compiled_corrective(candidate, value, calls)
         return
-    # C15 rule 4 and the select-all refusal come before rule 5 (the general check below).
+    # C15 rule 4 and the supported-mode check come before rule 5 (the general check below).
     router = checked_router(candidate, value) if value.kind == "router" else None
     bindings = _topology_bindings(value)
     if set(bindings) != set(calls):
@@ -535,6 +535,8 @@ def _gated_bindings(value: _RecipeTopology) -> frozenset[str]:
         if node.router is not None:
             # C15: a candidate or default call runs only when DECIDE opens it.
             inside.update(node.router.opened)
+            if node.router.synthesizer is not None:
+                inside.add(node.router.synthesizer)
         for child in _leaf_holders(node):
             visit(child, gated)
         for branch in (node.then_branch, node.otherwise_branch):
