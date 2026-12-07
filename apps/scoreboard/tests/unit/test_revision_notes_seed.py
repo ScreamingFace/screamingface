@@ -171,6 +171,8 @@ async def test_an_unusable_note_costs_that_note_and_never_the_row(served: object
         pytest.param("a note", id="text, not an object"),
         pytest.param({"x" * 65: _NOTE}, id="a key longer than a revision column"),
         pytest.param({"": _NOTE}, id="an empty key"),
+        # PostgreSQL refuses NUL in a text parameter, so this key would abort the seed transaction.
+        pytest.param({"bad\x00revision": _NOTE}, id="a key holding a NUL character"),
     ],
 )
 async def test_an_unusable_notes_object_costs_the_notes_and_never_the_row(served: object) -> None:

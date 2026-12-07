@@ -159,7 +159,9 @@ class _CatalogEntry(BaseModel):
 
         Never the row (the `case_count` rule): a Benchmark must not leave the board because
         another service wrote one bad note. A key longer than the revision column cannot name
-        a revision this board holds, so its note is dropped too.
+        a revision this board holds, so its note is dropped too. So is a key holding a NUL
+        character: PostgreSQL refuses NUL in a text parameter, so the lookup of that one key
+        would abort the whole seed transaction.
         """
 
         if not isinstance(value, dict):
@@ -167,7 +169,12 @@ class _CatalogEntry(BaseModel):
         notes: dict[str, str] = {}
         for revision, raw in value.items():
             note: str | None = usable_revision_note(raw)
-            if isinstance(revision, str) and 0 < len(revision) <= _REVISION_LENGTH and note:
+            names_a_revision: bool = (
+                isinstance(revision, str)
+                and 0 < len(revision) <= _REVISION_LENGTH
+                and "\x00" not in revision
+            )
+            if names_a_revision and note:
                 notes[revision] = note
         return notes
 
