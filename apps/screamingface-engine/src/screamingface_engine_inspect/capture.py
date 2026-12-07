@@ -519,8 +519,8 @@ def _input_text(messages: Sequence[ChatMessage], case_id: int) -> str:
     * A fixed conversation (OME-1527, R14): any other run of user and assistant turns that
       ends on a user turn. It becomes the candidate-input envelope with every turn kept in
       order and role, so the Candidate still answers once, with the next turn.
-    * One prompt holding pictures (OME-1271): the v2 envelope, each picture inline
-      (``picture_input.py``, which also refuses audio, video, documents and a picture
+    * One prompt holding pictures (OME-1271) or PDFs (OME-1875): the v2 envelope, each
+      inline (``picture_input.py``, which also refuses audio, video, and a picture or PDF
       anywhere but the one user message).
 
     Refused: a tool turn, an assistant turn that calls tools, a system turn inside a

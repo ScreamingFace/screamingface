@@ -18,7 +18,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from screamingface_engine_inspect.picture_input import MAX_CASE_BYTES
+from screamingface_engine_inspect.picture_input import MAX_CASE_BYTES, MAX_PDF_BASE64_BYTES
 
 _BLOB_LIMITS: Path = (
     Path(__file__).resolve().parents[4] / "apps/aigateway/src/aigateway/core/blob_limits.py"
@@ -58,3 +58,13 @@ def test_a_synthesizer_call_on_a_case_at_the_cap_fits_the_gateways_resolved_requ
     resolved_cap: int = _gateway_int("DEFAULT_RESOLVED_REQUEST_MAX_BYTES")
 
     assert MAX_CASE_BYTES + _SYNTHESIZER_HEADROOM_BYTES <= resolved_cap
+
+
+def test_the_importers_pdf_floor_is_the_gateways_upload_cap_as_base64() -> None:
+    # INVARIANT: a PDF the importer seals is one the gateway's upload route accepts. The
+    # importer counts base64 text and the gateway counts file bytes, 4 letters per 3 bytes:
+    # 15,000,000 bytes of file → 20,000,000 of base64. Raising one alone would seal PDFs that
+    # every call then loses at upload.
+    upload_cap: int = _gateway_int("MAX_BLOB_UPLOAD_BYTES")
+
+    assert MAX_PDF_BASE64_BYTES == 4 * -(-upload_cap // 3)
