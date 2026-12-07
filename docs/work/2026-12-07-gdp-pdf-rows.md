@@ -20,9 +20,13 @@ This unit adds the two rows and seals the full set:
 - `prepare.py` gets the `TaskReplayCasesSpec` (pins, digests from the seal, licence);
 - `benchmarks.py` gets the `BenchmarkSpec`: Surge's judge, 5 Attempts folded by inspect's
   `mean`, Named Scores `all_pass` (headline) and `mean_criteria`, a never-parsed judge reply
-  left out of the average, coverage declared.
-
-The Fidelity Record, the notebook and the docs tables are the next PR.
+  left out of the average, coverage declared, and `unlisted=True`: runnable by id but off the
+  listing and the leaderboard until a later PR lists it (owner, 7 Dec);
+- the importer reads a per-column metrics declaration column by column, since GDP.pdf's scorer
+  declares `{"all_pass": [mean()], "mean_criteria": [mean()]}` and was refused (owner chose
+  this fix, 7 Dec);
+- the GDP.pdf notebook, the Fidelity Record and the docs tables, folded in so the stack is
+  6 PRs (owner, 7 Dec).
 
 ## Planned changes
 
@@ -34,6 +38,14 @@ The Fidelity Record, the notebook and the docs tables are the next PR.
   scorer's answer format.
 - The conformance tables a new row must appear in (owner approval manifest needed).
 - `apps/screamingface-engine/tests/unit/inspect/test_pdf_shrink_gdp_pdf_cases.py`: new.
+- `apps/screamingface-engine/src/screamingface_engine_inspect/scorer_metrics.py` and
+  `apps/screamingface-engine/tests/unit/inspect/test_scorer_metrics_per_column.py`: the
+  per-column reader and its 4 tests.
+- `packages/screamingface/scripts/build_notebooks.py`,
+  `packages/screamingface/examples/24_gdp_pdf.ipynb`: the notebook.
+- `apps/screamingface-engine/docs/benchmarks-fidelity/gdp-pdf.md`: the Fidelity Record.
+- `apps/screamingface-engine/src/screamingface_engine_inspect/local_tasks/gdp_pdf/README.md`
+  and the docs tables that list Benchmarks.
 
 ## Test plan
 
