@@ -89,6 +89,7 @@ def notebooks() -> dict[str, NotebookNode]:
         "21_runs.ipynb": _runs(),
         "22_futurex_past.ipynb": _futurex_past_e2e(),
         "23_btf3.ipynb": _btf3_e2e(),
+        "24_zebralogic.ipynb": _zebralogic_e2e(),
     }
 
 
@@ -2508,6 +2509,87 @@ A `limit=N` run is a smoke test, not a ranking: about two in three questions res
 five questions will not sample that evenly. One pass over all 1,515 questions is 1,515
 Candidate calls per model, with no Judge. There is no spend cap in this stack, so `limit` is the
 only brake."""),
+    )
+
+
+def _zebralogic_e2e() -> NotebookNode:
+    """Run a few ZebraLogic puzzles with one model and read the authors' summary row."""
+
+    return _notebook(
+        nbformat.v4.new_markdown_cell("""\
+# ZebraLogic — logic-grid puzzles, scored the authors' way
+
+[ZebraLogic](https://arxiv.org/abs/2502.01100) (Lin et al., 2025) is 1,000 logic-grid puzzles:
+N people live in N houses in a row, each with one value per trait (a name, a drink, a pet), and
+numbered clues pin down who lives where. Sizes run from 2 houses by 2 traits to 6 by 6. The
+`zebralogic` Benchmark sends the authors' prompt from
+[ZeroEval](https://github.com/WildEval/ZeroEval) byte for byte (a worked example, the puzzle and
+an empty JSON grid to fill) and grades with their rules: the last JSON object in the reply is
+read, and a puzzle is **solved** only when every cell matches.
+
+**The headline is puzzle accuracy.** Beside it, as the authors report them: `cell_accuracy`
+(cells right over all cells, so a 6x6 grid weighs 9 times a 2x2), `no_answer_rate` (replies with
+no readable grid) and puzzle accuracy per size bucket (`small_…` to `xl_…`; a bucket with no
+puzzle in the run is left out).
+
+**Read a score with this in mind.** The authors ran every model greedy with a 4,096-token cap;
+this Benchmark runs your model at its own settings, so a reasoning model needs a much larger
+cap or its grid is cut off. The answer grids are gated on Hugging Face, so `prepare` needs a
+Hub token whose account accepted the dataset's terms."""),
+        nbformat.v4.new_markdown_cell(
+            _before_running(
+                "## 0. Before running",
+                """\
+# first run only: accept the terms at
+# https://huggingface.co/datasets/allenai/ZebraLogicBench-private, then
+HF_TOKEN=hf_... screamingface prepare zebralogic
+screamingface up             # start Gateway :9105, Scoreboard :9106, and Engine :9108
+screamingface status""",
+            )
+        ),
+        nbformat.v4.new_code_cell(f"{_TARGET_SETUP}\n\nsf.connect()"),
+        nbformat.v4.new_markdown_cell("""\
+## 1. Read the Benchmark's card
+
+The card carries the pinned dataset revision, the named deviations and the best published
+score."""),
+        nbformat.v4.new_code_cell("""\
+sf.benchmarks.get("zebralogic")"""),
+        nbformat.v4.new_markdown_cell("""\
+## 2. Run a few puzzles with one model
+
+The first Cases are in the dataset's file order, so a small `limit` mixes sizes unevenly; pick
+puzzles by id with `cases=` to cover a size you care about."""),
+        nbformat.v4.new_code_cell("""\
+# A reasoning model spends its cap on thinking first; 4,096 tokens leaves many grids unfinished.
+PARAMS = {"max_tokens": 16384}
+
+solo = sf.Model(model="openrouter/openai/gpt-5.5", params=PARAMS)
+report = sf.evaluate(solo, benchmark="zebralogic", limit=5)
+report"""),
+        nbformat.v4.new_markdown_cell("""\
+## 3. Read the summary row and each puzzle
+
+The run's metrics hold the authors' summary row. Each case carries its size and how many cells
+were right; a reply with no readable grid shows `parsed` False."""),
+        nbformat.v4.new_code_cell("""\
+candidate = report.candidates.only
+print("puzzle accuracy:", candidate.score)
+print("metrics        :", candidate.metrics)
+CELL_KEYS = ("size", "correct_cells", "total_cells", "parsed")
+for case in candidate.cases:
+    grade = case.grade
+    if grade is None or case.failures:
+        print(case.case_id, case.status, [failure.code for failure in case.failures])
+        continue
+    meta = grade.checks[0].evidence[0].metadata
+    print(case.case_id, *[meta.get(key) for key in CELL_KEYS])"""),
+        nbformat.v4.new_markdown_cell("""\
+## 4. Before you scale up
+
+One pass over all 1,000 puzzles is 1,000 Candidate calls per model, with no Judge; the 6x6
+puzzles draw the longest replies. There is no spend cap in this stack, so `limit` and `cases`
+are the only brakes."""),
     )
 
 

@@ -1,0 +1,38 @@
+{
+  "issue": "OME-2123",
+  "branch": "OME-2123-zebralogic-grid-local-task",
+  "approver": "Khoa Nguyen (owner), 2026-12-07, go-ahead on OME-2123; to confirm on the PR",
+  "date": "2026-12-07",
+  "scope": "Prior-test edits for the one new Benchmark, zebralogic, and nothing else: one row each in replayed_cases_helpers.py (STAND_IN_METADATA: a 2*2 stand-in grid, since the scorer reads the grid from the Case metadata), test_benchmark_declaration.py, test_inspect_imported_benchmarks.py (family free_text), test_failure_policy_rows.py (the coverage_declare group, plus the row counts 100->101 and 19->20 its invariant asserts), test_published_revisions.py and test_benchmark_fingerprints.py (the first revision and fingerprint literal, 8cc99e8c65cf0b35; re-pinned on 2026-12-07 after a lint refactor of the cell check and the authors' reply cleaning moved it from 0e1be44cbad51308, which was never published), and test_whole_run_metric.py (zebralogic joins the owner-decision list of rows that honour a whole-run metric, named in its docstring). No existing row and no existing assertion changes.",
+  "reason": "Each table lists every Benchmark by design, so a new Benchmark adds a row in the same diff (as btf3 did under OME-1938); the rows are the review act for its declaration, family, policy, revision, fingerprint and non-mean headline. The whole-run headline (puzzle accuracy, with pooled cell accuracy, the no-answer rate and the four size buckets beside it) is the authors' summary row, the design of OME-2123.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/inspect/replayed_cases_helpers.py": {
+      "base_blob": "045ca3cfe8454602e1a476a3710379c1020a18b6",
+      "approved_blob": "51c270b5ebb4fad0dbd526a25deb38f09fdebc7b"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_benchmark_declaration.py": {
+      "base_blob": "593728581f28715f3d6b90a45bb123bc1f98cd00",
+      "approved_blob": "7aa0851ccdfa55eec4ca8656560165544d944a23"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_benchmark_fingerprints.py": {
+      "base_blob": "ad6c919cab708c1b5a9aa2e65d899cac5d43efbe",
+      "approved_blob": "2b1f3ef1ec63d4b5040c33df07c0fb839a303a6d"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_failure_policy_rows.py": {
+      "base_blob": "cf395a4710dfb5ab0d0b758a735b580711aa3fa3",
+      "approved_blob": "6d008a335784ebaf60ab1ba96ddc2b98bb17c50f"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_inspect_imported_benchmarks.py": {
+      "base_blob": "57a16f4986622289136e4c80404d71f7c068fa5f",
+      "approved_blob": "a8370f35fc93e2c59a382329c034b4305170d844"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_published_revisions.py": {
+      "base_blob": "4b2263559c5eec0bbe7d01aa2bb80fbc2a04c658",
+      "approved_blob": "e489ae0227c73d6e72d5b38bec9c671f7d3fc93a"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_whole_run_metric.py": {
+      "base_blob": "a28f185eb03dea1f5cc6f1a7c662578687414737",
+      "approved_blob": "d2c8141d17e60676d0ef7cf166e14b60128ec77c"
+    }
+  }
+}

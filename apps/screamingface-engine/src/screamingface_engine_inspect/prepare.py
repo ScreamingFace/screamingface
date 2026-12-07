@@ -2438,6 +2438,29 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
         #  decision on OME-1938 (2026-11-17), as for worldsense (2026-10-01).
         license="cc-by-nc-4.0",
     ),
+    # zebralogic — imported by Task replay on 2026-12-07 from
+    #   screamingface_engine_inspect.local_tasks.zebralogic.zebralogic:zebralogic.
+    # Case Sources, as recorded at import (review them; the Case Digest pins them):
+    #   hugging-face allenai/ZebraLogicBench-private/grid_mode
+    #     pin revision 9f39ef490ae924437376657205025f26c0bd1af3
+    "zebralogic": TaskReplayCasesSpec(
+        task="screamingface_engine_inspect.local_tasks.zebralogic.zebralogic:zebralogic",
+        case_count=1000,
+        case_digest="bbd6df9473b0f75577f5b3e58bf5c0d6cf31eea3a7380495f2af1f1c7c4334af",
+        case_set_digest="9043104ed6b29dce9303c017349346efdb11d6134b5a9b958f89ae7263d6f815",
+        keep_sample_metadata=True,
+        source_pins={
+            "allenai/ZebraLogicBench-private": "9f39ef490ae924437376657205025f26c0bd1af3",
+        },
+        needs_hf_token=True,
+        # License: none stated. Neither the allenai/ZebraLogicBench card nor the gated
+        #  allenai/ZebraLogicBench-private card at 9f39ef49 names one. The private set is gated by
+        #  a click-through and holds the same 1,000 puzzles as the public one (identical, same
+        #  order, checked 2026-12-05) plus the filled grids, which stay Grading Material. Hosted
+        #  as ZeroBench is (no licence, gated answers; owner decision on OME-1855, 2026-11-09),
+        #  with the owner's go-ahead on OME-2123 (2026-12-07).
+        license="unknown",
+    ),
     # --- importer: generated TaskReplayCasesSpec rows land above this line ---
 }
 
