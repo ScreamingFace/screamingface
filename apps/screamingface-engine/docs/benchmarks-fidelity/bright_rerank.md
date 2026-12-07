@@ -6,7 +6,7 @@ verdict_reason: "Measured bounds exceed tolerance. On 240 real recorded replies,
 audited: 2026-12-07
 audited_at: 62a8e9cca
 fingerprint:
-  benchmark: 75f011db271a7f5d
+  benchmark: 6de5f00f29a931fa
   harness_url: https://github.com/xlang-ai/BRIGHT/tree/d99e8391d967d4c2b3a74732530d2309e2fc92b6
 references:
   paper: https://arxiv.org/abs/2407.12883v4
@@ -47,6 +47,11 @@ Arithmetic: `bounds vs original harness = D1 495/1384 (0.358) + D2 841/1384 (0.6
 Three `possibly-score-changing` items stay open with bound `unknown`: D6, D7, D10. By the rule they cannot bring a comparable verdict back.
 
 The row already says the Frontier Score is "a reference and not a like-for-like score" (`apps/screamingface-engine/src/screamingface_engine_inspect/benchmarks.py:8847-8850`). This record agrees and sizes it.
+
+### After the audit (2026-12-07, by hand, not re-audited)
+
+- The audit ran at fingerprint `75f011db271a7f5d`. The fingerprint above is `6de5f00f29a931fa` because two things changed afterwards, neither of which changes a grade: the comment on the reader's pattern in `…/bright_rerank/scoring.py` was corrected to state D12, and one test was added that pins D12's behaviour (`test_three_backticks_inside_a_string_end_the_block_early`).
+- D12 is now declared on the Task card ("How a reply is read"). It is still absent from the row description. The D12 entry below reads as the audit wrote it.
 
 ### What changed since the 2026-12-03 record
 

@@ -115,6 +115,7 @@ at 14.3, which cannot be rebuilt from anything published.
 |---|---|---|
 | No readable ranking in the reply | Scores 0 | Keeps BM25's order |
 | Two fenced blocks in the reply | Only the last fenced `json` block is read | The pattern fails, so BM25's order is kept |
+| Three backticks inside a string in the list (```` [2, "```", 1] ````) | The block ends at those backticks and does not parse, so the Case scores 0 | The whole block is read and the string is dropped |
 | A number written as a digit string (`"3"`) | Read as 3 | Dropped |
 | A number listed twice | Keeps its first place | Gets its last place |
 | `2.0` or `true` in the list | Not read as a passage number | Read as 2 and 1 |

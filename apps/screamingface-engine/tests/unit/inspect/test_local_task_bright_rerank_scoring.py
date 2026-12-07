@@ -93,6 +93,13 @@ def test_a_broken_last_fence_does_not_fall_back_to_an_earlier_list() -> None:
     assert parse_ranking(reply, candidates=2) is None
 
 
+def test_three_backticks_inside_a_string_end_the_block_early() -> None:
+    # A known limit of matching each block alone (Fidelity Record D12): the block is cut at
+    # the backticks inside the string, what is left is not JSON, and the reply is no ranking.
+    # `rerank.py`'s greedy pattern reads this list. Pinned so a change to it is a decision.
+    assert parse_ranking(_fenced('[2, "```", 1]'), candidates=3) is None
+
+
 def test_drops_numbers_outside_the_candidates_and_repeats() -> None:
     # 0 and 4 name no passage; the second 2 is a repeat and the first position stands.
     assert parse_ranking(_fenced("[2, 0, 4, 2, 1]"), candidates=3) == [2, 1]

@@ -28,9 +28,11 @@ from collections.abc import Collection, Sequence
 CUTOFF = 10
 
 # WHY non-greedy, unlike `rerank.py`'s one greedy pattern: theirs spans from the first
-# ```json to the last fence, so a reply with two fenced blocks never parses. Reading each
-# block alone only ever accepts replies their parser rejects (spec §2). Only the last block
-# is then read (`parse_ranking`).
+# ```json to the last fence, so a reply with two fenced blocks never parses there. Here each
+# block is matched alone and only the last one is read (`parse_ranking`).
+# The cost (Fidelity Record D12): a block ends at the FIRST three backticks after its
+# opening fence. A list holding three backticks inside a string is cut there and does not
+# parse, so it scores 0 here though `rerank.py` reads it. No recorded reply has that shape.
 _JSON_FENCE = re.compile(r"```json\s*(.+?)```", re.DOTALL)
 # WHY at most nine digits: no passage number needs more, and `int()` raises ValueError on a
 # string past Python's 4,300-digit limit. A longer string names no passage and is dropped.

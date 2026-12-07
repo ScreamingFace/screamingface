@@ -167,6 +167,12 @@ State on 2026-12-03; the dated entries below say how it got here.
   deviation, D12: three backticks inside a JSON string end the block early here, where
   `rerank.py` reads the list (constructed only; no real reply has it).
   `scripts/fidelity_check.py` lists `bright_rerank` as fresh.
+- 2026-12-07, after the audit, decided by the requester: D12 is declared on the Task card; the
+  comment on the reader's pattern in `scoring.py` states it; one test pins it. No grade
+  changed. The revision moved from `75f011db271a7f5d` to `6de5f00f29a931fa` (a comment in the Task package
+  moves the fingerprint), the two literal tests were re-pinned in the approval file, and the
+  Fidelity Record's fingerprint was moved by hand with a note saying it was not re-audited.
 - OPEN: a full-set paid run; the owner's decision on repeats and `2.0` being read differently
-  from `rerank.py`; declaring D12 on the Task card; whether dev or prod override the chart's
-  default run memory budget.
+  from `rerank.py`; the spec's §2 sentence that our reader only reads replies the paper's
+  parser rejects (D12 shows otherwise); whether dev or prod override the chart's default run
+  memory budget.
