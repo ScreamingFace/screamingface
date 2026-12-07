@@ -106,10 +106,15 @@ def events_stream_config(settings: Settings) -> EventsStreamConfig:
 
 
 def build_topic_claims(settings: Settings) -> JetStreamTopicClaims:
-    """The runner pool's `url4-claims` bucket (E5 P2 spec D7): the event stream's retention,
-    replicas and storage, so a claim lasts as long as the topic's terminal frame."""
+    """The runner pool's `url4-claims` bucket (E5 P2 spec D7): the event stream's replicas and
+    storage. Its retention is the larger of the event stream's and the longest run, a detached
+    Run's deadline plus 1 h (OME-2085 spec C9)."""
+    events = events_stream_config(settings)
     return JetStreamTopicClaims(
-        settings.nats_url, config=TopicClaimsBucketConfig.for_events(events_stream_config(settings))
+        settings.nats_url,
+        config=TopicClaimsBucketConfig.for_events(
+            events, longest_run_s=settings.run_detached_deadline_max_s
+        ),
     )
 
 

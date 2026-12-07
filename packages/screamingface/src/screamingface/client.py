@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from screamingface._engine.connections import AsyncConnections, Connections
     from screamingface._engine.runs import RunRecord
     from screamingface._scoreboard.leaderboards import AsyncLeaderboards, Leaderboards
+    from screamingface._surface.router import Router
     from screamingface._ui.connections import ConnectionPanel
     from screamingface.classification import Classification
     from screamingface.connections import AsyncOAuthFlow, Connection, OAuthFlow
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
     from screamingface.leaderboard import LeaderboardScore
     from screamingface.media import CaseMedia, FetchedMedia
     from screamingface.recipe import Recipe
-    from screamingface.routing import RoutedAnswer
+    from screamingface.routing import RoutedAnswer, RouterAnswer
     from screamingface.runs import Run
 from screamingface._evaluation.model import _answer_seed_value
 from screamingface.report import Report
@@ -514,6 +515,7 @@ class Client:
                 load_operators=self._operator_catalog.load,
                 detach=detach,
                 deadline_s=deadline_s,
+                require_capabilities=self._capabilities.require,
             )
             return self._evaluated(evaluated)
         if benchmark is None:
@@ -535,7 +537,8 @@ class Client:
             cases=cases,
             detach=detach,
             deadline_s=deadline_s,
-            # WHY no requirement: no public Recipe needs a capability yet, so nothing is read.
+            # WHY no requirement here: the runner derives it from the compiled plan (C12), so a
+            # Router reads the capabilities and every other plan reads nothing.
             require_capabilities=self._capabilities.require,
         )
         return self._evaluated(evaluated)
@@ -770,27 +773,92 @@ class Client:
         self._require_open()
         return classify(self._engine_get, self._engine_url, model, input)
 
-    def route_answer(self, profile: str, input: str) -> RoutedAnswer:
-        """Answer one question with the model a routing profile on this engine selects.
+    @overload
+    def route_answer(self, profile: str, input: str) -> RoutedAnswer: ...
+
+    @overload
+    def route_answer(
+        self, profile: Router, input: str, *, capture: bool = False, pinned_cache: str | None = None
+    ) -> RouterAnswer: ...
+
+    def route_answer(
+        self,
+        profile: str | Router,
+        input: str,
+        *,
+        capture: bool = False,
+        pinned_cache: str | None = None,
+    ) -> RoutedAnswer | RouterAnswer:
+        """Answer one question with the model a routing profile on this engine selects, or with
+        a sf.Router.
 
         FEATURE (OME-1823): the engine classifies the question with the profile's classifier and
         asks the one model bound to the highest label. e.g.
         ``client.route_answer("expert_router_v1", "Sort a list in Python").answer``.
 
+        FEATURE (C13): with an ``sf.Router``, the engine runs it on the question in one call and
+        the answer is an ``sf.RouterAnswer`` with how it was routed. The call registers no Run,
+        so its ``run_id`` is None. An answer lost on the way back is read from the call's own
+        events; the call is never sent twice. e.g.
+        ``client.route_answer(router, "Sort a list in Python").selected_model``.
+
+        FEATURE (C13): with a sf.Router only, ``capture=True`` asks the engine to seal a
+        frozen copy of the call; the answer's ``pinned_cache``, ``capture_status`` and
+        ``capture_partial_reasons`` say what it sealed. When the engine does not confirm them,
+        they stay empty and an ``EvaluationWarning`` says so; the answer is still returned.
+        ``pinned_cache="<copy id>"`` replays that copy with no new provider call, and returns
+        only an answer the engine confirms it replayed. An empty question is refused.
+
         Raises:
-            PlanningError: the request is too long or holds a character UTF-8 cannot encode, or
-                the engine refused it (for example ``routing_profile_not_found``).
-            EngineCapabilityError: this engine does not serve ``/route-answer``.
+            TypeError, ValueError: ``capture`` or ``pinned_cache`` is not a valid mode, or is
+                given with a profile name.
+            PlanningError: the request is empty, too long or holds a character UTF-8 cannot
+                encode, or the engine refused it (for example ``routing_profile_not_found``).
+            EngineCapabilityError: this engine does not serve ``/route-answer``, or cannot run
+                a sf.Router.
             ExecutionError: the call did not finish. ``retryable`` is True only when nothing
                 ran; otherwise asking again may bill the classifier and the selected model again.
+                With a sf.Router: ``RouterExecutionError`` when the Router failed,
+                ``RouterResultError`` when it finished but its result could not be read, and
+                code ``router_outcome_unknown`` when its answer was lost and its events could
+                not say how it ended. A replay the engine did not confirm is code
+                ``replay_unsupported``; one it refused is ``frozen_copy_miss`` or
+                ``frozen_copy_unavailable``.
             AuthenticationError: the engine refused the caller.
             EngineUnavailableError: the engine could not be reached.
         """
 
-        from screamingface._engine.routed_answer import route_answer
+        from screamingface._surface.router import Router
 
         self._require_open()
+        if isinstance(profile, Router):
+            return self._route_inline(profile, input, capture, pinned_cache)
+        if capture is not False or pinned_cache is not None:
+            raise TypeError("capture= and pinned_cache= apply only when profile is a sf.Router")
+        from screamingface._engine.routed_answer import route_answer
+
         return route_answer(self._engine_get, self._engine_url, profile, input)
+
+    def _route_inline(
+        self, router: Router, question: str, capture: bool, pinned_cache: str | None
+    ) -> RouterAnswer:
+        from screamingface._engine.classifiers import ClassifierCatalog
+        from screamingface._engine.inline_router import InlineEngine, route_inline
+        from screamingface._evaluation.inline_router_checks import check_modes
+
+        if not isinstance(question, str):
+            raise TypeError("route_answer takes a sf.Router and an input text (str)")
+        check_modes(capture, pinned_cache)
+        auth = self._engine_auth
+        engine = InlineEngine(
+            get=self._engine_get,
+            http=self._http,
+            require=self._capabilities.require,
+            classifiers=ClassifierCatalog(self._http_get, self._engine_url).read,
+            socket_headers=lambda: {**engine_headers(), **auth.websocket_headers()},
+            engine_url=self._engine_url,
+        )
+        return route_inline(engine, router, question, capture=capture, pinned_cache=pinned_cache)
 
     def _require_open(self) -> None:
         if self._closed:
@@ -1290,6 +1358,7 @@ class AsyncClient:
                 load_operators=self._operator_catalog.load,
                 detach=detach,
                 deadline_s=deadline_s,
+                require_capabilities=self._capabilities.require,
             )
             return await self._evaluated(evaluated)
         if benchmark is None:

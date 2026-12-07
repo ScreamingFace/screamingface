@@ -13,6 +13,7 @@ from datetime import date
 import httpx
 import pytest
 
+from scoreboard.crm import hubspot as hubspot_module
 from scoreboard.crm.decisions import PROP_COUNT, PROP_ENTRY, PROP_SOTA, PROP_STAGE
 from scoreboard.crm.hubspot import HubSpotSink
 from scoreboard.crm.port import CrmAuthFailed, CrmError, CrmRateLimited
@@ -341,3 +342,63 @@ async def test_a_read_timeout_is_a_retryable_error_with_no_status() -> None:
     with pytest.raises(CrmError) as raised:
         await sink.create_card("501", {"dealname": "Ana"})
     assert type(raised.value) is CrmError and raised.value.status is None
+
+
+@pytest.mark.parametrize(
+    "respond",
+    [
+        lambda _request: httpx.Response(200, content=b"<html>not json</html>"),
+        lambda _request: httpx.Response(201, json={"no_id": True}),
+        lambda _request: httpx.Response(200, json=["not", "an", "object"]),
+    ],
+)
+async def test_a_body_the_sink_cannot_read_is_a_retryable_error(
+    respond: Callable[[httpx.Request], httpx.Response],
+) -> None:
+    # Third review of #2074: these escaped as ValueError, KeyError or TypeError and stopped the
+    # whole run at the same person every time, instead of failing that person with backoff.
+    sink, _ = _sink(respond)
+
+    with pytest.raises(CrmError) as caught:
+        await sink.create_card("c-1", {PROP_STAGE: "s1"})
+
+    assert (type(caught.value).__name__, str(caught.value)) == (
+        "CrmBadResponse",
+        "hubspot_bad_response",
+    )
+
+
+async def test_a_redirect_loop_is_a_retryable_error() -> None:
+    recorder = _Recorder(
+        lambda request: httpx.Response(302, headers={"location": str(request.url)})
+    )
+    client = httpx.AsyncClient(
+        base_url="https://api.hubapi.com",
+        transport=httpx.MockTransport(recorder),
+        follow_redirects=True,  # httpx raises TooManyRedirects, which is not a TransportError
+    )
+    sink = HubSpotSink(client, pipeline_id=PIPELINE, app_id=APP_ID)
+
+    with pytest.raises(CrmError):
+        await sink.find_contact("ana@uni.edu")
+
+
+async def test_a_bug_in_our_own_parsing_is_not_hidden_as_a_bad_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # #2074 review, 2026-12-02: a catch-all turned our own bugs into `hubspot_bad_response`.
+    def broken(*_args: object) -> frozenset[str]:
+        raise TypeError("our bug")
+
+    monkeypatch.setattr(hubspot_module, "_protected", broken)
+    deal = {"id": "d-1", "properties": {"pipeline": PIPELINE, PROP_STAGE: "s1"}}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/associations/deals"):
+            return httpx.Response(200, json={"results": [{"toObjectId": "d-1"}]})
+        return httpx.Response(200, json={"results": [deal]})
+
+    sink, _ = _sink(respond)
+
+    with pytest.raises(TypeError):
+        await sink.sota_cards("c-1")

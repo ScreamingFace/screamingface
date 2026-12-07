@@ -287,16 +287,16 @@ def test_a_run_file_is_admitted_alike_in_every_entry_form(
     assert len(joins) == records
 
 
-def test_a_subset_keeps_opens_refusal_after_one_selector_call(joins: list[RouterDecision]) -> None:
-    # WHY pinned: no record is not no I/O; the selector was already paid when OPEN refused.
+def test_a_subset_keeps_joins_refusal_after_opened_calls(joins: list[RouterDecision]) -> None:
+    # WHY pinned: no record is not no I/O; selector and opened branch were paid before JOIN refused.
     gateway = router_gateway()
     gateway.script.update(_SELECTS_CODE)
     value, accounting, _ = _answer(gateway, _inline(subset_definition()))
     _refused(value)
-    assert "router open: a selected subset's panel is not run here" in str(value)
-    assert [c for c in gateway.calls() if c[0] != "GET"] == [("POST", CHAT_PATH, MODELS["general"])]
-    accounted = [entry.accounting and entry.accounting.request_model for entry in accounting]
-    assert (accounted, joins) == ([MODELS["general"]], [])
+    assert "router join" in str(value)
+    paid = [MODELS["general"], MODELS["code"]]
+    assert [c for c in gateway.calls() if c[0] != "GET"] == [("POST", CHAT_PATH, m) for m in paid]
+    assert ([e.accounting and e.accounting.request_model for e in accounting], joins) == (paid, [])
 
 
 @pytest.mark.parametrize(("intent", "key", "code"), [

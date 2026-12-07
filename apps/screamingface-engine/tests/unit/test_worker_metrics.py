@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from screamingface_engine import job_env
+from screamingface_engine.config import Settings
 from screamingface_engine.worker.loop import Worker
 from screamingface_engine.worker.metrics import build_worker_metrics
 from screamingface_engine.worker.supervisor import RunSupervisor
@@ -381,3 +382,18 @@ async def test_a_pull_failure_increments_the_failure_counter() -> None:
         await claim
 
     assert _sample_values(metrics, name)[0] == 1, "the caught failure must be counted"
+
+
+def test_the_run_duration_buckets_reach_the_longest_detached_run() -> None:
+    """OME-2085 A9: a detached Run's Candidate may run 7 days, far past the old 4 h bucket."""
+    metrics = build_worker_metrics()
+    bounds = sorted(
+        float(sample.labels["le"])
+        for family in metrics.registry.collect()
+        if family.name == "screamingface_engine_worker_run_duration_s"
+        for sample in family.samples
+        if sample.name.endswith("_bucket") and sample.labels["le"] != "+Inf"
+    )
+
+    assert {57_600.0, 172_800.0, 604_800.0} <= set(bounds)
+    assert bounds[-1] == Settings().run_detached_deadline_max_s

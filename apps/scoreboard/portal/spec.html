@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="portal.css">
+  <link rel="stylesheet" href="run-menu.css">
   <!-- Privacy-friendly analytics by Plausible -->
   <script async src="https://plausible.io/js/pa-ysspwNldM0r_4o-m1utPa.js"></script>
   <script src="board-url.js"></script>
@@ -57,17 +58,17 @@
 
     <div class="note" data-section="note">
       <span class="kicker">Reproduce before trusting</span>
-      History is newest-first. The Copy button copies the newest run's url4 expression.
-      Run it with the screamingface client to check the latest result before trusting it.
+      History is newest-first. Run options use the latest run: replay captured answers,
+      use the model with your own questions, or copy a prompt for a fresh evaluation.
     </div>
 
     <div id="spec-status" class="state" role="status" aria-live="polite">Loading…</div>
 
     <div id="spec-content" hidden>
-      <div class="stats" aria-label="Submission summary">
+      <div class="stats stats--history" aria-label="Submission summary">
         <div class="s"><span class="k" id="best-score-label">Best score</span><div class="v gain" id="best-score">—</div></div>
         <div class="s"><span class="k">Runs</span><div class="v" id="submission-count">—</div></div>
-        <div class="s"><span class="k">Reproduce</span><div id="run-region" class="run-region" hidden></div></div>
+        <div class="s"><span class="k">Latest run</span><div id="run-region" class="run-region" hidden></div></div>
       </div>
 
       <h2>History</h2>
@@ -102,6 +103,8 @@
 
   <script src="main.js" defer></script>
   <script src="revision-selector.js" defer></script>
+  <script src="leaderboard-logic.js" defer></script>
+  <script src="run-menu.js" defer></script>
   <script src="spec.js" defer></script>
   <script src="subscribe.js" defer></script>
   <script src="theme.js" defer></script>

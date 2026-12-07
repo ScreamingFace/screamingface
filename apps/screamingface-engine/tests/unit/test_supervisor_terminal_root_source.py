@@ -19,7 +19,7 @@ import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -27,7 +27,7 @@ from screamingface_engine import job_env
 from screamingface_engine.runner import main as runner_main
 from screamingface_engine.subjects import RUN_ROOT_NODE
 from screamingface_engine.worker.loop import Worker
-from screamingface_engine.worker.supervisor import CANCELLED, CHILD_EXITED
+from screamingface_engine.worker.supervisor import CANCELLED, CHILD_EXITED, WORKER_LOST
 from screamingface_engine.worker.warm_pool import LaunchFailed
 from url4.streaming.protocol import source_for
 
@@ -228,5 +228,74 @@ async def test_a_redelivered_run_expired_in_the_queue_names_the_root() -> None:
     msg = _Msg("t-redelivered", deadline_s=1, queued_for_s=3600, delivered=2)
     await worker._supervisor.supervise(msg)  # type: ignore[arg-type]
     [frame] = publisher.published
-    assert frame.data.error.code == "queue_expired"
+    assert frame.data.error.code == "worker_lost"
     assert frame.source == _root("t-redelivered")
+
+
+async def test_a_redelivered_run_past_its_start_window_reads_worker_lost() -> None:
+    """OME-2085 C8: the run started on a worker that was lost. `queue_expired` would hide that."""
+    publisher = _Publisher()
+    worker = _worker(publisher, _Launcher(_Proc(code=0)))
+    msg = _Msg("t-lost", deadline_s=1, queued_for_s=3600, delivered=2)
+    await worker._supervisor.supervise(cast(Any, msg))
+    [frame] = publisher.published
+    assert frame.data.status == "failed"
+    assert frame.data.error.code == WORKER_LOST == "worker_lost"
+    assert frame.data.error.message == "the run lost its worker after its start window"
+    assert msg.acked
+
+
+async def test_a_first_delivery_past_its_start_window_stays_queue_expired() -> None:
+    publisher = _Publisher()
+    worker = _worker(publisher, _Launcher(_Proc(code=0)))
+    msg = _Msg("t-never-started", deadline_s=1, queued_for_s=3600)
+    await worker._supervisor.supervise(cast(Any, msg))
+    [frame] = publisher.published
+    assert frame.data.error.code == "queue_expired"
+    assert frame.data.error.message == "the run's capability expired while queued"
+
+
+class _EnvLauncher(_Launcher):
+    """A launcher that records the environment each child gets."""
+
+    def __init__(self, proc: Any) -> None:
+        super().__init__(proc)
+        self.envs: list[Any] = []
+
+    async def launch(self, env: Any, *, io_budget: Any) -> Any:
+        self.envs.append(dict(env))
+        return await super().launch(env, io_budget=io_budget)
+
+
+async def test_the_hard_wall_of_a_detached_candidate_follows_its_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OME-2085 spec C4: the child's limit and the hard wall are the time left to the deadline."""
+    # WHY a fixed clock: the time left must be exact, or a slow machine passes the deadline
+    # before the start check and the test fails for the wrong reason.
+    now = datetime.now(UTC)
+    monkeypatch.setattr(
+        "screamingface_engine.worker.supervisor.datetime",
+        SimpleNamespace(now=lambda tz=None: now, fromisoformat=datetime.fromisoformat),
+    )
+    publisher = _Publisher()
+    launcher = _EnvLauncher(_Proc())  # never exits on its own
+    worker = _worker(publisher, launcher)
+    msg = _Msg("t-deadline-at", deadline_s=60)
+    msg.data = json.dumps(
+        {
+            job_env.TOPIC: "t-deadline-at",
+            job_env.EXPRESSION: "'hi'",
+            job_env.JOB_DEADLINE_S: "60",
+            job_env.STREAM_GRACE_S: "0",
+            job_env.JOB_DEADLINE_AT: (now + timedelta(seconds=0.8)).isoformat(),
+        }
+    ).encode()
+
+    await asyncio.wait_for(worker._supervisor.supervise(cast(Any, msg)), timeout=5)
+
+    [env] = launcher.envs
+    assert env[job_env.JOB_DEADLINE_S] == "1"
+    [frame] = publisher.published
+    assert frame.data.status == "timed_out"
+    assert frame.source == _root("t-deadline-at")

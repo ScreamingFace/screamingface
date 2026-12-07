@@ -242,6 +242,7 @@ class _AtCapacityRunner(IdentityAwareJobRunner):
         enqueued_at: Any = None,
         result_prefix: str | None = None,
         exclusive: bool = False,
+        deadline_at: Any = None,
     ) -> str:
         raise JobRunnerAtCapacity(active=100, limit=10, retry_after_s=42)
 

@@ -21,7 +21,13 @@ repos:
       - id: trailing-whitespace
         exclude: '^(\.claude/skills/screamingface-design/reference/|docs/spec/[^/]+/evidence/)'
       - id: end-of-file-fixer
-        exclude: '^(\.claude/skills/screamingface-design/reference/|docs/spec/[^/]+/evidence/)'
+        # These canonical URL4 fixtures are checked byte-for-byte, without a final newline.
+        exclude: >-
+          (?x)^(
+          \.claude/skills/screamingface-design/reference/|
+          docs/spec/[^/]+/evidence/|
+          apps/screamingface-engine/tests/unit/data/combine_contract/router_subset_(?:ga_(?:all|numeric_(?:one|two))|gb_numeric_two|gd_default)\.url4$
+          )
       - id: check-yaml
         args: [--allow-multiple-documents]
         exclude: '(^|/)templates/.*\.ya?ml$'   # Helm templates use Go-template syntax, not valid YAML

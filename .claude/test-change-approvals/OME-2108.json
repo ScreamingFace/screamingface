@@ -1,0 +1,11 @@
+{
+  "issue": "OME-2108",
+  "branch": "OME-2108-sdk-router-capability-gate",
+  "reason": "Owner approved adding Router capability discovery to the preflight test fixture without changing its assertions.",
+  "files": {
+    "packages/screamingface/tests/test_router_preflight.py": {
+      "base_blob": "114ddfe8ac6cc28edb4e20d82f924cbbb4e8644d",
+      "approved_blob": "b2819a8e3c2c505eae25cb11fd598941ebaf4a10"
+    }
+  }
+}

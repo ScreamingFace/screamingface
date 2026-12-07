@@ -101,9 +101,20 @@
       "ReproductionError",
       "ReproductionOutcome",
       "RoutedAnswer",
+      "Router",
+      "RouterAnswer",
+      "RouterDecisionPolicy",
+      "RouterExecutionError",
+      "RouterQuorum",
+      "RouterResultError",
+      "RouterScoreEvidence",
+      "RouterSelectorEvidence",
+      "RouterSynthesis",
+      "RoutingPolicy",
       "Run",
       "RunProgress",
       "ScoreMetadataEvent",
+      "ScoringClassifier",
       "ScreamingFaceError",
       "SelfCorrective",
       "Sum",
@@ -582,7 +593,7 @@
           "login": "method (self, *, timeout: 'float' = 300.0) -> 'None'",
           "logout": "method (self) -> 'None'",
           "regrade": "method (self, score_id: 'UUID | str', *, on_event: 'Callable[[Event], None] | None' = None, progress: 'bool | None' = None, expected_target_revision: 'str | None' = None) -> 'LeaderboardScore'",
-          "route_answer": "method (self, profile: 'str', input: 'str') -> 'RoutedAnswer'",
+          "route_answer": "method (self, profile: 'str | Router', input: 'str', *, capture: 'bool' = False, pinned_cache: 'str | None' = None) -> 'RoutedAnswer | RouterAnswer'",
           "scoreboard_url": "property",
           "set_credit_management_key": "method (self, provider: 'str', *, api_key: 'str') -> 'None'"
         }
@@ -1017,12 +1028,14 @@
       "LeaderboardInfo": {
         "kind": "class",
         "members": {
-          "__init__": "method (self, id: 'str', display_name: 'str', description: 'str | None', dataset_url: 'str | None', created_at: 'datetime') -> None",
+          "__init__": "method (self, id: 'str', display_name: 'str', description: 'str | None', dataset_url: 'str | None', created_at: 'datetime', provenance: 'BenchmarkProvenance | None' = None, saturation: 'str | None' = None) -> None",
           "created_at": "field",
           "dataset_url": "field",
           "description": "field",
           "display_name": "field",
-          "id": "field"
+          "id": "field",
+          "provenance": "field",
+          "saturation": "field"
         }
       },
       "LeaderboardRankingNotice": {
@@ -1378,6 +1391,94 @@
           "__init__": "method (self, profile: 'str', revision: 'str', policy: 'str', contract: 'str', classifier: 'str', scores: 'tuple[LabelScore, ...]', selected_label: 'str', selected_model: 'str', answer: 'str') -> None"
         }
       },
+      "Router": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, *, classifier: 'Classifier', policy: 'RoutingPolicy', select: \"Literal['one', 'all']\", candidates: 'Mapping[str, Mapping[str, object]]', synthesizer: 'str | Model | Vote | None' = None, quorum: \"int | Literal['all'] | None\" = None, default: 'str | Model | None' = None, name: 'str | None' = None) -> 'None'",
+          "candidates": "field",
+          "chat": "property",
+          "classifier": "field",
+          "default": "field",
+          "name": "field",
+          "optional": "field",
+          "policy": "field",
+          "quorum": "field",
+          "select": "field",
+          "synthesizer": "field"
+        }
+      },
+      "RouterAnswer": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, status: \"Literal['answered', 'abstained']\", answer: 'str | None', abstain_reason: 'str | None', route: \"Literal['selected', 'default', 'none']\", selected: 'tuple[tuple[str, str], ...]', selected_model: 'str | None', evidence: 'RouterScoreEvidence | RouterSelectorEvidence', policy: 'RouterDecisionPolicy', reason: \"Literal['unique_max', 'exact', 'tie', 'empty', 'unknown_only', 'unknown_selected', 'multiple_selected']\", quorum: 'RouterQuorum | None', synthesis: 'RouterSynthesis | None', revision: 'str', revision_scheme: 'str', run_id: 'str | None', pinned_cache: 'str | None' = None, capture_status: \"Literal['complete', 'partial'] | None\" = None, capture_partial_reasons: 'tuple[str, ...]' = ()) -> None",
+          "capture_partial_reasons": "attribute",
+          "capture_status": "attribute",
+          "pinned_cache": "attribute"
+        }
+      },
+      "RouterDecisionPolicy": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, match: \"Literal['best', 'exact']\", select: \"Literal['one', 'all']\") -> None"
+        }
+      },
+      "RouterExecutionError": {
+        "catches_as": [
+          "ExecutionError",
+          "ScreamingFaceError",
+          "Exception"
+        ],
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, message: 'str', *, phase: \"Literal['input', 'admit', 'classify', 'decide', 'generate', 'default', 'synthesize']\", code: 'str', run_id: 'str | None', may_have_billed: 'bool', trace_id: 'str | None' = None, pinned_cache: 'str | None' = None, capture_status: \"Literal['complete', 'partial'] | None\" = None, capture_partial_reasons: 'tuple[str, ...]' = ()) -> 'None'",
+          "retryable": "property",
+          "user_message": "property"
+        }
+      },
+      "RouterQuorum": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, floor: 'int', selected: 'int', answered: 'int') -> None"
+        }
+      },
+      "RouterResultError": {
+        "catches_as": [
+          "ExecutionError",
+          "ScreamingFaceError",
+          "Exception"
+        ],
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, message: 'str', *, code: 'str', run_id: 'str | None', status: 'int | None' = None, details: 'object' = None, hint: 'str | None' = None, trace_id: 'str | None' = None) -> 'None'",
+          "retryable": "property",
+          "user_message": "property"
+        }
+      },
+      "RouterScoreEvidence": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, model: 'str', contract: 'str', scores: 'tuple[LabelScore, ...]') -> None"
+        }
+      },
+      "RouterSelectorEvidence": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, source: \"Literal['llm', 'regex']\", labels: 'tuple[str, ...]', unknown: 'tuple[str, ...]', parse: \"Literal['ok', 'no_match', 'unrecognized', 'unparsed']\") -> None"
+        }
+      },
+      "RouterSynthesis": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, kind: \"Literal['model', 'vote']\", status: \"Literal['answered', 'abstained']\", reason: 'str | None') -> None"
+        }
+      },
+      "RoutingPolicy": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, *, match: \"Literal['best', 'exact']\") -> 'None'",
+          "match": "field"
+        }
+      },
       "Run": {
         "kind": "class",
         "members": {
@@ -1425,6 +1526,14 @@
           "old_authors": "field",
           "old_paper_url": "field",
           "source": "field"
+        }
+      },
+      "ScoringClassifier": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, classifier: 'str', *, instructions: 'str | None' = None) -> 'None'",
+          "classifier": "field",
+          "instructions": "field"
         }
       },
       "ScreamingFaceError": {

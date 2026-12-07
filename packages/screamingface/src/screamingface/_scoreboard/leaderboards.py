@@ -15,7 +15,7 @@ from importlib.metadata import PackageNotFoundError, version
 # likely to want it. Importing the one callable under its own name removes the trap.
 from json import dumps as _json_dumps
 from typing import TYPE_CHECKING, NoReturn, cast
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 from uuid import UUID
 
 import httpx
@@ -28,6 +28,8 @@ from screamingface._scoreboard.submission_notice import (
     prepare_submission_notice,
 )
 from screamingface._ui.leaderboard_view import LeaderboardCatalog
+from screamingface.discovery import BenchmarkProvenance
+from screamingface.discovery import PublishedScore as _PublishedBenchmarkScore
 from screamingface.errors import LeaderboardError
 from screamingface.leaderboard import (
     Leaderboard,
@@ -1129,24 +1131,14 @@ def _paper_url(value: object) -> str:
     INVARIANT (OME-1307): mirrors the Scoreboard's `_validate_paper_url` so a link it would 422 is
     refused here. A wrong type is a TypeError, like the author checks; a bad value is a ValueError.
     The link is returned UNCHANGED.
+
+    WHY delegated (@HupBaHa, PR #2073 review): this was byte-for-byte identical to
+    `credit_metadata.validate_author_website` apart from the label and length cap — both now
+    share `credit_metadata.validate_http_url`.
     """
-    if not isinstance(value, str):
-        raise TypeError("paper_url must be a string")
-    if not 1 <= len(value) <= _MAX_PAPER_URL_LENGTH:
-        raise ValueError(f"paper_url must be 1 to {_MAX_PAPER_URL_LENGTH} characters")
-    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
-        raise ValueError("paper_url must not contain control characters")
-    if any(char.isspace() for char in value):
-        raise ValueError("paper_url must not contain whitespace")
-    parts = urlsplit(value)
-    if parts.scheme.lower() not in ("http", "https"):
-        raise ValueError("paper_url must use the http or https scheme")
-    if not parts.hostname:
-        raise ValueError("paper_url must name a host")
-    # WHY `is not None`: `username` is "" (not None) for a bare `@`.
-    if parts.username is not None or parts.password is not None:
-        raise ValueError("paper_url must not contain user info")
-    return value
+    from screamingface._scoreboard.credit_metadata import validate_http_url
+
+    return validate_http_url(value, "paper_url", max_length=_MAX_PAPER_URL_LENGTH)
 
 
 def _credit_fields(
@@ -1250,9 +1242,64 @@ def _decode_info(value: object) -> LeaderboardInfo:
                 root.get("dataset_url"), "Leaderboard benchmark dataset_url"
             ),
             created_at=_timestamp(root.get("created_at"), "Leaderboard benchmark created_at"),
+            provenance=_decode_provenance(root.get("provenance")),
+            saturation=_optional_text(root.get("saturation"), "Leaderboard benchmark saturation"),
         )
     except (TypeError, ValueError) as exc:
         _invalid(str(exc), exc)
+
+
+_PROVENANCE_TEXT_KEYS = (
+    "paper_url",
+    "authors",
+    "citation",
+    "homepage_url",
+    "harness_url",
+    "license",
+    "license_note",
+    "content_warning",
+    "notebook",
+)
+_PROVENANCE_HANDLE_KEYS = ("inspect_contributors", "contributors")
+_PROVENANCE_SCORE_KEYS = ("human_baseline", "frontier_score")
+
+
+def _decode_provenance(value: object) -> BenchmarkProvenance | None:
+    """The Scoreboard's nested Benchmark Provenance block (OME-1494); null or absent is None.
+
+    A key the block does not carry is left out, never filled; a key that is present must have
+    its shape. Keys this build does not know are ignored, as the Scoreboard itself does.
+    """
+
+    if value is None:
+        return None
+    root = _mapping(value, "Leaderboard benchmark provenance")
+    fields: dict[str, object] = {}
+    for key in _PROVENANCE_TEXT_KEYS:
+        if root.get(key) is not None:
+            fields[key] = _text(root[key], f"Leaderboard benchmark provenance {key}")
+    for key in _PROVENANCE_HANDLE_KEYS:
+        if root.get(key) is not None:
+            fields[key] = tuple(
+                _text(handle, f"Leaderboard benchmark provenance {key} entry")
+                for handle in _array(root[key], f"Leaderboard benchmark provenance {key}")
+            )
+    for key in _PROVENANCE_SCORE_KEYS:
+        if root.get(key) is not None:
+            fields[key] = _decode_published_score(
+                root[key], f"Leaderboard benchmark provenance {key}"
+            )
+    return BenchmarkProvenance(**fields) if fields else None  # type: ignore[arg-type]
+
+
+def _decode_published_score(value: object, label: str) -> _PublishedBenchmarkScore:
+    root = _mapping(value, label)
+    return _PublishedBenchmarkScore(
+        score=_number(root.get("score"), f"{label} score"),
+        source_url=_text(root.get("source_url"), f"{label} source_url"),
+        model=_optional_text(root.get("model"), f"{label} model"),
+        as_of=_optional_text(root.get("as_of"), f"{label} as_of"),
+    )
 
 
 def _decode_entry(value: object) -> LeaderboardEntry:

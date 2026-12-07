@@ -67,6 +67,10 @@ _OWNER_HEADER = "X-User-Email"
 _UNREACHABLE: tuple[type[Exception], ...] = (RunQueueUnavailable, *UNAVAILABLE_ERRORS)
 # The code of a refusal that names none.
 _REFUSED = "start_refused"
+# WHY 4 ticks (OME-2085 spec C11): the worker's limit is a backstop that must come after the
+# driver's own stop at the Run's deadline, so the Run records `stopped_by = "deadline"`. One
+# lease covers an App that takes the Run over, and four ticks cover the passes after it.
+_BACKSTOP_TICKS = 4
 
 
 class OwnerUnreadable(Exception):  # noqa: N818 - a refusal, read by its `code`
@@ -401,6 +405,15 @@ class RunDrivers:
             result = _Start.STARTED
         return result
 
+    def _worker_deadline(self, plan: StartPlan) -> datetime | None:
+        """When a detached Run's Candidate must end on its worker (OME-2085 spec C1, C11): the
+        Run's `deadline_at` plus the backstop. None for a Candidate of an attached Run, which
+        keeps `job_deadline_s`."""
+        if not plan.detached or plan.deadline_at is None:
+            return None
+        backstop = self._settings.lease_s + _BACKSTOP_TICKS * self._settings.tick_s
+        return plan.deadline_at + timedelta(seconds=backstop)
+
     async def _schedule(
         self, plan: StartPlan, pending: PendingStart, topic: str, trace_id: str
     ) -> None:
@@ -423,6 +436,7 @@ class RunDrivers:
             replay_frozen_copy=start.replay_frozen_copy,
             result_prefix=result_prefix(plan.run_id, pending.index),
             exclusive=True,
+            deadline_at=self._worker_deadline(plan),
         )
         # FEATURE: queue visibility in the logs (OME-1924), the start route's line for a Run's
         # own starts: `run`/`candidate` join it to `run created`. INVARIANT: `owner` is the

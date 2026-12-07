@@ -382,7 +382,7 @@ flowchart TB
   s2["👤 Did the Cases or any grade change?<br/>a refactor, a code move or a package bump that leaves every grade the same changes neither"]
   s3["✅ Only code moved: update only the fingerprint literal<br/>e.g. a scorer moved to a new file, as draco-3pass's did in OME-1527; every result stays visible"]
   s4["👤 Changed Cases, changed grading or a new Benchmark: run the bump command and get the owner's sign-off<br/>e.g. OME-1907 reads ANSWER: $B as B on 47 rows · just engine benchmark-bump mmlu_pro"]
-  s5["⚠️ Edit the lines it prints, add a CHANGELOG line, post to the team<br/>old results leave the board until re-graded under the new id"]
+  s5["⚠️ Edit the lines it prints, including the old id in previous_revisions and a revision note on the new id (the Engine refuses a move without that note), add a CHANGELOG line, post to the team<br/>e.g. revision_notes: 4efebd6c… → Wrapped answer letters such as ANSWER: $B$ now read as B. … (120 characters at most, OME-2001)<br/>old results leave the board until re-graded under the new id"]
   s6["🤖 After the deploy, re-grade every old entry that has a pinned cache (OME-1909)<br/>an entry with no pinned cache needs a fresh run"]
   s1 -- "the developer reads the test message" --> s2
   s2 -- "only code moved" --> s3

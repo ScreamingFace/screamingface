@@ -106,6 +106,13 @@ _WEB_URL = re.compile(r"https?://\S+")
 # the next deploy, where the benchmark can do no better than skip that benchmark and keep its old
 # text. Fail where the text is written instead.
 _DISPLAY_LIMITS = {"title": 255, "revision": 64, "focus": 120}
+# WHY: every id the leaderboard publishes is 16 lowercase hex characters (the hand-set
+# `published_revision` of every catalogue row), and a previous revision is copied by hand from
+# the board, so a malformed one is a copying mistake (OME-2001).
+_PUBLISHED_REVISION_ID = re.compile(r"[0-9a-f]{16}")
+# WHY 120, the `focus` cap: the owner asked for "very short" notes (2026-12-02), one line that
+# fits under the leaderboard's revision dropdown. A hard limit, refused at construction.
+REVISION_NOTE_LIMIT: int = 120
 
 
 def _no_routes(_node: Url4Node, _assets_root: Path) -> None:
@@ -335,6 +342,23 @@ class Benchmark:
     # INVARIANT: like `description`, never enters `revision` — it lists history, it changes
     # nothing a score depends on. WHY a default: only imported rows declare it.
     regradable_from: tuple[str, ...] = ()
+    # FEATURE: revision notes (OME-2001). `previous_revisions` is every earlier id of this
+    # Benchmark exactly as the live leaderboard lists it, in no meaningful order, and
+    # `revision_notes` pairs an id with one short line saying what changed in it, e.g.
+    # ("4efebd6cc74c2dca", "Wrapped answer letters such as ANSWER: $B$ now read as B. …").
+    # INVARIANT: a note's id is the current `revision` or one of `previous_revisions`, refused
+    # here otherwise, so a note can never attach to an id this Benchmark never published.
+    # INVARIANT: a Benchmark with a previous revision notes its current one (owner decision,
+    # 2026-12-02), refused here, so a Benchmark built outside the catalogue is held too.
+    # `tests/unit/inspect/test_previous_revisions_match_board.py` pins `previous_revisions` to
+    # a snapshot of the board.
+    # INVARIANT: like `description`, neither enters `revision`: they are history and prose about
+    # the id. WHY pairs, not a dict: a frozen Benchmark holds immutable values, the
+    # `regradable_from` precedent; the catalogue serves them as an object keyed by id.
+    # WHY not checked against `regradable_from`: an unlisted Benchmark (WMDP) declares
+    # re-gradable ids the board never listed (owner decision, 2026-12-02).
+    previous_revisions: tuple[str, ...] = ()
+    revision_notes: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         for name in ("title", "description", "revision"):
@@ -358,6 +382,78 @@ class Benchmark:
                 f"Benchmark origin must be one of {_BENCHMARK_ORIGINS!r}, got {self.origin!r}"
             )
         self._validate_answer_rule()
+        self._validate_revision_history()
+
+    def _validate_revision_history(self) -> None:
+        """Refuse a previous-revision list or a note this Benchmark could not truthfully publish.
+
+        Stage 1 checks each previous id: 16 lowercase hex characters, listed once, never the
+        current id. Stage 2 checks each note: its id is the current id or a previous one, one
+        note per id, and the text is one clean line of at most `REVISION_NOTE_LIMIT`
+        characters. Stage 3 checks that a Benchmark with a previous id notes its current one.
+        E.g. with revision "4efebd6cc74c2dca" and previous ("145edec84bfc2324",), a note on
+        "145edec84bfc2325" (one character off) is refused, and so is no note on
+        "4efebd6cc74c2dca".
+        """
+
+        # Stage 1 — previous ids, copied by hand from the board.
+        previous: set[str] = self._checked_previous_revisions()
+        # Stage 2 — notes, each on a real revision of this Benchmark.
+        known: set[str] = previous | {self.revision}
+        noted: set[str] = set()
+        for revision, note in self.revision_notes:
+            if revision not in known:
+                raise ValueError(
+                    f"Benchmark {self.id}: a revision note names {revision!r}, which is not one "
+                    "of its revisions (the current revision or a previous one)"
+                )
+            if revision in noted:
+                raise ValueError(f"Benchmark {self.id}: revision {revision} has more than one note")
+            noted.add(revision)
+            self._check_revision_note(revision, note)
+        # Stage 3 — a moved Benchmark says why it moved: a reader who sees a previous id in the
+        # leaderboard's dropdown must be able to read what changed in the current one.
+        if previous and self.revision not in noted:
+            raise ValueError(
+                f"Benchmark {self.id}: it lists previous revisions, so its current revision "
+                f"{self.revision} needs a revision note saying what changed"
+            )
+
+    def _checked_previous_revisions(self) -> set[str]:
+        """Return the previous ids as a set once each is well formed, unique and not current."""
+
+        seen: set[str] = set()
+        for previous in self.previous_revisions:
+            if not isinstance(previous, str) or not _PUBLISHED_REVISION_ID.fullmatch(previous):
+                raise ValueError(
+                    f"Benchmark {self.id}: previous revision {previous!r} must be 16 lowercase "
+                    "hex characters, as the leaderboard lists it"
+                )
+            if previous == self.revision:
+                raise ValueError(
+                    f"Benchmark {self.id}: previous revision {previous} is the current revision"
+                )
+            if previous in seen:
+                raise ValueError(
+                    f"Benchmark {self.id}: previous revision {previous} is listed more than once"
+                )
+            seen.add(previous)
+        return seen
+
+    def _check_revision_note(self, revision: str, note: object) -> None:
+        """Refuse a note that is not one clean line of at most `REVISION_NOTE_LIMIT` characters."""
+
+        # WHY `isprintable` and no outer whitespace: it refuses a line break or a tab, so the
+        # note is one line exactly as written.
+        if not isinstance(note, str) or not note or note != note.strip() or not note.isprintable():
+            raise ValueError(
+                f"Benchmark {self.id}: the note on {revision} must be one line of plain text"
+            )
+        if len(note) > REVISION_NOTE_LIMIT:
+            raise ValueError(
+                f"Benchmark {self.id}: the note on {revision} must be at most "
+                f"{REVISION_NOTE_LIMIT} characters, got {len(note)}"
+            )
 
     def _validate_answer_rule(self) -> None:
         if self.answer_rule is not None and not isinstance(self.answer_rule, AnswerRule):
@@ -403,6 +499,9 @@ class Benchmark:
             # WHY unconditionally: like `saturation`, an empty list says "no old revision
             # qualifies", so no reader needs an absent-key branch (OME-1909).
             "regradable_from": list(self.regradable_from),
+            # WHY unconditionally, like `regradable_from`: an empty object says "no notes", so
+            # no reader needs an absent-key branch (OME-2001).
+            "revision_notes": dict(self.revision_notes),
         }
         if self.focus is not None:
             metadata["focus"] = self.focus

@@ -14,6 +14,7 @@ inprocess adapter renders the same contract for local mode. These tests pin the
 codec's output against `job_env`'s contract sets.
 """
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -187,3 +188,12 @@ def test_upstream_headers_omit_an_absent_trace() -> None:
     assert job_env.upstream_headers({"X-User-Email": "alice@example.com"}, None) == {
         "X-User-Email": "alice@example.com"
     }
+
+
+def test_a_message_with_a_deadline_writes_only_per_run_keys() -> None:
+    """OME-2085 spec C3: the new key is a per-run key the App writes."""
+    deadline_at = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    env = decode_message(encode_message(TOPIC, EXPRESSION, 60, deadline_at=deadline_at))
+
+    assert job_env.JOB_DEADLINE_AT in env
+    assert set(env) - job_env.WRITTEN_BY_APP == set()

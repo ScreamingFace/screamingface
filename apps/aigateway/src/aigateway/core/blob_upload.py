@@ -111,11 +111,12 @@ class ReceivedFile:
         )
 
 
-def base64_text(data: bytearray) -> str:
+def prefixed_base64_text(data: bytearray, prefix: str = "") -> str:
     """The file's base64 as text, built so no more than two copies of the base64 are ever alive.
 
-    In one line: encode slice by slice into one buffer of the exact base64 size, empty the read
-    buffer, then turn the base64 into text.
+    In one line: encode slice by slice into one buffer of the exact size, empty the read
+    buffer, then turn the buffer into text. With ``prefix`` the text starts with it, which is
+    how the upload makes a file's ``data:`` URI without a third copy.
 
     WHY not one ``base64.b64encode(data).decode()``: measured with tracemalloc (30 Nov 2026), one
     whole encode of a 15,000,000-byte file peaked at 46,496,360 bytes, because the encoder keeps a
@@ -125,12 +126,16 @@ def base64_text(data: bytearray) -> str:
     Args:
         data: the read buffer (``ReceivedFile.data``). INVARIANT: it is emptied before the text is
             made, so the caller must not read it afterwards.
+        prefix: ASCII text to put before the base64, e.g. ``data:application/pdf;base64,``.
 
     Returns:
-        The base64 text, exactly ``base64.b64encode(bytes(data)).decode("ascii")``.
+        ``prefix`` then the base64 text, exactly
+        ``prefix + base64.b64encode(bytes(data)).decode("ascii")``.
     """
-    encoded: bytearray = bytearray(base64_length(len(data)))
-    written: int = 0
+    head: bytes = prefix.encode("ascii")
+    encoded: bytearray = bytearray(len(head) + base64_length(len(data)))
+    encoded[: len(head)] = head
+    written: int = len(head)
     with memoryview(data) as view:
         for start in range(0, len(data), _ENCODE_SLICE_BYTES):
             piece: bytes = base64.b64encode(view[start : start + _ENCODE_SLICE_BYTES])
@@ -258,7 +263,7 @@ __all__ = [
     "BlobUploadRefused",
     "BlobUploadTimedOut",
     "ReceivedFile",
-    "base64_text",
+    "prefixed_base64_text",
     "media_type_of",
     "receive_upload",
 ]

@@ -11,6 +11,7 @@ LAYERING: control plane (`.claude/scripts/check_layering.py`).
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime
 
 from screamingface_engine import job_env
 from screamingface_engine.benchmarks.expression_routes import local_route_paths
@@ -81,6 +82,7 @@ async def schedule_run(
     replay_frozen_copy: str | None = None,
     result_prefix: str | None = None,
     exclusive: bool = False,
+    deadline_at: datetime | None = None,
 ) -> None:
     """Admit the models ``url4`` names, then schedule the run.
 
@@ -105,6 +107,7 @@ async def schedule_run(
         replay_frozen_copy=replay_frozen_copy,
         result_prefix=result_prefix,
         exclusive=exclusive,
+        deadline_at=deadline_at,
     )
 
 

@@ -28,7 +28,7 @@ import's own cache (`INSPECT_EVALS_CACHE_DIR/lab_bench_2/…`), and checks it ag
 bucket's md5. The importer then seals the picture inside the Case, so nothing is fetched at
 run time. The figures are not a recorded Case Source (our own urllib, as GDPval's reference
 files): the Case Digest is their pin, and a figure the authors replace fails the next build.
-Largest Case with its picture inline: 5.23 MB (FigQA2), under the 8 MB Case limit and the
+Largest Case with its picture inline: 5.23 MB (FigQA2), under the 28,000,000-byte Case limit and the
 5,242,880-byte per-picture floor, after the two figures below are re-sent as WebP.
 
 ## The prompt

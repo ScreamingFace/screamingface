@@ -42,7 +42,14 @@ from nats.aio.client import Client
 from nats.aio.msg import Msg
 from nats.aio.subscription import Subscription
 from nats.js import JetStreamContext
-from nats.js.api import AckPolicy, ConsumerConfig, ConsumerInfo, RetentionPolicy, StorageType
+from nats.js.api import (
+    AckPolicy,
+    ConsumerConfig,
+    ConsumerInfo,
+    RetentionPolicy,
+    StorageType,
+    StreamConfig,
+)
 from nats.js.errors import (
     BadRequestError,
     NoStreamResponseError,
@@ -75,7 +82,11 @@ logger = logging.getLogger(__name__)
 QUEUE_REPLICAS = 1
 QUEUE_CONSUMER = "url4-runners"
 DEFAULT_DUPLICATE_WINDOW_S = 120.0
-DEFAULT_QUEUE_MAX_AGE_S = 86_400.0
+# WHY: 8 days, longer than the longest Candidate, a detached Run's 7-day deadline (spec
+# 2026-11-30 C7). The broker deletes a message at `max_age` also while a worker holds it, so a
+# shorter value loses the second delivery that reports a lost worker. The stream holds a message
+# only until its ack, so the extra time keeps only runs that are still alive.
+DEFAULT_QUEUE_MAX_AGE_S = 8 * 86_400.0
 DEFAULT_ACK_WAIT_S = 60.0
 DEFAULT_MAX_DELIVER = 2
 DEFAULT_WORKER_SLOTS = 4
@@ -239,6 +250,7 @@ def _env_mapping(
     world_digest: str | None = None,
     result_prefix: str | None = None,
     exclusive: bool = False,
+    deadline_at: datetime | None = None,
 ) -> dict[str, str]:
     """The per-run env mapping a queue message carries, keyed by env name.
 
@@ -281,6 +293,9 @@ def _env_mapping(
         env[job_env.STREAM_GRACE_S] = str(job_env.DIRECT_STREAM_GRACE_S)
     # E5 P2 spec R15: only a driver-started run carries these, and only it is version 3.
     env.update(job_env.driver_start_env(result_prefix, exclusive))
+    # WHY (OME-2085 spec C3, plan P7): written only when given, so a message without it stays
+    # today's message, byte for byte, and its version does not change.
+    env.update(job_env.deadline_at_to_env(deadline_at))
     return env
 
 
@@ -303,6 +318,7 @@ def encode_message(
     world_digest: str | None = None,
     result_prefix: str | None = None,
     exclusive: bool = False,
+    deadline_at: datetime | None = None,
 ) -> bytes:
     """Encode a run submission as the queue message body: the per-run env mapping, JSON."""
     return json.dumps(
@@ -324,6 +340,7 @@ def encode_message(
             world_digest=world_digest,
             result_prefix=result_prefix,
             exclusive=exclusive,
+            deadline_at=deadline_at,
         ),
         sort_keys=True,
     ).encode("utf-8")
@@ -465,6 +482,10 @@ class RunQueue:
         self._js: JetStreamContext | None = None
         self._connect_lock = asyncio.Lock()
         self._ensured = False
+        # INVARIANT (OME-2085 spec C7): True from the first `ensure_stream(update=True)` until
+        # one declaration lands. A declaration that fails keeps the debt, so the next one, also
+        # a plain one from the claim loop, still gives the live stream this queue's `max_age`.
+        self._retention_owed = False
         # (monotonic time of the read, (unclaimed runs, oldest unclaimed publish time)) — see
         # `_unclaimed`.
         self._unclaimed_cache: tuple[float, tuple[int, datetime | None]] | None = None
@@ -554,14 +575,24 @@ class RunQueue:
         """Every bucket subject, in order — the round-robin pull's rotation."""
         return [f"{self._subject_prefix}.{i:02x}" for i in range(self._bucket_count)]
 
-    async def ensure_stream(self) -> None:
+    async def ensure_stream(self, *, update: bool = False) -> None:
         """Declare the queue stream, tolerating one that already exists.
+
+        ``update=True`` is for the runner pool at its startup (OME-2085 spec C7, section 4.5): a
+        live stream whose `max_age` is shorter than this queue's gets this queue's value. The App
+        declares without it, so it never rewrites the live stream's retention.
+
+        INVARIANT: the pool only raises the retention. A smaller `max_age` deletes at once every
+        message older than it, also a message that a worker holds for a live run. An operator
+        who wants less retention sets it on the broker.
 
         INVARIANT: unlike the per-run event streams, the queue is a SINGLETON — one stream for
         every run — so this is a plain idempotent flag rather than the per-topic memo the event
         adapters keep.
         """
-        if self._ensured:
+        if update:
+            self._retention_owed = True
+        if self._ensured and not self._retention_owed:
             return
         js = await self._jetstream()
         try:
@@ -585,7 +616,8 @@ class RunQueue:
             # widen it to the wildcard so bucket publishes land, without touching the rest of
             # its config (replicas, retention — those are the declaring replica's business).
             info = await js.stream_info(self._stream)
-            if info.config.subjects != [self._stream_subject]:
+            config = info.config
+            if config.subjects != [self._stream_subject]:
                 # INVARIANT: the update starts from the LIVE config, not from kwargs.
                 # nats-py's `update_stream` builds a FRESH `StreamConfig()` and evolves
                 # only the given kwargs, so `update_stream(name=..., subjects=...)`
@@ -594,10 +626,50 @@ class RunQueue:
                 # legacy narrow-subject stream the server then REJECTS the retention
                 # change and `ensure_stream` raises on every publish; if it were
                 # accepted, the dedupe window and replica count would be silently gone.
-                config = info.config
                 config.subjects = [self._stream_subject]
                 await js.update_stream(config)
+            if self._retention_owed:
+                await self._raise_max_age(js, config)
+        self._retention_owed = False
         self._ensured = True
+
+    async def _raise_max_age(self, js: JetStreamContext, live: StreamConfig) -> None:
+        """Give a live stream with a shorter `max_age` this queue's value (OME-2085 spec C7).
+
+        INVARIANT: the update starts from the LIVE config, as the subject widening does, so only
+        `max_age` changes.
+        WHY a refusal does not raise: it keeps the old retention, which is the behaviour before
+        this change. The runner pool must start and say so (OME-2085 spec section 8). A refusal
+        is the broker's answer (`BadRequestError`). A timeout, a lost connection or a broker
+        that is not ready is not an answer: it raises, so the caller keeps the debt and the next
+        declaration tries again.
+        """
+        # WHY `not live.max_age`: 0 and None are the broker's "no limit", which is the longest.
+        if not live.max_age or live.max_age == self._max_age_s:
+            return
+        if live.max_age > self._max_age_s:
+            logger.info(
+                "run queue stream %s keeps max_age %s s, longer than this pool's %s s",
+                self._stream,
+                live.max_age,
+                self._max_age_s,
+            )
+            return
+        try:
+            await js.update_stream(dataclasses.replace(live, max_age=self._max_age_s))
+        except BadRequestError as exc:
+            logger.warning(
+                "run queue stream %s keeps max_age %s s; the broker refused %s s (%s: %s)",
+                self._stream,
+                live.max_age,
+                self._max_age_s,
+                type(exc).__name__,
+                exc,
+            )
+            return
+        logger.info(
+            "run queue stream %s max_age %s s -> %s s", self._stream, live.max_age, self._max_age_s
+        )
 
     async def publish(
         self,

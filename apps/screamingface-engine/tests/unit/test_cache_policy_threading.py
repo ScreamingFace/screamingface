@@ -245,6 +245,7 @@ class _CacheRecordingRunner(RecordingJobRunner):
         enqueued_at: Any = None,
         result_prefix: str | None = None,
         exclusive: bool = False,
+        deadline_at: Any = None,
     ) -> str:
         self.cache_policies.append(cache)
         return await super().schedule(
