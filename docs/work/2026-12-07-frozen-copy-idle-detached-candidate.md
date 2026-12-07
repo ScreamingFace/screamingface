@@ -1,9 +1,9 @@
 ---
 ticket: OME-2141
 stack: aigateway
-status: in_progress
+status: done
 started: 2026-12-07
-finished:
+finished: 2026-12-07
 ---
 
 # frozen-copy-idle-detached-candidate — the idle limit of an open frozen copy is 8 days
@@ -36,7 +36,19 @@ Spec: `docs/spec/2026-12-07-frozen-copy-idle-detached-candidate.md`. Plan:
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:**
-- **Commits:**
-- **Gates:**
-- **Deviations:**
+- **Actual files:** as planned, plus `apps/aigateway/tests/unit/test_frozen_copy_sweep_cli.py` (helper pins
+  `frozen_copy_open_idle_seconds=86_400`; owner-approved second answer) and notes in
+  `docs/spec/2026-11-16-frozen-copy-retention/{erd.md,test-plan.md}`.
+- **Commits:** `cf304db86` docs (spec, plan, ledger, mirror); `6288e56da` feat (default 691 200 s, chart,
+  new test, three approved assertions); `8083fde6f` docs (DEPLOYMENT.md, retention spec); `e7002a014`
+  fix (review fixes and the CLI test helper).
+- **Gates:** `run_gates.py aigateway --base origin/main` on `e7002a014`: append-only (3 approved
+  transitions), ruff, ruff format, pyright, no-enterprise all green; pytest 9111 passed, 130 skipped,
+  1 failed: `tests/unit/auth/test_login.py::test_unknown_user_timing_close_to_wrong_password`, a timing
+  ratio under machine load, not related; it passed 3 of 3 runs alone. Coverage 94.50 %.
+- **Deviations:** (1) the first gate run named 4 old tests in `test_frozen_copy_sweep_cli.py` that depend on
+  the default; the owner approved one helper line, not in the plan. (2) Design review (offline,
+  ACCEPT-WITH-FIXES): fixed the old spec text, the chart comment source (OME-2085), and the test margin
+  (300 s → 1 h, as the Engine's `_DEADLINE_RECORD_SLACK`); kept the overlap of the new default test with
+  the old one, because the spec asks for it. (3) The tiered-build workflow stopped after wave 1 (its RED
+  check ran after the fix); the gates and the review ran by hand.
