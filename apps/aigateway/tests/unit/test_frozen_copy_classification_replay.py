@@ -262,7 +262,7 @@ def test_replay_requires_authentication(client: TestClient) -> None:
     assert response.status_code in (401, 403)
 
 
-@pytest.mark.parametrize("status", ["open", STATUS_ABANDONED, STATUS_EXPIRED])
+@pytest.mark.parametrize("status", ["open", STATUS_ABANDONED])
 def test_nonsealed_current_states_are_the_shared_unavailable_404(
     authenticated_client: TestClient, status: str
 ) -> None:
@@ -407,3 +407,28 @@ def test_uncaptured_request_is_a_miss(authenticated_client: TestClient) -> None:
 
     assert response.status_code == 404
     assert response.json()["detail"]["code"] == "frozen_copy_miss"
+
+
+def test_r9_a_classification_replay_of_an_expired_copy_is_the_shared_410(
+    authenticated_client: TestClient,
+) -> None:
+    # FEATURE (OME-1947, contracts K3): the expiry 410 reaches the classification route too.
+    client = authenticated_client
+    copy_id = _seed(client, _result("stored"), seal=True)
+
+    async def set_status() -> None:
+        await FrozenCopy.filter(id=UUID(copy_id)).update(status=STATUS_EXPIRED)
+
+    run_async(client, set_status)
+
+    response = client.post(
+        _path(copy_id), json=classification_body(), headers=classification_call_key(CASE_A)
+    )
+
+    assert response.status_code == 410
+    assert response.json()["detail"] == {
+        "code": "frozen_copy_expired",
+        "state": STATUS_EXPIRED,
+        "message": "the frozen copy expired and its entries were deleted",
+    }
+    assert _REPLAY not in response.headers

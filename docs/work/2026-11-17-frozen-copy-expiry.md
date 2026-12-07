@@ -116,3 +116,17 @@ so. Owner decision 2026-11-23 (option A): keep the 410, the same answer as a rep
 route docstring, contracts K3 (route list, R-8), `prd/expired-copy-replay.md` (R-8),
 `DEPLOYMENT.md`. New test file `tests/unit/test_frozen_copy_provenance_expired.py` (expired →
 410 with no `X-AIGW-Replay`; abandoned → 404). No code path changed; no existing test changed.
+
+## Rebase onto main (2026-12-07)
+
+- Rebased onto `origin/main` `26c2ff41f`.
+- Spec `00-overview.md`: new §9.5 with the production baseline of 2026-11-23; §9.3 says that
+  its sizes are low against that baseline.
+- C9 (HupBaHa, 2026-11-28): the expiry applies to both replay routes through the shared
+  resolver. On `main` the chat route and the classification route (#2103) are one handler that
+  calls `_sealed_copy`, so the 410 reaches `/classifications` with no code change. New test
+  R-9 (`test_r9_a_classification_replay_of_an_expired_copy_is_the_shared_410`); contracts K3 and
+  `prd/expired-copy-replay.md` name the route. The C9 digest and reader do not change.
+- The existing test `test_nonsealed_current_states_are_the_shared_unavailable_404` (#2103)
+  expected 404 for `expired`; its `expired` case moved to R-9 (owner approval 2026-12-07, record
+  `.claude/test-change-approvals/OME-1947.json`).

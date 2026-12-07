@@ -334,6 +334,9 @@ This was the week with the highest use until now. Read the forecast as an upper 
 
 ### 9.3 Forecast with the rules of this spec
 
+The forecast of 2026-11-16 below uses the rates of §9.2. The baseline of 2026-11-23 (§9.5) shows
+growth about 4 times faster, so each size below is low.
+
 - **Abandoned copies:** about 16 GB of the table is, or becomes, free space inside the table
   (§9.4). The size on disk does not go down; new entries use the free space.
 - **From then until the first expiry:** the used data grows about 1.3 GB each day (claimed
@@ -377,6 +380,19 @@ because the access window was short.
 Because of this cleanup, the first automatic run after the release of stack A (§7.1, step 1)
 marks only the copies that the manual cleanup did not delete, and those that were abandoned
 after 2026-11-16.
+
+### 9.5 Baseline of 2026-11-23 (production, read-only)
+
+- `aigateway` database 132 GB (47 GB on 2026-11-16), about 12 GB each day.
+  `frozen_copy_entries` 122 GB, about 3.17 million entries (estimate).
+- `frozen_copies`: 496 open (486 with no entry for 24 hours: the first run of the sweep marks
+  them) and 26 430 sealed.
+- Entries by class (from the `entries` column, by count, not bytes): copies that a Score names
+  (667 copies) 1.47 million, 46%; sealed copies with no Score (25 763) 1.01 million, 32%; open
+  copies about 0.69 million, 22%.
+- The scoreboard has 713 Scores; 667 name a copy. Each of the 667 copies exists in the gateway and
+  is `sealed`, so check 4 of `test-plan.md` §5.2 has no exception today.
+- A ticket for the claimed copies, which no rule removes: OME-2003.
 
 ## 10. Assumptions
 
