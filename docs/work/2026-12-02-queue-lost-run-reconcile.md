@@ -1,7 +1,7 @@
 ---
 ticket: OME-2058
 stack: screamingface-engine
-status: in_progress
+status: done (PR 2 open; PR 3 not started)
 started: 2026-12-02
 finished:
 ---
@@ -52,7 +52,30 @@ PR 2 (this branch, `OME-2058-lost-run-sweep`), all under `apps/screamingface-eng
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:**
-- **Commits:**
-- **Gates:**
+- **Actual files (PR 2):** as planned, plus `tests/unit/test_lost_runs_queue_reads.py` (the
+  `RunQueue` and `QueueJobRunner` reads, no broker) and an ownership-probe case in
+  `tests/integration/test_lost_runs_nats.py`.
+- **Commits:** `6306ee98b` (spec, plan, ledger), `f1f2f441a` (the sweep), and this outcome.
+- **Gates:** ruff check, ruff format --check, pyright (0 errors), check_layering (OK), pytest
+  14778 passed / 723 skipped, coverage 96.68%. Real broker (nats:2.10-alpine): the 5
+  `test_lost_runs_nats.py` tests, `test_max_deliveries_advisory_nats.py` and
+  `test_run_queue_publish_settles_nats.py` all PASSED, none skipped; the autoscaler's
+  `test_runner_demand_nats.py` and `test_queue_unclaimed_depth_nats.py` still pass.
 - **Deviations:**
+  - `RunQueue.message_subject(seq) -> str | None` instead of `message_exists(seq) -> bool`: the
+    verdict must compare the sequence with the consumer of the bucket the message is on, and
+    the App does not keep a run's bucket. One consumer read per run (`bucket_reading`), not one
+    per bucket shared with the demand sampler.
+  - An ownership probe (`url4.runown.<topic>`, no side effects) before the failure. Without it a
+    run can be failed while it starts: a worker whose start outlasts `ack_wait` (launch is
+    bounded at about 80 s, `ack_wait` is 60 s) has its redelivered copy acked away as a
+    duplicate by another pod, so the message is gone while the run has no frame yet.
+  - `fail_lost_run` lets ANY frame stand (a StartedEvent too), stricter than the advisor's
+    terminal-frame rule. The publish itself is shared (`publish_named_failure`); the advisor's
+    behaviour is unchanged and its tests untouched.
+  - `BucketReading.delivered_stream_seq` is `compare=False`: the autoscaler's broker tests
+    compare whole readings, and the delivered sequence is a position, not demand.
+  - The integration file was written after the unit-tested code (unit tests were RED first).
+- **Residual risk:** a worker that cannot answer the ownership probe (an old build, or one cut
+  off from the broker) while it starts a run whose copy was acked away reads as holding
+  nothing. Documented in the `lost_runs.py` docstring.
