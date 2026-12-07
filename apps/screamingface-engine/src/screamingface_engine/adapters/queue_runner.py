@@ -42,12 +42,14 @@ from datetime import datetime, timedelta
 from typing import Any, NamedTuple, Protocol, runtime_checkable
 
 import nats
+import nats.errors
 from nats.aio.client import Client
 from nats.aio.msg import Msg
 from nats.errors import NoRespondersError
 
 from screamingface_engine import job_env
 from screamingface_engine.adapters.jetstream import QueueReadError
+from screamingface_engine.adapters.max_deliveries import publish_named_failure
 from screamingface_engine.candidate_outcomes import (
     CandidateOutcome,
     CandidateOutcomeStream,
@@ -72,7 +74,7 @@ from screamingface_engine.runner_queue import (
     caller_key,
     encode_message,
 )
-from screamingface_engine.subjects import control_subject_for
+from screamingface_engine.subjects import control_subject_for, ownership_subject_for
 from url4.streaming.interfaces import JobRunnerAtCapacity, JobStatus, job_name
 from url4.streaming.protocol import (
     CachePolicy,
@@ -89,6 +91,10 @@ logger = logging.getLogger(__name__)
 # uses the same code (`worker.supervisor.CANCELLED`), so a client sees one reason whether
 # the cancel landed before or after the claim.
 CANCELLED = "cancelled"
+# The named reason on the failure the lost-run sweep writes (OME-2058, owner decision Q1): the
+# queue will never start this run. The text is the client's, so it names no queue internals.
+QUEUE_LOST = "queue_lost"
+QUEUE_LOST_MESSAGE = "this run could not be started and will not run; submit it again"
 # How long `stop()` waits for a worker to answer the control request before reading "not
 # running here". The worker's reply is a local NATS round trip; a second is far beyond it
 # and far below the client's patience for a DELETE.
@@ -190,6 +196,20 @@ class _BucketReader(Protocol):
     """
 
     async def bucket_readings(self) -> list[BucketReading | None]: ...
+
+
+@runtime_checkable
+class _MessageReader(Protocol):
+    """The slice of ``RunQueue`` the lost-run sweep reads (OME-2058 spec D2): one message by
+    sequence, one bucket consumer by subject.
+
+    WHY a separate protocol, as `_BucketReader`: the unit suite's fake queues are append-only
+    and implement neither; `QueueJobRunner.reads_lost_runs` tells the composition root.
+    """
+
+    async def message_subject(self, seq: int) -> str | None: ...
+
+    async def bucket_reading(self, subject: str) -> BucketReading | None: ...
 
 
 class _Publisher(Protocol):
@@ -819,6 +839,73 @@ class QueueJobRunner(IdentityAwareJobRunner):
             raise TypeError(f"{type(queue).__name__} cannot read per-bucket consumer state")
         return await queue.bucket_readings()
 
+    # --- the lost-run sweep's reads and its one write (OME-2058 spec D2, Q1) ---------------
+
+    @property
+    def reads_lost_runs(self) -> bool:
+        """True when the injected queue can answer the lost-run sweep (`RunQueue` always can).
+        The composition root checks it once, like `reads_buckets`."""
+        return isinstance(self._queue, _BucketReader) and isinstance(self._queue, _MessageReader)
+
+    def _message_reader(self) -> _MessageReader:
+        queue = self._queue
+        if not isinstance(queue, _MessageReader):
+            raise TypeError(f"{type(queue).__name__} cannot read queue messages")
+        return queue
+
+    async def message_subject(self, seq: int) -> str | None:
+        """The bucket subject of the queue message at `seq`, None when it is gone. A transport
+        failure raises `QueueReadError`."""
+        return await self._message_reader().message_subject(seq)
+
+    async def bucket_reading(self, subject: str) -> BucketReading | None:
+        """One bucket consumer's reading, None when no consumer is bound yet. Read only."""
+        return await self._message_reader().bucket_reading(subject)
+
+    async def owned_by_worker(self, topic: str) -> bool:
+        """Whether a worker holds the run right now: claimed, starting or executing.
+
+        Asks the cross-pod ownership subject (`url4.runown.<topic>`, OME-1089), whose handler
+        has NO side effects, never `url4.runctl` (whose handler SIGTERMs the child). A worker
+        answers for a run it is still STARTING, before its child has published any frame.
+
+        WHY the sweep asks (the race it closes): a worker whose start outlasts `ack_wait` gets
+        its message redelivered, and the other pod acks that copy away as a duplicate. The
+        message is then gone while the first worker is still starting the run with no frame
+        on the stream. Silence (a timeout, or no responders at all) means no worker holds it.
+        Any other failure is unknown and raises `QueueReadError`.
+        """
+        try:
+            await self._control.request(
+                ownership_subject_for(topic), b"", timeout=self._control_timeout_s
+            )
+        except (TimeoutError, NoRespondersError):
+            return False
+        except (nats.errors.Error, OSError) as exc:
+            raise QueueReadError(f"ownership probe for {topic} failed: {exc!r}") from exc
+        return True
+
+    async def fail_lost_run(self, topic: str) -> bool:
+        """Publish `Terminated(failed, queue_lost)` for a run the sweep found lost, unless the
+        run's stream already holds ANY frame; True when the failure landed.
+
+        INVARIANT: the tail is read again HERE, after every queue read, and any frame stands —
+        a StartedEvent included, not only a terminal frame (stricter than the advisor's rule):
+        a run that started is never failed by this check. A worker publishes its frames
+        before it acks the queue message, so a run that finished while the sweep read the
+        broker is found here. An unreadable tail raises `QueueReadError`: nothing is gambled.
+        """
+        if await self._publisher.last_frame(topic) is not None:
+            return False
+        return await publish_named_failure(
+            self._publisher,
+            topic,
+            code=QUEUE_LOST,
+            message=QUEUE_LOST_MESSAGE,
+            clock=self._clock,
+            outcomes=self._outcomes,
+        )
+
     async def aclose(self) -> None:
         """Close the control connection. The queue and publisher own their own connections
         and are closed by their own owners; this runner created only the control client."""
@@ -1258,6 +1345,8 @@ class QueueJobRunner(IdentityAwareJobRunner):
 __all__ = [
     "CANCELLED",
     "CONTROL_TIMEOUT_S",
+    "QUEUE_LOST",
+    "QUEUE_LOST_MESSAGE",
     "ControlClient",
     "QueueJobRunner",
 ]

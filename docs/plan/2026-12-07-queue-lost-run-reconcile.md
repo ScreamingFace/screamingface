@@ -1,6 +1,6 @@
 # queue-lost-run-reconcile — plan
 
-Status: DRAFT, awaiting owner approval. No code before approval.
+Status: approved by the owner 2026-12-07 for PR 1 and PR 2; PR 3 not started.
 Spec: `docs/spec/2026-12-02-queue-lost-run-reconcile.md` (decisions of 2026-12-07 in section 5).
 Ticket: OME-2058 (GitHub #2107). Stack: `screamingface-engine`.
 Already merged: #2251 (`d0242fa55`), the advisory handler reads the real payload.
