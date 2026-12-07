@@ -69,6 +69,17 @@ OWNERSHIP_SUBJECT_PREFIX = "url4.runown"
 CLAIM_SUBJECT_PREFIX = "url4.runclaim"
 
 
+# The runner slot reports (OME-2133 spec D1): each runner process publishes its busy slot count on
+# its own subject, and the App subscribes to the wildcard. A plain broadcast, with no reply.
+# WHY a subject per runner: the id is then in the subject and not in the payload, so the two cannot
+# disagree. A runner from before this subject publishes nothing, and the App reads no report.
+SLOT_REPORT_SUBJECT_PREFIX = "url4.runslots"
+
+
+def slot_report_subject_for(runner_id: str) -> str:
+    return f"{SLOT_REPORT_SUBJECT_PREFIX}.{runner_id}"
+
+
 def claim_subject_for(topic: str) -> str:
     return f"{CLAIM_SUBJECT_PREFIX}.{topic}"
 
@@ -120,10 +131,12 @@ __all__ = [
     "RUN_QUEUE_STREAM",
     "RUN_QUEUE_SUBJECT",
     "RUN_QUEUE_SUBJECT_PREFIX",
+    "SLOT_REPORT_SUBJECT_PREFIX",
     "control_subject_for",
     "ownership_subject_for",
     "claim_subject_for",
     "CLAIM_SUBJECT_PREFIX",
     "owns_stream",
+    "slot_report_subject_for",
     "subject_for",
 ]

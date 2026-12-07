@@ -5,19 +5,29 @@ The App reads every bucket's durable consumer on its own cadence (`RunnerDemandS
 the readings into one number (`claimable_demand`), and serves it on `GET /runner-demand` for a
 KEDA `metrics-api` trigger. The chart's ScaledObject keeps `replicas = ceil(demand / workerSlots)`.
 
-LAYERING: CONTROL PLANE (`check_layering.py` lists it). It imports the shared leaf `runner_queue`
-for `BucketReading`, and `runner_queue` must never import this module. It imports nothing from
-`adapters` or `app`: the queue runner reaches it only through the `DemandSource` protocol.
+`running` comes from the runners' slot reports when they are available (OME-2133): the busy
+slots of the live runners, from `runner_slots`. Otherwise it is the broker's count, as before.
+
+LAYERING: CONTROL PLANE (`check_layering.py` lists it). It imports the shared leaves `runner_queue`
+for `BucketReading` and `runner_slots` for `SlotCounts`. Neither may import this module. It imports
+nothing from `adapters` or `app`: the queue runner reaches it only through the `DemandSource`
+protocol.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from screamingface_engine.runner_queue import BucketReading
+from screamingface_engine.runner_slots import SlotCounts
+
+logger = logging.getLogger(__name__)
+# At most one "counts differ" log line this often.
+DIFFER_LOG_INTERVAL_S = 60.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,11 +35,14 @@ class RunnerDemand:
     """One demand reading across all buckets.
 
     demand = running + claimable: the scale signal.
-    running = sum of num_ack_pending over the buckets: runs executing now.
+    running = the busy slots of the live runners when at least one live runner reports, else the
+        sum of num_ack_pending over the buckets (the broker's count): runs executing now.
     claimable = queued runs a new pod could claim now: per bucket, min(queued, headroom), where
         headroom = max(0, max_ack_pending - running). A bucket with no cap has headroom = queued.
     queued = sum of num_pending over the bound buckets, held-back runs included (operators only).
     unbound_buckets = consumers that no worker has bound yet (they add 0).
+    running_broker = the broker's count; set ONLY when `running` came from the runners' reports.
+    reported = the report table's counts, whenever the table gave some.
     """
 
     demand: int
@@ -37,15 +50,32 @@ class RunnerDemand:
     claimable: int
     queued: int
     unbound_buckets: int
+    running_broker: int | None = None
+    reported: SlotCounts | None = None
+
+    @property
+    def running_source(self) -> Literal["runners", "broker"]:
+        return "broker" if self.running_broker is None else "runners"
+
+    @property
+    def broker_count(self) -> int:
+        """The broker's count of running runs, whichever source `running` used."""
+        return self.running if self.running_broker is None else self.running_broker
 
 
-def claimable_demand(readings: Sequence[BucketReading | None]) -> RunnerDemand:
+def claimable_demand(
+    readings: Sequence[BucketReading | None], reported: SlotCounts | None = None
+) -> RunnerDemand:
     """Turn per-bucket readings into one `RunnerDemand` (spec D1).
 
     WHY not the stream message count: runs that a bucket's `max_ack_pending` holds back cannot be
     claimed by ANY pod, so counting them adds pods that stay idle. Spec scenario: A and B are at
     their cap of 4 with 4 runs queued each, and C has n runs queued. The stream count is 16 + n
     (5 pods), but only one new pod can do work. Here demand = 8 + min(n, 4), so 3 pods.
+
+    OME-2133: with at least one live runner in the reports, `running` is the busy slots of the live
+    runners. The broker's count leaves out runs that still execute. A draining runner's runs are not
+    counted, because their slots take no new work. `claimable` still uses the broker's running.
     """
     running = 0
     queued = 0
@@ -55,17 +85,30 @@ def claimable_demand(readings: Sequence[BucketReading | None]) -> RunnerDemand:
         if r is None:
             unbound += 1
             continue
+        # WHY the broker's running here, not the reported one: the broker's own count decides if
+        # it hands out one more message of that bucket.
         # A running count above a lowered cap gives 0 headroom, never a negative one.
         headroom = r.queued if r.max_ack_pending <= 0 else max(0, r.max_ack_pending - r.running)
         running += r.running
         queued += r.queued
         claimable += min(r.queued, headroom)
+    if reported is None or reported.live_runners == 0:
+        return RunnerDemand(
+            demand=running + claimable,
+            running=running,
+            claimable=claimable,
+            queued=queued,
+            unbound_buckets=unbound,
+            reported=reported,
+        )
     return RunnerDemand(
-        demand=running + claimable,
-        running=running,
+        demand=reported.live_busy + claimable,
+        running=reported.live_busy,
         claimable=claimable,
         queued=queued,
         unbound_buckets=unbound,
+        running_broker=running,
+        reported=reported,
     )
 
 
@@ -94,18 +137,42 @@ class RunnerDemandSampler:
         *,
         stale_s: float,
         clock: Callable[[], datetime],
+        slots: Callable[[], SlotCounts | None] | None = None,
     ) -> None:
         self._source = source
         self.stale_s = stale_s
         self._clock = clock
+        self._slots = slots
         # (demand, sampled_at, bound): one tuple, so `bound()` always describes the sample that
         # `fresh()` returns.
         self._last: tuple[RunnerDemand, datetime, bool] | None = None
+        # When the last "counts differ" line was logged; None before the first one.
+        self._differ_logged_at: datetime | None = None
 
     async def sample(self) -> None:
         readings = await self._source.bucket_readings()
+        reported = None if self._slots is None else self._slots()
         bound = any(r is not None for r in readings)
-        self._last = (claimable_demand(readings), self._clock(), bound)
+        demand = claimable_demand(readings, reported)
+        self._last = (demand, self._clock(), bound)
+        self._log_difference(demand)
+
+    def _log_difference(self, demand: RunnerDemand) -> None:
+        if demand.running_broker is None or demand.reported is None:
+            return
+        if demand.running_broker == demand.running:
+            return
+        now = self._clock()
+        last = self._differ_logged_at
+        if last is not None and (now - last).total_seconds() < DIFFER_LOG_INTERVAL_S:
+            return
+        self._differ_logged_at = now
+        logger.info(
+            "runner demand counts differ reported=%d broker=%d draining=%d",
+            demand.running,
+            demand.running_broker,
+            demand.reported.draining_busy,
+        )
 
     def bound(self) -> bool:
         """True when the last sample read at least one bound bucket consumer. False before any
@@ -133,4 +200,10 @@ class RunnerDemandSampler:
         return max(0.0, (self._clock() - sampled_at).total_seconds())
 
 
-__all__ = ["DemandSource", "RunnerDemand", "RunnerDemandSampler", "claimable_demand"]
+__all__ = [
+    "DIFFER_LOG_INTERVAL_S",
+    "DemandSource",
+    "RunnerDemand",
+    "RunnerDemandSampler",
+    "claimable_demand",
+]
