@@ -850,16 +850,17 @@ copies that no run uses again. No user flow starts it. The spec is in
 | Environment variable | Chart key | Default | Limit | Meaning |
 | --- | --- | --- | --- | --- |
 | `AIGW_FROZEN_COPY_SWEEP_INTERVAL_SECONDS` | `config.frozenCopySweep.intervalSeconds` | `3600` | ≥ 60 | The time between two periodic runs. |
-| `AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS` | `config.frozenCopySweep.openIdleSeconds` | `86400` | > 0 | The idle time. An `open` copy with no new entry for this time becomes `abandoned`. |
+| `AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS` | `config.frozenCopySweep.openIdleSeconds` | `691200` | > 0 | The idle time. An `open` copy with no new entry for this time becomes `abandoned`. |
 | `AIGW_FROZEN_COPY_SWEEP_MAX_ENTRIES` | `config.frozenCopySweep.maxEntries` | `100000` | ≥ 1 | The budget: the most entries that one run deletes. |
 
 - If a value is outside its limit, the gateway does not start. The error names the setting.
-- **CAUTION:** Keep the idle time above the engine run deadline of 16 hours. A lower value
-  abandons the copy of a run that is in progress. That run then reports a partial capture.
+- **CAUTION:** Keep the idle time above the longest engine run. The longest run is the
+  Candidate of a detached Run: up to 7 days (OME-2085). A lower value abandons the copy of a
+  run that is in progress. That run then reports a partial capture.
 - At start, the gateway writes one INFO line with the three values:
 
   ```text
-  frozen copy sweep armed (interval_s=3600, open_idle_s=86400, max_entries=100000)
+  frozen copy sweep armed (interval_s=3600, open_idle_s=691200, max_entries=100000)
   ```
 
 ### The command
@@ -978,7 +979,7 @@ period of low load.
 
 - The old replay code refuses an `abandoned` copy as "not sealed". This is safe.
 - The old seal code seals each copy that is not `sealed`. Thus a seal of a swept copy makes an
-  empty `sealed` copy. No run sends a seal 24 hours after its last entry, so this is accepted.
+  empty `sealed` copy. No run sends a seal 8 days after its last entry, so this is accepted.
 - The old image has no sweep. Nothing is deleted while it runs.
 
 **Restore of the gateway database to a time before migration `0018`.**

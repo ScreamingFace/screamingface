@@ -231,7 +231,7 @@ key in `charts/aigateway/values.yaml` and a line in `templates/configmap.yaml`
 | Setting | Type | Default | Limit | Source |
 |---|---|---|---|---|
 | `AIGW_FROZEN_COPY_SWEEP_INTERVAL_SECONDS` | int | `3600` | ≥ 60 | `[proposed]` |
-| `AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS` | int | `86400` | > 0 | `[stated ans:Q5]` `[stated ans:Q18]` |
+| `AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS` | int | `691200` | > 0 | `[stated ans:Q5]` `[stated ans:Q18]`; 8 days since `OME-2141` (replaces Q5, 24 hours) |
 | `AIGW_FROZEN_COPY_UNCLAIMED_TTL_SECONDS` | int | `7776000` | > 0 | `[stated ans:Q2]` |
 | `AIGW_FROZEN_COPY_SWEEP_MAX_ENTRIES` | int | `100000` | ≥ 1 | `[proposed]` |
 
