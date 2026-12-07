@@ -15,7 +15,7 @@ OpenMined's team opts out of Plausible from one page, tools.openmined.org/exclud
 ## Planned changes
 
 - `apps/scoreboard/portal/analytics.js`: `&return=1` on the production host goes back to the fixed `https://tools.openmined.org/exclude/?done=<host>&v=<0|1>&ok=<0|1>`; it wins over `&hop=1`; dev and preview hosts never return; blocked storage reports `ok=0` (and no longer hops).
-- `apps/scoreboard/tests/portal/analytics.test.js`: tests for the above.
+- `apps/scoreboard/tests/portal/analytics-return.test.js` (new, named in CI and `.claude/sdlc.local.md`): tests for the above. The existing `analytics.test.js` is untouched (tests are append-only).
 - `public-docs/index.html`: the same branch in the inline snippet, production host only.
 
 ## Test plan
@@ -33,5 +33,5 @@ OpenMined's team opts out of Plausible from one page, tools.openmined.org/exclud
 
 - **Actual files:** as planned, plus this ledger
 - **Commits:** see the PR
-- **Gates:** `node --test tests/portal/*.test.js` in apps/scoreboard: 400/400 pass; the docs snippet parses
-- **Deviations:** none
+- **Gates:** `node --test tests/portal/*.test.js` in apps/scoreboard: 401/401 pass; the docs snippet parses
+- **Deviations:** the return check is its own `wantsReturn()` so `selfExclusion()` keeps its shape and the existing tests stay unchanged

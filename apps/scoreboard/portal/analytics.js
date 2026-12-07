@@ -46,16 +46,22 @@
   var EXCLUDE_PAGE = "https://tools.openmined.org/exclude/";
 
   // What `?plausible_ignore=` asks for: `ignore` is "1" (opt out), "0" (opt back in) or null (nothing
-  // asked); `back` is true when a production page is asked to `return` to the team's opt-out page;
-  // `next` is the docs URL to continue to, only for a production page asked to `hop` and not to return.
+  // asked); `next` is the docs URL to continue to, only for a production page asked to `hop` and
+  // not asked to `return`.
   function selfExclusion(search, hostname) {
     var q = new URLSearchParams(search || "");
     var ig = q.get(IGNORE_KEY);
-    if (ig !== "1" && ig !== "0") return { ignore: null, next: null, back: false };
-    var prod = hostname === PRODUCTION_HOST;
-    var back = q.get("return") === "1" && prod;
-    var hop = !back && q.get("hop") === "1" && prod;
-    return { ignore: ig, next: hop ? NEXT_HOP + "?" + IGNORE_KEY + "=" + encodeURIComponent(ig) + "&hop=1" : null, back: back };
+    if (ig !== "1" && ig !== "0") return { ignore: null, next: null };
+    var hop = !wantsReturn(search, hostname) && q.get("hop") === "1" && hostname === PRODUCTION_HOST;
+    return { ignore: ig, next: hop ? NEXT_HOP + "?" + IGNORE_KEY + "=" + encodeURIComponent(ig) + "&hop=1" : null };
+  }
+
+  // True when a production page is asked (`&return=1`, with a valid `plausible_ignore`) to go back
+  // to the team's opt-out page once the flag is applied.
+  function wantsReturn(search, hostname) {
+    var q = new URLSearchParams(search || "");
+    var ig = q.get(IGNORE_KEY);
+    return (ig === "1" || ig === "0") && q.get("return") === "1" && hostname === PRODUCTION_HOST;
   }
 
   // Where a production page goes back to: the fixed opt-out page, told which site answered,
@@ -66,7 +72,9 @@
 
   // Apply the request to this browser, then go back or forward if asked.
   function applySelfExclusion(root) {
-    var r = selfExclusion(root.location && root.location.search, root.location && root.location.hostname);
+    var search = root.location && root.location.search;
+    var hostname = root.location && root.location.hostname;
+    var r = selfExclusion(search, hostname);
     var ok = true;
     try {
       if (r.ignore === "1") root.localStorage.setItem(IGNORE_KEY, "true");
@@ -74,7 +82,7 @@
     } catch (e) {
       ok = false;
     }
-    if (r.back) root.location.replace(returnUrl(root.location.hostname, r.ignore, ok));
+    if (wantsReturn(search, hostname)) root.location.replace(returnUrl(hostname, r.ignore, ok));
     else if (r.next && ok) root.location.replace(r.next);
     return r;
   }
@@ -178,6 +186,7 @@
     sectionFor: sectionFor,
     labelFor: labelFor,
     selfExclusion: selfExclusion,
+    wantsReturn: wantsReturn,
     returnUrl: returnUrl,
     applySelfExclusion: applySelfExclusion,
     install: install,
