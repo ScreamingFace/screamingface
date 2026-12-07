@@ -21,5 +21,8 @@ OME-1971. Planned as a stack of PRs.
 
 - 2026-12-02: PR 1 teaches the importer to seal a PDF part as a file part and to refuse a PDF
   over 20,000,000 bytes of base64 at seal time.
+- 2026-12-02: PR 2 adds the shrink for the 8 oversized PDFs: only pictures of a known kind are
+  resampled, at the highest dpi and JPEG quality that fits, and a result whose rendered pages
+  look different from the original's is refused (review round, 7 Dec).
 - 2026-12-07: a new PR before the rows lets a row fold its Attempts by inspect's `mean`, Named
   Scores included (owner chose `mean` over `pass_at_1`, 7 Dec); the stack grows to 7 PRs.
