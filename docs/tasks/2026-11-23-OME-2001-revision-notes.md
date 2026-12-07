@@ -18,9 +18,11 @@ reason, so they cannot tell whether old results still compare. One stack of thre
 - **PR 1, Engine:** each Benchmark lists its previous revisions as the live leaderboard lists
   them (snapshot of 2 Dec 2026) and carries one short note per revision, at most 120
   characters. A note on an id that is not one of the Benchmark's revisions stops the Engine at
-  start. The catalogue serves the notes. No published revision moves.
+  start. The catalogue serves the notes. No published revision moves. Merged 4 Dec 2026
+  ([#2218](https://github.com/ScreamingFace/screamingface/pull/2218)).
 - **PR 2, scoreboard backend:** the seed job stores each note on its revision record, and the
-  revisions API returns it.
+  revisions API returns it. A deploy that sends no note keeps the stored one, and the deploy log
+  names a Benchmark whose current revision has older ones but no note.
 - **PR 3, the page:** the note changes with the dropdown, and the description keeps only what
   is true for every revision.
 
