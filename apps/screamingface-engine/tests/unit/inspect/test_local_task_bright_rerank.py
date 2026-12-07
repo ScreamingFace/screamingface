@@ -239,6 +239,13 @@ async def test_a_case_without_its_id_map_is_refused() -> None:
         await _mark("```json\n[1]\n```", ["d-2"], {"task": "biology"})
 
 
+@pytest.mark.asyncio
+async def test_a_case_without_its_subject_is_refused() -> None:
+    # INVARIANT: the headline groups by subject, so a Case without one is a broken Case.
+    with pytest.raises(ValueError, match="task"):
+        await _mark("```json\n[1]\n```", ["d-2"], {"doc_ids": ["d-7", "d-2"]})
+
+
 # ── the headline: mean of subject means ─────────────────────────────────────────────────────
 def _headline(scores: list[SampleScore]) -> float:
     # WHY Any: inspect types a Metric as taking list[Score] or list[SampleScore] by protocol
@@ -269,11 +276,15 @@ def test_the_headline_is_the_mean_of_subject_means() -> None:
     assert _headline(scores) == pytest.approx(2 / 3)
 
 
-def test_cases_without_metadata_score_as_the_plain_mean() -> None:
-    # The no-network lane's stand-in Cases carry no subject: each is its own group.
-    scores = [_scored("1", 1.0, None), _scored("2", 0.0, None), _scored("3", 0.5, None)]
+def test_a_case_without_its_subject_stops_the_headline() -> None:
+    # INVARIANT: a Case with no subject is a broken Case, never its own subject. Counting each
+    # as its own group turned the headline into the plain mean over Cases with nothing failing
+    # (PR #2177 review, owner decision 2026-12-07). Until then this test asserted that plain
+    # mean, as test_cases_without_metadata_score_as_the_plain_mean.
+    scores = [_scored("1", 1.0, "biology"), _scored("2", 0.0, None)]
 
-    assert _headline(scores) == pytest.approx(0.5)
+    with pytest.raises(ValueError, match="Case 2 .*'task'"):
+        _headline(scores)
 
 
 # ── the loader ──────────────────────────────────────────────────────────────────────────────

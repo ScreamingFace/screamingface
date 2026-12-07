@@ -201,7 +201,7 @@ _FINGERPRINTS: dict[str, str] = {
     # OME-2123: ZebraLogic, a local Task; its source is hashed, so an edit to the prompt, the
     # copied reader or the marking moves this.
     "zebralogic": "7e3edc5ed31a9683",
-    "bright_rerank": "bd0184b8a241a4aa",
+    "bright_rerank": "75f011db271a7f5d",
     # The hand-built Benchmark (screamingface_engine.benchmarks.medxpert).
     # Moved from 1e5a3b8a461a52f7 (OME-1786): turn 2 carries turn 1's answer text, not its record.
     # Moved from 490235dc9a53b7d9 (OME-1980): turn 2 continues the Candidate's own chat.

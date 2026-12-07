@@ -74,9 +74,23 @@ def test_takes_the_last_fenced_list_when_the_reply_has_two() -> None:
     assert parse_ranking(reply, candidates=2) == [2, 1]
 
 
-def test_skips_a_later_fence_that_is_not_a_list() -> None:
+def test_a_last_fence_that_is_not_a_list_is_no_ranking() -> None:
+    # WHY (PR #2177 review, owner decision 2026-12-07): only the LAST fenced block is the
+    # answer. Walking back to an earlier list graded an order the Candidate had replaced.
+    # This test asserted the opposite until then, as test_skips_a_later_fence_that_is_not_a_list.
     reply = _fenced("[2, 1]") + "\n" + _fenced('{"note": "done"}')
-    assert parse_ranking(reply, candidates=2) == [2, 1]
+    assert parse_ranking(reply, candidates=2) is None
+
+
+def test_a_withdrawn_list_is_never_graded() -> None:
+    # The reviewer's example: a first list, a correction, and a final answer in the wrong shape.
+    reply = _fenced("[3, 1, 2]") + "\nCorrected:\n" + _fenced('{"ranking": [2, 1, 3]}')
+    assert parse_ranking(reply, candidates=3) is None
+
+
+def test_a_broken_last_fence_does_not_fall_back_to_an_earlier_list() -> None:
+    reply = _fenced("[2, 1]") + "\n" + _fenced("[1, 2,")
+    assert parse_ranking(reply, candidates=2) is None
 
 
 def test_drops_numbers_outside_the_candidates_and_repeats() -> None:
@@ -103,6 +117,13 @@ def test_digit_strings_obey_the_same_range_and_repeat_rules_as_numbers() -> None
     assert parse_ranking(_fenced('[2, "0", "4", "2", "1"]'), candidates=3) == [2, 1]
 
 
+def test_a_digit_string_too_long_to_name_a_passage_is_dropped() -> None:
+    # WHY: `int()` raises ValueError past 4,300 digits. No passage number needs more than
+    # nine, so a longer string is dropped like any other entry that names no passage.
+    reply = _fenced('["' + "1" * 5000 + '", "0000000002", "2", "000000001"]')
+    assert parse_ranking(reply, candidates=3) == [2, 1]
+
+
 def test_an_empty_list_is_a_ranking_of_nothing() -> None:
     assert parse_ranking(_fenced("[]"), candidates=3) == []
 
@@ -117,6 +138,11 @@ def test_an_empty_list_is_a_ranking_of_nothing() -> None:
         pytest.param(_fenced("[3, 1,"), id="broken-json"),
         pytest.param(_fenced('{"ranking": [3, 1, 2]}'), id="object"),
         pytest.param("```json\n[3, 1, 2]", id="unclosed-fence"),
+        # INVARIANT: a reply the reader cannot read is "no ranking", never an error. Python
+        # refuses to turn more than 4,300 digits into an int (ValueError), and a list nested
+        # past the recursion limit raises RecursionError; neither is a JSONDecodeError.
+        pytest.param(_fenced("[" + "1" * 5000 + "]"), id="number-too-long-for-an-int"),
+        pytest.param(_fenced("[" * 100_000 + "]" * 100_000), id="nested-past-the-recursion-limit"),
     ],
 )
 def test_no_readable_list_is_no_ranking(reply: str) -> None:

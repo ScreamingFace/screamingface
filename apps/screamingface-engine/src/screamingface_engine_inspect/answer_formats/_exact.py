@@ -31,7 +31,7 @@ from screamingface_engine_inspect.answer_formats._format import AnswerFormat
 #: - arc_agi_2: `local_tasks/arc_agi_2/arc_agi_2.py:186-208` → `vendor/parsing.py:17-113`
 #:   (a boxed grid, else the LAST bracketed block, which must be a list of lists).
 #: - bright_rerank: `local_tasks/bright_rerank/scoring.py` (`parse_ranking`: the LAST fenced
-#:   json block that parses as a list; numbers outside 1..K and repeats are dropped).
+#:   json block, which must be a list; numbers outside 1..K and repeats are dropped).
 #: - ifeval: `local_tasks/ifeval/ifeval.py:340-358` (headline = all instructions, strict).
 #: - mathvista: `mathvista/mathvista.py:86-120` (free form: LINE text equals the key).
 #: - zerobench: `zerobench/scorer.py:36-56` (last `{...}` equals the key, no trimming inside).

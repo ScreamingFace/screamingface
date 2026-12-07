@@ -29,9 +29,12 @@ CUTOFF = 10
 
 # WHY non-greedy, unlike `rerank.py`'s one greedy pattern: theirs spans from the first
 # ```json to the last fence, so a reply with two fenced blocks never parses. Reading each
-# block alone only ever accepts replies their parser rejects (spec §2).
+# block alone only ever accepts replies their parser rejects (spec §2). Only the last block
+# is then read (`parse_ranking`).
 _JSON_FENCE = re.compile(r"```json\s*(.+?)```", re.DOTALL)
-_DIGITS = re.compile(r"[0-9]+")
+# WHY at most nine digits: no passage number needs more, and `int()` raises ValueError on a
+# string past Python's 4,300-digit limit. A longer string names no passage and is dropped.
+_DIGITS = re.compile(r"[0-9]{1,9}")
 
 
 def parse_ranking(reply: str, *, candidates: int) -> list[int] | None:
@@ -42,19 +45,36 @@ def parse_ranking(reply: str, *, candidates: int) -> list[int] | None:
         candidates: how many numbered passages the prompt showed (K); valid numbers are 1..K.
 
     Returns:
-        The last fenced JSON list's passage numbers in 1..K (`3` or `"3"`), first occurrence
-        only. `None` when no fenced block parses as a list: the caller scores that 0 and says
-        so, it never falls back to the retriever's order (spec D5).
+        The passage numbers in 1..K (`3` or `"3"`) of the LAST fenced JSON block, first
+        occurrence only. `None` when the reply has no fenced block, or its last one is not a
+        JSON list: the caller scores that 0 and says so, it never falls back to the
+        retriever's order (spec D5).
+
+    INVARIANT: only the last fenced block is the answer. An earlier block is a draft the
+    Candidate replaced, so it is never graded, even when the last block cannot be read
+    (PR #2177 review, owner decision 2026-12-07).
+
+    INVARIANT: never raises on a reply. A scorer error drops the Case from the mean; a reply
+    nobody can read must count 0 instead.
     """
 
-    for block in reversed(_JSON_FENCE.findall(reply)):
-        try:
-            value: object = json.loads(block)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(value, list):
-            return _valid_numbers(value, candidates)
-    return None
+    value: object = _last_block(reply)
+    return _valid_numbers(value, candidates) if isinstance(value, list) else None
+
+
+def _last_block(reply: str) -> object:
+    """What the last fenced json block holds, or `None` when there is none or it is unreadable."""
+
+    blocks: list[str] = _JSON_FENCE.findall(reply)
+    if not blocks:
+        return None
+    try:
+        return json.loads(blocks[-1])
+    # WHY these two and not JSONDecodeError alone: a number past 4,300 digits raises a plain
+    # ValueError (JSONDecodeError is a subclass), and a list nested past the recursion limit
+    # raises RecursionError.
+    except (ValueError, RecursionError):
+        return None
 
 
 def _valid_numbers(entries: Sequence[object], candidates: int) -> list[int]:

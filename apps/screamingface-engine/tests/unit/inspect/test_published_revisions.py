@@ -175,7 +175,7 @@ _PUBLISHED_REVISIONS: dict[str, str] = {
     # match with their summary row; first id, set the day it was added.
     "zebralogic": "7e3edc5ed31a9683",
     # BRIGHT reranking: a local Task over BM25 candidates we published; first id.
-    "bright_rerank": "bd0184b8a241a4aa",
+    "bright_rerank": "75f011db271a7f5d",
     # OME-1733: LABBench2 FigQA2 and TableQA2 image, a local Task judged by Sonnet 4.5.
     "labbench2_figqa2_img": "770667413b4b1e51",
     "labbench2_tableqa2_img": "742c148e87b15f69",

@@ -31,7 +31,7 @@ Feasibility report: https://claude.ai/artifact/YSu8KdhALZuEsHjsFJUjFB.
 
 - `ndcg_at_10` equals `pytrec_eval`'s `ndcg_cut_10` on nine rankings, including a gold id
   outside the candidates and a gold id at rank 11; an empty gold set is refused.
-- `parse_ranking` reads the last fenced JSON list, drops entries that are not whole numbers in
+- `parse_ranking` reads the last fenced JSON block (a list, or no ranking), drops entries that are not whole numbers in
   1..K or are repeats, and returns `None` (never a default order) when no list is found.
 - Task tests as listed in the plan, once the dataset exists.
 
@@ -139,6 +139,27 @@ State on 2026-12-03; the dated entries below say how it got here.
   Gates after the review fixes and the record: `run_gates.py screamingface-engine --base
   <merge-base>` all green; the two BRIGHT test files give 52 passed with the inspect extra;
   `scripts/fidelity_check.py` lists `bright_rerank` as fresh.
-- OPEN: a full-set paid run; the owner's decisions on the review's scorer points (a broken
-  final list falling back to an earlier draft list; repeats and `2.0` read differently from
-  `rerank.py`); whether a full run fits the Engine's run-time memory limit (not measured).
+- 2026-12-07, PR #2177 review (khoaguin, five comments), decided by the requester:
+  - Run memory, measured: a full-set Run (1,384 Cases, one model behind the stub gateway, kind
+    with the chart's default 2,560 Mi budget, images from `f896a0e4c`) peaks at 1,237 MiB
+    (`VmHWM` of the run process, two Runs agree) and holds about 605 MiB while answering.
+    The benchmark image held only the `bright_rerank` bundle. Posted on the PR.
+  - The reply reader now reads ONLY the last fenced json block; a last block that is not a
+    list scores 0 and an earlier block is never graded. Approved prior-test change:
+    `test_skips_a_later_fence_that_is_not_a_list` became
+    `test_a_last_fence_that_is_not_a_list_is_no_ranking` and asserts the opposite.
+  - The reader never raises on a reply: a number past Python's 4,300-digit limit and a list
+    nested past the recursion limit are "no ranking"; digit strings are read up to nine digits.
+  - A Case with no `task` is refused by the scorer and by the headline; the fallback that made
+    each such Case its own subject is gone. Approved prior-test change:
+    `test_cases_without_metadata_score_as_the_plain_mean` became
+    `test_a_case_without_its_subject_stops_the_headline`.
+  - The description says a failed Case is left out of its subject's mean and that the Run
+    reports coverage.
+  - The revision moved from `bd0184b8a241a4aa` to `75f011db271a7f5d` (grading changed, before
+    first publication); the two literal test files were re-pinned in the approval file.
+  - The Fidelity Record was audited at `bd0184b8a241a4aa`. Its D3 text was corrected by hand
+    for the last-block rule; its sheets were not re-run at the new revision.
+- OPEN: a full-set paid run; the owner's decision on repeats and `2.0` being read differently
+  from `rerank.py`; a fresh Fidelity Record audit at `75f011db271a7f5d`; whether dev or prod
+  override the chart's default run memory budget.

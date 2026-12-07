@@ -20,8 +20,9 @@ Execution order, as the importer and the Engine see it:
        (the question, then the passages numbered `[1]`, `[2]`, ...), whose `target` is the
        question's gold document ids, and whose metadata maps passage numbers to document ids.
     2. the Candidate answers once per Case, after the paper's one-line system message.
-    3. at grading, `bright_ndcg10` reads the last fenced JSON list in the reply, maps its
-       numbers to document ids and scores the order by nDCG@10. A reply with no list scores 0.
+    3. at grading, `bright_ndcg10` reads the last fenced json block in the reply, maps its
+       numbers to document ids and scores the order by nDCG@10. A reply whose last block is
+       not a list scores 0.
     4. the Headline Score is `bright_task_mean`: the mean over subjects of each subject's mean.
 
 INVARIANT: `PROMPT_TEMPLATE`, `PASSAGE_TEMPLATE` and `SYSTEM_MESSAGE` are Benchmark identity
@@ -221,14 +222,19 @@ def bright_ndcg10() -> Scorer:
     JSON list scores 0.0 with the explanation "no ranking found".
 
     Raises:
-        ValueError: the Sample carries no `doc_ids` map (a broken Case, never "ranked nothing").
+        ValueError: the Sample carries no `doc_ids` map (a broken Case, never "ranked nothing"),
+            or no `task` (its subject, which the headline groups by).
     """
 
     async def score(state: TaskState, target: Target) -> Score:
         if state.metadata is None or "doc_ids" not in state.metadata:
             raise ValueError("Sample is missing 'doc_ids' in its metadata")
+        # WHY refused here too, and not only in the headline: a row that stops keeping Sample
+        # metadata would otherwise fail only at the end of the Run, after every Case was paid for.
+        if "task" not in state.metadata:
+            raise ValueError("Sample is missing 'task' in its metadata")
         doc_ids: list[str] = list(state.metadata["doc_ids"])
-        subject: object = state.metadata.get("task")
+        subject: object = state.metadata["task"]
         numbers: list[int] | None = parse_ranking(state.output.completion, candidates=len(doc_ids))
         # WHY 0, not rerank.py's fallback to BM25's order (spec D5, a Named Deviation): that
         # fallback credits the Candidate with an order it did not write.
@@ -251,16 +257,23 @@ def bright_ndcg10() -> Scorer:
 
 @metric
 def bright_task_mean() -> Metric:
-    """The paper's headline: the mean over SUBJECTS of each subject's mean nDCG@10."""
+    """The paper's headline: the mean over SUBJECTS of each subject's mean nDCG@10.
+
+    Raises:
+        ValueError: a Case carries no `task`, so it belongs to no subject.
+    """
 
     def compute(scores: list[SampleScore]) -> float:
         totals: dict[str, float] = {}
         counts: dict[str, int] = {}
         for sample in scores:
             metadata: dict[str, Any] = sample.sample_metadata or {}
-            # WHY the fallback: the no-network lane's stand-in Cases carry no metadata; each
-            # then counts as its own subject, so the metric degrades to the plain mean.
-            subject: str = str(metadata.get("task", f"case:{sample.sample_id}"))
+            # INVARIANT: no fallback subject. A Case counted as its own subject would turn
+            # this into the plain mean over Cases with nothing failing, which is what
+            # dropping `keep_sample_metadata` from the row would do.
+            if "task" not in metadata:
+                raise ValueError(f"Case {sample.sample_id} is missing 'task' in its metadata")
+            subject: str = str(metadata["task"])
             totals[subject] = totals.get(subject, 0.0) + sample.score.as_float()
             counts[subject] = counts.get(subject, 0) + 1
         # AIDEV-NOTE: a failed Case never reaches here, so it leaves its subject's mean

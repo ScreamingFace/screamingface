@@ -9139,7 +9139,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
     ),
     BenchmarkSpec(
         key="bright_rerank",
-        published_revision="bd0184b8a241a4aa",
+        published_revision="75f011db271a7f5d",
         title="BRIGHT (reranking)",
         description=(
             "1,384 questions from BRIGHT, a retrieval benchmark whose questions need reasoning "
@@ -9157,12 +9157,13 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             "cannot reach 1; for 543 of the 1,384 questions no gold document is shown and "
             "every reranker scores 0. BM25's own order scores 0.146 on this headline. Named "
             "Deviations: a reply with no readable JSON list scores 0, where rerank.py keeps "
-            "BM25's order; the reply reader takes the last fenced "
-            "JSON list, where rerank.py's pattern fails on a reply with two fenced blocks; "
+            "BM25's order; the reply reader reads only the last fenced "
+            "JSON block, where rerank.py's pattern fails on a reply with two fenced blocks; "
             'and it reads a number written as a digit string ("3") as that number, where '
             "rerank.py drops it. "
             "The Candidate's sampling settings are the Engine's, not rerank.py's. A failed "
-            "Case leaves its subject's mean. Prompts are long: about 145,000 characters at the "
+            "Case is left out of its subject's mean and does not count as 0; the Run reports "
+            "its coverage. Prompts are long: about 145,000 characters at the "
             "median and 778,000 at the largest, more than some models' context windows hold. "
             "BRIGHT's questions and documents are public and may be in a model's training data."
         ),

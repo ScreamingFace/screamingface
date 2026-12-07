@@ -82,7 +82,8 @@ Candidate with a small context window cannot take every Case.
 
 ## Scoring
 
-1. The scorer reads the last fenced JSON list in the reply.
+1. The scorer reads the last fenced `json` block in the reply. If that block is not a JSON
+   list, the Case scores 0; an earlier block is never read.
 2. It maps the numbers back to document ids.
 3. It computes nDCG@10 with binary gain against the question's gold ids. For the same order
    this equals `pytrec_eval`'s `ndcg_cut_10`.
@@ -113,7 +114,7 @@ at 14.3, which cannot be rebuilt from anything published.
 | Situation | Here | Theirs |
 |---|---|---|
 | No readable ranking in the reply | Scores 0 | Keeps BM25's order |
-| Two fenced blocks in the reply | The last fenced JSON list is read | The pattern fails, so BM25's order is kept |
+| Two fenced blocks in the reply | Only the last fenced `json` block is read | The pattern fails, so BM25's order is kept |
 | A number written as a digit string (`"3"`) | Read as 3 | Dropped |
 | A number listed twice | Keeps its first place | Gets its last place |
 | `2.0` or `true` in the list | Not read as a passage number | Read as 2 and 1 |

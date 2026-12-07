@@ -92,11 +92,11 @@ Both are recomputable from the pinned file: a Case is in the first set when `set
 - **Severity / bound.** `score-changing`, `841/1384 = 0.608`. Ours is never lower.
 - **Evidence.** Sheets: a gold-first ranking written as digit strings scores the same as ints on 1,384 of 1,384 Cases in ours (mean 0.4646); under the fork's rule it is 0 on the 841 (Checks 12). Real replies: 59 of 240 lists are all digit strings. Dropping them changes 38 marks (Case ids 2, 4, 8, 106, 107, 117, 119, 120, 122, 123, 221, 222, 225, 227, 233, 237, 238, 239, 323, 325, 329, 331, 426, 432, 434, 440, 442, 539, 541, 543, 643, 645, 1015, 1017, 1018, 1019, 1134, 1318) and the sample's headline from 0.2023 to 0.2811 (Checks 13). This measured item alone exceeds the tolerance.
 
-### D3 — the last fenced JSON list is read; `rerank.py`'s greedy pattern fails on two fenced blocks
+### D3 — only the last fenced JSON block is read; `rerank.py`'s greedy pattern fails on two fenced blocks
 
 - **Declared.** README (`…/bright_rerank/README.md:37`), the row's description (`…/benchmarks.py:8795-8796`), `…/scoring.py:30-33`.
-- **Where.** Ours: non-greedy pattern, blocks tried last to first (`…/scoring.py:33,50`). Theirs: one greedy pattern (`fork:rerank.py:168`).
-- **What differs.** A draft list then a final list, or a `json` block followed by any other fence: ours reads a ranking; theirs fails to parse and falls back to BM25's order (D1's mechanism). A non-`json` fence before the `json` block is read by both.
+- **Where.** Ours: non-greedy pattern, only the last block read (`…/scoring.py`, `parse_ranking`; changed on 2026-12-07 after the PR #2177 review, before which blocks were tried last to first). Theirs: one greedy pattern (`fork:rerank.py:168`).
+- **What differs.** A draft list then a final list, or a `json` list followed by a fence that is not a `json` block: ours reads a ranking; theirs fails to parse and falls back to BM25's order (D1's mechanism). A `json` list followed by a `json` block that is not a list: ours scores 0 (since 2026-12-07); theirs falls back to BM25's order. A non-`json` fence before the `json` block is read by both.
 - **Severity / bound.** `score-changing`, `841/1384 = 0.608`. Either direction.
 - **Evidence.** Both two-block shapes score as the plain list in ours on 1,384 of 1,384 Cases (Checks 12). Real replies: fence marks per reply `{2: 238, 4: 1, 0: 1}`. The one four-mark reply (Case 531) has a `python` block before its `json` block, and the fork's pattern text applied to it yields a span that parses. 0 real marks changed (Checks 13).
 

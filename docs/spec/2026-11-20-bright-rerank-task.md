@@ -43,15 +43,17 @@ Scores are in [0, 1]; the paper prints them ×100.
 
 ## 2. Reading the reply (D5, D7)
 
-1. Find fenced ```` ```json ```` blocks in the reply; take the **last** one that parses as a
-   JSON list.
+1. Find fenced ```` ```json ```` blocks in the reply; read only the **last** one. An earlier
+   block is a draft the Candidate replaced and is never graded (PR #2177 review, decided by
+   the requester on 2026-12-07; until then the reader walked back to an earlier list).
 2. Keep entries that name a passage from 1 to K, in order, first occurrence only: a whole
    number (`3`) or the same number as a digit string (`"3"`). Anything else in the list is
    dropped. `rerank.py` drops digit strings too; reading them is a Named Deviation, decided by
    the requester on 2026-12-02 after a 240-Case run in which one model wrote 35 of its lists
    as strings and each scored 0.
 3. Map numbers to document ids through the Case's private `doc_ids`.
-4. No block that parses as a list → no ranking → the Case scores 0 with `parsed: false`.
+4. No fenced block, or a last block that is not a JSON list → no ranking → the Case scores 0
+   with `parsed: false`. A reply the reader cannot read never raises.
 
 `rerank.py` uses one greedy pattern from the first ```` ```json ```` to the last fence, so a
 reply with two fenced blocks fails there. We read the last block instead; this only ever reads
