@@ -112,6 +112,7 @@ async def publish_named_failure(
     message: str,
     clock: Callable[[], datetime],
     outcomes: CandidateOutcomeStream | None,
+    first_only: bool = False,
 ) -> bool:
     """Publish `Terminated(failed, <code>)` as the run's root frame, flush, and publish the
     Candidate outcome when the frame landed; True when it landed.
@@ -124,19 +125,24 @@ async def publish_named_failure(
     INVARIANT (spec R3): a final success that landed first keeps its own outcome — the
     JetStream publisher's `publish_next` writes nothing after another terminal frame, and the
     Candidate outcome is published only for a frame that landed.
+
+    `first_only` (the lost-run sweep): the frame is written only onto an EMPTY subject, through
+    the publisher's `publish_first`, so the broker refuses it when any frame landed first. A
+    publisher without `publish_first` (an in-memory one) appends as before.
     """
     await publisher.ensure_stream(topic)
-    landed = await publish_landed(
-        publisher,
-        topic,
-        TerminatedEvent(
-            id=uuid.uuid4().hex,
-            source=source_for(topic),
-            subject=topic,
-            time=clock(),
-            data=TerminatedData(status="failed", error=ErrorInfo(code=code, message=message)),
-        ),
+    frame = TerminatedEvent(
+        id=uuid.uuid4().hex,
+        source=source_for(topic),
+        subject=topic,
+        time=clock(),
+        data=TerminatedData(status="failed", error=ErrorInfo(code=code, message=message)),
     )
+    publish_first = getattr(publisher, "publish_first", None) if first_only else None
+    if publish_first is not None:
+        landed = bool(await publish_first(topic, frame))
+    else:
+        landed = await publish_landed(publisher, topic, frame)
     await publisher.flush()
     if landed:
         await publish_outcome(outcomes, topic, CandidateOutcome("failed", code))

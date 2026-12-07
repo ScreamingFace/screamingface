@@ -21,13 +21,16 @@ grace, the sweep asks the broker whether it will still deliver the run's queue m
 
 THE ORDER OF THE READS (what keeps a run that started from ever being failed):
 
-1. The run's event-stream tail. Any frame: the run started, and that is final. A cheap skip.
+1. The run's event-stream tail, RAW: any message on the subject, decodable by this build or
+   not (a newer worker's frame). Any frame: the run started, and that is final. A cheap skip.
 2. The queue message by its kept sequence, then that bucket's consumer. The verdict above.
 3. The ownership probe: a worker still STARTING the run has no frame yet, and its message can
    already be gone (a redelivery during a slow start, acked away as a duplicate by another
    pod). A worker that answers holds the run: waiting.
-4. `fail_lost_run` re-reads the tail and publishes nothing over ANY frame. A worker publishes
-   its frames before it acks, so a run that finished while steps 1-3 ran is found here.
+4. `fail_lost_run` re-reads the raw tail and publishes nothing over ANY frame, and its write is
+   conditional on an EMPTY subject, so the broker refuses it if a frame lands in between. A
+   worker publishes its frames before it acks, so a run that finished while steps 1-3 ran is
+   found here.
 
 INVARIANTS:
 
@@ -46,8 +49,12 @@ LIMITS (accepted for this version):
   unclaimed-run warner.
 - RUNS ACCEPTED BEFORE AN APP RESTART ARE NOT CHECKED (Q3): the record is in memory. An
   exhausted one is still failed through the max-deliveries advisory.
-- A worker that cannot answer the ownership probe (an old build, or one cut off from the broker)
-  reads as holding nothing.
+- A worker that cannot answer the ownership probe within `CONTROL_TIMEOUT_S` (an old build, one
+  cut off from the broker, or one whose event loop is stalled past the timeout) reads as holding
+  nothing. A probe on the App's OWN disconnected control client is unknown, never "not held".
+
+COST: per run past the grace, per sweep, one raw tail read and one `get_msg`; each bucket
+consumer is read at most once per sweep (memoised inside one `sweep()` call).
 
 AIDEV-NOTE: POLICY ONLY — no FastAPI, no task ownership, no adapter import. It reaches the
 queue through `LostRunSource`, which `QueueJobRunner` satisfies. The loop lives in
@@ -105,6 +112,9 @@ class LostRunSource(Protocol):
 
     def accepted_sequences(self) -> dict[str, int]: ...
 
+    # WHY `last_frame` and not `has_any_frame` here: the sweep prefers the raw
+    # `has_any_frame(topic) -> bool` (`QueueJobRunner` has it, see `_has_any_frame`) and falls
+    # back to `last_frame` for a source without it.
     async def last_frame(self, topic: str) -> OutboundFrame | None: ...
 
     async def message_subject(self, seq: int) -> str | None: ...
@@ -148,23 +158,44 @@ class LostRunSweeper:
         ages = self._runs.accepted_ages()
         seqs = self._runs.accepted_sequences()
         self._decided &= ages.keys()
+        # Each bucket consumer is read at most once per sweep (PR #2302 review: at a full
+        # backlog every waiting run is asked every tick). WHY this is safe: a reading taken
+        # BEFORE a later run's `get_msg` can only under-report `delivered_stream_seq`, which
+        # reads "waiting", never "lost".
+        readings: dict[str, BucketReading | None] = {}
         for topic, age in ages.items():
             seq = seqs.get(topic)
             # A run with no sequence (accepted before the sequence was kept, or its publish
             # outcome was unknown) cannot be asked about, and is skipped.
             if age >= self._grace_s and seq is not None and topic not in self._decided:
                 try:
-                    await self._check(topic, seq, age)
+                    await self._check(topic, seq, age, readings)
                 except QueueReadError:
                     _logger.warning("lost-run check: broker unreadable topic=%s", topic)
+                except Exception:
+                    # One run's defect must not stop the others; logged loudly, and undecided,
+                    # so asked again next sweep. `CancelledError` is not an Exception.
+                    _logger.exception("lost-run check failed topic=%s", topic)
 
-    async def _check(self, topic: str, seq: int, age: float) -> None:
+    async def _has_any_frame(self, topic: str) -> bool:
+        raw = getattr(self._runs, "has_any_frame", None)
+        if raw is not None:
+            return bool(await raw(topic))
+        return await self._runs.last_frame(topic) is not None
+
+    async def _check(
+        self, topic: str, seq: int, age: float, readings: dict[str, BucketReading | None]
+    ) -> None:
         """Decide one run past the grace; the order of the reads is the module docstring's."""
-        if await self._runs.last_frame(topic) is not None:
+        if await self._has_any_frame(topic):
             self._decided.add(topic)
             return
         subject = await self._runs.message_subject(seq)
-        reading = None if subject is None else await self._runs.bucket_reading(subject)
+        reading = None
+        if subject is not None:
+            if subject not in readings:
+                readings[subject] = await self._runs.bucket_reading(subject)
+            reading = readings[subject]
         reason = lost_reason(seq, message_found=subject is not None, reading=reading)
         if reason is None or await self._runs.owned_by_worker(topic):
             return

@@ -228,3 +228,119 @@ async def test_a_run_a_worker_still_holds_is_not_failed_though_its_message_is_go
         # Once no worker holds it, the run is lost.
         await s.sweeper.sweep()
         assert s.sweeper.lost_total == {"message_gone": 1, "consumer_forgot": 0}
+
+
+# --- review fix (PR #2302): a frame this App cannot decode still stands -------------------------
+
+
+@contextlib.asynccontextmanager
+async def _stack_with_real_events() -> AsyncIterator[tuple[_Stack, Any]]:
+    """`_stack`, with the REAL `JetStreamPublisher` over the shared events stream."""
+    from screamingface_engine.adapters.jetstream import JetStreamPublisher
+
+    name = f"it-lost-{uuid4().hex[:12]}"
+    queue = RunQueue(NATS_URL, stream=name, subject_prefix=name, bucket_count=1, replicas=1)
+    control = ControlClient(NATS_URL)
+    events = JetStreamPublisher(NATS_URL)
+    await events.declare_events_stream()
+    now = [T0]
+    runner = QueueJobRunner(
+        queue=queue,
+        publisher=events,
+        control=control,
+        clock=lambda: now[0],
+        capability_lifetime_s=58_800,
+    )
+    nc = await nats.connect(NATS_URL)
+    js = nc.jetstream()
+    try:
+        await queue.ensure_stream()
+        stack = _Stack(
+            runner, LostRunSweeper(runner, grace_s=GRACE), _Events(), js, f"{name}.00", now
+        )
+        yield stack, events
+    finally:
+        with contextlib.suppress(NotFoundError):
+            await js.delete_stream(name)
+        await nc.close()
+        await control.close()
+        await queue.close()
+        await events.close()
+
+
+async def _frames_on(js: JetStreamContext, topic: str) -> list[dict[str, Any]]:
+    import json
+
+    from screamingface_engine.subjects import subject_for
+
+    frames: list[dict[str, Any]] = []
+    seq = 1
+    while True:
+        try:
+            msg = await js.get_msg("url4-events", seq=seq, subject=subject_for(topic), next=True)
+        except NotFoundError:
+            return frames
+        frames.append(json.loads(msg.data or b"{}"))
+        seq = (msg.seq or seq) + 1
+
+
+def _undecodable_terminal(topic: str) -> bytes:
+    """A terminal frame of a type this App's url4 does not know: a newer worker's frame."""
+    import json
+
+    from url4.streaming.codec import encode
+    from url4.streaming.protocol import TerminatedData
+
+    frame = json.loads(
+        encode(
+            TerminatedEvent(
+                id="x", source="/t", subject=topic, time=T0, data=TerminatedData(status="succeeded")
+            )
+        )
+    )
+    frame["sequence"], frame["sequencetype"] = "1", "Integer"
+    frame["type"] += ".v2"
+    return json.dumps(frame).encode()
+
+
+async def test_a_finished_run_whose_last_frame_the_app_cannot_decode_is_not_failed() -> None:
+    from screamingface_engine.subjects import subject_for
+
+    async with _stack_with_real_events() as (s, events):
+        topic = await s.schedule()
+        sub = await s.bind()
+        (msg,) = await sub.fetch(1, timeout=5)
+        await s.js.publish(subject_for(topic), _undecodable_terminal(topic))
+        await msg.ack_sync()  # frames first, then the ack: the worker's order
+        assert await events.last_frame(topic) is None  # the App cannot read it
+        s.past_the_grace()
+
+        await s.sweeper.sweep()
+
+        assert s.sweeper.lost_total == {"message_gone": 0, "consumer_forgot": 0}
+        assert len(await _frames_on(s.js, topic)) == 1
+
+
+async def test_the_lost_run_failure_is_refused_when_a_frame_already_landed() -> None:
+    """The write is conditional on an EMPTY subject (`Nats-Expected-Last-Subject-Sequence: 0`):
+    a frame that lands between the re-read and the write makes the broker refuse it."""
+    from screamingface_engine.subjects import subject_for
+    from url4.streaming.protocol import ErrorInfo, TerminatedData
+
+    async with _stack_with_real_events() as (s, events):
+        topic = f"t-{uuid4().hex[:10]}"
+        failure = TerminatedEvent(
+            id="f",
+            source="/t",
+            subject=topic,
+            time=T0,
+            data=TerminatedData(status="failed", error=ErrorInfo(code="queue_lost", message="m")),
+        )
+        await s.js.publish(subject_for(topic), _undecodable_terminal(topic))
+
+        assert await events.publish_first(topic, failure) is False
+        assert len(await _frames_on(s.js, topic)) == 1
+
+        empty = f"t-{uuid4().hex[:10]}"
+        assert await events.publish_first(empty, failure.model_copy(update={"subject": empty}))
+        assert len(await _frames_on(s.js, empty)) == 1

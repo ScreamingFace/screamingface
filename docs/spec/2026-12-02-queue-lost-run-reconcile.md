@@ -87,6 +87,17 @@ For a run past the grace whose event stream has no frame:
 
 Any read error is **unknown**. It never becomes waiting or lost.
 
+Added while building PR 2 (owner-accepted, section 5, and PR #2302 review):
+
+- "No frame" is read on the RAW subject: any message, whether or not this App build can decode
+  it. A newer worker's frame (a new event type or status) reads as no frame through
+  `last_frame`, and a finished run would then be failed.
+- Before a **lost** verdict is acted on, the ownership probe (`url4.runown.<topic>`) is asked; a
+  worker that answers holds the run, so it is **waiting**. A probe made while the App's own
+  control connection is down is **unknown**, never "not held".
+- The failure frame is written only onto an EMPTY subject (`Nats-Expected-Last-Subject-Sequence:
+  0`), so the broker refuses it when any frame landed after the last read: a frame stands.
+
 ### D3 — A durable record of "the queue gave up"
 
 The max-deliveries advisory moves from a core subscription to a JetStream stream that captures
@@ -107,8 +118,11 @@ decides the rest with D2. A run is decided lost at most once. Unlike the unclaim
 warner, the sweep does not need an attached client: a lost run is lost whether or not
 anyone is watching.
 
-Cost: one `get_msg` per run past the grace, and one consumer read per bucket shared with the
-existing demand sampler. Runs past the grace are rare on a healthy pool.
+Cost: per sweep, one raw tail read and one `get_msg` for each undecided run past the grace,
+and each bucket consumer read at most once (memoised inside one sweep). A waiting run is
+never decided, so at a full backlog every waiting run past the grace costs those two reads on
+every tick (`tick_for_grace`, 37.5 s at a 300 s grace), serially. Runs past the grace are rare
+on a healthy pool; the saturated pool of 2026-11-28 is where this cost is paid.
 
 ### D5 — What the operator sees
 

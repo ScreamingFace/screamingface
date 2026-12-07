@@ -256,6 +256,17 @@ class ControlClient:
             self._nc = nc
             return nc
 
+    @property
+    def is_disconnected(self) -> bool:
+        """True when this client has dialed and is not connected now (reconnecting, closed).
+        A client never dialed is not disconnected: its next request dials. Read only.
+
+        FEATURE: lost-run sweep (OME-2058, PR #2302 review): a request made while reconnecting
+        is buffered and then times out, which must not read as "no worker replied".
+        """
+        nc = self._nc
+        return nc is not None and not nc.is_connected
+
     async def request(self, subject: str, payload: bytes = b"", *, timeout: float) -> Msg:
         nc = await self._client()
         return await nc.request(subject, payload, timeout=timeout)
@@ -874,29 +885,63 @@ class QueueJobRunner(IdentityAwareJobRunner):
         message is then gone while the first worker is still starting the run with no frame
         on the stream. Silence (a timeout, or no responders at all) means no worker holds it.
         Any other failure is unknown and raises `QueueReadError`.
+
+        INVARIANT (PR #2302 review): a timeout means "not held" ONLY on a connection that was up
+        before and after the request. nats-py buffers a request made while the App's own control
+        connection reconnects and then raises `TimeoutError`: that is the App's blip, UNKNOWN.
         """
+        if self._control_disconnected():
+            raise QueueReadError(f"ownership probe for {topic} not sent: control client is down")
         try:
             await self._control.request(
                 ownership_subject_for(topic), b"", timeout=self._control_timeout_s
             )
-        except (TimeoutError, NoRespondersError):
+        except NoRespondersError:
+            return False
+        except TimeoutError as exc:
+            if self._control_disconnected():
+                raise QueueReadError(
+                    f"ownership probe for {topic} timed out while the control client was down"
+                ) from exc
             return False
         except (nats.errors.Error, OSError) as exc:
             raise QueueReadError(f"ownership probe for {topic} failed: {exc!r}") from exc
         return True
 
+    def _control_disconnected(self) -> bool:
+        """The control client's `is_disconnected`; a client that does not report it (a test
+        fake) reads as connected."""
+        return getattr(self._control, "is_disconnected", False) is True
+
+    async def has_any_frame(self, topic: str) -> bool:
+        """Whether the run's event stream holds ANY frame, decodable by this build or not.
+
+        WHY not `last_frame(...) is not None` (PR #2302 review): `last_frame` reads a frame this
+        build cannot decode (a newer worker's) as None, and a finished run would then read as
+        frameless. A publisher without the raw read (an in-memory one) answers by `last_frame`.
+        A transport failure raises `QueueReadError`.
+        """
+        raw = getattr(self._publisher, "has_any_frame", None)
+        if raw is not None:
+            return bool(await raw(topic))
+        return await self._publisher.last_frame(topic) is not None
+
     async def fail_lost_run(self, topic: str) -> bool:
         """Publish `Terminated(failed, queue_lost)` for a run the sweep found lost, unless the
         run's stream already holds ANY frame; True when the failure landed.
 
-        INVARIANT: the tail is read again HERE, after every queue read, and any frame stands —
+        INVARIANT: the tail is read again HERE (raw, see `has_any_frame`), after every queue
+        read, and any frame stands —
         a StartedEvent included, not only a terminal frame (stricter than the advisor's rule):
         a run that started is never failed by this check. A worker publishes its frames
         before it acks the queue message, so a run that finished while the sweep read the
         broker is found here. An unreadable tail raises `QueueReadError`: nothing is gambled.
         """
-        if await self._publisher.last_frame(topic) is not None:
+        if await self.has_any_frame(topic):
             return False
+        # INVARIANT (PR #2302 review): the write itself is conditional on an EMPTY subject
+        # (`first_only`), so a frame that lands between the read above and the write makes the
+        # broker refuse it: False, a frame stands.
         return await publish_named_failure(
             self._publisher,
             topic,
@@ -904,6 +949,7 @@ class QueueJobRunner(IdentityAwareJobRunner):
             message=QUEUE_LOST_MESSAGE,
             clock=self._clock,
             outcomes=self._outcomes,
+            first_only=True,
         )
 
     async def aclose(self) -> None:

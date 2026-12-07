@@ -76,6 +76,23 @@ PR 2 (this branch, `OME-2058-lost-run-sweep`), all under `apps/screamingface-eng
   - `BucketReading.delivered_stream_seq` is `compare=False`: the autoscaler's broker tests
     compare whole readings, and the delivered sequence is a position, not demand.
   - The integration file was written after the unit-tested code (unit tests were RED first).
+- **Review fixes (PR #2302, 2026-12-07):**
+  - BLOCKER fixed: "the run has a frame" is read on the raw subject
+    (`JetStreamPublisher.has_any_frame`, `QueueJobRunner.has_any_frame`); `last_frame` is
+    unchanged. The failure is written with `publish_first` (`Nats-Expected-Last-Subject-
+    Sequence: 0`, the `_append_once` mechanism), so the broker refuses it over any frame. The
+    reviewer's repro went from `lost_total {'message_gone': 1}` and a second terminal frame to
+    `lost_total` all 0 and one frame.
+  - The ownership probe is unknown when the App's control client is down before or after the
+    request (`ControlClient.is_disconnected`); a stalled worker loop is a documented limit.
+  - One consumer read per bucket per sweep (memoised in `sweep()`).
+  - One run's unexpected error is logged with its topic and does not stop the sweep.
+  - A worker-side test binds the App's `b""` probe to the real `_handle_ownership`.
+  - Deviation: the sweep and `QueueJobRunner` prefer `has_any_frame` / `publish_first` when the
+    source or publisher has them and fall back to `last_frame` / the plain append otherwise,
+    because this PR's existing test fakes (append-only) do not implement them. The real
+    `QueueJobRunner` and `JetStreamPublisher` always have both. `_install_lost_run_sweeper`
+    logs nothing when not installed, like its neighbours.
 - **Residual risk:** a worker that cannot answer the ownership probe (an old build, or one cut
   off from the broker) while it starts a run whose copy was acked away reads as holding
   nothing. Documented in the `lost_runs.py` docstring.

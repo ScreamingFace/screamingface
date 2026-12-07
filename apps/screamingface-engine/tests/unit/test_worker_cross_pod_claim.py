@@ -463,3 +463,16 @@ def test_each_worker_pod_has_its_own_identity() -> None:
 
     assert first._worker_id != second._worker_id  # noqa: SLF001
     assert first._supervisor._worker_id == first._worker_id  # noqa: SLF001
+
+
+async def test_the_ownership_handler_answers_the_apps_lost_run_probe() -> None:
+    """OME-2058: the App's lost-run sweep asks `url4.runown.<topic>` with an EMPTY payload. A
+    worker still starting the run (no frame yet) must answer it, or the sweep would fail a run
+    that is about to start. Binds the App's exact probe to the real handler."""
+    pod = _pod(_LivePublisher(), control=_FakeBroker())
+    pod._starting.add("t-spawning")  # noqa: SLF001
+
+    probe = _ProbeMsg(ownership_subject_for("t-spawning"), b"")
+    await pod._handle_ownership(probe)  # noqa: SLF001
+
+    assert probe.replied == [pod._worker_id.encode()]  # noqa: SLF001
