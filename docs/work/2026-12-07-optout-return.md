@@ -1,5 +1,5 @@
 ---
-ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2147, OME-2148
 stack: repo
 status: in_progress
 started: 2026-12-07
