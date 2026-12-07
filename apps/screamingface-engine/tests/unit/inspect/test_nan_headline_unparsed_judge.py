@@ -115,7 +115,7 @@ async def test_a_nan_headline_fails_by_the_rows_rule(opted_in: bool, code: str) 
 
 @pytest.mark.asyncio
 async def test_a_scored_headline_is_untouched_by_the_opt_in() -> None:
-    # WHY: only NaN means "never parsed"; a NaN in another column is not the headline's.
+    # WHY: only a NaN headline means "never parsed"; a headline with a number is graded.
     grade = inspect_grade_case(
         _surge_shaped({"all_pass": 0.0, "mean_criteria": 0.5}),
         named_scores=("all_pass", "mean_criteria"),
@@ -126,6 +126,47 @@ async def test_a_scored_headline_is_untouched_by_the_opt_in() -> None:
 
     assert outcome.failure_code is None
     assert outcome.scores == {"all_pass": 0.0, "mean_criteria": 0.5}
+
+
+@pytest.mark.asyncio
+async def test_a_nan_in_another_column_is_not_the_headlines() -> None:
+    # WHY: the opt-in reads the headline (the first named key) and nothing else. A NaN in
+    # ``mean_criteria`` beside a scored ``all_pass`` is not Surge's "judge never parsed" mark,
+    # so it keeps the code every Benchmark gets for a non-finite value.
+    grade = inspect_grade_case(
+        _surge_shaped({"all_pass": 0.0, "mean_criteria": _NAN}),
+        named_scores=("all_pass", "mean_criteria"),
+        nan_headline_is_unparsed_judge=True,
+    )
+
+    outcome: CaseGradeOutcome = await grade(_request())
+
+    assert outcome.failure_code == "invalid_score_value"
+
+
+@pytest.mark.asyncio
+async def test_the_failure_says_which_criterion_never_parsed() -> None:
+    # WHY: "the judge never parsed" over 12 criteria leaves the reader guessing which one;
+    # Surge's scorer already names it in its Score metadata, so the failure keeps that.
+    grades: list[dict[str, str | None]] = [
+        {"rubric_id": "r1", "result": "pass", "score": "1", "rationale": "States 7.2%."},
+        {"rubric_id": "r2", "result": "unscored", "score": None, "rationale": None},
+    ]
+
+    async def score(state: TaskState, target: Target) -> Score:
+        return Score(
+            value={"all_pass": _NAN, "mean_criteria": 1.0}, metadata={"rubric_grades": grades}
+        )
+
+    grade = inspect_grade_case(
+        score, named_scores=("all_pass", "mean_criteria"), nan_headline_is_unparsed_judge=True
+    )
+
+    outcome: CaseGradeOutcome = await grade(_request())
+
+    assert outcome.failure_code == "judge_reply_invalid"
+    evidence: dict[str, Any] = outcome.checks[0]["evidence"][0]
+    assert evidence["metadata"]["rubric_grades"] == grades
 
 
 def test_the_opt_in_is_benchmark_identity_only_when_set() -> None:
@@ -199,7 +240,8 @@ async def test_a_nan_attempt_leaves_the_mean_and_an_all_nan_case_leaves_the_head
 ) -> None:
     """Case 1: replies 42, unparsed, 42, 41, 42 → 3 right of the 4 graded = 0.75 (not 3 of 5).
     Case 2: five unparsed replies → the Case fails as judge_reply_invalid, and the run's score
-    is Case 1's alone."""
+    is Case 1's alone. The run's metrics count Case 1's one left-out Attempt; Case 2 has no
+    grade to carry a count, and the run already shows it as a failed Case in coverage."""
 
     replies: list[list[str]] = [
         ["42", _UNPARSED, "42", "41", "42"],
@@ -223,6 +265,44 @@ async def test_a_nan_attempt_leaves_the_mean_and_an_all_nan_case_leaves_the_head
     assert second["status"] == "failed"
     assert second["failures"][0]["code"] == "judge_reply_invalid"
     assert result["score"] == 0.75
+    assert first["grade"]["metrics"]["attempts_left_out_judge_reply_invalid"] == 1
+    assert result["metrics"]["attempts_left_out_judge_reply_invalid"] == 1
+    assert result["coverage"] == 0.5
+
+
+@pytest.mark.asyncio
+async def test_a_run_with_full_coverage_still_counts_the_attempts_it_left_out(
+    tmp_path: Path,
+) -> None:
+    """The review's case: Case 1 is graded from 1 of its 5 Attempts and scores 1.0, Case 2 from
+    all 5. The run reads as fully covered with two scored Cases, so the count of 4 is the only
+    run-level sign that most of Case 1 was never graded."""
+
+    replies: list[list[str]] = [
+        ["42", _UNPARSED, _UNPARSED, _UNPARSED, _UNPARSED],
+        ["42"] * 5,
+    ]
+
+    result: dict[str, Any] = await _aggregate(
+        _benchmark("nan-headline-on", opted_in=True), tmp_path, replies
+    )
+
+    assert result["cases"][0]["grade"]["score"] == 1.0
+    assert result["coverage"] == 1.0
+    assert result["metrics"]["scored_cases"] == 2
+    assert result["metrics"]["attempts_left_out_judge_reply_invalid"] == 4
+    # INVARIANT: a Case that left nothing out adds no key of its own.
+    assert "attempts_left_out_judge_reply_invalid" not in result["cases"][1]["grade"]["metrics"]
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_left_no_attempt_out_publishes_no_count(tmp_path: Path) -> None:
+    # INVARIANT: every existing mean-fold run keeps exactly the metrics it had.
+    result: dict[str, Any] = await _aggregate(
+        _benchmark("nan-headline-on", opted_in=True), tmp_path, [["42", "41", "42", "42", "42"]]
+    )
+
+    assert not [key for key in result["metrics"] if key.startswith("attempts_left_out_")]
 
 
 @pytest.mark.asyncio

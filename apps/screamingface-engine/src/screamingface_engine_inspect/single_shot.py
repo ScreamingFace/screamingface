@@ -84,6 +84,7 @@ from screamingface_engine.benchmarks.selection import CaseSelection
 from screamingface_engine.benchmarks.shared_grading.attempt_fold import (
     ANY_ATTEMPT_FOLD,
     AttemptFold,
+    run_attempts_left_out,
 )
 from screamingface_engine.benchmarks.shared_grading.benchmark_aggregation import (
     CASE_GRADING_CONCURRENCY,
@@ -1460,6 +1461,13 @@ def _accuracy(cases: Sequence[CaseResult]) -> CandidateScore:
     A judging scorer's verdict counts (``verdicts_expected`` / ``accepted`` / ``rejected``,
     OME-1527 row 18b) are added up over the graded Cases, so the Report can warn when
     grading did not fully land; a row whose scorer writes none publishes none.
+
+    FEATURE (OME-1875): on a Benchmark whose Cases are asked several times and folded by the
+    mean, the Attempts the mean left out are added up per failure code over the graded Cases
+    (``attempts_left_out_judge_reply_invalid: 5``). WHY: a Case scored from 1 of its 5 Attempts
+    still counts as one fully graded Case in ``scored_cases`` and coverage, so without the count
+    the run cannot show that 4 replies were never graded. A run with none left out publishes no
+    such key.
     """
 
     graded: list[CaseGrade] = [
@@ -1474,6 +1482,7 @@ def _accuracy(cases: Sequence[CaseResult]) -> CandidateScore:
             "correct": sum(1 for value in values if value >= 1.0),
             "scored_cases": len(values),
             **run_verdict_counts(grade.metrics for grade in graded),
+            **run_attempts_left_out(grade.metrics for grade in graded),
         },
         scores=_column_means(graded, len(cases)),
     )

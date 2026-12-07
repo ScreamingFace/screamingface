@@ -40,6 +40,7 @@ from screamingface_engine.benchmarks.shared_grading.attempt_fold import (
     MEAN_ATTEMPT_FOLD,
     MET_BY_ATTEMPTS_KEY,
     fold_case_attempts,
+    run_attempts_left_out,
 )
 from screamingface_engine.benchmarks.shared_grading.benchmark_aggregation import (
     BenchmarkAggregation,
@@ -658,3 +659,80 @@ def test_four_right_tries_and_one_errored_call_score_as_inspect_counts_them(
     for case in (any_case, mean_case):
         assert [attempt["status"] for attempt in case["attempts"]][-1] == "failed"
         assert case["attempts"][-1]["failures"][0]["code"] == code
+
+
+# ── the Attempts the mean leaves out are counted, per failure code (OME-1875) ──────────────
+
+
+def test_the_mean_fold_counts_the_attempts_it_left_out_per_failure_code() -> None:
+    # WHY: 1 right of 1 try scores 1.0, the same number as five right answers. The count is
+    # the only place the Case says four of its Attempts were never graded.
+    results: list[CaseResult] = [
+        *_marks(1.0),
+        _errored_attempt("judge_reply_invalid"),
+        _errored_attempt("judge_reply_invalid"),
+        _errored_attempt("aigateway_transport_error"),
+        _errored_attempt("judge_reply_invalid"),
+    ]
+
+    folded = fold_case_attempts(results, fold=MEAN_ATTEMPT_FOLD)
+
+    assert folded.grade is not None
+    assert folded.grade.score == 1.0
+    assert folded.grade.metrics == {
+        "attempts_left_out_aigateway_transport_error": 1,
+        "attempts_left_out_judge_reply_invalid": 3,
+    }
+
+
+def test_an_empty_answer_is_a_wrong_try_and_never_counted_as_left_out() -> None:
+    # WHY: the mean already counts a silent refusal as a try graded 0 (1 right of 2 tries);
+    # counting it as left out too would report one Attempt twice.
+    results: list[CaseResult] = [
+        *_marks(1.0),
+        _empty_answer_attempt("provider_refusal"),
+        _errored_attempt("judge_reply_invalid"),
+    ]
+
+    folded = fold_case_attempts(results, fold=MEAN_ATTEMPT_FOLD)
+
+    assert folded.grade is not None
+    assert folded.grade.score == 0.5
+    assert folded.grade.metrics == {"attempts_left_out_judge_reply_invalid": 1}
+
+
+def test_a_case_with_every_attempt_graded_carries_no_left_out_key() -> None:
+    # INVARIANT: a Case that left nothing out keeps the grade metrics it had, so every
+    # existing mean-fold result is byte-identical.
+    folded = fold_case_attempts(_marks(1.0, 0.0, 1.0), fold=MEAN_ATTEMPT_FOLD)
+
+    assert folded.grade is not None
+    assert folded.grade.metrics == {}
+
+
+def test_the_any_fold_counts_nothing_as_left_out() -> None:
+    # WHY: "left out" is the mean's denominator; under any-match a failed Attempt changes no
+    # average, and ARC-AGI-2's results must not move.
+    results: list[CaseResult] = [*_marks(1.0), _errored_attempt("judge_reply_invalid")]
+
+    folded = fold_case_attempts(results)
+
+    assert folded.grade is not None
+    assert folded.grade.metrics == {}
+
+
+def test_the_run_adds_up_each_graded_cases_left_out_counts() -> None:
+    assert run_attempts_left_out(
+        [
+            {"attempts_left_out_judge_reply_invalid": 1, "verdicts_expected": 8},
+            {},
+            {
+                "attempts_left_out_judge_reply_invalid": 4,
+                "attempts_left_out_aigateway_transport_error": 2,
+            },
+        ]
+    ) == {
+        "attempts_left_out_aigateway_transport_error": 2,
+        "attempts_left_out_judge_reply_invalid": 5,
+    }
+    assert run_attempts_left_out([{}, {"verdicts_expected": 8}]) == {}

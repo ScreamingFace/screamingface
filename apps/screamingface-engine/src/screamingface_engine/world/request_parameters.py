@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from screamingface_engine.retrieval_policy import RetrievalPolicy, normalize_excluded_domains
+from screamingface_engine.router_vocabulary import strict_json
 from screamingface_engine.world.config import ModelSpec
 from screamingface_engine.world.errors import RunnerRequestError
 
@@ -184,6 +185,13 @@ def model_params(params: Mapping[str, str]) -> dict[str, object]:
 
     ``response_format_b64`` is the one param whose value is re-spelled on the way: it becomes the
     body's ``response_format`` object, in its place (:func:`_response_format`).
+
+    WHY it is decoded for every caller, not only the judge (OME-1875): this projection is shared
+    by the connector, the tool-turn sender and the Router preflight, and none of them knows who
+    wrote the expression. So a Candidate expression that sets ``response_format_b64`` sends a
+    ``response_format`` object too, which it could not before. That is the gateway's standard
+    structured-output parameter (OME-584), asked for by the expression's author; the gateway
+    validates the object.
     """
     selected = {key: value for key, value in params.items() if key not in _INTERPRETED_PARAMS}
     owned = sorted(set(selected) & _RUNNER_OWNED_FIELDS)
@@ -214,6 +222,11 @@ def _response_format(encoded: str) -> dict[str, object]:
     Worked example: ``eyJ0eXBlIjoianNvbl9vYmplY3QifQ`` (22 bytes of JSON, no ``=`` padding) →
     ``{"type": "json_object"}``. The gateway validates the object's shape; this only refuses a
     value that is not base64url JSON for an object, by name, before any gateway call.
+
+    WHY ``strict_json`` and not ``json.loads``: the value can come from a caller-written
+    expression. The plain decoder accepts ``NaN``, keeps the last of a repeated key, and raises
+    a bare ``RecursionError`` on deep nesting, which no caller of this catches. The strict
+    reader refuses all three as ``ValueError``, so each is refused here by name.
     """
 
     # WHY re-pad: the encoder drops `=`, which url4's param-value does not admit.
@@ -222,7 +235,7 @@ def _response_format(encoded: str) -> dict[str, object]:
         # WHY validate: the lenient decoder skips characters outside the alphabet, so a garbled
         # value could decode to some other JSON instead of being refused.
         raw: bytes = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
-        decoded: object = json.loads(raw)
+        decoded: object = strict_json(raw.decode("utf-8"))
     except (ValueError, UnicodeError) as exc:
         raise RunnerRequestError(
             f"{RESPONSE_FORMAT_B64_PARAM} must be base64url-encoded JSON",

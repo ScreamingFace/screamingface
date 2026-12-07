@@ -19,7 +19,8 @@ INVARIANTS the suite defends:
 - every other grade-affecting setting is still refused by name.
 
 Stand-ins: ``_RecordingFetch`` stands in for the node's model route and answers a fixed judge
-reply, so no call leaves the process; ``judge-4`` is a stand-in route name. Surge's scorer and
+reply, so no call leaves the process; ``_CachingGateway`` is that route plus the gateway's
+exact-request cache; ``judge-4`` is a stand-in route name. Surge's scorer and
 schema are the vendored ones. The gateway side (it accepts ``response_format`` for OpenRouter and
 forwards it verbatim) is pinned by the aigateway's own tests, not re-run here.
 """
@@ -39,6 +40,17 @@ from inspect_ai.model._openai import openai_completion_params  # noqa: E402
 from inspect_ai.scorer import Score, Target  # noqa: E402
 from inspect_ai.solver import TaskState  # noqa: E402
 
+from screamingface_engine.benchmarks.shared_grading.benchmark_aggregation import (  # noqa: E402
+    CaseGradeOutcome,
+    GradeRequest,
+)
+from screamingface_engine.benchmarks.shared_grading.payloads import TextPayload  # noqa: E402
+from screamingface_engine.request_scope import (  # noqa: E402
+    RequestScope,
+    current_scope,
+    request_scope,
+)
+from screamingface_engine.world.reply_origin import record_reply_origin  # noqa: E402
 from screamingface_engine.world.request_parameters import model_params  # noqa: E402
 from screamingface_engine_inspect.judge_provider import (  # noqa: E402
     JudgeTransport,
@@ -46,8 +58,10 @@ from screamingface_engine_inspect.judge_provider import (  # noqa: E402
 )
 from screamingface_engine_inspect.local_tasks.gdp_pdf import gdp_pdf as task_module  # noqa: E402
 from screamingface_engine_inspect.local_tasks.gdp_pdf.vendor.scorer import (  # noqa: E402
+    MAX_RETRIES,
     RESPONSE_SCHEMA,
 )
+from screamingface_engine_inspect.scorer_adapter import inspect_grade_case  # noqa: E402
 from url4.wire.subrequest import extract_expression_params  # noqa: E402
 
 #: The judge's reply in Surge's schema: criterion met.
@@ -174,3 +188,136 @@ def test_surges_scorer_grades_through_the_gateway_judge_with_its_schema_on_every
         _gateway_body_fields(target)["response_format"] == _inspects_response_format()
         for target in fetch.targets
     )
+
+
+def test_a_pass_seeded_judge_call_still_carries_the_schema() -> None:
+    # WHY: a row with ``seed_per_pass`` builds its allowed settings on its own branch; dropping
+    # the carried fields there would refuse Surge's schema on exactly those rows.
+    fetch: _RecordingFetch = _RecordingFetch()
+    transport: JudgeTransport = JudgeTransport(
+        fetch=fetch, params=(("temperature", "0"),), seed_per_pass=True
+    )
+
+    asyncio.run(
+        _generate(transport, GenerateConfig(seed=2, response_schema=RESPONSE_SCHEMA), "grade this")
+    )
+
+    body: dict[str, object] = _gateway_body_fields(fetch.targets[0])
+    assert body["seed"] == 2
+    assert body["response_format"] == _inspects_response_format()
+
+
+# ── Surge's 5 tries per criterion: same bytes, so the row must ask for redraws ─────────────
+
+#: A judge reply Surge's parser refuses, so its scorer asks again.
+_NOT_JSON: str = "not json"
+
+#: Surge's tries per criterion: the first ask plus ``MAX_RETRIES`` more.
+_SURGE_TRIES: int = MAX_RETRIES + 1
+
+
+class _CachingGateway:
+    """A stand-in route plus exact-request cache whose judge never answers in form: a request
+    is answered live, a repeat of the same bytes from the store unless the scope opts out of
+    the cache, and each reply's origin is recorded as the connector records it."""
+
+    def __init__(self) -> None:
+        self.stored: set[str] = set()
+        self.cache_skipped: list[bool] = []
+        self.live_draws: int = 0
+
+    async def __call__(self, target: str) -> str:
+        skip: bool = current_scope().cache.participate is False
+        self.cache_skipped.append(skip)
+        if target in self.stored and not skip:
+            record_reply_origin("cache")
+            return _NOT_JSON
+        record_reply_origin("live")
+        self.live_draws += 1
+        self.stored.add(target)
+        return _NOT_JSON
+
+
+def _answered_state() -> TaskState:
+    """A Candidate's finished answer, as Surge's scorer reads it."""
+
+    return TaskState(
+        model="screamingface/candidate",  # type: ignore[arg-type]
+        sample_id=1,
+        epoch=1,
+        input="unused",
+        messages=[],
+        output=ModelOutput.from_content("screamingface/candidate", "7.2%, from services."),
+    )
+
+
+async def _surge_grades_one_criterion(gateway: _CachingGateway, redraw_repeats: bool) -> Score:
+    """Surge's scorer on one criterion, its judge the gateway judge on ``gateway``."""
+
+    transport: JudgeTransport = JudgeTransport(
+        fetch=gateway, params=(("temperature", "0"),), redraw_repeats=redraw_repeats
+    )
+    with request_scope(RequestScope(origin="run")), bound_judge_transport(transport):
+        score: Score | None = await task_module.gdp_pdf_rubric("screamingface/judge-4")(
+            _answered_state(), Target(["States the CAGR as 7.2%"])
+        )
+    assert score is not None
+    return score
+
+
+@pytest.mark.asyncio
+async def test_surges_re_asks_are_new_draws_on_a_row_that_declares_redraws() -> None:
+    """Surge's 5 tries send the same bytes. On a row with ``redraw_repeats`` tries 2 to 5 opt
+    out of the gateway cache, so each is a real draw from the judge, as in Surge's harness."""
+
+    gateway: _CachingGateway = _CachingGateway()
+
+    await _surge_grades_one_criterion(gateway, redraw_repeats=True)
+
+    assert gateway.cache_skipped == [False, True, True, True, True]
+    assert gateway.live_draws == _SURGE_TRIES
+
+
+@pytest.mark.asyncio
+async def test_without_redraws_surges_five_tries_are_one_draw_read_five_times() -> None:
+    """WHY the GDP.pdf row must set ``redraw_repeats``: without it the cache answers tries 2 to
+    5 with try 1's unparseable reply, so the criterion goes unscored after one real draw."""
+
+    gateway: _CachingGateway = _CachingGateway()
+
+    await _surge_grades_one_criterion(gateway, redraw_repeats=False)
+
+    assert gateway.cache_skipped == [False] * _SURGE_TRIES
+    assert gateway.live_draws == 1
+
+
+# ── a blank judge reply: named for the judge ───────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_a_blank_judge_reply_fails_surges_case_as_judge_reply_invalid() -> None:
+    """Surge's parser would count a blank reply as unparseable and ask again. The gateway judge
+    refuses a blank before Surge's scorer sees it, and Surge catches only its own ParseError,
+    so the Case fails on the first blank: one call for the criterion, not five. The failure is
+    named for the judge (``judge_reply_invalid``), the code the SDK's re-grade accepts."""
+
+    fetch: _RecordingFetch = _RecordingFetch(reply="   ")
+    grade = inspect_grade_case(
+        task_module.gdp_pdf_rubric("screamingface/judge-4"),
+        named_scores=("all_pass", "mean_criteria"),
+        nan_headline_is_unparsed_judge=True,
+    )
+    request: GradeRequest = GradeRequest(
+        case_id=3,
+        input=TextPayload(text="What was the CAGR?"),
+        answer=TextPayload(text="7.2%, from services."),
+        row={"case": {"status": "answered"}},
+        material={"target": ["States the CAGR as 7.2%"]},
+    )
+
+    with bound_judge_transport(JudgeTransport(fetch=fetch, params=(("temperature", "0"),))):
+        outcome: CaseGradeOutcome = await grade(request)
+
+    assert outcome.failure_code == "judge_reply_invalid"
+    assert outcome.score is None
+    assert len(fetch.targets) == 1

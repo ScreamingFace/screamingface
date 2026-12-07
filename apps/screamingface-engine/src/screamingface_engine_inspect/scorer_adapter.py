@@ -38,7 +38,8 @@ Stages, in execution order (see :func:`inspect_grade_case`):
     Stage 3 — await their scorer. A raise becomes the named failure code
               ``scorer_error`` with the exception's words as evidence, never a crash of
               the whole aggregate — except a judge that never gave a parseable verdict
-              (``JudgeReplyUnparseable``), which is ``judge_reply_invalid``: the judge's
+              (``JudgeReplyUnparseable``) or answered with a blank reply
+              (``JudgeReplyBlank``), which is ``judge_reply_invalid``: the judge's
               fault, not our code's.
     Stage 4 — translate the Score: value → float (worked example: CORRECT "C" → 1.0,
               "P" → 0.5, ``0.25`` → 0.25, ``True`` → 1.0); an unmappable value (a list,
@@ -97,6 +98,7 @@ from screamingface_engine.benchmarks.candidate_input import (
     FileData,
 )
 from screamingface_engine.benchmarks.case_grading_report import report_case_grading
+from screamingface_engine.benchmarks.failure_classes import JUDGE_REPLY_INVALID_CODE
 from screamingface_engine.benchmarks.shared_grading.benchmark_aggregation import (
     CaseGradeOutcome,
     GradeCase,
@@ -105,6 +107,7 @@ from screamingface_engine.benchmarks.shared_grading.benchmark_aggregation import
 from screamingface_engine.benchmarks.shared_grading.payloads import CasePayload
 from screamingface_engine.grading_call_scope import grading_call_scope
 from screamingface_engine_inspect.conversation_input import conversation_messages
+from screamingface_engine_inspect.judge_provider import JudgeReplyBlank
 from screamingface_engine_inspect.judge_redraw import JudgeReplyUnparseable
 from screamingface_engine_inspect.named_deviations.wrapped_letter.wrapped_letter import (
     parse_wrapped_answers,
@@ -114,11 +117,6 @@ from screamingface_engine_inspect.verdict_counts import case_verdict_counts
 #: Score string verdicts → floats, per inspect's own vocabulary: CORRECT / INCORRECT /
 #: PARTIAL / NOANSWER. Closed on purpose (see the module invariant).
 _INSPECT_LETTER_SCORE_VALUES: Mapping[str, float] = {"C": 1.0, "I": 0.0, "P": 0.5, "N": 0.0}
-
-#: The failure code for a judge that answered but never in a form the scorer could read: the
-#: judge's fault, not our code's. The code the redraw path (:func:`_raise_code`) and the combine
-#: endpoint already name, declared in the Engine and SDK code sets.
-UNPARSED_JUDGE_CODE = "judge_reply_invalid"
 
 #: The scorer's model identity inside the fabricated TaskState. Display-only — no
 #: model is resolved from it; the candidate already answered upstream.
@@ -998,13 +996,19 @@ def _json_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
 
 
 def _unparsed_judge(score: Score | None) -> CaseGradeOutcome:
-    """The Case failed because its judge never answered in form: the scorer's NaN, named."""
+    """The Case failed because its judge never answered in form: the scorer's NaN, named.
+
+    The scorer's own Score metadata rides the failure's evidence, so a reader can see WHICH
+    part never parsed. Worked example, Surge's GDP.pdf scorer: its ``rubric_grades`` list
+    names criterion ``r2`` as ``"result": "unscored"`` beside the criteria that were graded.
+    """
 
     return _failure(
-        UNPARSED_JUDGE_CODE,
+        JUDGE_REPLY_INVALID_CODE,
         "the scorer left the headline unscored (NaN): its judge never gave a parseable "
         "verdict after the scorer's own retries",
         score,
+        keep_scorer_metadata=True,
     )
 
 
@@ -1028,11 +1032,27 @@ def _raise_code(exc: Exception) -> str:
 
     # WHY judge_reply_invalid: the redraw budget ran out because the JUDGE never sent a
     # verdict; ``scorer_error`` would send the reader hunting for a bug in our code.
-    return "judge_reply_invalid" if isinstance(exc, JudgeReplyUnparseable) else "scorer_error"
+    # WHY a blank reply too (OME-1875): the gateway judge refuses a blank completion by raising
+    # ``JudgeReplyBlank``, and a scorer that retries only its own parse error (Surge's GDP.pdf
+    # scorer catches ``ParseError``) never sees it as one. The judge answered with nothing, so
+    # the blame is the judge's, and the SDK's re-grade accepts this code but not ``scorer_error``.
+    # DECLARED DEVIATION from Surge: its harness would parse the blank, fail, and ask again (5
+    # tries); here the first blank ends the criterion's calls and fails the Attempt.
+    return (
+        JUDGE_REPLY_INVALID_CODE
+        if isinstance(exc, JudgeReplyUnparseable | JudgeReplyBlank)
+        else "scorer_error"
+    )
 
 
-def _failure(code: str, detail: str, score: Score | None = None) -> CaseGradeOutcome:
-    """A named, complete failure outcome — the cause rides the evidence, never a log."""
+def _failure(
+    code: str, detail: str, score: Score | None = None, *, keep_scorer_metadata: bool = False
+) -> CaseGradeOutcome:
+    """A named, complete failure outcome — the cause rides the evidence, never a log.
+
+    ``keep_scorer_metadata`` copies the Score's JSON-safe metadata onto the evidence, for a
+    failure where the scorer itself says which part went unscored (:func:`_unparsed_judge`).
+    """
 
     evidence: dict[str, Any] = {
         "sequence": 1,
@@ -1044,6 +1064,9 @@ def _failure(code: str, detail: str, score: Score | None = None) -> CaseGradeOut
         "metadata": {
             "rejection_reason": detail,
             **({} if score is None else {"answer": score.answer}),
+            **(
+                _json_metadata(score.metadata) if keep_scorer_metadata and score is not None else {}
+            ),
         },
         "accounting": None,
     }
