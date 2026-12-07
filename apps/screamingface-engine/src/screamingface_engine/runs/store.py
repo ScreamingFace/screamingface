@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 
 from tortoise.exceptions import IntegrityError
-from tortoise.expressions import Q
+from tortoise.expressions import Q, Subquery
 from tortoise.queryset import QuerySet
 from tortoise.transactions import in_transaction
 
@@ -331,7 +331,17 @@ class TortoiseRunStore(DriverStore):
     @in_context
     async def reconcile(self) -> int:
         now = self._clock()
-        stale = Q(bound_at__lt=now - self._lost_after)
+        cutoff = now - self._lost_after
+        # WHY (OME-2085 spec C6): a detached Run's Candidate can run until the Run's deadline,
+        # so its `lost` clock counts from that deadline, not from its bind. A Run with no
+        # deadline keeps the bind rule. WHY a subquery on `Run` (plan P2): it is portable SQL in
+        # an `UPDATE` on SQLite and on Postgres; no `.update()` here filters across `run__`.
+        # WHY `NOT IN` the detached Runs: they are few, and `runs.id` is never NULL.
+        with_deadline = Run.filter(detached=True, deadline_at__isnull=False).values("id")
+        past_deadline = Run.filter(detached=True, deadline_at__lt=cutoff).values("id")
+        stale = (Q(bound_at__lt=cutoff) & ~Q(run_id__in=Subquery(with_deadline))) | Q(
+            run_id__in=Subquery(past_deadline)
+        )
         if not self._outcomes_survive_restart:
             # The outcomes of Candidates sent before this process started died with the old one.
             stale |= Q(bound_at__lt=self._started_at)

@@ -195,15 +195,56 @@ def test_a_pdf_and_a_picture_keep_inspects_order() -> None:
     assert [part["type"] for part in content] == ["text", "file", "image_url"]
 
 
-def test_a_pdf_does_not_count_against_the_picture_limit() -> None:
-    # WHY: MAX_PICTURES bounds pictures; the PDF's own limit is its floor below.
-    pictures: list[ContentImage] = [
-        ContentImage(image=f"data:image/png;base64,{_PNG_B64}")
-    ] * MAX_PICTURES
+def test_a_pdf_counts_against_the_same_limit_of_20_as_a_picture() -> None:
+    # INVARIANT: a sealed Case passes on every host. Bedrock and Vertex count a document block
+    # toward the same 20-block threshold as a picture, so 19 pictures + 1 PDF is the most.
+    picture: ContentImage = ContentImage(image=f"data:image/png;base64,{_PNG_B64}")
+    pdf: ContentDocument = ContentDocument(document=_pdf_uri())
 
-    case_input: str = _input(_gdp_pdf_sample(*pictures, ContentDocument(document=_pdf_uri())))
+    case_input: str = _input(_gdp_pdf_sample(*[picture] * (MAX_PICTURES - 1), pdf))
+    assert case_input.count('"type":"image_url"') == 19
+    assert case_input.count('"type":"file"') == 1
+
+    message: str = _refusal(_gdp_pdf_sample(*[picture] * MAX_PICTURES, pdf))
+
+    assert message == "case 1: 21 pictures and PDFs; a Case carries at most 20"
+
+
+def test_a_case_of_21_pdfs_is_refused() -> None:
+    # WHY: the shared count is also the only bound on how many PDFs one Case carries.
+    pdfs: list[ContentDocument] = [ContentDocument(document=_pdf_uri())] * (MAX_PICTURES + 1)
+
+    assert _refusal(_gdp_pdf_sample(*pdfs)) == (
+        "case 1: 21 pictures and PDFs; a Case carries at most 20"
+    )
+
+
+def test_a_pdf_asking_for_citations_is_refused() -> None:
+    # WHY: inspect's ``citations=True`` makes Anthropic return citations on the document. The
+    # envelope has no field for it, so sealing would send the Candidate a different request
+    # than inspect does; the import refuses instead of dropping the flag.
+    message: str = _refusal(_gdp_pdf_sample(ContentDocument(document=_pdf_uri(), citations=True)))
+
+    assert message == "case 1: PDF 1 asks for citations; the envelope cannot carry them"
+
+
+def test_a_pdf_not_asking_for_citations_is_sealed() -> None:
+    # WHY: Surge's task builds ``ContentDocument(document=path)`` and leaves the flag False.
+    case_input: str = _input(_gdp_pdf_sample(ContentDocument(document=_pdf_uri(), citations=False)))
 
     assert '"type":"file"' in case_input
+
+
+def test_a_file_name_given_with_a_path_is_sealed_as_its_last_segment() -> None:
+    # INVARIANT: a refusal or a Case never carries a path of the builder's disk.
+    case_input: str = _input(
+        _gdp_pdf_sample(
+            ContentDocument(document=_pdf_uri(), filename="/Users/builder/private/report.pdf")
+        )
+    )
+
+    assert '"filename":"report.pdf"' in case_input
+    assert "builder" not in case_input
 
 
 # ── the PDF's type comes from its bytes ──────────────────────────────────────
@@ -223,6 +264,9 @@ def test_a_pdf_labelled_as_something_else_is_written_as_application_pdf() -> Non
     )
 
     assert f'"file_data":"data:application/pdf;base64,{_PDF_B64}"' in case_input
+    # WHY pinned: inspect names a data: document after its label, and the importer keeps
+    # inspect's name; only the type the bytes are sent under is corrected.
+    assert '"filename":"document.octet-stream"' in case_input
 
 
 # ── where a PDF may come from ────────────────────────────────────────────────
@@ -271,10 +315,6 @@ def test_a_pdf_in_a_system_message_is_refused() -> None:
 # STORY: OpenRouter picks the host for each call, and Bedrock refuses a PDF over about
 # 20,000,000 bytes of base64 (a 15.0 MB file passed on 24 and 26 Nov, 15.01 MB was refused).
 # GDP.pdf's 8 largest PDFs are over it as published (the largest 34,267,973 bytes on disk).
-
-
-def test_the_floor_is_20_000_000_bytes_of_base64() -> None:
-    assert MAX_PDF_BASE64_BYTES == 20_000_000
 
 
 def test_a_pdf_at_the_floor_is_sealed_and_one_byte_over_is_refused() -> None:

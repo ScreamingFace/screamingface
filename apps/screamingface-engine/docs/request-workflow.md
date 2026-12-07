@@ -90,7 +90,7 @@ sequenceDiagram
     end
 
     Note over Worker,Tav: Phase 3 — the runner pool executes the run
-    Worker->>+Bus: pull (round-robin across url4-runq.<bucket>)<br/>claim gates: terminal frame? ⇒ ack+skip;<br/>capability expired? ⇒ queue_expired frame
+    Worker->>+Bus: pull (round-robin across url4-runq.<bucket>)<br/>claim gates: terminal frame? ⇒ ack+skip;<br/>capability expired? ⇒ queue_expired frame<br/>(worker_lost on a second delivery)
     Bus-->>Worker: message (topic, url4, deadline, per-run env)
     Worker->>Worker: fork child: screamingface-engine run<br/>(crash domain = one run)
     Worker->>Bus: in_progress heartbeats (extend ack_wait)
@@ -229,7 +229,9 @@ worker), the aigateway connector
   plane cannot create Pods. The worker pool's pods have `automountServiceAccountToken: false`.
 - **Run‑once contract.** The worker forks each run as a child process (crash domain = one run);
   the queue's `Nats-Msg-Id` dedupe is the stateless single‑use replay guard, and the worker's hard
-  wall (`deadline_s + stream grace + margin`) is the hard timeout surfacing as `timed_out`.
+  wall (`deadline_s + stream grace + margin`) is the hard timeout surfacing as `timed_out`. For a
+  Candidate of a detached Run, the time left to the Run's deadline (plus the driver's backstop of
+  120 s) takes the place of `deadline_s`.
 - **`enableServiceLinks: false`** on both the App Deployment and the runner pool — kubelet's
   legacy `{SERVICE}_PORT` injection would collide with the `URL4_CLOUD_` settings prefix.
 - **Hardened runner pool.** `runAsNonRoot`, `runAsUser: 1000`, `allowPrivilegeEscalation: false`,

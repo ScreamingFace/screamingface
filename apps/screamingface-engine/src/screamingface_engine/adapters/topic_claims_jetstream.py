@@ -44,6 +44,9 @@ logger = logging.getLogger(__name__)
 TOPIC_CLAIMS_BUCKET = "url4-claims"
 # JetStream's default; it must not exceed the age, so a shorter age shortens it.
 _DUPLICATE_WINDOW_S = 120.0
+# WHY 1 h: a claim must outlive the run it guards. The margin covers the worker's backstop and
+# teardown after the run's last second (OME-2085 spec C9).
+_CLAIM_MARGIN_S = 3600.0
 
 
 @dataclass(frozen=True)
@@ -56,10 +59,18 @@ class TopicClaimsBucketConfig:
     storage: StorageType = StorageType.FILE
 
     @classmethod
-    def for_events(cls, events: EventsStreamConfig) -> TopicClaimsBucketConfig:
+    def for_events(
+        cls, events: EventsStreamConfig, *, longest_run_s: float
+    ) -> TopicClaimsBucketConfig:
         """WHY the event stream's retention: a claim then lasts as long as the topic's terminal
-        frame, which a worker also reads before it runs a copy (R3)."""
-        return cls(max_age_s=events.max_age_s, replicas=events.replicas, storage=events.storage)
+        frame, which a worker also reads before it runs a copy (R3).
+
+        WHY also the longest run: a running worker does not renew its claim. A claim that ends
+        before its run lets a second copy of a long run start (OME-2085 spec C9). A finished
+        claim that outlives its terminal frame only refuses a copy for longer, which is safe.
+        """
+        max_age_s = max(events.max_age_s, longest_run_s + _CLAIM_MARGIN_S)
+        return cls(max_age_s=max_age_s, replicas=events.replicas, storage=events.storage)
 
     @property
     def stream(self) -> str:

@@ -114,7 +114,7 @@ Engine paths are relative to `apps/screamingface-engine/src/screamingface_engine
 | D9a | **The runner writes every result of a driver-started run to the run-results store,** whatever its size, at `runs/{run_id}/{index}/{sha256}` in a bucket of its own. The record carries the checksum, and the App builds the key from the Run, the index and that checksum; it never reads a key from the runner. Local mode uses a folder in the Engine data dir. | It already writes large results (§2); only the destination changes. One path for all sizes keeps the outcome small. The checksum in the key means a second execution never overwrites the first. The artifact bucket expires everything after 2 days and takes only sha256 keys. |
 | D9b | **The Engine keeps the Client's context in the run-results store and returns it to the owner.** With `POST /runs` the Client sends one `context` string holding what it needs to rebuild a Report: the benchmark's info, the selected Cases, and each compiled Candidate without its url4 and seed, which the start holds. The App writes it unread to `runs/{run_id}/context`, up to `run_context_max_bytes` (4 MiB), before it registers the Run, keeps its checksum and size on the Run, and serves it at `GET /runs/{id}/context`. | Without it a Report cannot be built on another machine or after a kernel restart (§2). The Engine never reads it, and an object store suits a blob of megabytes. The checksum lets the Client detect a context that was replaced in the store. |
 | D10 | **Every Run the Engine drives stops at its deadline, and a follower holds an attached Run's.** An attached Run's `deadline_at` starts at `created_at + orphan_grace_s` (120 s); while a follower is connected, the event route moves it to `now + orphan_grace_s` (R10). So an attached Run stops 120 s after its last follower left, or after it was registered if none came. | "Runs started the current way should behave exactly as today" (`OME-1611`). One stored field and one stop rule serve both kinds of Run (owner decision, 2026-11-18). |
-| D11 | **A detached Run's deadline is fixed.** `deadline_at = created_at + deadline`; the default is `run_detached_deadline_s` (48 h), settable per Run up to `run_detached_deadline_max_s` (7 days). No follower moves it. Following a detached Run never makes it attached, and an attached Run cannot be made detached. With the orphan rule off (R10), an attached Run's grace is the detached default: it ends that long after its last follower. | The owner knows at start when it ends. The spend cap is P4 (`OME-695`). |
+| D11 | **A detached Run's deadline is fixed.** `deadline_at = created_at + deadline`; the default is `run_detached_deadline_s` (48 h), settable per Run up to `run_detached_deadline_max_s` (7 days). No follower moves it. Following a detached Run never makes it attached, and an attached Run cannot be made detached. With the orphan rule off (R10), an attached Run's grace is the detached default: it ends that long after its last follower. A detached Run's Candidates end at the Run's deadline, not at the 16 h job deadline (`OME-2085`, `docs/spec/2026-11-30-detached-candidate-deadline.md` C1). | The owner knows at start when it ends. The spend cap is P4 (`OME-695`); until it exists, the owner accepted the spend of a Candidate that runs for up to 7 days (2026-11-30). |
 | D12 | **Every stop records its reason:** `canceled`, `orphaned` (an attached Run past its deadline) or `deadline` (a detached one). The first one wins. A Run stopped by `canceled` reads `canceled`; one stopped by `orphaned` or `deadline` reads `interrupted`. A `pending` Candidate is live until a stop settles it; P1's pending grace is removed. | A Candidate can wait hours behind a full per-caller cap. The grace was sized for the Client's 900 s loop, which is gone. |
 | D13 | **The Client follows a Run, not topics.** One owner-checked WebSocket carries every Candidate's events tagged with its index. A Candidate still running replays the events the stream holds; one that has ended sends its record. | One stream is what a live notebook and a reattaching one both need. Past progress lines are not kept. |
 | D14 | **`detach=True` returns a `Run`; the default returns a `Report`.** `Run.wait()` follows the Run and returns its `Report`. `Run.report()` works on any machine. Ctrl-C on an attached `evaluate` cancels the Run. **The Report is built in one place:** once the Run has ended, from the Engine's records, reusing each result already on this machine and fetching the rest. An attached follow fetches and saves each succeeded Candidate's result as it settles, for its live score, and the build reuses it. | The epic's API. P1's `Run.wait()` returns a `Run`; it is in no release. One build makes an attached Report and one rebuilt elsewhere equal by construction, and a follow that ended early leaves nothing to merge (owner decision, 2026-11-18). |
@@ -248,8 +248,9 @@ Reported by the runner when the run ends, and carried on the outcome:
 - **`RunDriver`** (App): `drive(run_id)` until the Run is terminal.
 - **`TopicClaims`** (worker): `claim(topic, worker_id)`, `take_over(topic, worker_id, revision)` and
   `finish(topic, worker_id)`. The adapter is a NATS key-value bucket, `url4-claims`. Its entries
-  expire after the event stream's retention (`events_max_age_s`, 24 h), and its replicas and storage
-  are the event stream's.
+  expire after the larger of the event stream's retention (`events_max_age_s`, 24 h) and
+  `run_detached_deadline_max_s` plus 1 h (`OME-2085` C9), and its replicas and storage are the
+  event stream's.
 
 ### 4.5 Rules
 
@@ -261,6 +262,9 @@ Reported by the runner when the run ends, and carried on the outcome:
     policy from `use_cache`, model admission as the owner, and `job_deadline_s`. It also carries the
     Candidate's trace, its result prefix and `exclusive`. It carries no enqueue time, so the queue
     stamps each publish.
+  - A start of a detached Run's Candidate also carries the Run's deadline plus a backstop of
+    `run_driver_lease_s + 4 * run_driver_tick_s` (`OME-2085` C1, C11). The worker ends the
+    Candidate there, not at `job_deadline_s`.
   - **At capacity:** nothing was published. The Candidate stays `pending` with its topic, and the
     driver tries again after the delay the runner gives.
   - **Queue unreachable, or a publish whose result is unknown:** the Candidate stays `pending` and
@@ -327,8 +331,12 @@ Reported by the runner when the run ends, and carried on the outcome:
   Candidate then settles, its slot frees and the follower moves on. If the runner's own outcome
   arrives later, as after a database outage, it fills the cost and the record (§4.4). A run whose
   terminal frame never landed stays for P1's reconcile, which settles it `lost`.
-- **R8 Clocks.** A Candidate's 16 h limit counts from the publish that a worker takes. P1's `lost`
-  clock counts from `mark_scheduled`, and reconcile never settles a `pending` Candidate.
+- **R8 Clocks.** A Candidate's 16 h limit counts from the publish that a worker takes. Since
+  `OME-2085` that limit is two things. Every run may start only within 16 h of that publish. A
+  Candidate of an attached Run then runs for at most 16 h; a Candidate of a detached Run runs until
+  the Run's deadline. P1's `lost` clock counts from `mark_scheduled` for an attached Run's Candidate
+  and from the Run's deadline for a detached Run's, and reconcile never settles a `pending`
+  Candidate.
 - **R9 Stops.** Cancel, orphaning and the deadline all go through `stop(run_id, reason)`. While any
   Candidate is live, in one transaction it:
   - sets the reason if none is set, and sets P1's cancel flag;
@@ -485,8 +493,9 @@ P1's one notice and runs with no Run record, as a released Client does.
 
 - **Driver:** starts every Candidate with at most the per-caller cap in flight; retries at-capacity;
   a queue or registry outage is retried, not failed; any other refusal settles `failed` and the
-  Run's other Candidates still start; a Candidate that waited for a slot
-  keeps its full 16 h and is never reconciled `lost`; a Candidate keeps one topic through every
+  Run's other Candidates still start; a Candidate of an attached Run that waited for a slot
+  keeps its full 16 h and is never reconciled `lost` (a detached Run's Candidate keeps the time
+  to its Run's deadline, `OME-2085`); a Candidate keeps one topic through every
   retry and restart.
 - **Repeats:** a repeated start is skipped by the worker that is running it, by any worker while its
   claim's holder answers, and by any worker once the run has a terminal frame or its claim is marked
@@ -590,10 +599,11 @@ P1's one notice and runs with no Run record, as a released Client does.
 - **A runner pool roll can interrupt the Candidates in flight.** A draining worker takes no new
   run and keeps its children running for `drainGraceS`, then stops the rest, each `stopped /
   worker_draining`; one topic for life (D6) means it is not started again, and the Run reads
-  `interrupted`. With autoscaling on (#1738) the chart refuses a grace shorter than the 16 h job
-  deadline, so a scale-down lets every run finish. With it off the grace is 30 s, so a deploy
-  interrupts them; prod sets it to cover the job deadline (§9), and a deploy then keeps the old pods
-  until their runs end. A node lost, or an eviction past the grace, still interrupts them.
+  `interrupted`. With autoscaling on (#1738) the chart refuses a grace shorter than the longest
+  run, so a scale-down lets every run finish. Since `OME-2085` the longest run is a detached Run's
+  Candidate, 7 days plus 5 minutes; it was the 16 h job deadline. With autoscaling off the grace is
+  30 s, so a deploy interrupts them; prod sets it to cover the longest run (§9), and a deploy then
+  keeps the old pods that hold a run until their runs end. A node lost, or an eviction past the grace, still interrupts them.
   Restarting such Candidates is a follow-up.
 - **The runner pool must roll before the App (R15).** With the order wrong, driver-started
   Candidates fail at once with `unsupported_spec_version` until the pool catches up. Nothing in the
@@ -631,8 +641,10 @@ P1's one notice and runs with no Run record, as a released Client does.
   while the driver's pod can, has its attached Run stopped as `orphaned` after 120 s. The App
   runs one replica (§2), so the follower and the driver share a pod; this must be closed, with
   the queue's caller counters, before the App scales out.
-- **A detached Run spends until its deadline** if its owner forgets it. Bounded by 16 h per
-  Candidate, the per-caller cap in flight and the deadline; the money guard is P4.
+- **A detached Run spends until its deadline** if its owner forgets it. Bounded by the per-caller
+  cap in flight and the deadline; the money guard is P4. Since `OME-2085` a Candidate is no longer
+  bounded by 16 h: it runs until the Run's deadline, up to 7 days. The owner accepted this on
+  2026-11-30.
 
 ## 9. Owner actions
 
@@ -646,8 +658,9 @@ P1's one notice and runs with no Run record, as a released Client does.
   bucket's endpoint). The chart renders no policy; without the rule every driver-started run fails
   `result_store_unavailable` before it spends, and `POST /runs` with a context answers 503.
 - Set the runner pool's `drainGraceS`, with its `terminationGracePeriodSeconds`, to cover the
-  16 h job deadline in prod, so a deploy lets the Candidates in flight finish, as autoscaling
-  already requires (§8). Size the namespace quota for the old pods a deploy keeps.
+  longest run in prod, so a deploy lets the Candidates in flight finish, as autoscaling
+  already requires (§8). Since `OME-2085` that is 605 100 s and 605 125 s or more; it was the 16 h
+  job deadline. Size the namespace quota for the old pods a deploy keeps.
 - Confirm on staging that the edge passes `X-User-Email` on a WebSocket upgrade to
   `/runs/{id}/events`.
 - Confirm how each environment (preview, dev, staging, prod) renders the chart. Where it is
@@ -681,7 +694,7 @@ All by Tauquir (spec owner), approved 2026-11-11 to 2026-11-18.
   database and nothing between runs; its one new access is a write-only key to the run-results
   bucket.
 - A result whose store fails past the write budget as its run ends is lost (§8).
-- A runner pool roll lets the Candidates in flight finish: the drain grace covers the job deadline
+- A runner pool roll lets the Candidates in flight finish: the drain grace covers the longest run
   (§8, §9). Restarting a Candidate that is still interrupted is a follow-up.
 - What stops a Run: attached by the 120 s rule, detached by a 48 h deadline settable up to 7 days;
   no conversion between the two (D10 to D12).

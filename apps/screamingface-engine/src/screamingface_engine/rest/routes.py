@@ -109,7 +109,7 @@ def _sanitized_error(error: ErrorInfo | None) -> tuple[str | None, str | None, b
        embeds ``{token!r}`` of the caller's expression with no limit of its own.
 
     A code in :data:`CONTROL_PLANE_TERMINAL_CODES` (the supervisor's own ``cancelled``,
-    ``queue_expired``, ``deadline_exceeded``, ``spawn_failed``) or in
+    ``queue_expired``, ``worker_lost``, ``deadline_exceeded``, ``spawn_failed``) or in
     :data:`PUBLIC_UNVOUCHED_CODES` (``intent_error``, a refusal that may carry gateway text) is
     reported as itself, with its message withheld.
 

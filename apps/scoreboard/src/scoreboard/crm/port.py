@@ -34,6 +34,17 @@ class CrmError(Exception):
         super().__init__("hubspot_unreachable" if status is None else f"hubspot_{status}")
 
 
+class CrmBadResponse(CrmError):
+    """HubSpot answered with something the sink cannot read; retried later like any failure."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.args = ("hubspot_bad_response",)
+
+    def __str__(self) -> str:
+        return "hubspot_bad_response"
+
+
 class CrmRateLimited(CrmError):
     """429: stop this run and leave the rest for the next one, without counting an attempt."""
 

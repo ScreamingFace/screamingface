@@ -179,7 +179,9 @@ _PUBLISHED_REVISIONS: dict[str, str] = {
     "macbench": "a8d8e6ccc379924f",
     # OME-1874: EnigmaEval, 1,158 puzzle-hunt puzzles with their pictures, a local Task graded
     # by the authors' exact match; sealed on linux/amd64.
-    "enigmaeval": "863b8c98762520a2",
+    # OME-1978: was 863b8c98762520a2; all 1,161 puzzles served (two Puzzle Potluck pictures
+    # shrunk to the hosts' per-picture floor), so the Cases changed and the id moves.
+    "enigmaeval": "d2772452f1a9076a",
     "frontierscience": "826050de44778515",
     # was 15e20f21d0a78fd9: OME-1907 grading change (OME-1958).
     "pubmedqa": "a1f2388c0f271b91",

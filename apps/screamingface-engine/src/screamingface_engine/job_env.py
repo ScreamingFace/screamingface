@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import tempfile
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, cast
@@ -41,6 +43,16 @@ def without_retired_keys(env: Mapping[str, str]) -> dict[str, str]:
 TOPIC = "URL4_CLOUD_TOPIC"
 EXPRESSION = "URL4_CLOUD_EXPRESSION"
 JOB_DEADLINE_S = "URL4_CLOUD_JOB_DEADLINE_S"
+JOB_DEADLINE_AT = "URL4_CLOUD_JOB_DEADLINE_AT"
+"""OME-2085 spec C3: the moment, UTC ISO 8601, at which a detached Run's Candidate must end.
+
+Written only for a Candidate of a detached Run. ``JOB_DEADLINE_S`` stays in the message, so an
+older worker that does not read this key runs the Candidate for ``JOB_DEADLINE_S``, as before.
+The worker reads it (:func:`deadline_left_s`); the child does not.
+"""
+MIN_DEADLINE_LEFT_S = 1
+"""WHY: the lowest time left that the worker writes into a child's ``JOB_DEADLINE_S``. The child
+refuses a value of 0 or less (`runner.main._deadline_from_env`)."""
 TRACEPARENT = "URL4_CLOUD_TRACEPARENT"
 
 IDENTITY_HEADER_ENV: Mapping[str, str] = MappingProxyType(
@@ -506,6 +518,57 @@ def io_concurrency_from_env(env: Mapping[str, str]) -> int | None:
     return value if value >= 1 else None
 
 
+def deadline_at_to_env(deadline_at: datetime | None) -> dict[str, str]:
+    """Render a run's `deadline_at` for its env (OME-2085 spec C3).
+
+    None renders nothing, so a message without a deadline stays today's message, byte for byte.
+
+    INVARIANT: the App gives an aware time (the registry's times are aware UTC). A naive time is
+    a programming error and is refused here, before the run is published, not later in a
+    comparison with an aware time.
+    """
+    if deadline_at is None:
+        return {}
+    if deadline_at.tzinfo is None:
+        raise ValueError("deadline_at must be timezone-aware")
+    return {JOB_DEADLINE_AT: deadline_at.astimezone(UTC).isoformat()}
+
+
+def deadline_at_from_env(env: Mapping[str, str]) -> datetime | None:
+    """Read a run's `deadline_at` back out of its environment. Total: never raises.
+
+    An absent or unreadable value reads as None, as the other per-run readers do. A naive time
+    reads as UTC, as the worker reads the enqueue stamp (`worker.supervisor._published_at`).
+    """
+    raw = env.get(JOB_DEADLINE_AT)
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+
+def deadline_left_s(env: Mapping[str, str], now: datetime) -> float | None:
+    """The seconds from ``now`` to a run's `deadline_at` (OME-2085 spec C4). Total: never raises.
+
+    The value is 0 or less once the deadline has passed. None for a message without a readable
+    `deadline_at`: that run keeps the ``JOB_DEADLINE_S`` its message carries, as before.
+    """
+    deadline_at = deadline_at_from_env(env)
+    return None if deadline_at is None else (deadline_at - now).total_seconds()
+
+
+def child_deadline_s(left_s: float) -> int:
+    """The ``JOB_DEADLINE_S`` a child gets for ``left_s`` seconds to its `deadline_at`.
+
+    INVARIANT: whole seconds, rounded up, and never below ``MIN_DEADLINE_LEFT_S``. The worker
+    and local mode use this one rule, so a run gets the same limit in both.
+    """
+    return max(MIN_DEADLINE_LEFT_S, math.ceil(left_s))
+
+
 def number_from_env[N: (int, float)](
     env: Mapping[str, str], name: str, default: N, *, log: logging.Logger
 ) -> N:
@@ -540,7 +603,8 @@ AIGATEWAY_MODEL = "AIGATEWAY_MODEL"
 
 AIGATEWAY_BLOB_REFS = "AIGATEWAY_BLOB_REFS"
 """``true`` sends Case files by blob reference (OME-1970); the chart's ``config.aigatewayBlobRefs``,
-rendered ``false`` by default. Overrides ``[aigateway] blob_refs`` in the image's `url4.toml`."""
+rendered ``true`` by default since OME-1970 PR 9. Overrides ``[aigateway] blob_refs`` in the image's
+`url4.toml`; unset, that key decides, and with no key the world config's default (on) applies."""
 
 TAVILY_API_KEY = "TAVILY_API_KEY"
 """Injected from the Tavily Secret by `envFrom`, so the Secret's KEY must be this exact name.
@@ -761,6 +825,7 @@ WRITTEN_BY_APP = frozenset(
         TOPIC,
         EXPRESSION,
         JOB_DEADLINE_S,
+        JOB_DEADLINE_AT,
         STREAM_GRACE_S,
         TRACEPARENT,
         ANSWER_SEED,
@@ -869,6 +934,8 @@ __all__ = [
     "IDENTITY_HEADER_ENV",
     "IO_CONCURRENCY",
     "JOB_DEADLINE_S",
+    "JOB_DEADLINE_AT",
+    "MIN_DEADLINE_LEFT_S",
     "NATS_URL",
     "REQUIRED",
     "RESULT_HARD_CAP_BYTES",
@@ -893,6 +960,10 @@ __all__ = [
     "io_concurrency_from_env",
     "cache_policy_to_env",
     "chat_input_from_env",
+    "child_deadline_s",
+    "deadline_at_from_env",
+    "deadline_at_to_env",
+    "deadline_left_s",
     "driver_start_env",
     "exclusive_from_env",
     "extra_models_to_env",

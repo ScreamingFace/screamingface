@@ -1,0 +1,42 @@
+{
+  "issue": "OME-2102",
+  "branch": "OME-2102-gateway-call-memory-copies",
+  "approver": "Khoa Nguyen (owner)",
+  "date": "2026-12-02",
+  "scope": "The gateway's file store holds each Case file as its whole data: URI, so StoredMedia's field base64_text becomes data_uri and ReferencedFile holds the URI in place of (media type, base64). Seven existing test files follow the field: each StoredMedia(...) and ReferencedFile(...) is built with the URI, and the two assertions that read the stored text (test_blob_refs.py, test_blob_upload_route.py) and the one helper that rebuilt the URI (test_reference_cache_key.py) read data_uri. test_media_store.py also imports entry_cost for a new test. No assertion is removed or loosened; new tests are appended to four of the files. Review of #2215 (owner, 2026-12-03): base64_text is renamed prefixed_base64_text, since its one production caller passes the data: URI prefix; test_blob_upload.py follows the rename in its import and four calls, test names and assertions unchanged.",
+  "reason": "OME-2102: a model call built its own data: URI from the stored base64, a full copy of the file for as long as the call ran (1.0 x its resolved size, measured 2 Dec 2026). Storing the URI once lets every call send the stored string itself. Owner decision 2026-12-02, asked before the edit: 'Approve the edits'.",
+  "files": {
+    "apps/aigateway/tests/unit/core/test_blob_memory.py": {
+      "base_blob": "99cd6e70e9631a8a24a9caed14511bdf3d9b780d",
+      "approved_blob": "d757df7c50c9bbb42fc1f527bf15fee1dc799f99"
+    },
+    "apps/aigateway/tests/unit/core/test_blob_refs.py": {
+      "base_blob": "c9fcb25bf5d8ef9de2f17c37c0512f0e6fb819d6",
+      "approved_blob": "02400fcf3ff7d7eca58e6e5f6efb3adbbaa2959a"
+    },
+    "apps/aigateway/tests/unit/core/test_blob_refs_bounds.py": {
+      "base_blob": "1e2195e5ba8768f4cb32c8e6878d91e94355317e",
+      "approved_blob": "398fe225857f8daa7fb1fe65d042d9a8a567be1f"
+    },
+    "apps/aigateway/tests/unit/core/test_blob_upload.py": {
+      "base_blob": "2a11e3a358a03c2f4a58201520296a531c7ad2ab",
+      "approved_blob": "f67ab0330ab5a3015f575c0279154cef473021b2"
+    },
+    "apps/aigateway/tests/unit/core/test_media_store.py": {
+      "base_blob": "8add127912f90631b65257265f7cda850238ad42",
+      "approved_blob": "06dc36021bfad7bbd30fba6f225bc4c158868245"
+    },
+    "apps/aigateway/tests/unit/test_blob_upload_route.py": {
+      "base_blob": "977bbe922bc0e798fcc251c048ca2901b24e38f7",
+      "approved_blob": "eecaf887fb24b107895b19d9a70160fa406cf6e7"
+    },
+    "apps/aigateway/tests/unit/test_chat_blob_ref_route.py": {
+      "base_blob": "49acd96fad58b493641951b01e81d8206119400b",
+      "approved_blob": "69eb06b1cfa57c00be1c3c94db409b768fd7ff48"
+    },
+    "apps/aigateway/tests/unit/test_reference_cache_key.py": {
+      "base_blob": "0d311b97c3f0f0f60eb0131d31c013b25a54199d",
+      "approved_blob": "b12255b2e886e93cccc3becc2bab03793799515f"
+    }
+  }
+}

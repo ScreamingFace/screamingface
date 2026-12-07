@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2122",
+  "branch": "OME-2122-legend-hover",
+  "approver": "Filip Boltuzic",
+  "date": "2026-12-05",
+  "reason": "User authorized fixing OME-2122 after reproduction. Append two regression cases only; every prior byte in the test file is preserved. The gate lacks a JavaScript parser, so this exact blob pair records the additive change without waiving prior tests.",
+  "files": {
+    "apps/scoreboard/tests/portal/pareto-chart-interaction.test.js": {
+      "base_blob": "41368aa74b01f1248f04d01f8770fd6e69f4ed01",
+      "approved_blob": "96c5136269b89128f6abe25779755296c78441fc"
+    }
+  }
+}

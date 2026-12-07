@@ -33,7 +33,12 @@ from screamingface_engine.operation_calls import (
     operation_call_identity,
     record_operation_call,
 )
-from screamingface_engine.operation_provenance import CallOutcome, ended, record_call_outcome
+from screamingface_engine.operation_provenance import (
+    CallOutcome,
+    SynthesisReservation,
+    ended,
+    record_call_outcome,
+)
 from screamingface_engine.request_scope import current_scope
 from screamingface_engine.router_vocabulary import RouterPolicy, strict_json
 from screamingface_engine.world.classifier_limits import ChoiceRequest, TextRequest, choice_input
@@ -182,7 +187,22 @@ async def admit(
         # can call, so a block composed at run time admits its files before any provider call.
         await model_files(frozenset(ref.model for ref in _models(admitted.definition)))
     accepted = accepted_document(question, strict_json(call.intent))
-    return remember("admit", router, accepted, Accepted(question, admitted))
+    typed = Accepted(question, admitted)
+    return remember("admit", router, accepted, typed, reservation=_reservation(admitted))
+
+
+def _reservation(admitted: RouterSpec) -> SynthesisReservation | None:
+    definition, binding = admitted.definition, admitted.calls.synthesizer
+    if not (
+        isinstance(definition.policy, RouterPolicy)
+        and definition.policy.select == "all"
+        and isinstance(definition.synthesizer, ModelSynthesizer)
+        and binding is not None
+    ):
+        return None
+    return SynthesisReservation(
+        admitted.router, binding, "model", definition.synthesizer.model.model
+    )
 
 
 def _admitted(intent: str, router: str) -> RouterSpec:
@@ -198,8 +218,7 @@ def _admitted(intent: str, router: str) -> RouterSpec:
         raise _Refused(DEFINITION_INVALID)
     if not isinstance(admitted.definition.policy, RouterPolicy):
         raise _Refused(ROUTER_UNSUPPORTED)
-    # WHY a subset is admitted (C4): its preflight and pure decision are 5.2's; only its
-    # panel executes in Unit 6, so OPEN and JOIN refuse a selected subset (C4).
+    # WHY a subset is admitted (C4): preflight and decision are shared; Unit 6 owns its panel.
     return admitted
 
 

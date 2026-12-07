@@ -18,8 +18,9 @@ Execution order, as the importer and the Engine see it:
        (:func:`authors_prompts`), then each picture re-saved as PNG the authors' way
        (``_pil_to_base64_png``, palette and other modes to RGB). The Sample id is the row's
        ``task_id``; the source, the id and the dataset's canary ride the metadata.
-    3. the importer drops the Samples the prepare row holds out, replays the rest twice in a
-       clean child and seals each picture inside its Case.
+    3. the importer shrinks the one picture of each Sample the prepare row names (Puzzle
+       Potluck rows 257 and 258, over the hosts' per-picture floor, a Named Deviation; OME-1978),
+       replays every Sample twice in a clean child and seals each picture inside its Case.
     4. the Candidate answers once per Case, no tools.
     5. at grading, :func:`enigmaeval_exact_match`: the authors' answer reader and normaliser.
 

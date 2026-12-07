@@ -91,6 +91,8 @@ function makeNode(tag) {
     fire(name) {
       listeners[name]();
     },
+    focus() {},
+    select() {},
     querySelector() {
       return null;
     },
@@ -168,7 +170,7 @@ async function renderBoard(entries, clipboard) {
   };
   context.window = context;
   vm.createContext(context);
-  for (const file of ["leaderboard-logic.js", "main.js", "benchmark.js"]) {
+  for (const file of ["leaderboard-logic.js", "main.js", "run-menu.js", "benchmark.js"]) {
     vm.runInContext(fs.readFileSync(path.join(PORTAL, file), "utf8"), context, { filename: file });
   }
   await new Promise((resolve) => setTimeout(resolve, 25));
@@ -196,46 +198,53 @@ test("the switch ships on", async () => {
   assert.equal(page.SHOW_REPRODUCE_BUTTON, true);
 });
 
-test("the shipped board shows Reproduce under Copy on a captured row", async () => {
+test("the shipped board groups replay and raw copy behind Run", async () => {
   const { body } = await renderBoard([entry("captured", { pinned_cache: COPY })]);
 
   const cell = runCell(body.children[0]);
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Copy", "Reproduce"]);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "Copy replay code", "Copy model code", "Copy prompt", "Copy raw url4"]);
 });
 
-test("with the switch off a captured row shows only the Copy button", async () => {
+test("with the switch off replay is unavailable and raw copy remains", async () => {
   const { page } = await renderBoard([]);
 
   // OME-1655: the switch is passed off explicitly, now that the shipped value is on.
   const cell = page.renderRunCell(entry("captured", { pinned_cache: COPY }), false);
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Copy"]);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "", "Copy model code", "Copy prompt", "Copy raw url4"]);
 });
 
-test("with the switch on, Reproduce stacks under Copy and carries the hover line", async () => {
+test("with the switch on, Run groups replay and raw copy and preserves the hover line", async () => {
   const { page } = await renderBoard([]);
 
   const cell = page.renderRunCell(entry("captured", { pinned_cache: COPY }), true);
 
-  const [copy, reproduce] = buttons(cell);
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Copy", "Reproduce"]);
-  // Stacked: both buttons sit in one column container, Copy first.
-  assert.equal(cell.children.length, 1);
-  assert.equal(cell.children[0].className, "run-actions");
-  assert.deepEqual(cell.children[0].children, [copy, reproduce]);
+  const [trigger, reproduce, model, agent, copy] = buttons(cell);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "Copy replay code", "Copy model code", "Copy prompt", "Copy raw url4"]);
+  // Replay is in the action row; raw copy is the popup footer.
+  assert.equal(cell.children.length, 2);
+  assert.equal(cell.children[1].className, "run-menu-panel");
+  assert.equal(cell.children[1].children[0].children[0].children[0].children[1], reproduce);
+  assert.equal(cell.children[1].children[0].children[1].children[0].children[1], model);
+  assert.equal(model.getAttribute("aria-label"), "Copy model code for captured");
+  assert.equal(cell.children[1].children[0].children[2].children[0].children[1], agent);
+  assert.equal(cell.children[1].children.at(-1).children.at(-1), copy);
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
   assert.equal(reproduce.title, HOVER);
-  assert.equal(reproduce.className, copy.className);
+  assert.equal(reproduce.className, "run-menu-copy");
+  assert.equal(copy.className, "run-menu-raw");
   assert.equal(reproduce.type, "button");
   // WCAG 2.5.3: the accessible name starts with the visible label, so voice control can say it.
-  assert.equal(reproduce.getAttribute("aria-label"), "Reproduce captured: copy the replay code");
+  assert.equal(reproduce.getAttribute("aria-label"), "Copy replay code for captured");
 });
 
-test("with the switch on, a row without a pinned cache keeps the single Copy button", async () => {
+test("with the switch on, uncaptured replay is disabled and raw copy remains", async () => {
   const { page } = await renderBoard([]);
 
   const cell = page.renderRunCell(entry("uncaptured", {}), true);
 
-  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Copy"]);
+  assert.deepEqual(buttons(cell).map((b) => b.textContent), ["Run", "", "Copy model code", "Copy prompt", "Copy raw url4"]);
   assert.equal(cell.children[0].tag, "button");
+  assert.equal(buttons(cell)[1].disabled, true);
 });
 
 test("Reproduce copies exactly the snippet and says so", async () => {
@@ -249,7 +258,7 @@ test("Reproduce copies exactly the snippet and says so", async () => {
   await new Promise((resolve) => setTimeout(resolve, 5));
 
   assert.deepEqual(written, [SNIPPET]);
-  assert.equal(reproduce.textContent, "✓ copied");
+  assert.equal(reproduce.textContent, "Copied");
 });
 
 test("a refused clipboard says copy failed, like the Copy button", async () => {
@@ -267,6 +276,5 @@ test("Reproduce names its replay prerequisite without promising an unconditional
   const { body } = await renderBoard([entry("captured", { pinned_cache: COPY })]);
   const reproduce = buttons(runCell(body.children[0]))[1];
 
-  assert.match(reproduce.title, /requires a replay-capable Engine and Gateway/);
-  assert.doesNotMatch(reproduce.title, /\$0|free|zero.cost/i);
+  assert.equal(reproduce.title, HOVER);
 });

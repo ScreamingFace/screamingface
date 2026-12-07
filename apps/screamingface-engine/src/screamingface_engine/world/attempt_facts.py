@@ -45,6 +45,13 @@ class Attempts:
     possibly_billed: bool
 
 
+@dataclass(slots=True)
+class AttemptWitness:
+    """Whether this logical Model call entered any Engine HTTP attempt."""
+
+    entered: bool = False
+
+
 class AttemptObserver:
     """Counts the Engine HTTP attempts of one logical call and the upstream sends behind them."""
 
@@ -184,7 +191,9 @@ def direct_role(role: Role) -> Iterator[None]:
 
 
 @contextmanager
-def observed_call(binding: str | None) -> Iterator[AttemptObserver | None]:
+def observed_call(
+    binding: str | None, witness: AttemptWitness | None = None
+) -> Iterator[AttemptObserver | None]:
     """An observer for one logical model call, published once when the call ends.
 
     Yields ``None`` for a call with no ``binding`` outside a direct role, which then runs
@@ -204,7 +213,11 @@ def observed_call(binding: str | None) -> Iterator[AttemptObserver | None]:
     except Exception as exc:
         _publish(observer, binding, direct, role, failure=exc)
         raise
-    _publish(observer, binding, direct, role, failure=None)
+    else:
+        _publish(observer, binding, direct, role, failure=None)
+    finally:
+        if witness is not None:
+            witness.entered = observer.attempts() is not None
 
 
 def _publish(
@@ -243,6 +256,7 @@ def _code(failure: Exception) -> str | None:
 __all__ = [
     "UPSTREAM_ATTEMPTS_HEADER",
     "AttemptObserver",
+    "AttemptWitness",
     "Attempts",
     "Role",
     "direct_attempts",

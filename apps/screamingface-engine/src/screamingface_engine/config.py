@@ -49,6 +49,52 @@ STUDIO_CORS_ORIGINS = (
     "https://tauri.localhost",
 )
 
+# FEATURE (C12, Unit 6): capability IDs recognized by this release when explicitly configured in
+# `URL4_CLOUD_ADVERTISED_CAPABILITIES`. The default remains `[]` (dormant); an operator advertises
+# these IDs only after every App replica, eligible worker, and Gateway is qualified. Deferred IDs
+# (`router-input-ref-v1`, `router-placement-v1`, `e4c-branch-v1`) remain refused by this release.
+ROUTER_CAPABILITY_ID = "router-v1"
+# WHY 1 h (OME-2085 spec C7): a Candidate does not end at its last allowed second. The driver adds
+# a backstop to a detached Run's deadline, the worker then tears the child down, and the broker
+# reports a lost worker one `ack_wait` later. These are minutes; 1 h is a wide margin, the same
+# as the claims bucket's (`_CLAIM_MARGIN_S`).
+_RUN_END_MARGIN_S = 3600.0
+CLASSIFY_FROZEN_COPY_CAPABILITY_ID = "classify-frozen-copy-v1"
+RECOGNIZED_CAPABILITY_IDS: frozenset[str] = frozenset(
+    {
+        ROUTER_CAPABILITY_ID,
+        CLASSIFY_FROZEN_COPY_CAPABILITY_ID,
+    }
+)
+# INVARIANT (C12): dependent capability IDs require their base ID in the same advertised set;
+# rollback withdraws dependent IDs before the base ID.
+_CAPABILITY_DEPENDENCIES: Mapping[str, frozenset[str]] = {
+    CLASSIFY_FROZEN_COPY_CAPABILITY_ID: frozenset({ROUTER_CAPABILITY_ID}),
+}
+
+
+def _reject_duplicate_capabilities(value: list[str]) -> None:
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for capability in value:
+        if capability in seen and capability not in duplicates:
+            duplicates.append(capability)
+        seen.add(capability)
+    if duplicates:
+        raise ValueError(
+            f"advertised_capabilities={value!r}: duplicate capability ID(s) {duplicates!r}"
+        )
+
+
+def _reject_missing_capability_dependencies(value: list[str], configured: frozenset[str]) -> None:
+    for capability in sorted(configured):
+        missing = sorted(_CAPABILITY_DEPENDENCIES.get(capability, frozenset()) - configured)
+        if missing:
+            required = ", ".join(repr(dep) for dep in missing)
+            raise ValueError(
+                f"advertised_capabilities={value!r}: capability {capability!r} requires {required}"
+            )
+
 
 class Settings(BaseSettings):
     """Environment-backed configuration for the App: auth, NATS, job-runner backend selection,
@@ -94,11 +140,13 @@ class Settings(BaseSettings):
     # (`URL4_CLOUD_CORS_ALLOWED_ORIGINS`, a JSON list) REPLACES the default; `[]` grants none.
     cors_allowed_origins: list[str] = Field(default_factory=lambda: list(STUDIO_CORS_ORIGINS))
     # FEATURE (C12, Unit 6): the capability IDs `GET /v1/capabilities` advertises, one JSON string
-    # array in `URL4_CLOUD_ADVERTISED_CAPABILITIES`, default `[]`.
+    # array in `URL4_CLOUD_ADVERTISED_CAPABILITIES`, default `[]` (dormant).
     #
     # INVARIANT: an ID states what the whole fleet can run (every App replica, every worker that
     # can take current or queued work, and the Gateway), and configuration alone never proves it.
-    # This release advertises no capability, so anything but `[]` refuses startup.
+    # This release recognizes only `router-v1` and `classify-frozen-copy-v1` (which requires
+    # `router-v1`), keeping the default `[]` and refusing duplicates, unknown/deferred IDs, and
+    # missing dependencies at startup.
     # WHY `NoDecode`: the env source reads JSON `null` as unset and falls back to the default; the
     # validator below decodes the text itself, so `null` is refused like any other non-array.
     advertised_capabilities: Annotated[list[str], NoDecode] = Field(default_factory=list)
@@ -131,7 +179,8 @@ class Settings(BaseSettings):
     # INVARIANT: Secret only. A holder can mint a fetch credential for any artifact id.
     artifact_signing_key: str = ""
     # WHY 48h: long enough for any client that survived its run to come back for the parcel
-    # (a run itself is bounded by job_deadline_s = 16h), short enough that crashed runs
+    # (a run itself is bounded by job_deadline_s = 16h, or by its Run's deadline for a detached
+    # Run's Candidate), short enough that crashed runs
     # cannot pool disk for more than two days. Swept at App startup AND periodically.
     artifact_ttl_s: int = 172_800
     # WHY periodic and not startup-only: a hosted Engine pod can stay up for weeks, and a
@@ -225,7 +274,8 @@ class Settings(BaseSettings):
     # from more than one window in the future is rejected. It never bounds lifetime.
     iat_window_s: int = 60
     # INVARIANT: capability-token lifetime (seconds) — `exp = iat + this` at mint (spec §6
-    # S1, OME-1016). WHY 58_800: the 16 h Job deadline (job_deadline_s) plus 1 h slack, so a
+    # S1, OME-1016). WHY 58_800: the 16 h Job deadline (job_deadline_s) plus 20 min slack
+    # (16 h 20 min; an older text here said "plus 1 h", which was a wrong sum), so a
     # Run's owner can always re-attach, stop, or redeem for the Run's whole life (D1).
     capability_lifetime_s: int = 58_800
     # WHY: sync-hold cap; a run outliving it degrades to 202 async (spec §5).
@@ -304,7 +354,8 @@ class Settings(BaseSettings):
     #
     # WHY 32 and not a tighter number: a ceiling at one caller's fan-out leaves no headroom — one
     # ordinary Evaluation fills the runner exactly and the next start 503s — and an abandoned run
-    # holds its slot until `job_deadline_s` (16h). INVARIANT (pinned by
+    # holds its slot until `job_deadline_s` (16h), or until its Run's deadline when the Run is
+    # detached (OME-2085). INVARIANT (pinned by
     # `tests/unit/test_local_capacity_contract.py`): this stays strictly above the per-caller
     # in-flight cap (`run_queue_caller_inflight_cap`), and equal to `DEFAULT_MAX_CONCURRENT_RUNS`
     # so capacity does not depend on which path built the runner.
@@ -351,8 +402,12 @@ class Settings(BaseSettings):
     # WHY 30 days (spec R7): long enough to come back to last month's runs; the hourly sweep
     # deletes Runs created before it.
     run_retention_s: float = Field(default=30 * 86_400.0, gt=0, allow_inf_nan=False)
-    # WHY 48 h (spec R6): past both `url4-candidate-outcomes` and `url4-runq`'s 24 h retention, so
-    # reconcile settles a Candidate `lost` only once no outcome can still arrive.
+    # WHY 48 h (spec R6; OME-2085 spec section 4.4): past the outcome stream's 24 h retention and
+    # past two job deadlines (a 16 h start window plus a 16 h run) plus 1 h, so reconcile settles
+    # a Candidate `lost` only once no run can still end (`_lost_after_outlasts_retention`).
+    # AIDEV-NOTE: the run queue keeps an unclaimed message longer than this (8 days). A worker
+    # that pulls such a message refuses it and sends a `failed` outcome. The registry ignores an
+    # outcome for a Candidate that is not live any more, so `lost` stays.
     run_lost_after_s: float = Field(default=48 * 3600.0, gt=0, allow_inf_nan=False)
     # How often the App sweeps the registry (spec R6, R7), after the sweep it runs at start.
     run_sweep_interval_s: float = Field(default=3600.0, gt=0, allow_inf_nan=False)
@@ -429,6 +484,10 @@ class Settings(BaseSettings):
     # WHY a backstop and not a correctness mechanism: `max_age` is the storage backstop for a
     # run nobody ever pulled (a worker outage). It must be GENEROUS — an accepted run may not
     # be lost, and the queue is the only record of it.
+    # INVARIANT (OME-2085 spec C7): it must exceed `run_detached_deadline_max_s` by 1 h or more.
+    # The broker deletes a message at `max_age` also while a worker holds it, and a run whose
+    # message is gone is never delivered again when its worker dies
+    # (`_run_queue_outlasts_the_longest_run`).
     run_queue_max_age_s: float = runner_queue.DEFAULT_QUEUE_MAX_AGE_S
     # WHY a setting and not the constant alone: the replica count is a property of the BROKER's
     # topology, which this code cannot see. A single-node broker refuses `replicas > 1` outright
@@ -534,26 +593,38 @@ class Settings(BaseSettings):
     @field_validator("advertised_capabilities", mode="before")
     @classmethod
     def _capabilities_are_one_json_array(cls, value: object) -> object:
-        """The env text decoded as JSON; the list type then refuses all but strings in a list.
+        """The env text decoded as JSON; only a flat list of strings is admitted.
 
         WHY no catch: `json.JSONDecodeError` is a `ValueError`, which pydantic already reports as
         this field's validation error, so malformed text refuses startup like any other value.
+        WHY explicit list/str checks: rejects non-array Python values (sets/tuples/dicts) and
+        non-string elements (such as bytes) that pydantic's default `list[str]` coercion accepts.
         """
-        return json.loads(value) if isinstance(value, str) else value
+        decoded = json.loads(value) if isinstance(value, str) else value
+        if not isinstance(decoded, list) or not all(isinstance(item, str) for item in decoded):
+            raise ValueError(
+                "advertised_capabilities must be a JSON array of capability ID strings"
+            )
+        return list(decoded)
 
     @field_validator("advertised_capabilities")
     @classmethod
-    def _this_release_advertises_no_capability(cls, value: list[str]) -> list[str]:
-        """INVARIANT (C12): the dormant release can prove no ID, ``router-v1`` included.
-
-        A later release that can advertise an ID admits it here, together with the unique and
-        known-ID checks that only then can tell one refusal from another.
+    def _capabilities_are_recognized_and_consistent(cls, value: list[str]) -> list[str]:
+        """INVARIANT (C12): default is dormant ``[]``; an explicit list admits only unique IDs
+        recognized by this release, with every dependent ID paired with its required base ID.
         """
-        if value:
+        if not value:
+            return value
+        _reject_duplicate_capabilities(value)
+        configured = frozenset(value)
+        unknown = sorted(configured - RECOGNIZED_CAPABILITY_IDS)
+        if unknown:
+            allowed = ", ".join(sorted(RECOGNIZED_CAPABILITY_IDS))
             raise ValueError(
-                f"advertised_capabilities={value!r}: this release advertises no capability, "
-                f"so the only accepted value is []"
+                f"advertised_capabilities={value!r}: unrecognized capability ID(s) {unknown!r}; "
+                f"this release recognizes only [{allowed}]"
             )
+        _reject_missing_capability_dependencies(value, configured)
         return value
 
     @field_validator("blob_media_types")
@@ -654,15 +725,34 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _run_queue_outlasts_the_longest_run(self) -> Self:
+        """INVARIANT (OME-2085 spec C7): the broker deletes a queued message at the stream's
+        `max_age`, also a message that a worker holds. When that worker dies, the message is not
+        delivered again, so nothing reports the run's end. The retention must exceed the longest
+        Candidate, a detached Run's deadline, by the margin for the run's end."""
+        longest = self.run_detached_deadline_max_s + _RUN_END_MARGIN_S
+        if self.run_queue_max_age_s < longest:
+            raise ValueError(
+                f"run_queue_max_age_s={self.run_queue_max_age_s} must be at least "
+                f"run_detached_deadline_max_s plus {_RUN_END_MARGIN_S:.0f} s ({longest} s), or the "
+                f"queue deletes a live run's message and a lost worker is never reported"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _lost_after_outlasts_retention(self) -> Self:
-        """INVARIANT (spec R6): reconcile settles a Candidate `lost` only once no outcome or
-        queued run can still arrive, so the window must outlast both streams' retention."""
-        retained = max(self.run_queue_max_age_s, self.candidate_outcomes_max_age_s)
+        """INVARIANT (spec R6; OME-2085 spec section 4.4): reconcile settles a Candidate `lost` only
+        once no outcome can still arrive and no queued run can still start. A queued run starts
+        only inside its start window (`job_deadline_s` from its enqueue) and then runs at most
+        `job_deadline_s`, so two job deadlines plus the margin for the run's end bound it. The
+        queue's retention no longer does."""
+        two_deadlines = 2 * self.job_deadline_s + _RUN_END_MARGIN_S
+        retained = max(self.candidate_outcomes_max_age_s, two_deadlines)
         if self.run_lost_after_s <= retained:
             raise ValueError(
-                f"run_lost_after_s={self.run_lost_after_s} must exceed the outcome and run "
-                f"queue retention ({retained} s), or reconcile settles a Candidate `lost` "
-                f"before its outcome can arrive"
+                f"run_lost_after_s={self.run_lost_after_s} must exceed the outcome stream's "
+                f"retention and two job deadlines ({retained} s), or reconcile settles a "
+                f"Candidate `lost` before its outcome can arrive"
             )
         return self
 

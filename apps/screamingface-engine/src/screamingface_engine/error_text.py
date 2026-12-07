@@ -114,13 +114,13 @@ ENGINE_ERROR_CODES: frozenset[str] = frozenset(
 )
 
 CONTROL_PLANE_TERMINAL_CODES: frozenset[str] = frozenset(
-    {"cancelled", "queue_expired", "deadline_exceeded", "spawn_failed"}
+    {"cancelled", "queue_expired", "worker_lost", "deadline_exceeded", "spawn_failed"}
 )
 """Terminal codes the engine's control plane (supervisor, warm pool, queue runner) ends a run with.
 
 The CODE is public: each is an engine-authored constant naming why the run ended, and reporting a
-cancelled or expired run as ``internal_error`` mislabels a real terminal reason as an engine fault.
-The MESSAGE is not: ``spawn_failed`` carries ``str(exc)``. Disjoint from
+cancelled, expired or lost run as ``internal_error`` mislabels a real terminal reason as an engine
+fault. The MESSAGE is not: ``spawn_failed`` carries ``str(exc)``. Disjoint from
 :data:`ENGINE_ERROR_CODES`, which vouches for the message too. Pinned to the raisers' own
 constants by ``test_the_control_plane_set_is_exactly_the_supervisors_own_constants``.
 """

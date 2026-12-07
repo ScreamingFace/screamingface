@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 from collections.abc import Sequence
 from typing import Any
@@ -106,6 +107,10 @@ def _declared() -> WorldConfig:
             base_url="http://gateway.test",
             default_model=MODEL,
             models=(ModelSpec(id=MODEL),),
+            # WHY explicit (OME-1970, follow-up to PR 9): references are on by default now; this
+            # stub answers every request but /v1/models like a chat call (an upload too), so it
+            # pins the inline path.
+            blob_refs=False,
         )
     )
 
@@ -175,3 +180,60 @@ async def test_a_gate_bound_run_with_an_https_attachment_reaches_the_model(
     image = f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
     assert content[0] == {"type": "image_url", "image_url": {"url": image}}
     assert gate.snapshot().runs == ()
+
+
+def _default_world() -> WorldConfig:
+    """`_declared` with ``blob_refs`` left at its default, on since OME-1970 PR 10."""
+    return WorldConfig(
+        aigateway=AigatewaySection(
+            base_url="http://gateway.test", default_model=MODEL, models=(ModelSpec(id=MODEL),)
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_gate_bound_run_on_the_default_path_sends_its_attachment_by_reference(
+    web: list[httpx.Request],
+) -> None:
+    # STORY (review of #2222): the run-level twin of the test above on the default path. The
+    # stub answers the upload route as aigateway does, so the picture is uploaded once and the
+    # chat call carries its reference, not its base64.
+    posts: list[httpx.Request] = []
+    uploads: list[httpx.Request] = []
+
+    def gateway(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/v1/models"):  # OME-1809: the run's model check
+            data = [{"id": MODEL, "input_modalities": ["text", "image"]}]
+            return httpx.Response(200, json={"object": "list", "data": data})
+        if request.url.path.startswith("/v1/blobs/sha256/"):
+            uploads.append(request)
+            digest = request.url.path.rsplit("/", 1)[1]
+            return httpx.Response(
+                201, json={"ref": f"blob:sha256/{digest}", "media_type": "image/png"}
+            )
+        posts.append(request)
+        return httpx.Response(200, json=_completion(request))
+
+    gate = FairShareGate(4)
+    transport = httpx.MockTransport(gateway)
+    async with httpx.AsyncClient(transport=transport, base_url="http://gateway.test") as client:
+        executor = build_executor(
+            {job_env.TOPIC: "run-a"}, _default_world(), client=client, io_gate=gate
+        )
+        frames = [
+            frame
+            async for frame in executor.execute(
+                f"/{MODEL}(src={IMG_URL};accept=image/png)!'What is the chart title code?'"
+            )
+        ]
+
+    assert frames  # the run streamed to completion
+    assert [request.url.path for request in web] == ["/chart.png"]
+    (upload,) = uploads
+    assert upload.content == PNG
+    (chat,) = [p for p in posts if p.url.path.endswith("/chat/completions")]
+    assert "x-aigw-run-token" in chat.headers
+    content = json.loads(chat.content)["messages"][-1]["content"]
+    digest = hashlib.sha256(PNG).hexdigest()
+    assert content[0]["image_url"] == {"url": f"blob:sha256/{digest}"}
+    assert content[0]["x_media_type"] == "image/png"

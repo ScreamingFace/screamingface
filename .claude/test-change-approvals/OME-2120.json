@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2120",
+  "branch": "OME-2120-inline-router-get",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-05",
+  "reason": "Record the public inline Router answer API, including optional frozen-copy capture and replay metadata. The named-profile overload is unchanged.",
+  "files": {
+    "packages/screamingface/tests/public_surface_snapshot.json": {
+      "base_blob": "c5a7a49e6a2774bfdfa5ac765f55141fb00f945c",
+      "approved_blob": "5ed77874f1e703bec20b674bf7b1d41d0029f4cf"
+    }
+  }
+}

@@ -165,6 +165,7 @@ class RecordingJobRunner(IdentityAwareJobRunner):
         enqueued_at: Any = None,
         result_prefix: str | None = None,
         exclusive: bool = False,
+        deadline_at: Any = None,
     ) -> str:
         if self._conflict:
             raise JobAlreadyExists(topic)

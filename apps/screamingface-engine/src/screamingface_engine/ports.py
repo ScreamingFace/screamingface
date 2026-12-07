@@ -87,6 +87,12 @@ class IdentityAwareJobRunner(JobRunner):
     ``result_prefix`` and ``exclusive`` (E5 P2 spec D7, D9a) are set by the Engine's driver on
     every start it sends, and by nothing else: the runner writes the result under the prefix in
     the run-results store, and a worker claims the topic before it runs an exclusive start.
+
+    ``deadline_at`` (OME-2085 spec C1, C3) is the moment, in UTC, at which a detached Run's
+    Candidate must end. Only the Engine's driver sets it, and only for a detached Run. The run
+    keeps ``deadline_s`` as its start window, and a worker gives the run the time that is left
+    to ``deadline_at``. It is None for every other run, and the message then has no new key, so
+    an old worker reads today's message.
     """
 
     @abstractmethod
@@ -109,6 +115,7 @@ class IdentityAwareJobRunner(JobRunner):
         enqueued_at: datetime | None = None,
         result_prefix: str | None = None,
         exclusive: bool = False,
+        deadline_at: datetime | None = None,
     ) -> str:
         """`chat_input` is the CHAT_INPUT blob ref of a `chat` run (chat-run erd §2.2); other
         shapes pass None."""

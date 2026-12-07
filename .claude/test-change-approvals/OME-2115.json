@@ -1,0 +1,15 @@
+{
+  "issue": "OME-2115",
+  "branch": "OME-2115-router-subset-engine",
+  "reason": "Allow the selected Model subset to open its panel, while keeping the malformed Vote case refused without publishing a decision and preserving the recorded attempts.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_router_answer.py": {
+      "base_blob": "5914d39dfbf2c2dd0dd2f9a552c0188d9b8fc24d",
+      "approved_blob": "e2f934eda9e16d337ac1eb0fdbece280b040d84f"
+    },
+    "apps/screamingface-engine/tests/unit/test_router_subset.py": {
+      "base_blob": "8a9de246b60adcb2d8a96aba4f2f98630362d85d",
+      "approved_blob": "991d97755e128c5e955a7b43e7823dae53c8a143"
+    }
+  }
+}

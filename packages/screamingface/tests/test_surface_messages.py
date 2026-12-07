@@ -9,8 +9,11 @@ the messages by a scan, not by a list. It reads, with ``ast``, every string unde
 and ``sf.report.__all__``, with their public methods and properties.
 INVARIANT: ``sf.Fusion`` is the public shortcut (surface §3b), so ``S/_surface/fusion.py`` (its
 messages and its docstring) is exempt from the ``Fusion`` and ``synthesizer`` patterns, as a
-per-module exemption (7e review). Every allow-list entry must still match a site (no stale entry),
-and no entry may hide a message that a new-surface value reaches (erratum U3c).
+per-module exemption (7e review). ``synthesizer=`` is a parameter of ``sf.Router`` (Router C1), so
+``S/_surface/router.py`` may name that one parameter: the word followed by ``=``, or inside double
+backticks. Any other "synthesizer" there, and every other pattern, is still refused.
+Every allow-list entry must still match a site (no stale entry), and no entry may hide a message
+that a new-surface value reaches (erratum U3c).
 """
 
 from __future__ import annotations
@@ -64,6 +67,13 @@ _FORBIDDEN: dict[str, str] = {
 _FUSION_WORDS: dict[str, str] = {
     r"\bFusion\b": "a fanout block (sf.Fanout) replaces the Fusion; sf.Fusion is the shortcut only",
     r"synthesizer": "the terminal step (sf.Synthesize) replaces the synthesizer",
+}
+# WHY (Router C1): sf.Router(synthesizer=) is the Router's own parameter, so its module may name
+# that parameter, and only as the parameter: followed by "=", or inside double backticks.
+_ROUTER = "_surface/router.py"
+_ROUTER_WORDS: dict[str, str] = {
+    r"\bFusion\b": _FUSION_WORDS[r"\bFusion\b"],
+    r"(?<!``)synthesizer(?!=)|synthesizer(?!=|``)": _FUSION_WORDS[r"synthesizer"],
 }
 
 # (module, substring) -> why it stays. Only internal-only messages: no new-surface value reaches
@@ -232,7 +242,9 @@ def _docstring_sites() -> list[_Site]:
 
 
 def _patterns(module: str) -> dict[str, str]:
-    return _FORBIDDEN if module == _SHORTCUT else {**_FORBIDDEN, **_FUSION_WORDS}
+    if module == _SHORTCUT:
+        return _FORBIDDEN
+    return {**_FORBIDDEN, **(_ROUTER_WORDS if module == _ROUTER else _FUSION_WORDS)}
 
 
 def _hits(sites: list[_Site]) -> list[tuple[_Site, str]]:
@@ -288,6 +300,26 @@ def test_msg1_every_allow_list_entry_still_matches_a_site() -> None:
         if not any(site.module == module and part in site.text for site in sites)
     ]
     assert not stale, stale
+
+
+@pytest.mark.parametrize(
+    ("module", "text", "named"),
+    [
+        (_ROUTER, "sf.Router synthesizer= must be a model route, a sf.Model or a sf.Vote", False),
+        (_ROUTER, '``select="all"`` (with ``synthesizer`` and ``quorum``) is authored', False),
+        (_ROUTER, "the synthesizer runs after the candidates", True),
+        (_ROUTER, "``synthesizer`` is set, so the synthesizers vote", True),
+        (_ROUTER, "sf.Fusion(synthesizer=...) is the shortcut", True),
+        (_ROUTER, "Judge(returns=) is gone", True),
+        ("_surface/gate.py", "sf.Gate takes no synthesizer=", True),
+        (_SHORTCUT, "sf.Fusion(synthesizer=...) is the shortcut", False),
+    ],
+)
+def test_msg1_router_may_name_only_its_own_synthesizer_parameter(
+    module: str, text: str, named: bool
+) -> None:
+    # A control for the Router exemption: the scan's own patterns, on texts it could meet.
+    assert bool(_hits([_Site(module, 1, text)])) is named
 
 
 # ---------------------------------------------------------------- the runtime names (swap §8)

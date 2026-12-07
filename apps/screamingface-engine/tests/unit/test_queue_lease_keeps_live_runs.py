@@ -224,3 +224,35 @@ async def test_the_capability_lifetime_still_bounds_a_live_slot() -> None:
     await runner.schedule("t-new", "'hi'", 57_600, identity=CALLER)
 
     assert len(queue.published) == 3
+
+
+# --- OME-2085 spec C10: a run's record lives until the run can no longer be alive -----------
+
+
+async def test_a_run_with_a_later_deadline_keeps_its_slot_past_the_capability_lifetime() -> None:
+    queue, publisher, clock = _Queue(), _Publisher(), _Clock()
+    runner = _runner(queue, publisher, clock, cap=2)
+    deadline_at = T0 + timedelta(days=3)
+    for topic in ("t-0", "t-1"):
+        await runner.schedule(topic, "'hi'", 57_600, identity=CALLER, deadline_at=deadline_at)
+
+    clock.advance(CAPABILITY_LIFETIME_S + 1)
+    with pytest.raises(JobRunnerAtCapacity):
+        await runner.schedule("t-new", "'hi'", 57_600, identity=CALLER)
+
+    clock.now = deadline_at + timedelta(hours=1)
+    await runner.schedule("t-new", "'hi'", 57_600, identity=CALLER)
+    assert len(queue.published) == 3
+
+
+async def test_a_run_whose_deadline_is_sooner_keeps_the_capability_lifetime() -> None:
+    queue, publisher, clock = _Queue(), _Publisher(), _Clock()
+    runner = _runner(queue, publisher, clock, cap=2)
+    deadline_at = T0 + timedelta(hours=1)
+    for topic in ("t-0", "t-1"):
+        await runner.schedule(topic, "'hi'", 57_600, identity=CALLER, deadline_at=deadline_at)
+
+    clock.advance(CAPABILITY_LIFETIME_S + 1)
+    await runner.schedule("t-new", "'hi'", 57_600, identity=CALLER)
+
+    assert len(queue.published) == 3

@@ -28,8 +28,8 @@ _FIRST_FUSION = "https://docs.screamingface.ai/sf-client/first-fusion"
 _URL4_DOCS = "https://docs.screamingface.ai/learn/url4"
 _NOTE_COPY = (
     "The leaderboard's top row is the current state of the art. Every submission carries its "
-    "url4 expression, a complete recipe for the run. Copy it with the Copy button in the Run "
-    "Locally column to rerun, verify or build on any score here."
+    "url4 expression, a complete recipe for the run. Open Run to copy the recipe or replay "
+    "a captured evaluation."
 )
 
 
@@ -283,8 +283,8 @@ def test_history_note_points_to_the_client_not_the_desktop_app() -> None:
     )
 
     assert " ".join(body.split()) == (
-        "History is newest-first. The Copy button copies the newest run's url4 expression. "
-        "Run it with the screamingface client to check the latest result before trusting it."
+        "History is newest-first. Run options use the latest run: replay captured answers, "
+        "use the model with your own questions, or copy a prompt for a fresh evaluation."
     )
 
 

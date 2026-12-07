@@ -1,11 +1,11 @@
-"""A ``select="all"`` Router in Unit 5.2: decided purely, never executed (contracts C4, C5, C6).
+"""A ``select="all"`` Router: decided purely, then gated into its panel (contracts C4, C5, C6).
 
 FEATURE: Router Recipe extension. ADMIT accepts a subset Router and preflights every Model it
-names; DECIDE writes its C6 decision as for any Router. Its panel and record belong to Unit 6, so
-OPEN refuses to open any member of a selected subset and JOIN refuses to publish it.
+names; DECIDE writes its C6 decision as for any Router. OPEN takes the ``panel`` of a selected
+subset and, inside it, the slot of each selected candidate; every other slot stays closed.
 
-INVARIANT (C4): a selected subset makes no Model call and publishes no C5 record here; only a
-contract error reaches the caller.
+INVARIANT (C4): an unselected candidate is never opened, and JOIN publishes no C5 record for a
+selected subset without its panel row.
 """
 
 from __future__ import annotations
@@ -50,12 +50,16 @@ def test_a_subset_is_decided_purely_with_every_selected_candidate() -> None:
     assert recorded == []
 
 
-@pytest.mark.parametrize("slot", ["c0", "c1", "c2", "default", "panel"])
-def test_open_refuses_every_slot_of_a_selected_subset(slot: str) -> None:
-    with case(*_SELECTOR), pytest.raises(ResolutionError) as raised:
-        open_branch(StepCall(_decided(), slot, {}))
+# WHY (C4): a selected subset opens its panel, and inside it the slot of each selected candidate.
+_GATES = {"c0": "[]", "c1": "[{}]", "c2": "[{}]", "default": "[]", "panel": "[{}]"}
 
-    assert raised.value.code == "benchmark_contract_error"
+
+@pytest.mark.parametrize("slot", list(_GATES))
+def test_open_takes_the_panel_and_only_the_selected_members_of_a_subset(slot: str) -> None:
+    with case(*_SELECTOR):
+        gate = open_branch(StepCall(_decided(), slot, {}))
+
+    assert gate == _GATES[slot]
 
 
 def test_join_refuses_a_selected_subset_and_publishes_nothing() -> None:

@@ -108,6 +108,22 @@ def _regradable_step(key: str, ids: _Ids) -> str:
     )
 
 
+def _revision_history_step(ids: _Ids) -> str:
+    """The step that lists the old id as a previous revision and notes the new one.
+
+    FEATURE OME-2001: the leaderboard's revision dropdown shows each previous id with a short
+    note, and the Engine refuses a Benchmark that lists a previous id with no note on its
+    current one, so a move that forgets either line fails to build.
+    """
+
+    return (
+        f"{ids.home}, a row that already lists previous ids keeps them and adds this one; the "
+        f"note says what changed and whether scores still compare, at most 120 characters:\n"
+        f'      previous_revisions=("{ids.published}",),\n'
+        f'      revision_notes=(("{ids.fingerprint}", "<what changed>"),),'
+    )
+
+
 def _report(key: str, ids: _Ids) -> str:
     """The WARNING and both checklists, with the exact old and new lines filled in."""
 
@@ -137,6 +153,7 @@ def _report(key: str, ids: _Ids) -> str:
     ]
     steps += [
         f'{_FINGERPRINT_PINS}:\n      "{key}": "{ids.fingerprint}",',
+        _revision_history_step(ids),
         f"{_CHANGELOG}: one line naming {key}, the old and new id, and why it moved.",
         "Tell the team (a post in the team channel) and name who signed off in the PR body.",
         _regradable_step(key, ids),
