@@ -1,9 +1,9 @@
 ---
 ticket: OME-1875
 stack: screamingface-engine
-status: in_progress
+status: done
 started: 2026-12-07
-finished:
+finished: 2026-12-07
 ---
 
 # named-score-mean-fold — a row may fold its Attempts by inspect's `mean`, Named Scores included
@@ -35,11 +35,11 @@ the tries, and each Named Score key by key, as inspect's `mean_score` does.
 
 ## Test plan
 
-- `tests/unit/test_attempt_fold.py`: the GDP.pdf worked example; an empty answer counts 0 in
+- `tests/unit/test_attempt_fold_mean_score.py`: the GDP.pdf worked example; an empty answer counts 0 in
   every column; a None value is skipped per key; `pass_at_1` and any-of-N still refuse Named
   Scores; a partial headline averages instead of counting full marks.
-- `tests/unit/inspect/test_whole_run_metric.py` (or the row-check tests): `mean` needs
-  attempts above 1; it maps to the new fold.
+- `tests/unit/inspect/test_attempts_mean_score_fold.py`: `mean` needs attempts above 1; it
+  maps to the new fold; inspect's own `mean_score` over the same Scores gives the same numbers.
 - Each new test seen failing on the base branch.
 
 ## Acceptance
@@ -49,4 +49,24 @@ the tries, and each Named Score key by key, as inspect's `mean_score` does.
 
 ## Outcome
 
+- Files as planned, plus `docs/tasks/2026-12-02-OME-1875-gdp-pdf-benchmark.md` (one line) and
+  decision D18 in the spec. Commit `e55f907d5` (code, tests, ledger) and a docs commit.
+- Tests: 13 new (8 in `tests/unit/test_attempt_fold_mean_score.py`, 5 in
+  `tests/unit/inspect/test_attempts_mean_score_fold.py`). On PR 4's tip, with the new name
+  replaced by its string, 11 fail; the 2 that pass pin unchanged behaviour (the other folds still
+  refuse Named Scores; a grade without them carries no `scores` key). 404 passed across the 11
+  files that read the fold or the row's reducer, the revision and fingerprint pins included.
+- ruff check and format clean; pyright clean on the touched source (it cannot resolve `pytest`
+  or `url4` in this environment, as for every existing test file).
+- Hand mutants on the new lines: 12, 11 killed. The survivor computes the headline column from
+  its own values instead of the Case score; equivalent in every reachable state, because the
+  marking room already makes each Attempt's headline column equal its score and a null headline
+  fails the Attempt before the fold.
+- No pre-existing test edited. No row names `mean` yet, so no published number moves.
+
 ## Deviations
+
+- Two reducer tables instead of one: `mean` joins a new `row_reducers`, not the importer's
+  `attempts_reducers`, so the importer's admission and its pinned table stay as they were.
+- `mean` beside a whole-run metric stays refused: the tally's agreement check is proven for
+  `pass_at_1` only, and no row needs it.
