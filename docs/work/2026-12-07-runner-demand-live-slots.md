@@ -1,5 +1,5 @@
 ---
-ticket: unfiled   # OME-2133 exists (GitHub #2287); confirm at PR-open
+ticket: OME-2133   # GitHub #2287; the ticket existed before the work, so none was filed at PR-open
 stack: screamingface-engine
 status: in_progress
 started: 2026-12-07
@@ -46,14 +46,18 @@ Spec: `docs/spec/2026-12-07-runner-demand-live-slots.md`.
   `worker/loop.py`, `worker/metrics.py`, `app.py`, `ops.py`, `metrics.py`. Also changed, not in the
   plan: one comment in `deploy/helm/values.yaml` (it said that a draining pod's runs count in the
   demand). 9 new test files (8 unit, 1 real-broker); no existing test file changed. No schema
-  change, no migration.
+  change, no migration. Also not in the plan: `.github/workflows/screamingface-engine-tests.yml`
+  lists the new real-broker test in the conformance job and in its skip check (2 lines), as
+  PR #2251 did for its test. Without this the test only skips in CI.
 - **Commits:** `fix(engine): count running runs from the runners' slot reports`, then
   `fix(engine): keep the reported running count above the broker's floor` (plan unit 6).
 - **Gates:** `run_gates.py screamingface-engine`: ALL GATES GREEN (append-only check, ruff, format,
   pyright, layering, pytest with coverage). An earlier run ended GATE FAILED while files were
   still being edited; its saved output held no failure line, so the failing gate is not known.
   The real-broker tests (`tests/integration/test_runner_slots_nats.py`, 2 tests) passed against
-  nats-server 2.10 in Docker (`URL4_CLOUD_TEST_NATS_URL`); without a broker they skip.
+  nats-server 2.10 in Docker (`URL4_CLOUD_TEST_NATS_URL`); without a broker they skip. After
+  unit 6: the gates again, all green, and the real-broker tests again (3 passed with
+  `test_runner_demand_nats.py`, 0 skipped).
 - **Deviations:**
   - Unit 1 was written in the main session, units 2 to 4 by implementer agents, then a design
     review (verdict: accept with fixes). Fixed from the review: four publisher tests that could
