@@ -88,7 +88,7 @@ Candidate with a small context window cannot take every Case.
 ## Scoring
 
 1. The scorer reads the last fenced `json` block in the reply. If that block is not a JSON
-   list, the Case scores 0; an earlier block is never read.
+   list, the Case scores 0 (one accepted limit: the note under "How a reply is read").
 2. It maps the numbers back to document ids.
 3. It computes nDCG@10 with binary gain against the question's gold ids. For the same order
    this equals `pytrec_eval`'s `ndcg_cut_10`.
@@ -123,11 +123,20 @@ at 14.3, which cannot be rebuilt from anything published.
 |---|---|---|
 | No readable ranking in the reply | Scores 0 | Keeps BM25's order |
 | Two fenced blocks in the reply | Only the last fenced `json` block is read | The pattern fails, so BM25's order is kept |
-| A draft block, then a final `json` block cut off before its closing fence | No ranking, so the Case scores 0 | The pattern fails, so BM25's order is kept |
+| A draft block, then a final `json` block cut off before its closing fence | No ranking, so the Case scores 0. A block counts as opened when its `json` fence starts a line; naming the fence inside a sentence does not withdraw the list before it | The pattern fails, so BM25's order is kept |
 | Three backticks inside a string in the list (```` [2, "```", 1] ````) | The block ends at those backticks and does not parse, so the Case scores 0 | The whole block is read and the string is dropped |
 | A number written as a digit string (`"3"`) | Read as 3 | Dropped |
 | A number listed twice | Keeps its first place | Gets its last place |
 | `2.0` or `true` in the list | Not read as a passage number | Read as 2 and 1 |
+
+The reader expects the reply to end with one well-formed fenced `json` block and reads
+nothing else. A reply that writes more fence marks after its answer may not be read as its
+author meant, here or by `rerank.py`:
+
+- a line after the answer that starts with a `json` fence, in prose or inside another open
+  fence, reads as an answer begun and not finished, so the Case scores 0;
+- a final block cut off before its closing fence is caught only when its `json` fence starts
+  a line. If the fence follows other text on the same line, the block before it is graded.
 
 **How a run is made**
 

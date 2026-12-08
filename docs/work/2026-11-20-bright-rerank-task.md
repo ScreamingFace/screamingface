@@ -193,9 +193,23 @@ State on 2026-12-03; the dated entries below say how it got here.
 - 2026-12-08, rebased onto main (110 commits, no conflicts). Main had changed other
   Benchmarks' literals in the two revision test files, so their base and approved blobs were
   re-pinned in the approval file; `bright_rerank`'s rows and revision did not change.
+- 2026-12-08, Fidelity Record audited at `f6acb790d` (revision `0e9f3f4aaea9c5cc`): verdict
+  `not-comparable`, unchanged; 0 of 240 real marks changed. It found D13: the cut-off rule
+  looked for the fence's text anywhere after the last block, so a complete final list scored
+  0 when a closing remark named the fence. Decided by the requester: only a `json` fence at
+  the start of a line counts as an opened block. Tests added for the remark and for an
+  indented opener. The revision moved to `38457929649529a4`; the record written from that audit is stale
+  again and a further audit follows.
+- 2026-12-08, Fidelity Record audited again at `f6acb790d` plus the working tree (revision
+  `38457929649529a4`): verdict `not-comparable`, unchanged; no real reply is affected (in all
+  479 closed blocks of both recorded sets the opener starts its line and nothing follows the
+  last block). D13 is narrowed to the cut-off rule's two limits, both on the Task card. Not on
+  the card: a cut-off final block goes uncaught with bare `\r` line ends, a four-backtick
+  opener, a no-break-space indent, or after U+2028 or a form feed. Known and left: the
+  INVARIANT comment in `scoring.py` says an earlier block is never graded, which the mid-line
+  cut-off case contradicts; fixing the comment would move the revision.
 - OPEN: a full-set paid run; the owner's rulings asked for on the PR (whole-run metric opt-in,
   added test rows, revision moves before publication, the last-block rule); a review of the
-  Named Deviations once a second reviewer is added; a Fidelity Record audit at `0e9f3f4aaea9c5cc`; the PR
-  body refresh; an
+  Named Deviations once a second reviewer is added; an
   organisation mirror for the candidates dataset; whether dev or prod override the chart's
   default run memory budget.

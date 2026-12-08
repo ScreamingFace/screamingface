@@ -52,16 +52,18 @@ Scores are in [0, 1]; the paper prints them ×100.
    the requester on 2026-12-02 after a 240-Case run in which one model wrote 35 of its lists
    as strings and each scored 0.
 3. Map numbers to document ids through the Case's private `doc_ids`.
-4. No fenced block, a last block that is not a JSON list, or a `json` fence opened after the
-   last closed block and never closed (a reply cut off while writing its final list; second
-   review of PR #2177, decided by the requester on 2026-12-08) → no ranking → the Case scores 0
+4. No fenced block, a last block that is not a JSON list, or a `json` fence opened at the
+   start of a line after the last closed block and never closed (a reply cut off while
+   writing its final list; second review of PR #2177, decided by the requester on 2026-12-08.
+   Naming the fence inside a sentence does not count: Fidelity Record D13) → no ranking → the Case scores 0
    with `parsed: false`. A reply the reader cannot read never raises.
 
 `rerank.py` uses one greedy pattern from the first ```` ```json ```` to the last fence, so a
 reply with two fenced blocks fails there. We read the last block instead. This mostly reads
-replies the paper's parser rejects, with one exception found by the Fidelity Record audit
-(D12): our pattern ends a block at the first three backticks, so a list holding three
-backticks inside a string does not parse here, though the paper's parser reads it.
+replies the paper's parser rejects, but not only those. The Fidelity Record lists where the
+paper's parser reads or credits a reply that ours does not: an unreadable reply, which the
+paper credits with BM25's order (D1), a list holding three backticks inside a string, which
+our pattern cuts short (D12), and `2.0` or `true` in a list (D5).
 
 ## 3. Out of scope
 

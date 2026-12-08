@@ -34,7 +34,11 @@ CUTOFF = 10
 # opening fence. A list holding three backticks inside a string is cut there and does not
 # parse, so it scores 0 here though `rerank.py` reads it. No recorded reply has that shape.
 _JSON_FENCE = re.compile(r"```json\s*(.+?)```", re.DOTALL)
-_JSON_OPENER = "```json"
+# A json fence at the start of a line, indented or not. WHY the line start (Fidelity Record
+# D13): a reply may NAME the fence in a closing sentence ("I gave the list in a ```json
+# fence"), and that is not a block the Candidate began. WHY `\n` and not `^`: the text searched
+# starts right after a closing fence, which is the middle of a line.
+_JSON_OPENER = re.compile(r"\n[ \t]*```json")
 # WHY at most nine digits: no passage number needs more, and `int()` raises ValueError on a
 # string past Python's 4,300-digit limit. A longer string names no passage and is dropped.
 _DIGITS = re.compile(r"[0-9]{1,9}")
@@ -55,8 +59,8 @@ def parse_ranking(reply: str, *, candidates: int) -> list[int] | None:
 
     INVARIANT: only the last fenced block is the answer. An earlier block is a draft the
     Candidate replaced, so it is never graded, even when the last block cannot be read or
-    was cut off before its closing fence (PR #2177 review; the requester's decision of
-    2026-12-07, for the owner to confirm on the PR).
+    was cut off before its closing fence (PR #2177 review; the requester's decisions of
+    2026-12-07 and, for the cut-off block, 2026-12-08, for the owner to confirm on the PR).
 
     INVARIANT: never raises on a reply. A scorer error drops the Case from the mean; a reply
     nobody can read must count 0 instead.
@@ -75,8 +79,8 @@ def _last_block(reply: str) -> object:
     # WHY the second test (PR #2177 second review): the pattern matches closed blocks only. A
     # reply cut off while writing its corrected list leaves a json fence that never closes,
     # and the draft before it would be the last block found. A json fence opened after the
-    # last closed block means the Candidate had started to replace it.
-    if last is None or _JSON_OPENER in reply[last.end() :]:
+    # last closed block, on a line of its own, means the Candidate had started to replace it.
+    if last is None or _JSON_OPENER.search(reply, last.end()):
         return None
     try:
         return json.loads(last.group(1))

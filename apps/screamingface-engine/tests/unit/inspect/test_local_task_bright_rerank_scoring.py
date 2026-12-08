@@ -109,9 +109,30 @@ def test_an_opened_and_empty_final_block_is_no_ranking() -> None:
 
 
 def test_text_after_the_last_block_does_not_unread_it() -> None:
-    # Only a json fence opened after the last block withdraws it; closing remarks do not.
+    # Only a json fence opened on a line of its own after the last block withdraws it.
     reply = _fenced("[2, 1]") + "\nI ranked passage 2 first because it answers the question."
     assert parse_ranking(reply, candidates=2) == [2, 1]
+
+
+@pytest.mark.parametrize(
+    "remark",
+    [
+        pytest.param("\nI gave the list in a ```json fence as asked.", id="in-a-sentence"),
+        pytest.param("\nThe format was `` ```json `` as the task said.", id="in-inline-code"),
+        pytest.param(" ```json", id="on-the-closing-fence's-own-line"),
+    ],
+)
+def test_naming_the_json_fence_after_the_last_block_does_not_unread_it(remark: str) -> None:
+    # WHY (Fidelity Record D13, 2026-12-08): the cut-off rule first looked for the fence's
+    # text anywhere after the last block, so a complete final list scored 0 when a closing
+    # remark merely named the fence. A block is opened at the start of a line; a mention is not.
+    assert parse_ranking(_fenced("[2, 1]") + remark, candidates=2) == [2, 1]
+
+
+def test_an_indented_final_block_cut_off_is_no_ranking() -> None:
+    # A fence inside a list item is indented; it is still the start of a block.
+    reply = _fenced("[2, 1]") + "\n- Corrected:\n  ```json\n  [1, 2"
+    assert parse_ranking(reply, candidates=2) is None
 
 
 def test_three_backticks_inside_a_string_end_the_block_early() -> None:
