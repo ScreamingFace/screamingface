@@ -107,7 +107,7 @@ def scoreboard_seed_json(benchmarks: Iterable[BenchmarkDefinition]) -> str:
                 # flat keys itself; this JSON goes straight to the board's seed-row parser,
                 # which forbids unknown keys, so a flat key here would refuse the whole local
                 # seed at boot (review finding on PR 1236).
-                **_provenance_seed_fields(benchmark),
+                **_catalog_seed_fields(benchmark),
             }
             for benchmark in benchmarks
             # OME-1714: the deployed board seeds from the Engine's listing, which skips an
@@ -119,12 +119,11 @@ def scoreboard_seed_json(benchmarks: Iterable[BenchmarkDefinition]) -> str:
     )
 
 
-def _provenance_seed_fields(benchmark: BenchmarkDefinition) -> dict[str, object]:
-    """The provenance block and the verdict of one definition, read off its catalogue entry.
+def _catalog_seed_fields(benchmark: BenchmarkDefinition) -> dict[str, object]:
+    """Project provenance, saturation and revision notes from the Engine catalogue entry.
 
-    The keys come from the SDK's catalogue decoder, so this twin never re-derives a verdict,
-    re-types a link, or keeps a key list of its own. None of either when the definition has
-    no catalogue entry (a bare stub), and no `provenance` when the entry carries no key.
+    The SDK's catalogue decoder defines the provenance keys. Older definitions may omit the
+    catalogue entry or any of these fields.
     """
 
     from screamingface._engine.catalog_contract import PROVENANCE_KEYS
@@ -141,6 +140,9 @@ def _provenance_seed_fields(benchmark: BenchmarkDefinition) -> dict[str, object]
         fields["provenance"] = block
     if isinstance(served.get("saturation"), str):
         fields["saturation"] = served["saturation"]
+    notes = served.get("revision_notes")
+    if isinstance(notes, dict) and notes:
+        fields["revision_notes"] = notes
     return fields
 
 

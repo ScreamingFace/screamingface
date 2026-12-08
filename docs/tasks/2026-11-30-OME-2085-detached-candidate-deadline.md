@@ -1,13 +1,13 @@
 ---
 id: OME-2085
 linear_url: https://linear.app/openmined/issue/OME-2085/give-a-detached-runs-candidates-the-runs-deadline-instead-of-the-fixed
-status: In Progress
+status: Done
 type: task
 priority: high
 labels: [screamingface-engine, design-session, agentic]
 parent: OME-1837
 created: 2026-11-30
-closed:
+closed: 2026-12-07
 ---
 
 # Give a detached Run's Candidates the Run's deadline instead of the fixed 16 h job deadline

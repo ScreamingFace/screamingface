@@ -230,14 +230,16 @@ async def test_an_unparseable_judge_reply_fails_the_case_by_name() -> None:
 @pytest.mark.asyncio
 async def test_an_empty_judge_reply_fails_the_case_by_name() -> None:
     """A blank completion can never be a grade — the provider refuses it loudly
-    instead of letting a scorer coerce silence into a score."""
+    instead of letting a scorer coerce silence into a score. The Case fails as
+    ``judge_reply_invalid`` (OME-1875): the judge answered with nothing, so the blame is the
+    judge's, not the scorer code's (it was ``scorer_error`` before)."""
 
     fetch = _RecordingFetch(reply="   ")
     scorer = model_graded_qa(model="screamingface/judge-4")
     with bound_judge_transport(JudgeTransport(fetch=fetch)):
         outcome = await inspect_grade_case(scorer)(_request())
     assert outcome.score is None
-    assert outcome.failure_code == "scorer_error"
+    assert outcome.failure_code == "judge_reply_invalid"
     assert "empty reply" in str(outcome.checks)
 
 

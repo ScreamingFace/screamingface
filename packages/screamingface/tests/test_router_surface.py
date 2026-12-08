@@ -2,7 +2,8 @@
 
 FEATURE: sf.Router, root ``select="one"`` slice (Unit 6, C1 and C16). Construction makes no I/O,
 copies and freezes its inputs, and checks each argument in signature order, then the cross-field
-rules. An unnamed Router is named ``router`` (N1). ``select="all"`` is authored but not compiled.
+rules. An unnamed Router is named ``router`` (N1). ``select="all"`` compiles with a Model
+synthesizer; with a Vote synthesizer or a default it is authored but not compiled.
 STORY: as a benchmark author, I get a clear TypeError or ValueError naming the argument I got
 wrong, before anything runs.
 """
@@ -408,8 +409,16 @@ def test_an_unnamed_router_compiles_and_rebuilds_under_the_name_router() -> None
     assert compile_candidate(rebuilt).url4 == url4
 
 
-def test_a_select_all_router_is_authored_but_refused_at_compile() -> None:
-    router = _selector_router(select="all", synthesizer="p/s", quorum="all")
+@pytest.mark.parametrize(
+    "held",
+    [
+        pytest.param({"synthesizer": sf.Vote()}, id="vote synthesizer"),
+        pytest.param({"synthesizer": "p/s", "default": "p/d"}, id="model synthesizer and default"),
+    ],
+)
+def test_a_held_select_all_router_is_authored_but_refused_at_compile(held: dict[str, Any]) -> None:
+    # C4 panel hold: a Vote synthesizer or a default stays held until its panel bytes are approved.
+    router = _selector_router(select="all", quorum="all", **held)
 
     with pytest.raises(ValueError, match="select="):
         compile_candidate(router)

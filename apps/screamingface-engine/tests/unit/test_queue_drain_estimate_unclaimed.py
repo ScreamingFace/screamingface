@@ -112,7 +112,7 @@ class _Broker:
         self, subject: str, payload: bytes = b"", headers: dict[str, str] | None = None, **_: Any
     ) -> object:
         self.published.append(subject)
-        return object()
+        return type("Ack", (), {"seq": len(self.published)})()
 
 
 class _Publisher:

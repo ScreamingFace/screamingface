@@ -148,6 +148,9 @@ class _Scheduled(NamedTuple):
     accepted_at: datetime
     # When the run can no longer be alive: the capability boundary and `_prune` read it.
     valid_until: datetime
+    # The stream sequence of the publish acknowledgement (OME-2058 spec D1); `None` when the
+    # queue gave none. `accepted_sequences` reads it; it leaves with the record.
+    queue_seq: int | None = None
 
 
 class _Queue(Protocol):
@@ -159,8 +162,13 @@ class _Queue(Protocol):
         *,
         identity: Mapping[str, str] | None = None,
         enqueued_at: datetime | None = None,
-    ) -> None:
-        """INVARIANT: raises `PublishOutcomeUnknown` when the run may be stored; the runner
+    ) -> int | None:
+        """Returns the stream sequence of the acknowledgement (`RunQueue` always does).
+
+        WHY `int | None`: a queue that reports no sequence (the older fakes) keeps the run with
+        no sequence rather than breaking it.
+
+        INVARIANT: raises `PublishOutcomeUnknown` when the run may be stored; the runner
         holds the caller's slot on that type alone."""
         ...
 
@@ -439,7 +447,9 @@ class QueueJobRunner(IdentityAwareJobRunner):
                     exclusive=exclusive,
                     deadline_at=deadline_at,
                 )
-                await self._queue.publish(message, identity=identity, enqueued_at=enqueued_at)
+                queue_seq = await self._queue.publish(
+                    message, identity=identity, enqueued_at=enqueued_at
+                )
                 # AFTER the publish: a line claiming a run was scheduled when the publish then
                 # failed would send an operator hunting a run that never existed.
                 log_scheduled(
@@ -473,7 +483,7 @@ class QueueJobRunner(IdentityAwareJobRunner):
                 # would wait on a run that never executes.
                 await self._release_reservation(topic, caller_key(identity), reservation)
                 raise StoppedBeforeSchedule(topic)
-            self._scheduled_at[topic] = self._record(deadline_at)
+            self._scheduled_at[topic] = self._record(deadline_at, queue_seq)
             return job_name(topic)
 
     async def _settle_failed_publish(
@@ -735,6 +745,18 @@ class QueueJobRunner(IdentityAwareJobRunner):
         return {
             topic: (now - record.accepted_at).total_seconds()
             for topic, record in self._scheduled_at.items()
+        }
+
+    def accepted_sequences(self) -> dict[str, int]:
+        """The queue stream sequence of each accepted run this replica still remembers.
+
+        FEATURE: lost-run check (OME-2058 spec D1). Kept beside the accept time and pruned
+        with it. A run whose publish outcome was unknown has no sequence and is absent. A copy.
+        """
+        return {
+            topic: record.queue_seq
+            for topic, record in self._scheduled_at.items()
+            if record.queue_seq is not None
         }
 
     @property
@@ -1174,14 +1196,14 @@ class QueueJobRunner(IdentityAwareJobRunner):
             return False
         return self._clock() < record.valid_until
 
-    def _record(self, deadline_at: datetime | None) -> _Scheduled:
+    def _record(self, deadline_at: datetime | None, queue_seq: int | None = None) -> _Scheduled:
         """The record of a run accepted now (OME-2085 spec C10): valid until the later of the
         capability lifetime and its deadline plus `_DEADLINE_RECORD_SLACK`."""
         accepted_at = self._clock()
         valid_until = accepted_at + timedelta(seconds=self._capability_lifetime_s)
         if deadline_at is not None:
             valid_until = max(valid_until, deadline_at + _DEADLINE_RECORD_SLACK)
-        return _Scheduled(accepted_at, valid_until)
+        return _Scheduled(accepted_at, valid_until, queue_seq)
 
     def _prune(self) -> None:
         """Drop schedule records whose record is no longer valid (`_Scheduled.valid_until`), so

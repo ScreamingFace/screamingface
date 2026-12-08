@@ -238,9 +238,28 @@ queued_b    = num_pending                             # not yet delivered
 headroom_b  = max(0, max_ack_pending_b - running_b)   # how many more this bucket may start
 claimable_b = min(queued_b, headroom_b)
 
-demand  = sum(running_b + claimable_b)
+demand  = running + sum(claimable_b)
 replicas = ceil(demand / workerSlots)                 # done by the HPA (the KEDA ScaledObject)
 ```
+
+**Where `running` comes from (OME-2133).** Each runner process publishes its busy slot count on
+the NATS subject `url4.runslots.<runner id>`: at start, on each change and every 15 s. The App
+keeps the latest report of each runner in memory and drops a report 45 s after its last refresh.
+`running` is the sum of the busy slots of the live runners. A runner that got the drain signal
+(a Terminating pod) reports as draining: its runs are not in `running`, because its slots take no
+new work. WHY: the broker's `num_ack_pending` can leave out runs that still execute (14 read while
+27 executed, 7 Dec 2026), and the pool then kept too few pods.
+
+`running` is never below a floor: `max(0, sum(running_b) - draining)`, the broker's count less
+the busy slots that the draining runners report. WHY: a runner that died with no last report drops
+out of the reports after 45 s, but the broker still holds its runs and gives them out again. A
+runner on an image from before the reports is in the broker's count only. So the deploy order of
+the App and the runner pool does not matter.
+
+`running` is `sum(running_b)`, the broker's count, in two cases: the first 35 s after the App
+subscribes (App start or a broker reconnect), and a lost subscription. `claimable_b` always uses
+the broker's `running_b`, because the broker's own count decides if it hands out one more message
+of that bucket.
 
 The HPA does this exactly only with `scaleUp.tolerance: 0` (the chart default). By default the
 HPA does nothing while `demand / (replicas × workerSlots)` stays within 10 % of 1. Example: 3 pods
@@ -298,7 +317,10 @@ to 7 days. Size the namespace quota for them.
 **Fail-static.** `GET /runner-demand` answers as follows:
 
 - 200 with `{demand, running, claimable, queued, unbound_buckets, sampled_at, age_s}` for a fresh
-  sample that read at least one bound bucket consumer.
+  sample that read at least one bound bucket consumer. When the App has runner reports, the body
+  also has `runners: {source, running_broker, running_reported, running_draining, reporting,
+  draining}`: `source` is `runners` or `broker` (which count `running` used), and the two
+  running counts are side by side so a difference shows.
 - 503 when there is no sample, or when the sample is older than the App setting
   `runner_demand_stale_s` (default 30 s).
 - 503 `{"status": "unbound"}` when the fresh sample found no bound bucket consumer (no worker has
@@ -320,6 +342,10 @@ The App also exports the same numbers as gauges: `screamingface_engine_runner_de
 `screamingface_engine_runner_demand_queued`,
 `screamingface_engine_runner_demand_unbound_buckets` and
 `screamingface_engine_runner_demand_sample_age_s`. The gauges are absent before the first sample.
+With runner reports it also exports `screamingface_engine_runner_demand_running_broker`,
+`..._running_reported`, `..._running_draining` and `..._reporting_runners`, and it logs
+`runner demand counts differ` (at most one line each 60 s) while the two counts differ. Each
+runner exports `screamingface_engine_worker_slot_report_writes_total{outcome}`.
 
 **Scale-down.** The preStop drain protects runs on scale-down. Without
 `controller.kubernetes.io/pod-deletion-cost`, the ReplicaSet can pick a busy pod. That pod drains

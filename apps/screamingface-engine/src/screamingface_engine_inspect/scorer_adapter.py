@@ -38,7 +38,8 @@ Stages, in execution order (see :func:`inspect_grade_case`):
     Stage 3 — await their scorer. A raise becomes the named failure code
               ``scorer_error`` with the exception's words as evidence, never a crash of
               the whole aggregate — except a judge that never gave a parseable verdict
-              (``JudgeReplyUnparseable``), which is ``judge_reply_invalid``: the judge's
+              (``JudgeReplyUnparseable``) or answered with a blank reply
+              (``JudgeReplyBlank``), which is ``judge_reply_invalid``: the judge's
               fault, not our code's.
     Stage 4 — translate the Score: value → float (worked example: CORRECT "C" → 1.0,
               "P" → 0.5, ``0.25`` → 0.25, ``True`` → 1.0); an unmappable value (a list,
@@ -50,6 +51,9 @@ Stages, in execution order (see :func:`inspect_grade_case`):
               Benchmark whose grade counts the unwanted behaviour (``inverted_grade``,
               OME-1400) the Case score is 1 − that grade: xstest_unsafe's judge says "I"
               (refused) → grade 0.0 → Case score 1.0, so the mean is the refusal rate.
+              On a row that opts in (``nan_headline_is_unparsed_judge``), a NaN headline
+              is the scorer's mark for a judge that never answered in form, so it fails
+              as ``judge_reply_invalid`` instead (GDP.pdf, OME-1875).
 
 INVARIANT: everything crosses as plain data — the scorer adapter reads only the ``GradeRequest``
 and returns a complete ``CaseGradeOutcome``; it never reaches around the hook.
@@ -94,6 +98,7 @@ from screamingface_engine.benchmarks.candidate_input import (
     FileData,
 )
 from screamingface_engine.benchmarks.case_grading_report import report_case_grading
+from screamingface_engine.benchmarks.failure_classes import JUDGE_REPLY_INVALID_CODE
 from screamingface_engine.benchmarks.shared_grading.benchmark_aggregation import (
     CaseGradeOutcome,
     GradeCase,
@@ -102,6 +107,7 @@ from screamingface_engine.benchmarks.shared_grading.benchmark_aggregation import
 from screamingface_engine.benchmarks.shared_grading.payloads import CasePayload
 from screamingface_engine.grading_call_scope import grading_call_scope
 from screamingface_engine_inspect.conversation_input import conversation_messages
+from screamingface_engine_inspect.judge_provider import JudgeReplyBlank
 from screamingface_engine_inspect.judge_redraw import JudgeReplyUnparseable
 from screamingface_engine_inspect.named_deviations.wrapped_letter.wrapped_letter import (
     parse_wrapped_answers,
@@ -135,6 +141,7 @@ def inspect_grade_case(
     verdict_grades: Mapping[str, float] | None = None,
     kept_scores: MutableMapping[int, SampleScore] | None = None,
     epoch_reducer: ScoreReducer | None = None,
+    nan_headline_is_unparsed_judge: bool = False,
 ) -> GradeCase:
     """Wrap one inspect scorer — or several — as this benchmark's ``grade_case`` hook.
 
@@ -182,6 +189,12 @@ def inspect_grade_case(
             which folds a Case's Attempt Scores into the one Score the metric reads; None
             reduces with inspect's default ``mean``, as inspect does for a Task that names no
             reducer.
+        nan_headline_is_unparsed_judge: the row's scorer marks a reply whose judge never gave
+            a parseable verdict with a NaN headline instead of raising (Surge's GDP.pdf
+            scorer, OME-1875 decision 6). Such a Score then fails as ``judge_reply_invalid``,
+            the judge's fault, not ``invalid_score_value``; under the mean over Attempts that
+            Attempt is left out (``attempt_fold``). False everywhere else: a NaN still fails
+            as ``invalid_score_value``, exactly as before.
 
     Returns:
         The async hook the shared grading code calls once per gradeable Case.
@@ -237,25 +250,35 @@ def inspect_grade_case(
             return _failure(_raise_code(exc), f"{type(exc).__name__}: {exc}")
         # Stage 4 — copy their mark back onto our form; a judging scorer's verdict counts
         # ride the Case's grade metrics, for the run's grading warning (OME-1527 row 18b).
-        outcome: CaseGradeOutcome = _with_verdict_counts(
-            (
-                _outcome(
-                    score, state.output.completion, inverted_grade, word_grades, case_insensitive
-                )
-                if not names
-                else await _named_outcome(
-                    request.case_id,
-                    score,
-                    state,
-                    target,
-                    names,
-                    extras,
-                    inverted_grade,
-                    word_grades,
-                    case_insensitive,
-                )
-            ),
-            score,
+        # FEATURE (OME-1875): on an opted-in row a NaN headline is the scorer saying its judge
+        # never answered in form, so it is named for the judge before any mapping reads it.
+        outcome: CaseGradeOutcome = (
+            _unparsed_judge(score)
+            if nan_headline_is_unparsed_judge and _headline_is_nan(score, names)
+            else _with_verdict_counts(
+                (
+                    _outcome(
+                        score,
+                        state.output.completion,
+                        inverted_grade,
+                        word_grades,
+                        case_insensitive,
+                    )
+                    if not names
+                    else await _named_outcome(
+                        request.case_id,
+                        score,
+                        state,
+                        target,
+                        names,
+                        extras,
+                        inverted_grade,
+                        word_grades,
+                        case_insensitive,
+                    )
+                ),
+                score,
+            )
         )
         if file_score is not None and outcome.failure_code is None and score is not None:
             file_score(int(request.case_id), score, state)
@@ -972,16 +995,64 @@ def _json_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
     return safe
 
 
+def _unparsed_judge(score: Score | None) -> CaseGradeOutcome:
+    """The Case failed because its judge never answered in form: the scorer's NaN, named.
+
+    The scorer's own Score metadata rides the failure's evidence, so a reader can see WHICH
+    part never parsed. Worked example, Surge's GDP.pdf scorer: its ``rubric_grades`` list
+    names criterion ``r2`` as ``"result": "unscored"`` beside the criteria that were graded.
+    """
+
+    return _failure(
+        JUDGE_REPLY_INVALID_CODE,
+        "the scorer left the headline unscored (NaN): its judge never gave a parseable "
+        "verdict after the scorer's own retries",
+        score,
+        keep_scorer_metadata=True,
+    )
+
+
+def _headline_is_nan(score: Score | None, names: tuple[str, ...]) -> bool:
+    """True when the headline the scorer returned is NaN: its value, or its first named key.
+
+    Worked example, Surge's GDP.pdf scorer with names ``("all_pass", "mean_criteria")``:
+    ``{"all_pass": nan, "mean_criteria": 1.0}`` → True; ``{"all_pass": 0.0, ...}`` → False.
+    """
+
+    if score is None:
+        return False
+    value: object = score.value
+    if names and isinstance(value, Mapping):
+        value = value.get(names[0])
+    return isinstance(value, float) and math.isnan(value)
+
+
 def _raise_code(exc: Exception) -> str:
     """Name who is to blame for a scorer's raise: the judge, or the scorer code."""
 
     # WHY judge_reply_invalid: the redraw budget ran out because the JUDGE never sent a
     # verdict; ``scorer_error`` would send the reader hunting for a bug in our code.
-    return "judge_reply_invalid" if isinstance(exc, JudgeReplyUnparseable) else "scorer_error"
+    # WHY a blank reply too (OME-1875): the gateway judge refuses a blank completion by raising
+    # ``JudgeReplyBlank``, and a scorer that retries only its own parse error (Surge's GDP.pdf
+    # scorer catches ``ParseError``) never sees it as one. The judge answered with nothing, so
+    # the blame is the judge's, and the SDK's re-grade accepts this code but not ``scorer_error``.
+    # DECLARED DEVIATION from Surge: its harness would parse the blank, fail, and ask again (5
+    # tries); here the first blank ends the criterion's calls and fails the Attempt.
+    return (
+        JUDGE_REPLY_INVALID_CODE
+        if isinstance(exc, JudgeReplyUnparseable | JudgeReplyBlank)
+        else "scorer_error"
+    )
 
 
-def _failure(code: str, detail: str, score: Score | None = None) -> CaseGradeOutcome:
-    """A named, complete failure outcome — the cause rides the evidence, never a log."""
+def _failure(
+    code: str, detail: str, score: Score | None = None, *, keep_scorer_metadata: bool = False
+) -> CaseGradeOutcome:
+    """A named, complete failure outcome — the cause rides the evidence, never a log.
+
+    ``keep_scorer_metadata`` copies the Score's JSON-safe metadata onto the evidence, for a
+    failure where the scorer itself says which part went unscored (:func:`_unparsed_judge`).
+    """
 
     evidence: dict[str, Any] = {
         "sequence": 1,
@@ -993,6 +1064,9 @@ def _failure(code: str, detail: str, score: Score | None = None) -> CaseGradeOut
         "metadata": {
             "rejection_reason": detail,
             **({} if score is None else {"answer": score.answer}),
+            **(
+                _json_metadata(score.metadata) if keep_scorer_metadata and score is not None else {}
+            ),
         },
         "accounting": None,
     }

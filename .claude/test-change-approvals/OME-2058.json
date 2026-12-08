@@ -1,0 +1,12 @@
+{
+  "issue": "OME-2058",
+  "branch": "OME-2058-queue-sequence",
+  "approver": "Sergey Bershadsky (owner), in session, 2026-12-07",
+  "reason": "RunQueue.publish now returns the publish acknowledgement's stream sequence. The fake JetStream in this file returned a bare object() as the acknowledgement, which has no seq. One line changes: the fake returns an object carrying seq. No assertion changes.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_queue_drain_estimate_unclaimed.py": {
+      "base_blob": "0301e4a8a67c21476d7ff6a2bbfa7648cf59ccde",
+      "approved_blob": "5b01edbd293c5e9775c1c0e7a93a55b874adb47d"
+    }
+  }
+}

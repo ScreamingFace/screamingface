@@ -32,7 +32,9 @@ The stages, in execution order:
              Checks. ``mean``: per Check, the share of tries that met it; Case
              score = Attempts whose own score is 1.0 / tries (graded + empty answers)
     Stage 5  shown answer = the first graded Attempt with the highest own Case score; the Case
-             Result is that Attempt's, with the folded grade and the Attempts list
+             Result is that Attempt's, with the folded grade and the Attempts list. Under
+             ``mean`` the folded grade's metrics also count the Attempts left out of the
+             average, per failure code (`attempts_left_out_<code>`), so the run can add them up
 
 Worked example, ``any`` — two Checks (grid A, grid B), two Attempts:
 
@@ -51,14 +53,22 @@ Worked example, ``mean`` — one right Attempt and four textless provider refusa
     (any-of-5 says 1.0). With a gateway failure in place of one refusal: 1 / 4 = 0.25, the
     failed call never reached the Candidate, so it is no try at all
 
+Worked example, ``mean`` — one right Attempt and four whose judge never gave a parseable verdict:
+
+    fold: 1 right of 1 try → 1.0, and the Case's grade metrics carry
+    ``attempts_left_out_judge_reply_invalid: 4``. WHY the count: the score alone reads as five
+    right answers; had the four been wrong the Case would be 0.2. The run adds the counts of
+    its graded Cases into its own metrics (:func:`run_attempts_left_out`)
+
 INVARIANT: the fold reads only Case Results the shared marking room already built, so every
 Benchmark's Grading, failure ladder and wording stay exactly its own.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Literal
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any, Literal
 
 from screamingface_engine.benchmarks.contract import (
     CaseAttempt,
@@ -85,6 +95,10 @@ EMPTY_ANSWER_CODES: frozenset[str] = frozenset(
     {"provider_refusal", "model_empty_content", "model_token_cap"}
 )
 MET_BY_ATTEMPTS_KEY = "met_by_attempts"
+#: The grade-metric key for Attempts the mean left out, one key per failure code: the prefix,
+#: then the Attempt's leading failure code (``attempts_left_out_judge_reply_invalid``). A Case
+#: or a run with none left out carries no such key, so its bytes are what they were.
+ATTEMPTS_LEFT_OUT_PREFIX = "attempts_left_out_"
 _SCORE_DIGITS = 4
 
 #: The fold rules a Benchmark may declare (module docstring). The plugin maps a row's
@@ -147,13 +161,15 @@ def fold_case_attempts(
         checks = _averaged_checks(graded, tries)
         full_marks: int = sum(1 for _, result in graded if _own_score(result) == 1.0)
         score = full_marks / tries
-    # Stage 5 — show the first Attempt that earned the most on its own.
+    # Stage 5 — show the first Attempt that earned the most on its own; under the mean, count
+    # the Attempts the average left out beside it.
     shown: CaseResult = _shown(graded)
     assert shown.grade is not None
+    left_out: dict[str, int] = _left_out_counts(results) if fold == MEAN_ATTEMPT_FOLD else {}
     grade = CaseGrade(
         method=shown.grade.method,
         score=round(score, _SCORE_DIGITS),
-        metrics=dict(shown.grade.metrics),
+        metrics={**shown.grade.metrics, **left_out},
         checks=checks,
     )
     return _validated(shown, {"grade": grade, "operations": None, "attempts": attempts})
@@ -194,6 +210,41 @@ def _is_empty_answer(result: CaseResult) -> bool:
         and bool(result.failures)
         and result.failures[0].code in EMPTY_ANSWER_CODES
     )
+
+
+def _left_out_counts(results: Sequence[CaseResult]) -> dict[str, int]:
+    """How many Attempts the mean left out, per leading failure code; ``{}`` when none.
+
+    Left out means failed and not an empty answer: an empty answer is a wrong try the mean
+    already counts (Stage 1), so it is never in here. Worked example, Attempts graded 1,
+    ``judge_reply_invalid``, 1, ``provider_refusal``, ``judge_reply_invalid`` →
+    ``{"attempts_left_out_judge_reply_invalid": 2}``: the refusal is a try, scored 0.
+    """
+
+    codes: Counter[str] = Counter(
+        result.failures[0].code
+        for result in results
+        if result.status == "failed" and result.failures and not _is_empty_answer(result)
+    )
+    return {f"{ATTEMPTS_LEFT_OUT_PREFIX}{code}": count for code, count in sorted(codes.items())}
+
+
+def run_attempts_left_out(case_metrics: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    """The run's left-out Attempt counts: each graded Case's counts, added up per failure code.
+
+    Only graded Cases carry counts (:func:`fold_case_attempts` writes them on the folded
+    grade); a Case whose every Attempt failed has no grade and is already on the result as a
+    failed Case, in ``failures`` and in coverage. Worked example: Case 1 left out 1 Attempt as
+    ``judge_reply_invalid`` and Case 2 left out 4 → ``{"attempts_left_out_judge_reply_invalid":
+    5}``. ``{}`` when no Case left any out, so such a run publishes no new key.
+    """
+
+    totals: Counter[str] = Counter()
+    for metrics in case_metrics:
+        for key, count in metrics.items():
+            if key.startswith(ATTEMPTS_LEFT_OUT_PREFIX):
+                totals[key] += int(count)
+    return dict(sorted(totals.items()))
 
 
 def _check_met(check: Check) -> bool | None:
@@ -335,10 +386,12 @@ def _not_pass_fail(
 
 __all__ = [
     "ANY_ATTEMPT_FOLD",
+    "ATTEMPTS_LEFT_OUT_PREFIX",
     "ATTEMPT_GRADE_NOT_PASS_FAIL",
     "EMPTY_ANSWER_CODES",
     "MEAN_ATTEMPT_FOLD",
     "MET_BY_ATTEMPTS_KEY",
     "AttemptFold",
     "fold_case_attempts",
+    "run_attempts_left_out",
 ]
