@@ -383,9 +383,9 @@ def _averaged_named_scores(
 
     The headline column IS the Case score, so it is set from ``score``, never recomputed: the
     wire must never show the two disagreeing. Every other column averages the graded Attempts'
-    values plus a 0 for each empty answer, over the tries. A column an Attempt left null (a
-    scorer that could not grade) is averaged over the tries that have a value, as inspect's
-    reducer skips a NaN; a column null on every Attempt stays null.
+    values plus a 0 for each empty answer, over the tries. A column an Attempt left null is
+    averaged over the tries that have a value, as inspect's reducer skips a NaN; a column null
+    on every Attempt stays null.
 
     Worked example: tries 5, ``mean_criteria`` 0.9, 1.0, 0.8, 1.0 graded and one empty answer
     → (3.7 + 0) / 5 = 0.74.

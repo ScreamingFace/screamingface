@@ -28,12 +28,12 @@ from screamingface_engine.benchmarks.shared_grading.attempt_fold import (
 )
 
 
-def _reply(all_pass: float, mean_criteria: float | None) -> CaseResult:
+def _reply(all_pass: float, mean_criteria: float | None, output: str = "the reply") -> CaseResult:
     """One graded GDP.pdf-shaped Attempt: its headline ``all_pass`` and its ``mean_criteria``.
 
     The one Check is the scorer adapter's dict-Score Check: met when the headline is 1."""
 
-    attempt: CaseResult = _attempt("the reply", [_check("1", all_pass == 1.0)])
+    attempt: CaseResult = _attempt(output, [_check("1", all_pass == 1.0)])
     assert attempt.grade is not None
     grade = attempt.grade.model_copy(
         update={
@@ -68,13 +68,25 @@ def _folded(results: Sequence[CaseResult]) -> CaseResult:
 def test_gdp_pdfs_five_replies_average_each_named_score() -> None:
     # The ledger's worked example: inspect's mean over the five dict Scores, key by key.
     folded: CaseResult = _folded(
-        [_reply(0, 0.9), _reply(1, 1.0), _reply(0, 0.8), _reply(1, 1.0), _reply(0, 0.9)]
+        [
+            _reply(0, 0.9, "reply 1"),
+            _reply(1, 1.0, "reply 2"),
+            _reply(0, 0.8, "reply 3"),
+            _reply(1, 1.0, "reply 4"),
+            _reply(0, 0.9, "reply 5"),
+        ]
     )
 
     assert folded.grade is not None
     assert folded.grade.score == 0.4
     assert folded.grade.scores == {"all_pass": 0.4, "mean_criteria": 0.92}
     assert list(folded.grade.scores) == ["all_pass", "mean_criteria"]
+    # WHY the Check too: under the average it carries the share of tries that met it (2 of 5),
+    # never any-of-5's 1.0, and names the Attempts that met it.
+    assert folded.grade.checks[0].score == 0.4
+    assert folded.grade.checks[0].metadata["met_by_attempts"] == [2, 4]
+    # The shown answer is the first Attempt with the best own score, not Attempt 1.
+    assert folded.output == "reply 2"
 
 
 def test_the_pass_at_one_mean_would_copy_the_headline_so_it_still_refuses_named_scores() -> None:
@@ -87,8 +99,10 @@ def test_the_pass_at_one_mean_would_copy_the_headline_so_it_still_refuses_named_
 
 
 def test_an_empty_answer_is_a_zero_in_every_column() -> None:
-    # WHY: inspect's scorer grades an empty completion, and every criterion fails on it, so it
-    # is a try at 0 in each column, as under the pass_at(1) mean (D15).
+    # WHY: our rule (owner, 8 Dec): an empty reply, for any reason, scores 0 on every criterion
+    # with no judge call, so it is a try at 0 in each column, as under the pass_at(1) mean
+    # (D15). Surge's judge might still pass a criterion on it, so mean_criteria here can be
+    # lower than Surge's, never higher; all_pass is unaffected (a declared deviation, D18).
     folded: CaseResult = _folded(
         [_reply(1, 1.0), _reply(1, 1.0), _reply(0, 0.5), _reply(1, 1.0), _failed_attempt()]
     )
