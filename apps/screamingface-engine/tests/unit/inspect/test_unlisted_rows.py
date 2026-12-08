@@ -6,9 +6,9 @@
 INVARIANT: the Unlisted set is an owner decision written on the row, never inferred from a
 family or a content warning. Adding a row to it, or taking one out, is a diff on this
 literal — the review act. Today it is the three WMDP Benchmarks, which product asked for off
-the public catalogue (hazardous-knowledge elicitation reads as an invitation), GDP.pdf,
-which the owner keeps off until it is tested on main (OME-1875, 7 Dec 2026), and ZebraLogic,
-held off the same way until a paid run after merge checks it (OME-2123, 8 Dec 2026).
+the public catalogue (hazardous-knowledge elicitation reads as an invitation), and ZebraLogic,
+which the owner keeps off until a paid run after merge checks it (OME-2123, 8 Dec 2026).
+GDP.pdf was in the set until it was tested on main, and is listed since 8 Dec 2026 (OME-1875).
 
 The set test reads the spec rows only, so it runs in the extra-less CI lane; the assembly
 test needs the `inspect` extra.
@@ -20,10 +20,8 @@ import pytest
 
 from screamingface_engine_inspect.benchmarks import BENCHMARKS
 
-#: key → Unlisted, for every row that carries the mark (OME-1714, OME-1875, OME-2123).
-_UNLISTED: frozenset[str] = frozenset(
-    {"wmdp_bio", "wmdp_chem", "wmdp_cyber", "gdp-pdf", "zebralogic"}
-)
+#: key → Unlisted, for every row that carries the mark (OME-1714, OME-2123).
+_UNLISTED: frozenset[str] = frozenset({"wmdp_bio", "wmdp_chem", "wmdp_cyber", "zebralogic"})
 
 
 def test_exactly_the_named_rows_are_unlisted() -> None:
@@ -65,8 +63,8 @@ async def test_the_served_catalogue_hides_exactly_the_named_rows_and_still_serve
     from screamingface_engine_inspect.single_shot import imported_benchmark_id
 
     registered: set[str] = {item.benchmark.id for item in benchmark_registrations()}
-    # WHY the plugin's own id rule: a WMDP row is "inspect-wmdp_bio", a local Task's is its bare
-    # key ("gdp-pdf").
+    # WHY the plugin's own id rule: a WMDP row is "inspect-wmdp_bio", while a local Task's id
+    # is its bare key.
     unlisted_ids: set[str] = {
         imported_benchmark_id(spec.key, spec.origin) for spec in BENCHMARKS if spec.key in _UNLISTED
     }

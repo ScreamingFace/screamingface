@@ -91,6 +91,8 @@ jobs:
       - name: Run menu interactions
         working-directory: apps/scoreboard
         run: node --test tests/portal/run-menu.test.js
+      - name: Compact leaderboard text
+        run: node --test tests/portal/compact-text.test.js
       - name: Catalog summary UI regressions
         run: node --test tests/portal/catalog.test.js tests/portal/catalog-search-toggle.test.js tests/portal/catalog-fusion-order.test.js
       - name: Portal theme initialization regressions
