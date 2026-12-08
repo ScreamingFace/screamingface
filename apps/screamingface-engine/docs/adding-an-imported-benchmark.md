@@ -366,6 +366,10 @@ Every Benchmark therefore carries two ids:
 | Pinned in | `tests/unit/inspect/test_published_revisions.py` (medxpert: `tests/unit/test_medxpert_migration_golden.py` and the routes in `tests/fixtures/early_grade_compatibility.json`) | `tests/unit/inspect/test_benchmark_fingerprints.py` |
 | Moves when | the Cases or the grading change, or the Benchmark is new; a deliberate bump, signed off by the owner | any input changes, a pure code move included |
 
+A bump of `inspect-ai` or `inspect-evals` moves every fingerprint at once. Two offline tests narrow that to the Benchmarks that may have changed (OME-1410): `tests/unit/inspect/test_upstream_comparability.py` pins upstream's per-eval comparability version (a rising number means upstream calls the exam changed: run the bump command), and `tests/unit/inspect/test_upstream_scorer_sources.py` pins a hash of each upstream scorer package (red means code moved, not proof that grades moved: read the upstream diff).
+
+After a deliberate bump, `just engine upstream-pins` prints both tables to paste into those two files; it edits nothing.
+
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 440}}}%%
 flowchart TB
