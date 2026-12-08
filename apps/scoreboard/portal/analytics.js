@@ -14,9 +14,12 @@
  *
  *   3. Team self-exclusion. `?plausible_ignore=1` sets Plausible's per-browser opt-out
  *      (localStorage `plausible_ignore`), `=0` clears it; the script reads the flag on every event.
- *      With `&hop=1` on the production host the page then forwards to the docs site so one click
+ *      With `&return=1` on the production host the page then goes back to the team's opt-out page
+ *      (tools.openmined.org/exclude/, which walks every measured site in one click) with the result;
+ *      that address is fixed here, never read from the URL, and wins over the hop.
+ *      With `&hop=1` on the production host the page instead forwards to the docs site so one click
  *      covers both origins (screamingface.ai starts the chain, docs ends it). Dev and preview hosts
- *      set the flag for themselves only and never hop.
+ *      set the flag for themselves only and never hop or return.
  *
  * Every call is guarded: a blocked or missing script must never break a page.
  *
@@ -40,23 +43,47 @@
   var IGNORE_KEY = "plausible_ignore";
   var PRODUCTION_HOST = "leaderboard.screamingface.ai";
   var NEXT_HOP = "https://docs.screamingface.ai/";
+  var EXCLUDE_PAGE = "https://tools.openmined.org/exclude/";
 
   // What `?plausible_ignore=` asks for: `ignore` is "1" (opt out), "0" (opt back in) or null (nothing
-  // asked); `next` is the docs URL to continue to, only for a production page asked to `hop`.
+  // asked); `next` is the docs URL to continue to, only for a production page asked to `hop` and
+  // not asked to `return`.
   function selfExclusion(search, hostname) {
     var q = new URLSearchParams(search || "");
     var ig = q.get(IGNORE_KEY);
     if (ig !== "1" && ig !== "0") return { ignore: null, next: null };
-    var hop = q.get("hop") === "1" && hostname === PRODUCTION_HOST;
+    var hop = !wantsReturn(search, hostname) && q.get("hop") === "1" && hostname === PRODUCTION_HOST;
     return { ignore: ig, next: hop ? NEXT_HOP + "?" + IGNORE_KEY + "=" + encodeURIComponent(ig) + "&hop=1" : null };
   }
 
-  // Apply the request to this browser, then forward if the chain continues.
+  // True when a production page is asked (`&return=1`, with a valid `plausible_ignore`) to go back
+  // to the team's opt-out page once the flag is applied.
+  function wantsReturn(search, hostname) {
+    var q = new URLSearchParams(search || "");
+    var ig = q.get(IGNORE_KEY);
+    return (ig === "1" || ig === "0") && q.get("return") === "1" && hostname === PRODUCTION_HOST;
+  }
+
+  // Where a production page goes back to: the fixed opt-out page, told which site answered,
+  // what was asked, and whether this browser saved it (ok=0 when storage is blocked).
+  function returnUrl(hostname, ignore, ok) {
+    return EXCLUDE_PAGE + "?done=" + hostname + "&v=" + ignore + "&ok=" + (ok ? 1 : 0);
+  }
+
+  // Apply the request to this browser, then go back or forward if asked.
   function applySelfExclusion(root) {
-    var r = selfExclusion(root.location && root.location.search, root.location && root.location.hostname);
-    if (r.ignore === "1") root.localStorage.setItem(IGNORE_KEY, "true");
-    if (r.ignore === "0") root.localStorage.removeItem(IGNORE_KEY);
-    if (r.next) root.location.replace(r.next);
+    var search = root.location && root.location.search;
+    var hostname = root.location && root.location.hostname;
+    var r = selfExclusion(search, hostname);
+    var ok = true;
+    try {
+      if (r.ignore === "1") root.localStorage.setItem(IGNORE_KEY, "true");
+      if (r.ignore === "0") root.localStorage.removeItem(IGNORE_KEY);
+    } catch (e) {
+      ok = false;
+    }
+    if (wantsReturn(search, hostname)) root.location.replace(returnUrl(hostname, r.ignore, ok));
+    else if (r.next && ok) root.location.replace(r.next);
     return r;
   }
 
@@ -159,6 +186,8 @@
     sectionFor: sectionFor,
     labelFor: labelFor,
     selfExclusion: selfExclusion,
+    wantsReturn: wantsReturn,
+    returnUrl: returnUrl,
     applySelfExclusion: applySelfExclusion,
     install: install,
   };

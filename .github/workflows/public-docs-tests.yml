@@ -31,11 +31,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # One job rather than the sibling lanes' test+build split: this tree has NO test suite —
-  # `78331eb8` ("prune scaffolding, drop tests") removed it, and there is no `test` script, no
-  # test file and no runner dependency. So there is no dorny/test-reporter or orgoro/coverage
-  # step either; both would fail on a results.xml that is never produced. Lint + build is the
-  # honest maximum here, and it is what actually guards a dependency bump.
+  # The inline browser script tests use Node's built-in runner, alongside lint and build.
   test:
     name: Lint and build
     runs-on: ubuntu-latest
@@ -57,6 +53,10 @@ jobs:
       # CI, so a drifted lockfile would never be visible here.
       - name: Install from the lockfile
         run: npm ci
+
+      # WHY: an explicit filename fails if the test disappears, rather than passing zero tests.
+      - name: Test analytics opt-out script
+        run: node --test tests/analytics-return.test.mjs
 
       # INVARIANT: lint runs the binaries DIRECTLY, never `npm run lint`.
       # The package scripts are `oxlint . --fix` and `eslint . --fix --cache`. Under `--fix` CI
