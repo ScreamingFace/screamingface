@@ -1,0 +1,25 @@
+{
+  "issue": "OME-2157",
+  "branch": "OME-2157-sdk-standalone-router-model-default",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-08",
+  "reason": "Allow authored defaults for standalone Router Model subsets with quorum all while retaining existing refusal and placement coverage.",
+  "files": {
+    "packages/screamingface/tests/test_router_surface.py": {
+      "base_blob": "3ba3e007f1069db3515c022baa7cb1700ac203cd",
+      "approved_blob": "e08f01c685185cdce396a4e909c8043adacb2b61"
+    },
+    "packages/screamingface/tests/test_router_subset_metadata.py": {
+      "base_blob": "4e19711d552d68abed405882ccf0c0270bb54c86",
+      "approved_blob": "a10d80a55012cab02ff1cc561d71aacd8ca382e1"
+    },
+    "packages/screamingface/tests/test_router_subset_inline.py": {
+      "base_blob": "0627843b1cc76858078632757c619beaf2c82c26",
+      "approved_blob": "1d65e8e2ea04dfbd0cea54b46238c47b3e6044aa"
+    },
+    "packages/screamingface/tests/test_router_subset_chat_placement.py": {
+      "base_blob": "84a35fca242af2f0fb8167dce27c9792f12c94b0",
+      "approved_blob": "283090ba26c4d54821fd6ad1429a973294df46c2"
+    }
+  }
+}
