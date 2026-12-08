@@ -106,3 +106,9 @@ PR 1 — Engine (built 2026-12-08, local commit; not pushed, no PR yet):
   is now fenced (`_try_write_case_ids`): no `case_ids.json`, one WARNING naming the Benchmark
   and the reason, Cases still served, no mismatch key (strict fails only against a committed
   table, D1). Case Digest path untouched (test `test_case_ids_unformable_table.py`).
+- **Owner decision 2026-12-08 ("fail the strict build"):** when a Benchmark HAS a committed table
+  and its ids can no longer form a valid table, `_write_and_compare_case_ids` now reports it
+  through the same `case_ids_mismatch` key ("...the committed dataset-id table exists, but this
+  build's Sample ids can no longer form a table"), so strict builds fail by name and other
+  builds log it and still serve. With no committed table: warning only, as before. Test:
+  `test_case_ids_unformable_committed.py`. Plan status line updated: PR 1 approved and built.

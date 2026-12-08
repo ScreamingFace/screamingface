@@ -1,7 +1,7 @@
 # OME-1821 — Plan: dataset ids to Case ids, with parity hashes
 
 Spec: `docs/spec/2026-12-08-ome-1821-dataset-case-ids.md`.
-**Status: awaiting owner approval, no code before approval.**
+**Status: PR 1 (Engine) approved by the owner on 2026-12-08 and built (local branch, not pushed).**
 Decisions applied (owner, 2026-12-08; spec section "Decisions"): D1 commit the table in the
 package, D2 detect positional ids, D3 `prompt_sha256` hashes the input as sealed in `cases.json`.
 

@@ -420,12 +420,15 @@ def _write_and_compare_case_ids(
     if benchmark_key is None or replay.sample_ids is None or replay.id_kind is None:
         return None
     built: CaseIdTable | None = _try_write_case_ids(spec, out, replay, benchmark_key)
-    if built is None:
-        return None
     committed_raw: bytes | None = committed_case_ids_bytes(benchmark_key)
-    difference: str | None = (
-        None if committed_raw is None else _table_difference(committed_raw, built)
-    )
+    difference: str | None = None
+    if built is None:
+        # Owner 2026-12-08: ids that can no longer form a table, against a COMMITTED table, are
+        # a mismatch (strict fails by name); with no committed table it stays a warning.
+        if committed_raw is not None:
+            difference = "exists, but this build's Sample ids can no longer form a table"
+    elif committed_raw is not None:
+        difference = _table_difference(committed_raw, built)
     mismatch: str | None = (
         None
         if difference is None
