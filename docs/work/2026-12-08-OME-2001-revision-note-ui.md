@@ -32,3 +32,18 @@ Implemented the approved scoreboard-only display and initial HTML path. Added 13
 - Preview: http://localhost:9291/benchmarks/inspect-mmlu_pro/. Browser screenshots under /tmp/ome2001-ui-preview; not committed. Browser review session closed after verification.
 - Commit: feat(scoreboard): show revision change notes on leaderboard pages.
 - Deviations: Engine description cleanup intentionally remains a separate OME-2001 slice. This draft must not close the overall ticket.
+
+## Independent review loop — 8 December
+
+Ownership verified: PR #2330 author and connected GitHub identity are FilipBolt. Starting head a3d51df0d425a354772074e8c0fc838b945f4f7b; clean task worktree. Pinned comparison base (PR merge base): e067cfe55caf42585106febeea5fc18d98e00118. Remote main at review start: 2c94be4e647c3f741985959dce38ab6b9e4a9a98.
+
+Scope remains the approved scoreboard-only spec: correct note for loaded revision, plain text, initial public HTML, no stale note during switching/failure, no privacy regression. Engine description cleanup remains outside this PR. User authorized review/fix loop and updates to this draft; no ready/merge/Linear/comment actions. Stop after two consecutive clean fresh reviews; human checkpoint before a fourth correction round or scope expansion.
+
+Initial evidence: local full scoreboard gates passed; exact-head remote scoreboard Python 3.12/3.13 and PostgreSQL regressions passed. Broader Engine and CodeQL checks still pending. No inline review threads.
+
+
+Round 1: fresh independent reviewer found no remaining verified actionable findings within scope at a3d51df0d against the pinned base. CodeGraph and source confirmed loaded-revision matching, stale-response guards, escaping and privacy ordering. 43 Node tests and 72 targeted Python tests passed. No browser check in this pass.
+
+Round 2: a second fresh independent reviewer found no remaining verified actionable findings within scope on the same implementation. All 423 portal tests and 35 targeted page/revision Python tests passed. Chromium at 1280x900 and 390x844, light/dark: current and absent notes, historical switching, no-JavaScript initial pages, and a delayed HTTP 500 all behaved as specified. No horizontal overflow. Owned browser session closed.
+
+Outcome: two consecutive clean independent passes; zero correction rounds; no code/test changes, unresolved verified defects or new scope decisions. Browser evidence is Chromium with local sample data; privacy/races were checked through source and tests, not concurrent production writes. Scoreboard CI (both Python versions and PostgreSQL) and CodeQL passed on a3d51df0d; broader Engine jobs remained running when the record was written. PR stays draft. This follow-up changes only the review record.
