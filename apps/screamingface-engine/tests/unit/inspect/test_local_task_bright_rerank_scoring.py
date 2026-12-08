@@ -132,6 +132,13 @@ def test_drops_entries_that_are_not_whole_numbers() -> None:
     assert parse_ranking(reply, candidates=3) == [3]
 
 
+def test_a_repeated_number_keeps_its_first_place() -> None:
+    # WHY its own test (PR #2177 second review): in `[2, 0, 4, 2, 1]` above, keeping the LAST
+    # 2 also gives `[2, 1]`, so that test passes either way. Here keep-last gives `[1, 2]`.
+    # `rerank.py` gives a repeat its last place; first place is a Named Deviation.
+    assert parse_ranking(_fenced("[2, 1, 2]"), candidates=3) == [2, 1]
+
+
 def test_reads_a_passage_number_written_as_a_digit_string() -> None:
     # WHY (Named Deviation, owner decision 2026-12-02): the prompt asks for "a list of ids in
     # a json format" and shows no example, so `["3", "1"]` is a fair reading of it. In the

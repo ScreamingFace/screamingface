@@ -58,8 +58,10 @@ Scores are in [0, 1]; the paper prints them ×100.
    with `parsed: false`. A reply the reader cannot read never raises.
 
 `rerank.py` uses one greedy pattern from the first ```` ```json ```` to the last fence, so a
-reply with two fenced blocks fails there. We read the last block instead; this only ever reads
-replies the paper's parser rejects.
+reply with two fenced blocks fails there. We read the last block instead. This mostly reads
+replies the paper's parser rejects, with one exception found by the Fidelity Record audit
+(D12): our pattern ends a block at the first three backticks, so a list holding three
+backticks inside a string does not parse here, though the paper's parser reads it.
 
 ## 3. Out of scope
 

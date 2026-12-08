@@ -42,7 +42,7 @@
 - [x] Importer: `--key bright_rerank --whole-run-metric honour`; fill the `BenchmarkSpec`
   (`keep_sample_metadata=True`, `failure_policy=coverage_declare`, Named Deviation D5).
 - [x] `STAND_IN_METADATA`, fingerprint and published-revision literals, notebook.
-- [ ] Fidelity Record.
+- [x] Fidelity Record.
 
 ### Task 3 — gates
 
