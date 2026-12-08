@@ -1,7 +1,7 @@
 ---
 ticket: OME-1821
 stack: screamingface-engine, screamingface
-status: planned   # planned | in_progress | done | blocked
+status: in_progress   # planned | in_progress | done | blocked
 started: 2026-12-08
 finished:
 ---
@@ -14,7 +14,8 @@ A researcher who froze a split in dataset ids runs exactly those questions on ou
 without our help. Case Preparation keeps each Case's dataset id with two parity hashes, the
 Engine serves one lookup, and the SDK gets `sf.benchmarks.case_ids(...)`. The Case Digest,
 published revisions and `limit=` / `cases=` runs do not change. Owner, 2026-12-08: "Unpark,
-spec and plan, then build". This unit is the spec and plan step only.
+spec and plan, then build". Owner, 2026-12-08: "Approve, build PR 1" (the Engine part only;
+PR 2, the SDK, is not approved to build yet).
 
 ## Planned changes
 
@@ -38,8 +39,55 @@ spec and plan, then build". This unit is the spec and plan step only.
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:** spec, plan and this ledger (planning step).
-- **Commits:** see branch `ome-1821-dataset-case-ids-spec`.
-- **Gates:** docs only; no code gates run.
-- **Deviations:** the hosted control plane has no benchmark assets, so the ticket's
-  "read the sidecar at lookup time" was replaced by a committed table (spec D1, owner 2026-12-08).
+Planning step (earlier commits): spec, plan and this ledger.
+
+PR 1 — Engine (built 2026-12-08, local commit; not pushed, no PR yet):
+
+- **Actual files (src):** new `screamingface_engine/benchmarks/case_ids.py`,
+  `screamingface_engine_inspect/case_id_files.py`, `screamingface_engine_inspect/case_ids/__init__.py`,
+  `screamingface_engine_inspect/case_ids/lab_bench_seqqa.json`; changed `benchmarks/definition.py`,
+  `benchmarks/prepare.py` (strict CLI), `rest/benchmarks.py`, `screamingface_engine_inspect/{capture,
+  prepare,task_replay,single_shot,benchmarks}.py`.
+- **Owner tool and docs:** `scripts/map_dataset_ids.py`, `justfile` recipe `map-dataset-ids`,
+  `docs/adding-an-imported-benchmark.md` ("Dataset ids"), `CHANGELOG.md`.
+- **Tests (new files only):** `tests/unit/test_case_ids_record.py`,
+  `test_benchmark_case_ids_route.py`, `test_map_dataset_ids_script.py`,
+  `test_case_ids_strict_build.py`; `tests/unit/inspect/test_case_ids_capture.py`,
+  `test_case_ids_prepare.py`, `test_committed_case_ids.py`. No existing test or fake edited.
+- **Committed table:** from a real replay of the pinned public dataset (futurehouse/lab-bench
+  SeqQA @ `5c77cec6…`): `uv run --extra benchmarks python -m screamingface_engine.benchmarks.prepare
+  --root <tmp> --bundle inspect-lab_bench_seqqa`, then `scripts/map_dataset_ids.py --bundle
+  <tmp>/inspect-lab_bench_seqqa --commit lab_bench_seqqa`. 600 rows, `id_kind` dataset, Case
+  Digest `b11b60d2…9c0d` = the pinned seal, 169,364 bytes, 3,610 lines. All 600 rows checked
+  against the raw Hub rows: id set equal; each raw question is in its Case input; prompt hash
+  equals the sha256 of the `cases.json` input; question plus choices match exactly that Case and
+  no other (600/600). Choices are ideal + distractors + inspect_evals' "Insufficient
+  information to answer the question." option. The 2026-11-04 hand map was not available.
+- **Seal unchanged:** `board.json`, `cases.json`, `cases.offsets` and all 600 `targets/` files
+  of the new-code bundle are byte-identical to a bundle prepared before the change (`diff -r`).
+  Fingerprint, published-revision and board-revision tests ran unchanged and green.
+- **Stale guard proved:** one committed row's id changed locally → the strict prepare exits 1
+  naming `inspect-lab_bench_seqqa … at case 17 (dataset_id)`, and the pinned route test fails;
+  the committed `case_digest` changed → `test_each_committed_table_is_sealed_for_its_row
+  [lab_bench_seqqa]` fails by name. Reverted; the file equals a fresh rebuild (`cmp`).
+- **Gates:** `uv run .claude/scripts/run_gates.py screamingface-engine` all green (append-only
+  check, ruff check, ruff format --check, pyright 0 errors, check_layering OK, pytest with
+  coverage 96.68% ≥ 80%); inspect lane `uv run --extra inspect pytest -q -rs tests/unit/inspect
+  --ignore-glob='tests/unit/inspect/test_pdf_shrink*.py'`: 4043 passed.
+- **Deviations:**
+  - `_refuse_used_bundle` is not extended: `_write_cases` calls it again after this replay's own
+    `case_ids.json` is written, so it would refuse every fresh bundle. A separate check refuses an
+    `out` with a leftover `case_ids.json` before the replay (same test outcome).
+  - One extra test file, `test_case_ids_strict_build.py`, for the strict CLI change (the plan
+    listed no test for it).
+  - Core also holds `requested_dataset_ids` (the body check), `CASE_IDS_MISMATCH_KEY` and
+    `ID_KINDS`; `CaseIdSource` uses read-only properties. `replay_result` was factored out of
+    `replay_with_provenance` to test the result shape check.
+  - The table is written only when the caller names the Benchmark (`benchmark_key`); assembly
+    always does.
+  - The offline guard checks digest, count and kind; it cannot see a row edit that keeps the
+    digest (only the build comparison can, plus the one pinned SeqQA row).
+  - `case_ids/__init__.py` holds a docstring, not nothing.
+- **Not done here (by scope):** push, PR, Linear, PR 2 (SDK). `serve --local` was not run; the
+  route was checked in process over the full built-in registry (SeqQA 200, Case 17; medxpert
+  409; gsm8k 409 no table).

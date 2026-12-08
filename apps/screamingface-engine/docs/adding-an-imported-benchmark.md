@@ -460,6 +460,40 @@ catalogue row without one.
 fingerprint test means "say whether the Cases or any grade changed", not "move the id". If you
 cannot tell, stop and ask the owner.
 
+## Dataset ids
+
+A researcher who froze a split in the dataset's own ids (LAB-Bench `1355683c-…`) maps them to
+Case ids with `POST /v1/benchmarks/{id}/case-ids` (OME-1821). The route answers from a table
+committed in the package, `src/screamingface_engine_inspect/case_ids/<key>.json`, one per
+Benchmark, added when a researcher asks. The control plane has no benchmark assets, so it cannot
+read a bundle file. Without a table the route answers 409 by name.
+
+To commit a table:
+
+```sh
+uv run --extra benchmarks python -m screamingface_engine.benchmarks.prepare \
+  --root /tmp/assets --bundle inspect-<key>     # public Hub download, no model calls
+just engine map-dataset-ids --bundle /tmp/assets/inspect-<key> --commit <key>
+```
+
+`--commit` copies the bundle's `case_ids.json` only when it is sealed for the row's own Case
+Digest. `just engine map-dataset-ids --bundle <dir> --ids <file>` prints the mapping for a list
+of ids, and `--answer-hash` adds the answer-key hash (owner only, never served). A row whose ids
+are positions (missing, or exactly the integers 1..N) or repeat gets a table with no rows and is
+refused by name.
+
+What a mismatch means: every image build rebuilds the table and compares it with the committed
+one. A difference sets `case_ids_mismatch` in the bundle's summary. The PR image job (strict mode)
+fails by name; dev and release builds log it and still serve the Benchmark, whose Cases the
+Case Digest seals either way. A moved Case Digest also fails
+`tests/unit/inspect/test_committed_case_ids.py` offline. Re-prepare and recommit; never edit a
+table by hand.
+
+`prompt_sha256` hashes the Case input as sealed in `cases.json`. On a row with
+`candidate_input_envelope` the Cases route serves that input wrapped in a JSON message
+envelope, so the served bytes differ from the hashed text. `choice_order_sha256` hashes the
+choices as compact JSON (`["4","5"]`), in order.
+
 ## When the tool refuses
 
 Every refusal is an `ImporterError` that names the fact that stopped it. The rule

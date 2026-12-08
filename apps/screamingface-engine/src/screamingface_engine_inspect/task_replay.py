@@ -52,6 +52,15 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from screamingface_engine.benchmarks.case_ids import (
+    CASE_IDS_FILE,
+    CASE_IDS_MISMATCH_KEY,
+    ID_KINDS,
+    CaseIdRow,
+    CaseIdTable,
+    IdKind,
+    decode_case_ids,
+)
 from screamingface_engine.benchmarks.deployment import UNCONFIRMED_CASES_KEY
 from screamingface_engine.benchmarks.nltk_data import (
     NLTK_DATA_DIR,
@@ -60,10 +69,11 @@ from screamingface_engine.benchmarks.nltk_data import (
 )
 from screamingface_engine_inspect.capture import (
     ModelRead,
-    captured_case_records,
+    captured_cases_with_ids,
     model_reads,
     refuse_model_reads,
 )
+from screamingface_engine_inspect.case_id_files import committed_case_ids_bytes
 from screamingface_engine_inspect.case_set import what_moved
 from screamingface_engine_inspect.case_source_prefetch import prefetch_case_sources
 from screamingface_engine_inspect.case_sources import CaseSourceRecorder
@@ -78,6 +88,7 @@ from screamingface_engine_inspect.prepare import (
     _write_cases,
     case_digest,
     skip_without_hf_token,
+    write_case_ids,
 )
 from screamingface_engine_inspect.replay_provenance import (
     PROVENANCE_KEY,
@@ -98,10 +109,13 @@ class TaskReplayError(PrepareError):
 
 
 class TaskReplay(NamedTuple):
-    """What one replay returns: the prepared Cases and where they came from."""
+    """What one replay returns: the prepared Cases and where they came from, plus each Case's
+    dataset id and their kind (OME-1821; None from a child that sent none)."""
 
     cases: list[PreparedCase]
     provenance: dict[str, Any]
+    sample_ids: list[str | None] | None = None
+    id_kind: IdKind | None = None
 
 
 def replay_environment(cache_root: Path, base: Mapping[str, str]) -> dict[str, str]:
@@ -260,17 +274,45 @@ def replay_with_provenance(
             # WHY: a child killed mid-write can exit 0 and leave a cut-off file; that is
             # this Benchmark's failure, not the image build's (spec R10).
             raise TaskReplayError(f"{spec.task}: replay wrote an unreadable result: {exc}") from exc
-        if not (
-            isinstance(loaded, dict)
-            and isinstance(loaded.get("prepared"), list)
-            and isinstance(loaded.get(PROVENANCE_KEY), dict)
-        ):
-            raise TaskReplayError(f"{spec.task}: replay wrote a result of the wrong shape")
-        provenance: dict[str, Any] = {
-            **loaded[PROVENANCE_KEY],
-            "seconds": round(time.monotonic() - started, 3),
-        }
-        return TaskReplay(cases=loaded["prepared"], provenance=provenance)
+        return replay_result(spec.task, loaded, started=started)
+
+
+def replay_result(task_ref: str, loaded: Any, *, started: float) -> TaskReplay:
+    """Stage 4 — the child's result.json, checked for shape, as a TaskReplay.
+
+    ``sample_ids`` and ``id_kind`` (OME-1821) are optional, but when sent they must come
+    together, one id (or null) per prepared Case and a known kind.
+
+    Raises:
+        TaskReplayError: the result is not that shape.
+    """
+
+    if not (
+        isinstance(loaded, dict)
+        and isinstance(loaded.get("prepared"), list)
+        and isinstance(loaded.get(PROVENANCE_KEY), dict)
+    ):
+        raise TaskReplayError(f"{task_ref}: replay wrote a result of the wrong shape")
+    result: dict[str, Any] = loaded
+    sample_ids: Any = result.get("sample_ids")
+    id_kind: Any = result.get("id_kind")
+    if (sample_ids is None) != (id_kind is None) or (
+        sample_ids is not None
+        and not (
+            isinstance(sample_ids, list)
+            and len(sample_ids) == len(result["prepared"])
+            and all(item is None or isinstance(item, str) for item in sample_ids)
+            and id_kind in ID_KINDS
+        )
+    ):
+        raise TaskReplayError(f"{task_ref}: replay wrote a result of the wrong shape (sample ids)")
+    provenance: dict[str, Any] = {
+        **result[PROVENANCE_KEY],
+        "seconds": round(time.monotonic() - started, 3),
+    }
+    return TaskReplay(
+        cases=result["prepared"], provenance=provenance, sample_ids=sample_ids, id_kind=id_kind
+    )
 
 
 def prepare_replayed_cases(
@@ -314,6 +356,7 @@ def prepare_replayed_cases(
     # WHY refuse before the replay: a used directory keeps its earlier bundle's provenance.json,
     # which a later write would pair with this replay's commits before cases.json refuses.
     _refuse_used_bundle(out)
+    _refuse_a_leftover_case_id_table(out)
     provenance: dict[str, Any] | None = None
     try:
         replay: TaskReplay = replay_with_provenance(spec)
@@ -338,6 +381,9 @@ def prepare_replayed_cases(
         # WHY SKIPPED, not a raise: deployed images keep every other Benchmark (spec R10).
         reason: str = f"{benchmark_key}: {exc}" if benchmark_key else str(exc)
         return _skip_with_provenance(reason, out, provenance)
+    # WHY before provenance.json and cases.json: cases.json is the completion marker, so a
+    # finished bundle always has its table (OME-1821).
+    mismatch: str | None = _write_and_compare_case_ids(spec, out, replay, benchmark_key)
     write_provenance(out, provenance)
     _write_cases(prepared, out)
     return {
@@ -345,7 +391,90 @@ def prepare_replayed_cases(
         "case_digest": digest,
         "out": str(out),
         PROVENANCE_KEY: provenance,
+        # WHY a summary key and not a skip: the Cases are sealed by the digest either way, so
+        # the Benchmark still serves; strict builds fail on the key by name (D1).
+        **({} if mismatch is None else {CASE_IDS_MISMATCH_KEY: mismatch}),
     }
+
+
+def _refuse_a_leftover_case_id_table(out: Path) -> None:
+    """Refuse an ``out`` already holding a dataset-id table (OME-1821).
+
+    WHY here and not in ``_refuse_used_bundle``: the writer runs that refusal again inside
+    ``_write_cases``, after this replay's own ``case_ids.json`` is down.
+    """
+
+    if (out / CASE_IDS_FILE).exists():
+        raise PrepareError(f"refusing to prepare into non-empty directory {out}")
+
+
+def _write_and_compare_case_ids(
+    spec: TaskReplayCasesSpec, out: Path, replay: TaskReplay, benchmark_key: str | None
+) -> str | None:
+    """Write ``case_ids.json`` and return how it differs from the committed table, or None.
+
+    Nothing is written when the caller names no Benchmark (the table names its row) or the
+    child sent no ids. A difference is also logged as a WARNING.
+    """
+
+    if benchmark_key is None or replay.sample_ids is None or replay.id_kind is None:
+        return None
+    built: CaseIdTable = write_case_ids(
+        replay.cases,
+        replay.sample_ids,
+        replay.id_kind,
+        out,
+        spec=spec,
+        benchmark_key=benchmark_key,
+    )
+    committed_raw: bytes | None = committed_case_ids_bytes(benchmark_key)
+    difference: str | None = (
+        None if committed_raw is None else _table_difference(committed_raw, built)
+    )
+    if difference is None:
+        return None
+    mismatch: str = f"{benchmark_key}: the committed dataset-id table {difference}"
+    print(f"WARNING: {mismatch}", file=sys.stderr, flush=True)
+    return mismatch
+
+
+def _table_difference(committed_raw: bytes, built: CaseIdTable) -> str | None:
+    """How the committed table differs from the one just built, or None when they are equal.
+
+    Example: "differs from the one this build made at case 17 (dataset_id)".
+    """
+
+    try:
+        committed: CaseIdTable = decode_case_ids(committed_raw)
+    except ValueError as exc:
+        return f"is unreadable: {exc}"
+    headers: list[str] = [
+        name
+        for name in ("benchmark_key", "case_digest", "case_count", "id_kind")
+        if getattr(committed, name) != getattr(built, name)
+    ]
+    changed: list[tuple[CaseIdRow, CaseIdRow]] = [
+        (old_row, new_row)
+        for old_row, new_row in zip(committed.rows, built.rows, strict=True)
+        if old_row != new_row
+    ]
+    difference: str | None = None
+    if headers:
+        name: str = headers[0]
+        difference = (
+            f"has {name} {getattr(committed, name)}, this build made {getattr(built, name)}"
+        )
+    elif changed:
+        old_row, new_row = changed[0]
+        fields: list[str] = [
+            field
+            for field in ("dataset_id", "prompt_sha256", "choice_order_sha256")
+            if getattr(old_row, field) != getattr(new_row, field)
+        ]
+        difference = (
+            f"differs from the one this build made at case {new_row.case_id} ({', '.join(fields)})"
+        )
+    return difference
 
 
 def _skip_with_provenance(
@@ -438,12 +567,24 @@ def _replay_in_this_process(spec_path: Path, result_path: Path, cache_root: Path
     # WHY count before capture: capture drops the declaration's excluded Samples, and the
     # block reports both sides of that cut.
     yielded: int = len(task.dataset)
-    prepared: list[PreparedCase] = captured_case_records(task, spec)
+    prepared: list[PreparedCase]
+    sample_ids: list[str | None]
+    id_kind: IdKind
+    prepared, sample_ids, id_kind = captured_cases_with_ids(task, spec)
     # WHY built after capture: a solver can fetch a file while rendering a Sample, and that
     # fetch belongs in the record too.
     block: dict[str, Any] = replay_provenance(recorder, spec, yielded=yielded, kept=len(prepared))
     result_path.write_text(
-        json.dumps({"prepared": prepared, PROVENANCE_KEY: block}, ensure_ascii=False),
+        json.dumps(
+            {
+                "prepared": prepared,
+                PROVENANCE_KEY: block,
+                # OME-1821: beside the Cases, never inside them (the Case Digest).
+                "sample_ids": sample_ids,
+                "id_kind": id_kind,
+            },
+            ensure_ascii=False,
+        ),
         encoding="utf-8",
     )
 
@@ -455,6 +596,7 @@ __all__ = [
     "fetch_pins_of",
     "prepare_replayed_cases",
     "replay_environment",
+    "replay_result",
     "replay_with_provenance",
     "replayed_cases",
 ]

@@ -15,3 +15,9 @@ benchmark-bump key:
 # the value that moved, no record, orphan record. Offline, no model. `--markdown` for a PR table.
 fidelity-check *args:
     uv run --isolated --extra inspect python scripts/fidelity_check.py {{ args }}
+
+# Map dataset ids against a prepared bundle, or commit its dataset-id table (OME-1821). Offline.
+#   just engine map-dataset-ids --bundle <dir> --ids <file> [--answer-hash]
+#   just engine map-dataset-ids --bundle <dir> --commit <key>
+map-dataset-ids *args:
+    uv run --isolated python scripts/map_dataset_ids.py {{ args }}

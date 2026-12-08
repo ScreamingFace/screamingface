@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from screamingface_engine.benchmarks.builtins import BUILTIN_DEPLOYMENT
+from screamingface_engine.benchmarks.case_ids import CASE_IDS_MISMATCH_KEY
 from screamingface_engine.benchmarks.deployment import (
     UNCONFIRMED_CASES_KEY,
     BenchmarkAssetPreparationError,
@@ -174,7 +175,8 @@ def _prepare(root: Path, only: tuple[str, ...] | None) -> int:
 
 
 def _fail_benchmark_build_on_unconfirmed_cases(prepared: dict[str, BenchmarkAssetSummary]) -> int:
-    """Strict mode: list every bundle skipped for unconfirmed Cases, and fail if there is any.
+    """Strict mode: list every bundle skipped for unconfirmed Cases or holding a stale
+    dataset-id table (OME-1821), and fail if there is any.
 
     WHY after the loop, not inside the preparer: one run reports every unconfirmed bundle, so a
     dependency bump that moves three Benchmarks shows all three in one CI log.
@@ -185,16 +187,31 @@ def _fail_benchmark_build_on_unconfirmed_cases(prepared: dict[str, BenchmarkAsse
         for bundle, summary in prepared.items()
         if UNCONFIRMED_CASES_KEY in summary
     }
-    for bundle, reason in unconfirmed.items():
+    # FEATURE (OME-1821, D1): a bundle whose rebuilt dataset-id table differs from the one
+    # committed in the package. Its Cases are sealed, so it still serves; but the hosted lookup
+    # answers from the committed table, so a stale one must not merge.
+    mismatched: dict[str, str] = {
+        bundle: str(summary[CASE_IDS_MISMATCH_KEY])
+        for bundle, summary in prepared.items()
+        if CASE_IDS_MISMATCH_KEY in summary
+    }
+    for bundle, reason in (*unconfirmed.items(), *mismatched.items()):
         print(f"{bundle}: {reason}", file=sys.stderr)
-    if not unconfirmed:
-        return 0
-    print(
-        f"benchmark asset preparation failed: {len(unconfirmed)} bundle(s) have unconfirmed Cases "
-        f"({FAIL_BENCHMARK_BUILD_ON_UNCONFIRMED_CASES_ENV}=1)",
-        file=sys.stderr,
-    )
-    return 1
+    if unconfirmed:
+        print(
+            f"benchmark asset preparation failed: {len(unconfirmed)} bundle(s) have unconfirmed "
+            f"Cases ({FAIL_BENCHMARK_BUILD_ON_UNCONFIRMED_CASES_ENV}=1)",
+            file=sys.stderr,
+        )
+    if mismatched:
+        print(
+            f"benchmark asset preparation failed: {len(mismatched)} bundle(s) rebuilt a "
+            "dataset-id table that differs from the committed one; recommit it with "
+            f"`just engine map-dataset-ids --bundle <dir> --commit <key>` "
+            f"({FAIL_BENCHMARK_BUILD_ON_UNCONFIRMED_CASES_ENV}=1)",
+            file=sys.stderr,
+        )
+    return 1 if unconfirmed or mismatched else 0
 
 
 if __name__ == "__main__":  # pragma: no cover - process entrypoint

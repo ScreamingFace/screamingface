@@ -9,6 +9,13 @@ from fastapi.responses import JSONResponse, Response
 
 from screamingface_engine.auth import ProblemException
 from screamingface_engine.benchmarks import BenchmarkRegistry
+from screamingface_engine.benchmarks.case_ids import (
+    CASE_PARITY,
+    CaseIdRefusal,
+    CaseIdRow,
+    map_dataset_ids,
+    requested_dataset_ids,
+)
 from screamingface_engine.benchmarks.selection import MAX_SELECTED_CASE_IDS, CaseSelection
 from screamingface_engine.rest.conditional import conditional_json_response
 
@@ -139,6 +146,94 @@ async def select_benchmark_cases(
         ) from None
     # WHY no ETag or public cache header: a POST answer is per request, never a shared copy.
     return JSONResponse(benchmark.resource(cases=selection))
+
+
+_CASE_IDS_BODY: dict[str, object] = {
+    "required": True,
+    "content": {
+        "application/json": {
+            "schema": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["dataset_ids"],
+                "properties": {
+                    "dataset_ids": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1},
+                        "minItems": 1,
+                        "maxItems": MAX_SELECTED_CASE_IDS,
+                        "uniqueItems": True,
+                        "description": "The dataset's own question ids, as the dataset names them.",
+                    }
+                },
+            },
+            "example": {"dataset_ids": ["1355683c-1d8b-4a4c-a3c3-2bc5a1fe3e8e"]},
+        }
+    },
+}
+
+
+@router.post(
+    "/v1/benchmarks/{benchmark_id}/case-ids",
+    tags=["Catalog"],
+    summary=(
+        "Map a dataset's own question ids to Case ids, with parity hashes "
+        "(prompt_sha256 hashes the input as sealed in cases.json)"
+    ),
+    openapi_extra={"requestBody": _CASE_IDS_BODY},
+)
+async def map_benchmark_case_ids(
+    request: Request,
+    benchmark_id: Annotated[str, Path(description="An explicit installed Benchmark id.")],
+) -> Response:
+    """Each posted dataset id's Case id and two parity hashes, in request order (OME-1821).
+
+    FEATURE (OME-1821): a researcher who froze a split in the dataset's own ids gets the Case
+    ids to pass to ``cases=`` (OME-1739), plus ``prompt_sha256`` and ``choice_order_sha256``
+    per Case to check parity, named by ``parity``. ``case_digest`` is the seal the table was
+    built for.
+
+    AIDEV-NOTE: ``prompt_sha256`` hashes the Case input as sealed in ``cases.json`` (D3). On a
+    ``candidate_input_envelope`` row the Cases route serves that input wrapped in a JSON
+    message envelope, so the served bytes differ from the hashed text.
+
+    WHY a committed table and not a bundle file: this route runs on the control plane, which
+    has no benchmark assets (D1). INVARIANT: the answer comes from the checked table only.
+    """
+
+    benchmark = _registry(request).get(benchmark_id)
+    if benchmark is None:
+        raise ProblemException(
+            status=404,
+            title="Unknown benchmark",
+            detail=f"no Benchmark is installed under {benchmark_id!r}",
+        )
+    try:
+        body: object = await request.json()
+    except ValueError:  # json.JSONDecodeError and UnicodeDecodeError are ValueErrors
+        body = None
+    try:
+        dataset_ids: list[str] = requested_dataset_ids(body)
+        if benchmark.case_ids is None:
+            raise CaseIdRefusal(409, "this Benchmark declares no dataset-id lookup")
+        rows: list[CaseIdRow] = map_dataset_ids(benchmark.case_ids, dataset_ids)
+    except CaseIdRefusal as exc:
+        raise ProblemException(
+            status=exc.status,
+            title="Invalid dataset ids" if exc.status == 422 else "Dataset ids unavailable",
+            detail=f"{benchmark.id!r}: {exc.reason}",
+        ) from None
+    # WHY no ETag or public cache header: a POST answer is per request, never a shared copy.
+    return JSONResponse(
+        {
+            "object": "list",
+            "benchmark": benchmark.id,
+            "revision": benchmark.revision,
+            "case_digest": benchmark.case_ids.case_digest,
+            "parity": CASE_PARITY,
+            "data": [row.as_json() for row in rows],
+        }
+    )
 
 
 __all__ = ["router"]

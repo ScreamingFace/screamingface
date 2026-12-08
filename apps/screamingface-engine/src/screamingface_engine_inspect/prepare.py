@@ -56,6 +56,15 @@ from screamingface_engine.benchmarks.board_store import (
     BoardFiles,
     encode_board,
 )
+from screamingface_engine.benchmarks.case_ids import (
+    CASE_IDS_FILE,
+    CaseIdRow,
+    CaseIdTable,
+    IdKind,
+    choice_order_sha256,
+    encode_case_ids,
+    prompt_sha256,
+)
 from screamingface_engine.benchmarks.deployment import BenchmarkAssetPreparationError
 
 if TYPE_CHECKING:
@@ -2800,6 +2809,50 @@ def _write_cases(prepared: Sequence[PreparedCase], out: Path) -> None:
     (out / CASES_FILE).write_bytes(board.cases)
 
 
+def write_case_ids(
+    prepared: Sequence[PreparedCase],
+    sample_ids: Sequence[str | None],
+    id_kind: IdKind,
+    out: Path,
+    *,
+    spec: TaskReplayCasesSpec,
+    benchmark_key: str,
+) -> CaseIdTable:
+    """Write the bundle's dataset-id table, ``case_ids.json`` (OME-1821), and return it.
+
+    FEATURE (OME-1821): each Case's dataset id and its two parity hashes, taken from the Cases
+    in memory: the input as sealed in ``cases.json`` (D3) and the choices as kept in the
+    Grading Material. Rows only when ``id_kind`` is ``dataset``.
+    WHY the caller writes it BEFORE ``cases.json``, as ``provenance.json`` is: ``cases.json`` is
+    the completion marker, so a finished bundle always has its table.
+    INVARIANT: called only after the Case Digest check passed, so ``spec.case_digest`` is the
+    seal of exactly these Cases.
+    """
+
+    rows: tuple[CaseIdRow, ...] = ()
+    if id_kind == "dataset":
+        rows = tuple(
+            CaseIdRow(
+                case_id=item["case"]["id"],
+                # INVARIANT: never None under "dataset" (a missing id makes it positional).
+                dataset_id=str(dataset_id),
+                prompt_sha256=prompt_sha256(item["case"]["input"]),
+                choice_order_sha256=choice_order_sha256(item["grading_material"].get("choices")),
+            )
+            for item, dataset_id in zip(prepared, sample_ids, strict=True)
+        )
+    table: CaseIdTable = CaseIdTable(
+        benchmark_key=benchmark_key,
+        case_digest=spec.case_digest,
+        case_count=len(prepared),
+        id_kind=id_kind,
+        rows=rows,
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    (out / CASE_IDS_FILE).write_bytes(encode_case_ids(table))
+    return table
+
+
 def _available_hf_token() -> str | None:
     """The Hugging Face token ``datasets`` would send: ``HF_TOKEN`` or a cached login."""
 
@@ -2819,4 +2872,5 @@ __all__ = [
     "case_digest",
     "prepared_case",
     "without_excluded_samples",
+    "write_case_ids",
 ]
