@@ -8946,7 +8946,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
     ),
     BenchmarkSpec(
         key="gdp-pdf",
-        published_revision="2269469fd658f305",
+        published_revision="05ff01c2906bc8f0",
         title="GDP.pdf",
         description=(
             "100 questions written by working professionals in ten fields, each about one "
@@ -9009,13 +9009,14 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             "}"
         ),
         harness_url="https://github.com/surge-ai/gdp-pdf/tree/7a72a514a6ab19c90babb00adc817e4ae86b9c1b",
-        # License: no licence is published; copied pending Surge's answer (owner decision 5 on
-        # OME-1875, 2 Dec 2026).
-        license=NotPublished(
-            reason=(
-                "sleepyheeler/GDP.pdf has no dataset card and surge-ai/gdp-pdf has no LICENSE "
-                "file; Surge has been asked which licence covers them"
-            ),
+        # License: owner decision 2026-12-08 (OME-1875). The dataset card splits the terms: the
+        # prompts and criteria are cc-by-4.0, the 100 PDFs third-party, for non-commercial
+        # research and evaluation only. Every Case carries a PDF, so the stricter term governs.
+        license="LicenseRef-GDP-pdf-non-commercial",
+        license_note=(
+            "huggingface.co/datasets/sleepyheeler/GDP.pdf card: prompts and criteria cc-by-4.0; "
+            "the PDFs third-party, rights not cleared, for non-commercial research and "
+            "evaluation only"
         ),
         human_baseline=NotPublished(
             reason="neither the GDP.pdf paper nor Surge's board reports a human score",

@@ -1,18 +1,18 @@
 {
   "issue": "OME-1875",
   "branch": "OME-1875-pr6-gdp-pdf-rows",
-  "approver": "",
+  "approver": "owner (approved in the OME-1875 session, 2026-12-08)",
   "date": "2026-12-08",
-  "scope": "Additions for the new gdp-pdf row only. test_published_revisions.py and test_benchmark_fingerprints.py: one gdp-pdf entry each (2269469fd658f305). test_benchmark_declaration.py: one gdp-pdf entry (coverage_declare, single_shot, hard). test_inspect_imported_benchmarks.py: one gdp-pdf family entry (judged). test_failure_policy_rows.py: gdp-pdf added to _COVERAGE_DECLARE, and the counts move with it (BENCHMARKS 100 -> 101, _COVERAGE_DECLARE 19 -> 20; _WITHHOLD unchanged at 81). test_unlisted_rows.py: gdp-pdf added to _UNLISTED; the two tests named for the WMDP rows are renamed for the named rows, and the route test derives each id with the plugin's own rule (imported_benchmark_id) instead of prefixing inspect-, since a local Task's id is its bare key. No assertion is removed or loosened.",
+  "scope": "Additions for the new gdp-pdf row, plus one fixture line. test_published_revisions.py and test_benchmark_fingerprints.py: one gdp-pdf entry each (05ff01c2906bc8f0, the row's first id). test_benchmark_declaration.py: one gdp-pdf entry (coverage_declare, single_shot, hard). test_inspect_imported_benchmarks.py: one gdp-pdf family entry (judged). test_failure_policy_rows.py: gdp-pdf added to _COVERAGE_DECLARE, and the counts move with it (BENCHMARKS 100 -> 101, _COVERAGE_DECLARE 19 -> 20; _WITHHOLD unchanged at 81). test_unlisted_rows.py: gdp-pdf added to _UNLISTED; the two tests named for the WMDP rows are renamed for the named rows, and the route test derives each id with the plugin's own rule (imported_benchmark_id) instead of prefixing inspect-, since a local Task's id is its bare key. test_local_task_gdp_pdf.py: the fixture_dataset fixture empties SHRUNK_TO_THE_PDF_FLOOR, because the loader now refuses a listed task no dataset row has (review finding 2297-N4) and these fixture rows are not the 8 listed tasks; no test body or assertion changes. test_benchmark_deployment.py: one new test that the bundle stage builds on the build machine's CPU. No assertion is removed or loosened.",
   "reason": "OME-1875 adds GDP.pdf as a new Benchmark row; every conformance table pins the full row set, so a new row is a literal on each. GDP.pdf ships unlisted until it is tested on main (owner, 2026-12-07).",
   "files": {
     "apps/screamingface-engine/tests/unit/inspect/test_published_revisions.py": {
       "base_blob": "4b2263559c5eec0bbe7d01aa2bb80fbc2a04c658",
-      "approved_blob": "b25453f9318797f9db9c3f386e45c8ddcacc96be"
+      "approved_blob": "aede1e488caa72ffeb1b591a5e0f3c1506fcff2c"
     },
     "apps/screamingface-engine/tests/unit/inspect/test_benchmark_fingerprints.py": {
       "base_blob": "ad6c919cab708c1b5a9aa2e65d899cac5d43efbe",
-      "approved_blob": "d00e0e269712a766039aad835e8a004176b947f4"
+      "approved_blob": "1a2e2b520bfd407debbfd4bad97871c955f64536"
     },
     "apps/screamingface-engine/tests/unit/inspect/test_benchmark_declaration.py": {
       "base_blob": "593728581f28715f3d6b90a45bb123bc1f98cd00",
@@ -29,6 +29,14 @@
     "apps/screamingface-engine/tests/unit/inspect/test_unlisted_rows.py": {
       "base_blob": "835239adf6e0d9e3cb9b21de31f25738a726ceb7",
       "approved_blob": "02d4e78dde1c26d0e6bf3d167c1438eaccf4c57a"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_local_task_gdp_pdf.py": {
+      "base_blob": "6806e6283a15944d65d54fb0e0efa0929c05a22e",
+      "approved_blob": "2957b150e2d251fdd5086e3f1cf1905aa1907267"
+    },
+    "apps/screamingface-engine/tests/unit/test_benchmark_deployment.py": {
+      "base_blob": "88df9bf5770f4a10eded42f70d84936c0c348d21",
+      "approved_blob": "588f034f891d8ec320af139fd3c782a99f58b2aa"
     }
   }
 }

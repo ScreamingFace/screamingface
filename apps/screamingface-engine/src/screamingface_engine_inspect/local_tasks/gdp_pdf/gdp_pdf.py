@@ -143,8 +143,10 @@ def load_samples() -> MemoryDataset:
     the 8 named in :data:`SHRUNK_TO_THE_PDF_FLOOR` shrunk first (D7)."""
 
     samples: list[Sample] = []
+    seen: set[str] = set()
     for row in load_rows():
         task_id: str = _required_text(row, "task_id")
+        seen.add(task_id)
         downloaded: Path = _download_pdf(_required_text(row, "pdf_path"))
         pdf, shrink = sealable_pdf(task_id, downloaded)
         sample: Sample = record_to_sample(row, pdf)
@@ -153,6 +155,14 @@ def load_samples() -> MemoryDataset:
                 update={"metadata": {**(sample.metadata or {}), PDF_SHRINK_KEY: shrink}}
             )
         samples.append(sample)
+    # INVARIANT: every listed task is a row, so the declared deviation is one some Case carries;
+    # a stale entry after a dataset change stops the build instead of staying forever.
+    stale: list[str] = sorted(set(SHRUNK_TO_THE_PDF_FLOOR) - seen)
+    if stale:
+        raise GdpPdfRowError(
+            f"SHRUNK_TO_THE_PDF_FLOOR lists {', '.join(stale)}, which no dataset row has; "
+            "take it out"
+        )
     return MemoryDataset(samples=samples, name="gdp_pdf")
 
 

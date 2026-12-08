@@ -36,6 +36,7 @@ from inspect_ai.scorer import (  # noqa: E402
 from inspect_ai.solver import TaskState  # noqa: E402
 
 from screamingface_engine_inspect.scorer_metrics import (  # noqa: E402
+    declared_score_columns,
     extra_metric_names,
     headline_metric_kind,
     headline_metric_name,
@@ -76,6 +77,27 @@ def formula_second_column() -> Any:
     return _dict_scorer()
 
 
+# WHY declared against alphabetical order: a reader that sorts the columns by key would put
+# all_pass (a mean) first and miss the formula that inspect lists first.
+@scorer(metrics={"mean_criteria": [harmonic_headline()], "all_pass": [mean()]})
+def formula_first_against_alphabetical_order() -> Any:
+    return _dict_scorer()
+
+
+# WHY two metrics in one column: a reader that keeps only each column's first metric would
+# never see the formula behind the mean.
+@scorer(metrics={"all_pass": [mean(), harmonic_headline()], "mean_criteria": [mean()]})
+def two_metrics_in_the_headline_column() -> Any:
+    return _dict_scorer()
+
+
+# WHY two plain means declared against alphabetical order: the row's Named Scores must keep
+# the scorer's own column order (headline first), which a sorted read would swap.
+@scorer(metrics={"mean_criteria": [mean()], "all_pass": [mean()]})
+def two_mean_columns_against_alphabetical_order() -> Any:
+    return _dict_scorer()
+
+
 def test_a_per_column_mean_is_a_plain_mean_headline_with_no_extras() -> None:
     assert headline_metric_kind(two_mean_columns()) == "mean"
     assert headline_metric_name(two_mean_columns()) == "mean"
@@ -91,6 +113,26 @@ def test_a_formula_on_the_first_column_still_stops_the_import() -> None:
 def test_a_formula_on_a_later_column_is_named_as_not_reproduced() -> None:
     assert headline_metric_kind(formula_second_column()) == "mean"
     assert extra_metric_names(formula_second_column()) == ("harmonic_headline",)
+
+
+def test_the_first_declared_column_is_the_headline_not_the_first_by_name() -> None:
+    assert headline_metric_kind(formula_first_against_alphabetical_order()) == "other"
+    assert headline_metric_name(formula_first_against_alphabetical_order()) == "harmonic_headline"
+
+
+def test_every_metric_of_a_column_is_read_not_only_its_first() -> None:
+    assert headline_metric_kind(two_metrics_in_the_headline_column()) == "mean"
+    assert extra_metric_names(two_metrics_in_the_headline_column()) == ("harmonic_headline",)
+
+
+def test_named_scores_keep_the_scorers_declared_column_order() -> None:
+    # INVARIANT: the first Named Score is the headline column; sorting by name would make
+    # all_pass the headline of a scorer that declares mean_criteria first.
+    assert declared_score_columns(two_mean_columns_against_alphabetical_order()) == (
+        "mean_criteria",
+        "all_pass",
+    )
+    assert declared_score_columns(two_mean_columns()) == ("all_pass", "mean_criteria")
 
 
 def test_gdp_pdfs_scorer_imports_with_a_plain_mean_headline() -> None:
@@ -111,3 +153,7 @@ def test_gdp_pdfs_scorer_imports_with_a_plain_mean_headline() -> None:
     assert facts.dropped_metrics == ()
     assert facts.whole_run_metric is None
     assert facts.mean_instead_of is None
+    # INVARIANT: a dict Score's columns become the row's Named Scores, headline first, in the
+    # order the scorer declares them; with none, the row would grade the dict as no number and
+    # fail every Case after its Candidate call is paid (review finding 2297-N1).
+    assert facts.named_scores == ("all_pass", "mean_criteria")

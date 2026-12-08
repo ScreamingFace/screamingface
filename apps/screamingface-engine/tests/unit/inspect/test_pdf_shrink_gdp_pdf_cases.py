@@ -156,6 +156,21 @@ def test_a_listed_task_whose_file_name_changed_stops_the_build(
         task_module.load_samples()
 
 
+def test_a_listed_task_no_row_matches_stops_the_build(
+    photo_dataset: Path, monkeypatch: pytest.MonkeyPatch, no_network: None
+) -> None:
+    # WHY refused: after a dataset change a stale entry would otherwise stay in the list
+    # forever, declaring a deviation no Case carries (review finding 2297-N4).
+    monkeypatch.setattr(
+        task_module,
+        "SHRUNK_TO_THE_PDF_FLOOR",
+        {_SHRUNK_ROW["task_id"]: _SHRUNK_NAME, "no-such-task": "gone.pdf"},
+    )
+
+    with pytest.raises(task_module.GdpPdfRowError, match="no-such-task"):
+        task_module.load_samples()
+
+
 def test_the_declared_list_is_gdp_pdfs_eight_oversized_tasks() -> None:
     # The 8 measured over 15,000,000 bytes of file on 18 Nov (OME-1875): one PDF each, unique.
     names: list[str] = list(task_module.SHRUNK_TO_THE_PDF_FLOOR.values())

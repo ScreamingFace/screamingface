@@ -74,6 +74,22 @@ def extra_metric_names(scorer: Any) -> tuple[str, ...]:
     return tuple(extras)
 
 
+def declared_score_columns(scorer: Any) -> tuple[str, ...]:
+    """The keys of a dict Score, as the scorer declares its metrics per column, in that order;
+    empty for a scorer with one metric list.
+
+    Worked example, GDP.pdf's scorer: ``{"all_pass": [mean()], "mean_criteria": [mean()]}``
+    gives ``("all_pass", "mean_criteria")``, the headline first, as inspect lists it.
+    """
+    from inspect_ai.scorer._scorer import scorer_metrics
+
+    try:
+        declared: Any = scorer_metrics(scorer)
+    except (KeyError, AttributeError):
+        return ()
+    return tuple(declared) if isinstance(declared, dict) else ()
+
+
 def headline_metric_name(scorer: Any) -> str | None:
     """The unqualified registry name of the headline metric, for a refusal message;
     ``None`` when the scorer declares none, a grouped block, or an unregistered one."""

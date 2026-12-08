@@ -50,7 +50,12 @@
 ARG BASE=screamingface-engine:dev
 
 # --- build stage: download the dataset, emit the declared world -----------------------------
-FROM ${BASE} AS prepare
+# WHY on the build machine's CPU ($BUILDPLATFORM, amd64 on GitHub's runner), for every target:
+# a bundle is data, so one build serves both images, and a Case sealed on linux/amd64 must be
+# rebuilt there. GDP.pdf's `cbbbf202` is JPEG 2000 that OpenJPEG decodes to different pixels on
+# arm64, so an arm64 rebuild cannot match its Case Digest (OME-1875). It also spares the arm64
+# leg an emulated prepare.
+FROM --platform=$BUILDPLATFORM ${BASE} AS prepare
 # root only for the build stage; the runtime image below drops back to uid 1000.
 USER 0
 WORKDIR /app/apps/screamingface-engine

@@ -2457,10 +2457,11 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
         source_pins={
             "sleepyheeler/GDP.pdf": "22254fb435bb1ebad7eb555dfd613274de61b9f6",
         },
-        # License: owner decision 5 on OME-1875 (2026-12-02): no licence found; the dataset has
-        #  no card and Surge's repository no LICENSE file. Its 101 "configs" are the one
-        #  dataset and its 100 PDFs, one source. Copied pending Surge's answer.
-        license="unknown",
+        # License: owner decision 2026-12-08 (OME-1875): the dataset card gives the prompts and
+        #  criteria cc-by-4.0 and the 100 PDFs, third-party, non-commercial research and
+        #  evaluation only; the stricter term governs. Its 101 "configs" are the one dataset and
+        #  its 100 PDFs, one source.
+        license="non-commercial-research-only",
     ),
     # --- importer: generated TaskReplayCasesSpec rows land above this line ---
 }

@@ -479,8 +479,8 @@ def _params_with_response_format(
        ``.-_,:/``; the connector's param projection decodes it back
        (``world/request_parameters.py``).
 
-    Worked example, Surge's GDP.pdf judge: pins ``(("temperature", "0"),)`` and the
-    ``individual_criteria_score`` schema → ``(("temperature", "0"), ("response_format_b64",
+    Worked example, Surge's GDP.pdf judge: pins ``(("web_search", "false"),)`` and the
+    ``individual_criteria_score`` schema → ``(("web_search", "false"), ("response_format_b64",
     "eyJ0eXBlIjoianNvbl9zY2hlbWEi..."))``, which the gateway receives as
     ``"response_format": {"type": "json_schema", "json_schema": {"name":
     "individual_criteria_score", "schema": {...}, "description": null, "strict": null}}``.
