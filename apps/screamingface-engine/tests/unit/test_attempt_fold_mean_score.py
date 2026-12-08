@@ -160,6 +160,22 @@ def test_attempts_carrying_different_named_scores_are_a_contract_error() -> None
         _folded([_reply(0, 0.5), odd])
 
 
+def test_attempts_listing_the_same_named_scores_in_another_order_are_a_contract_error() -> None:
+    # WHY: the first key is the headline the Case score is written into, so order is contract.
+    swapped: CaseResult = _reply(1, 1.0)
+    assert swapped.grade is not None
+    swapped = swapped.model_copy(
+        update={
+            "grade": swapped.grade.model_copy(
+                update={"scores": {"mean_criteria": 1.0, "all_pass": 1.0}}
+            )
+        }
+    )
+
+    with pytest.raises(ValueError, match="different Named Scores"):
+        _folded([_reply(0, 0.5), swapped])
+
+
 def test_a_benchmark_without_named_scores_publishes_none() -> None:
     # INVARIANT: an empty `scores` is left off the wire, so such a grade's bytes do not grow.
     folded: CaseResult = _folded(
