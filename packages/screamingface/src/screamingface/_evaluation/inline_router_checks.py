@@ -30,7 +30,7 @@ from url4.core.quoted import quote_text
 from screamingface._evaluation.candidate import compile_candidate
 from screamingface._evaluation.capture_metadata import CANONICAL_UUID
 from screamingface._evaluation.combine_spec import canonical_json
-from screamingface._evaluation.router_compile import _ADMIT, _BLOCK, SELECT_ALL
+from screamingface._evaluation.router_compile import _ADMIT, _BLOCK, SELECT_ALL, supports_router
 from screamingface._evaluation.router_ir import PREFIX
 from screamingface._surface.router import ScoringClassifier
 from screamingface.errors import PlanningError
@@ -83,7 +83,7 @@ def inline_expression(router: Router, question: str) -> str:
     """The one URL4 expression that answers ``question`` with ``router``; refuses what the
     Engine would refuse, before any request."""
 
-    if router.select == "all":
+    if not supports_router(router):
         raise PlanningError(SELECT_ALL, code="recipe_not_supported", permanent=True)
     try:
         compiled = compile_candidate(router)

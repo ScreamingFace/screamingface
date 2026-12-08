@@ -1,9 +1,9 @@
 ---
 ticket: OME-2085
 stack: screamingface-engine
-status: in_progress   # planned | in_progress | done | blocked
+status: done   # planned | in_progress | done | blocked
 started: 2026-11-30
-finished:
+finished: 2026-12-07
 ---
 
 # detached-candidate-deadline — a detached Run's Candidates end at the Run's deadline, not at 16 h
@@ -154,7 +154,7 @@ The owner approved the spec and the plan on 2026-12-03. This ledger covers the E
   - Left as it is: `worker_lost` for a message that was given back and never started (spec C8),
     and the chart's fixed 605100 (documented in the template).
 
-### PR 2 — the detached Candidate gets the Run's deadline (built 2026-12-03; on main after PR 1 merged)
+### PR 2 — the detached Candidate gets the Run's deadline (built 2026-12-03; merged 2026-12-06 as #2283, `e96a0a2d4`)
 
 Branch `OME-2085-detached-candidate-enable`, worktree
 `.claude/worktrees/OME-2085-detached-candidate-enable`, stacked on the PR 1 branch at `ce55e0f7c`.
@@ -240,3 +240,19 @@ on main when PR 1 merges.
   executor's environment while the real limit is the time left (nothing reads it there for a
   Candidate); a finished detached Candidate keeps its queue runner record until the Run's deadline
   + 1 h (memory only; its slot is released at its terminal frame).
+
+### Close (2026-12-07)
+
+- **Merged:** PR 1 as #2256 (`b39bff7bf`, 2026-12-05); PR 2 as #2283 (`e96a0a2d4`, 2026-12-06).
+- **Found after the merge:** the chart guard of PR 1 (autoscaling on → `runnerPool.drainGraceS`
+  at least 605 100) also runs in the Kargo `pin-dev` render. Dev and production had autoscaling
+  on with 57 600, so no Engine pin was made after 2026-12-04, and all three environments stayed on
+  `main-a513de1e0`. Fix: OpenMined/infrastructure#2692 (`drainGraceS` 605100,
+  `terminationGracePeriodSeconds` 605130 on dev, staging and production). Lesson: before a chart
+  guard merges, render the chart with the infrastructure values files.
+- **Not deployed yet:** both PRs reach the clusters after infrastructure#2692 merges and the pins
+  move again.
+- **Follow-ups:** `OME-2129` (Client SDK text; PR after the deploy), `OME-2130` (run-file lifetime
+  of 16 h 20 min; owner decision), `OME-2141` (open frozen copy idle time 24 h → 8 days;
+  PR open). Related: ScreamingFace/screamingface#2287 (the autoscaler counts too few running
+  runs; a busy pod that it scales away can now drain for up to 7 days).

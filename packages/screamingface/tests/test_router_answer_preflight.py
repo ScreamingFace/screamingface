@@ -152,10 +152,19 @@ def test_a_router_definition_the_engine_cannot_read_is_refused_before_any_reques
     assert engine.log == []
 
 
-def test_select_all_is_refused_locally_with_the_existing_recipe_code() -> None:
+def test_subset_with_vote_is_refused_locally_with_the_existing_recipe_code() -> None:
     engine = Root()
+    profile = subset_router()
+    held = sf.Router(
+        classifier=profile.classifier,
+        policy=profile.policy,
+        select="all",
+        candidates={label: {"model": model} for label, model, _ in profile.candidates},
+        synthesizer=sf.Vote(),
+        quorum="all",
+    )
 
-    refused = ask(engine, subset_router(), QUESTION)
+    refused = ask(engine, held, QUESTION)
 
     assert type(refused) is PlanningError
     assert (refused.code, refused.permanent) == ("recipe_not_supported", True)
