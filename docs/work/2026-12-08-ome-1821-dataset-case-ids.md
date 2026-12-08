@@ -88,6 +88,13 @@ PR 1 — Engine (built 2026-12-08, local commit; not pushed, no PR yet):
   - The offline guard checks digest, count and kind; it cannot see a row edit that keeps the
     digest (only the build comparison can, plus the one pinned SeqQA row).
   - `case_ids/__init__.py` holds a docstring, not nothing.
+- **Review fix (2026-12-08, local commit):** `_table_difference` zipped the rows with
+  `strict=True` before checking the header, so a committed table with another `case_count` or
+  `id_kind` raised ValueError and aborted the image build instead of reporting a mismatch (D1).
+  Rows are now compared only when the header matches. New `tests/unit/inspect/
+  test_case_ids_header_mismatch.py` (fewer Cases; positional vs dataset): red before, green
+  after. Committed table unchanged. Gates green again (pytest 14897 passed, coverage 96.69%;
+  inspect lane 4045 passed).
 - **Not done here (by scope):** push, PR, Linear, PR 2 (SDK). `serve --local` was not run; the
   route was checked in process over the full built-in registry (SeqQA 200, Case 17; medxpert
   409; gsm8k 409 no table).

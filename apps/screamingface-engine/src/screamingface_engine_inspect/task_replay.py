@@ -453,18 +453,18 @@ def _table_difference(committed_raw: bytes, built: CaseIdTable) -> str | None:
         for name in ("benchmark_key", "case_digest", "case_count", "id_kind")
         if getattr(committed, name) != getattr(built, name)
     ]
+    if headers:
+        name: str = headers[0]
+        return f"has {name} {getattr(committed, name)}, this build made {getattr(built, name)}"
+    # WHY only after the header check: equal case_count and id_kind mean equal row counts
+    # (CaseIdTable enforces it), so the strict zip cannot raise and abort the image build.
     changed: list[tuple[CaseIdRow, CaseIdRow]] = [
         (old_row, new_row)
         for old_row, new_row in zip(committed.rows, built.rows, strict=True)
         if old_row != new_row
     ]
     difference: str | None = None
-    if headers:
-        name: str = headers[0]
-        difference = (
-            f"has {name} {getattr(committed, name)}, this build made {getattr(built, name)}"
-        )
-    elif changed:
+    if changed:
         old_row, new_row = changed[0]
         fields: list[str] = [
             field
