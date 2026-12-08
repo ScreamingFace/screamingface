@@ -74,8 +74,13 @@ assistant".
 
 - The Candidate sees the question, then the first `CANDIDATES_SHOWN` passages numbered `[1]`,
   `[2]`, and so on. That is all 100, one of the paper's two settings (it reranks 10 and 100).
-- It is asked to reason step by step, then give the ten most relevant numbers, best first, as
-  a fenced JSON list.
+- It is asked to reason step by step, then give the ten most relevant numbers, best first, "as
+  a list of ids in a json format". The prompt does not ask for a fence.
+- The reader does require one: the ranking must be a JSON list inside a fenced `json` block,
+  as `rerank.py`'s parser also requires. A bare list such as `[2, 1, 3]` is read as no
+  ranking and scores 0. The Benchmark's Answer Format says so, and a Candidate whose model
+  does not fence its list by itself should be told to in its own prompt, as the example
+  notebook does.
 
 Prompts are long: about 145,000 characters at the median and 778,000 at the largest. A
 Candidate with a small context window cannot take every Case.
@@ -115,6 +120,7 @@ at 14.3, which cannot be rebuilt from anything published.
 |---|---|---|
 | No readable ranking in the reply | Scores 0 | Keeps BM25's order |
 | Two fenced blocks in the reply | Only the last fenced `json` block is read | The pattern fails, so BM25's order is kept |
+| A draft block, then a final `json` block cut off before its closing fence | No ranking, so the Case scores 0 | The pattern fails, so BM25's order is kept |
 | Three backticks inside a string in the list (```` [2, "```", 1] ````) | The block ends at those backticks and does not parse, so the Case scores 0 | The whole block is read and the string is dropped |
 | A number written as a digit string (`"3"`) | Read as 3 | Dropped |
 | A number listed twice | Keeps its first place | Gets its last place |

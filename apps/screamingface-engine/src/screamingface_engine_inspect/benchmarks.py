@@ -9139,7 +9139,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
     ),
     BenchmarkSpec(
         key="bright_rerank",
-        published_revision="6de5f00f29a931fa",
+        published_revision="4ab9b40177cba589",
         title="BRIGHT (reranking)",
         description=(
             "1,384 questions from BRIGHT, a retrieval benchmark whose questions need reasoning "

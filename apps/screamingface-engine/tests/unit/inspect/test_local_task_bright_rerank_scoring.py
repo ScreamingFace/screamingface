@@ -93,6 +93,26 @@ def test_a_broken_last_fence_does_not_fall_back_to_an_earlier_list() -> None:
     assert parse_ranking(reply, candidates=2) is None
 
 
+def test_a_final_block_cut_off_before_its_closing_fence_is_no_ranking() -> None:
+    # WHY (PR #2177 second review): a reply that runs out of output tokens while writing its
+    # corrected list leaves a json fence that never closes. The pattern sees closed blocks
+    # only, so the draft was the last block found and was graded.
+    reply = _fenced("[2, 1]") + "\nCorrected:\n```json\n[1, 2"
+    assert parse_ranking(reply, candidates=2) is None
+
+
+def test_an_opened_and_empty_final_block_is_no_ranking() -> None:
+    # Cut off right after the opening fence: the Candidate had started to replace its draft.
+    reply = _fenced("[2, 1]") + "\nCorrected:\n```json"
+    assert parse_ranking(reply, candidates=2) is None
+
+
+def test_text_after_the_last_block_does_not_unread_it() -> None:
+    # Only a json fence opened after the last block withdraws it; closing remarks do not.
+    reply = _fenced("[2, 1]") + "\nI ranked passage 2 first because it answers the question."
+    assert parse_ranking(reply, candidates=2) == [2, 1]
+
+
 def test_three_backticks_inside_a_string_end_the_block_early() -> None:
     # A known limit of matching each block alone (Fidelity Record D12): the block is cut at
     # the backticks inside the string, what is left is not JSON, and the reply is no ranking.

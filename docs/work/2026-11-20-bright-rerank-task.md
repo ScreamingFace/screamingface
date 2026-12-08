@@ -172,7 +172,17 @@ State on 2026-12-03; the dated entries below say how it got here.
   changed. The revision moved from `75f011db271a7f5d` to `6de5f00f29a931fa` (a comment in the Task package
   moves the fingerprint), the two literal tests were re-pinned in the approval file, and the
   Fidelity Record's fingerprint was moved by hand with a note saying it was not re-audited.
-- OPEN: a full-set paid run; the owner's decision on repeats and `2.0` being read differently
-  from `rerank.py`; the spec's §2 sentence that our reader only reads replies the paper's
-  parser rejects (D12 shows otherwise); whether dev or prod override the chart's default run
-  memory budget.
+- 2026-12-08, second review of PR #2177 (khoaguin, sergio-bershadsky), decided by the
+  requester: a `json` fence opened after the last closed block and never closed means no
+  ranking, so a reply cut off while writing its corrected list no longer grades the draft
+  before it. Three tests added. The revision moved from `6de5f00f29a931fa` to `4ab9b40177cba589` (grading
+  changed) and the two literal tests were re-pinned in the approval file. The Fidelity
+  Record still pins `6de5f00f29a931fa` and is stale; it was not moved by hand this time
+  because a grade changed.
+- 2026-12-08, decided by the requester: the prompt stays the paper's, byte for byte, and a
+  list outside a `json` fence stays unread. The Task card no longer says the prompt asks for
+  a fenced list; it says the reader requires one and points to the Answer Format.
+- OPEN: a full-set paid run; the rest of the second review (who rules on the decisions marked
+  "owner"; the headline when a subject drops
+  out; a test for repeats; stale text in the spec, plan and PR body); a Fidelity Record audit
+  at the final revision; whether dev or prod override the chart's default run memory budget.

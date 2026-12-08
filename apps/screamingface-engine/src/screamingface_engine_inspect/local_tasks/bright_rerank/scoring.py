@@ -34,6 +34,7 @@ CUTOFF = 10
 # opening fence. A list holding three backticks inside a string is cut there and does not
 # parse, so it scores 0 here though `rerank.py` reads it. No recorded reply has that shape.
 _JSON_FENCE = re.compile(r"```json\s*(.+?)```", re.DOTALL)
+_JSON_OPENER = "```json"
 # WHY at most nine digits: no passage number needs more, and `int()` raises ValueError on a
 # string past Python's 4,300-digit limit. A longer string names no passage and is dropped.
 _DIGITS = re.compile(r"[0-9]{1,9}")
@@ -53,8 +54,8 @@ def parse_ranking(reply: str, *, candidates: int) -> list[int] | None:
         retriever's order (spec D5).
 
     INVARIANT: only the last fenced block is the answer. An earlier block is a draft the
-    Candidate replaced, so it is never graded, even when the last block cannot be read
-    (PR #2177 review, owner decision 2026-12-07).
+    Candidate replaced, so it is never graded, even when the last block cannot be read or
+    was cut off before its closing fence (PR #2177 review, owner decision 2026-12-07).
 
     INVARIANT: never raises on a reply. A scorer error drops the Case from the mean; a reply
     nobody can read must count 0 instead.
@@ -65,13 +66,19 @@ def parse_ranking(reply: str, *, candidates: int) -> list[int] | None:
 
 
 def _last_block(reply: str) -> object:
-    """What the last fenced json block holds, or `None` when there is none or it is unreadable."""
+    """What the last fenced json block holds; `None` when none, unreadable or left unclosed."""
 
-    blocks: list[str] = _JSON_FENCE.findall(reply)
-    if not blocks:
+    last: re.Match[str] | None = None
+    for last in _JSON_FENCE.finditer(reply):
+        pass
+    # WHY the second test (PR #2177 second review): the pattern matches closed blocks only. A
+    # reply cut off while writing its corrected list leaves a json fence that never closes,
+    # and the draft before it would be the last block found. A json fence opened after the
+    # last closed block means the Candidate had started to replace it.
+    if last is None or _JSON_OPENER in reply[last.end() :]:
         return None
     try:
-        return json.loads(blocks[-1])
+        return json.loads(last.group(1))
     # WHY these two and not JSONDecodeError alone: a number past 4,300 digits raises a plain
     # ValueError (JSONDecodeError is a subclass), and a list nested past the recursion limit
     # raises RecursionError.

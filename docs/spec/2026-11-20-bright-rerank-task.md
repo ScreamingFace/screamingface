@@ -52,7 +52,9 @@ Scores are in [0, 1]; the paper prints them ×100.
    the requester on 2026-12-02 after a 240-Case run in which one model wrote 35 of its lists
    as strings and each scored 0.
 3. Map numbers to document ids through the Case's private `doc_ids`.
-4. No fenced block, or a last block that is not a JSON list → no ranking → the Case scores 0
+4. No fenced block, a last block that is not a JSON list, or a `json` fence opened after the
+   last closed block and never closed (a reply cut off while writing its final list; second
+   review of PR #2177, decided by the requester on 2026-12-08) → no ranking → the Case scores 0
    with `parsed: false`. A reply the reader cannot read never raises.
 
 `rerank.py` uses one greedy pattern from the first ```` ```json ```` to the last fence, so a
