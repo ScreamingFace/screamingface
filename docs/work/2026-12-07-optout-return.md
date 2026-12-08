@@ -58,3 +58,6 @@ run them against the PR head alongside docs lint/build and the portal suite.
 - **CI follow-up:** CodeQL identified case-sensitive HTML tag extraction in the new test
   harness. Match script tags case-insensitively, as HTML does; the inline program is still
   selected from the repository file and executed only in the isolated test context.
+- **HTML extraction regression:** accept closing-tag whitespace and attributes as well as
+  uppercase tags, with a permanent harness test for those forms. The final docs suite has
+  12 passing tests; production code remains unchanged.

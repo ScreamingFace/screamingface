@@ -6,10 +6,22 @@ import { runInNewContext } from 'node:vm'
 // WHY: docs owns an inline implementation separate from the leaderboard module. Execute
 // the shipped script so its behavior cannot drift while the leaderboard tests stay green.
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
-const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
-  .map((match) => match[1])
-  .filter((source) => source.includes('plausible_ignore'))
-assert.equal(scripts.length, 1, 'exactly one docs script must own the opt-out switch')
+function optOutScript(markup) {
+  // This extracts our checked-in inline program, not untrusted HTML for rendering.
+  const scripts = [...markup.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi)]
+    .map((match) => match[1])
+    .filter((source) => source.includes('plausible_ignore'))
+  assert.equal(scripts.length, 1, 'exactly one docs script must own the opt-out switch')
+  return scripts[0]
+}
+const script = optOutScript(html)
+
+test('the harness accepts script tag case, whitespace, and end-tag attributes', () => {
+  for (const ending of ['</SCRIPT>', '</SCRIPT >', '</SCRIPT data-extra="ignored">']) {
+    const markup = html.replaceAll('<script', '<SCRIPT').replaceAll('</script>', ending)
+    assert.equal(optOutScript(markup), script)
+  }
+})
 
 function visit(search, { host = 'docs.screamingface.ai', storage = 'available' } = {}) {
   const values = new Map([
@@ -41,7 +53,7 @@ function visit(search, { host = 'docs.screamingface.ai', storage = 'available' }
       },
     }
   }
-  runInNewContext(scripts[0], context, { timeout: 1000 })
+  runInNewContext(script, context, { timeout: 1000 })
   assert.equal(values.get('theme'), 'light')
   return { values, redirects, writes }
 }
