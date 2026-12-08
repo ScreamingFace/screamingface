@@ -99,4 +99,4 @@ report = sf.evaluate(
 )
 ```
 
-The notebook `packages/screamingface/examples/24_zebralogic.ipynb` walks through a run.
+The notebook `packages/screamingface/examples/25_zebralogic.ipynb` walks through a run.

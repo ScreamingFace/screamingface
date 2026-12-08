@@ -5,9 +5,10 @@
 
 INVARIANT: the Unlisted set is an owner decision written on the row, never inferred from a
 family or a content warning. Adding a row to it, or taking one out, is a diff on this
-literal — the review act. Today it is the three WMDP Benchmarks, which product asked for
-off the public catalogue (hazardous-knowledge elicitation reads as an invitation), and
-zebralogic, held off until a paid run after merge checks it (owner, OME-2123, 2026-12-08).
+literal — the review act. Today it is the three WMDP Benchmarks, which product asked for off
+the public catalogue (hazardous-knowledge elicitation reads as an invitation), GDP.pdf,
+which the owner keeps off until it is tested on main (OME-1875, 7 Dec 2026), and ZebraLogic,
+held off the same way until a paid run after merge checks it (OME-2123, 8 Dec 2026).
 
 The set test reads the spec rows only, so it runs in the extra-less CI lane; the assembly
 test needs the `inspect` extra.
@@ -19,8 +20,10 @@ import pytest
 
 from screamingface_engine_inspect.benchmarks import BENCHMARKS
 
-#: key → Unlisted, for every row that carries the mark (OME-1714, OME-2123).
-_UNLISTED: frozenset[str] = frozenset({"wmdp_bio", "wmdp_chem", "wmdp_cyber", "zebralogic"})
+#: key → Unlisted, for every row that carries the mark (OME-1714, OME-1875, OME-2123).
+_UNLISTED: frozenset[str] = frozenset(
+    {"wmdp_bio", "wmdp_chem", "wmdp_cyber", "gdp-pdf", "zebralogic"}
+)
 
 
 def test_exactly_the_named_rows_are_unlisted() -> None:
@@ -47,7 +50,7 @@ async def test_the_served_catalogue_hides_exactly_the_named_rows_and_still_serve
     """Real plugin rows through the real route — the strongest in-repo proof short of a deploy.
 
     INVARIANT: with EVERY registered Benchmark installed, `GET /v1/benchmarks` omits exactly
-    the named rows' ids and nothing else, and each still answers by id. The fake-
+    the named rows' ids and nothing else, and each of them still answers by id. The fake-
     registry test proves the route's rule; this one proves the rule meets the real rows.
     """
     pytest.importorskip("inspect_ai")
@@ -62,10 +65,12 @@ async def test_the_served_catalogue_hides_exactly_the_named_rows_and_still_serve
     from screamingface_engine_inspect.single_shot import imported_benchmark_id
 
     registered: set[str] = {item.benchmark.id for item in benchmark_registrations()}
-    # WHY by origin: an inspect_evals row is served as `inspect-<key>`, a local Task by its key.
+    # WHY the plugin's own id rule: a WMDP row is "inspect-wmdp_bio", a local Task's is its bare
+    # key ("gdp-pdf").
     unlisted_ids: set[str] = {
         imported_benchmark_id(spec.key, spec.origin) for spec in BENCHMARKS if spec.key in _UNLISTED
     }
+    assert len(unlisted_ids) == len(_UNLISTED)
     assert unlisted_ids <= registered
 
     app = create_app(

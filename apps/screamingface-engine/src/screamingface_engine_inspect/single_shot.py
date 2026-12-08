@@ -548,8 +548,8 @@ def single_shot_benchmark(
         attempts: Attempts per Case (OME-1458) — the expression asks each Case this many
             times and the aggregate folds them per Check. The caller carries it into
             ``revision_pins``.
-        attempt_fold: the fold rule, ``any`` or ``mean`` (2026-11-09 amendment); the caller
-            carries the row's ``epoch_reducer`` it was read from into ``revision_pins``.
+        attempt_fold: the fold rule, ``any``, ``pass_at_1`` or ``mean`` (``attempt_fold``); the
+            caller carries the row's ``epoch_reducer`` it was read from into ``revision_pins``.
         retrieval_policy: the row's web-search rule for the Candidate call (OME-1527, R13);
             None keeps the call retrieval-free. Hashed into the revision below when set.
         candidate_input_envelope: the Candidate gets each Case's input wrapped in the

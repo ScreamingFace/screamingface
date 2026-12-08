@@ -197,6 +197,7 @@ _FINGERPRINTS: dict[str, str] = {
     "medmcqa": "e9e7ca645e342f81",
     "futurex_past_study": "3c66e638e04516ed",
     "btf3": "d1102edd6f6b5c78",
+    "gdp-pdf": "05ff01c2906bc8f0",
     # OME-2123: ZebraLogic, a local Task; its source is hashed, so an edit to the prompt, the
     # copied reader or the marking moves this.
     "zebralogic": "7e3edc5ed31a9683",

@@ -91,6 +91,6 @@ leaves Blocked).
   `origin="screamingface"` (the code was written in-house) and ships Unlisted: off the
   public catalogue, runnable by id, until the owner checks it after merge.
 - **Owner-verify:** the Hub account behind the CI `HF_TOKEN_BENCHMARKS` secret accepts the
-  terms of `allenai/ZebraLogicBench-private`; a paid smoke run (`24_zebralogic.ipynb`); the
+  terms of `allenai/ZebraLogicBench-private`; a paid smoke run (`25_zebralogic.ipynb`); the
   test-change approval record; then list the Benchmark (drop `unlisted=True` from its row and
   `zebralogic` from `test_unlisted_rows.py`).

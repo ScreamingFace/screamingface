@@ -331,6 +331,15 @@ def test_benchmark_image_invokes_only_the_registered_asset_orchestrator() -> Non
     assert _FAMILY_PREPARER.search(body) is None
 
 
+def test_benchmark_bundles_are_built_on_the_build_machines_cpu_for_every_target() -> None:
+    # INVARIANT: the prepare stage runs on $BUILDPLATFORM, so the arm64 image carries the bundles
+    # built on amd64. A Case sealed on linux/amd64 (GDP.pdf's JPEG 2000 PDF) cannot be rebuilt
+    # byte for byte on arm64, so an arm64 prepare would fail its Case Digest (OME-1875).
+    body = (Path(__file__).parents[2] / "Dockerfile.benchmark").read_text(encoding="utf-8")
+
+    assert "FROM --platform=$BUILDPLATFORM ${BASE} AS prepare" in body
+
+
 def test_benchmark_image_ci_names_the_complete_build() -> None:
     workflow = REPOSITORY_ROOT / ".github" / "workflows" / "screamingface-engine-tests.yml"
     if not workflow.is_file():
