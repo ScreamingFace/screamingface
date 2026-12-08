@@ -1,54 +1,14 @@
 {
   "issue": "OME-1875",
-  "branch": "OME-1875-pr6-gdp-pdf-rows",
-  "approver": "owner (approved in the OME-1875 session, 2026-12-08)",
+  "branch": "OME-1875-pr7-list-gdp-pdf",
+  "approver": "owner (asked for GDP.pdf to be listed, in the session of 2026-12-08)",
   "date": "2026-12-08",
-  "scope": "Additions for the new gdp-pdf row, plus one fixture line. test_published_revisions.py and test_benchmark_fingerprints.py: one gdp-pdf entry each (05ff01c2906bc8f0, the row's first id). test_benchmark_declaration.py: one gdp-pdf entry (coverage_declare, single_shot, hard). test_inspect_imported_benchmarks.py: one gdp-pdf family entry (judged). test_failure_policy_rows.py: gdp-pdf added to _COVERAGE_DECLARE, and the counts move with it (BENCHMARKS 100 -> 101, _COVERAGE_DECLARE 19 -> 20; _WITHHOLD unchanged at 81). test_unlisted_rows.py: gdp-pdf added to _UNLISTED; the two tests named for the WMDP rows are renamed for the named rows, and the route test derives each id with the plugin's own rule (imported_benchmark_id) instead of prefixing inspect-, since a local Task's id is its bare key. test_local_task_gdp_pdf.py: the fixture_dataset fixture empties SHRUNK_TO_THE_PDF_FLOOR, because the loader now refuses a listed task no dataset row has (review finding 2297-N4) and these fixture rows are not the 8 listed tasks; no test body or assertion changes. test_benchmark_deployment.py: one new test that the bundle stage builds on the build machine's CPU. test_attempts_mean_fold.py, test_nan_headline_unparsed_judge.py and test_attempt_fold.py (from PR 5, owner asked 8 Dec): the imported constant MEAN_ATTEMPT_FOLD is renamed PASS_AT_1_ATTEMPT_FOLD, a rename only. No assertion is removed or loosened.",
-  "reason": "OME-1875 adds GDP.pdf as a new Benchmark row; every conformance table pins the full row set, so a new row is a literal on each. GDP.pdf ships unlisted until it is tested on main (owner, 2026-12-07). The fold names now match the reducer a row writes (pass_at_1, mean), so the old constant MEAN_ATTEMPT_FOLD is renamed in the tests that import it (owner, 2026-12-08).",
+  "scope": "test_unlisted_rows.py: gdp-pdf leaves the pinned _UNLISTED set, which is the three WMDP rows again; the module docstring and one comment are reworded to match. No test is removed and no assertion is loosened: the set test still requires the rows' marks to equal the literal exactly, and the route test still requires the listing to omit exactly those ids.",
+  "reason": "GDP.pdf shipped unlisted until it was tested on main (owner, 2026-12-07). It was run on main on 2026-12-08, so the row drops unlisted=True and the literal that pins the Unlisted set moves with it. The test's own docstring names a diff on this literal as the review act.",
   "files": {
-    "apps/screamingface-engine/tests/unit/inspect/test_published_revisions.py": {
-      "base_blob": "4b2263559c5eec0bbe7d01aa2bb80fbc2a04c658",
-      "approved_blob": "aede1e488caa72ffeb1b591a5e0f3c1506fcff2c"
-    },
-    "apps/screamingface-engine/tests/unit/inspect/test_benchmark_fingerprints.py": {
-      "base_blob": "ad6c919cab708c1b5a9aa2e65d899cac5d43efbe",
-      "approved_blob": "1a2e2b520bfd407debbfd4bad97871c955f64536"
-    },
-    "apps/screamingface-engine/tests/unit/inspect/test_benchmark_declaration.py": {
-      "base_blob": "593728581f28715f3d6b90a45bb123bc1f98cd00",
-      "approved_blob": "7314e9c8553e8761219fb88a3ee772f229214063"
-    },
-    "apps/screamingface-engine/tests/unit/inspect/test_failure_policy_rows.py": {
-      "base_blob": "cf395a4710dfb5ab0d0b758a735b580711aa3fa3",
-      "approved_blob": "80328ca36df71f2c417a56f06ce8b68eeef2a2e4"
-    },
-    "apps/screamingface-engine/tests/unit/inspect/test_inspect_imported_benchmarks.py": {
-      "base_blob": "57a16f4986622289136e4c80404d71f7c068fa5f",
-      "approved_blob": "0eeb5297a160fbdf678b752b33129d8963aeb26c"
-    },
     "apps/screamingface-engine/tests/unit/inspect/test_unlisted_rows.py": {
-      "base_blob": "835239adf6e0d9e3cb9b21de31f25738a726ceb7",
-      "approved_blob": "02d4e78dde1c26d0e6bf3d167c1438eaccf4c57a"
-    },
-    "apps/screamingface-engine/tests/unit/inspect/test_local_task_gdp_pdf.py": {
-      "base_blob": "6806e6283a15944d65d54fb0e0efa0929c05a22e",
-      "approved_blob": "2957b150e2d251fdd5086e3f1cf1905aa1907267"
-    },
-    "apps/screamingface-engine/tests/unit/test_benchmark_deployment.py": {
-      "base_blob": "88df9bf5770f4a10eded42f70d84936c0c348d21",
-      "approved_blob": "588f034f891d8ec320af139fd3c782a99f58b2aa"
-    },
-    "apps/screamingface-engine/tests/unit/inspect/test_attempts_mean_fold.py": {
-      "base_blob": "1ae982c1e1a95be9a676bf200f1314793e017070",
-      "approved_blob": "3d3a5615ca61ab941043b101c1bfef3095df0d01"
-    },
-    "apps/screamingface-engine/tests/unit/inspect/test_nan_headline_unparsed_judge.py": {
-      "base_blob": "d926782c570b0421b613cda1f6f3acbe10c71a72",
-      "approved_blob": "ae1d9a99fdb9d0f1806e15e0ae6c4e78cd515dc7"
-    },
-    "apps/screamingface-engine/tests/unit/test_attempt_fold.py": {
-      "base_blob": "0a9affb2b01cc2ad645b15f4f0643a0ea78c7a1e",
-      "approved_blob": "ab057ea0ef5572d1539466cf608edc5d646f7cbc"
+      "base_blob": "02d4e78dde1c26d0e6bf3d167c1438eaccf4c57a",
+      "approved_blob": "6c71df383743022b82bd3da2970519e4dde58dea"
     }
   }
 }

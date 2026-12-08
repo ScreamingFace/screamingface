@@ -57,11 +57,12 @@
     var tr = P.el("tr", "external-result");
     tr.appendChild(P.el("td", "num", row.rank));
     tr.appendChild(P.el("td", "col-mark"));
-    var model = P.el("td", "cell-wrap");
+    var model = P.el("td", "cell-wrap col-submission");
     var description = "External result; not reproducible.";
     var note = P.comparisonNote(row);
     model.title = description + (typeof note === "string" && note.trim() ? " " + note : "");
-    model.appendChild(P.el("span", "mono", row.spec_id));
+    var name = P.el("span", "mono", row.spec_id);
+    model.appendChild(window.SFCompactText ? window.SFCompactText.create(name, 25, "submission name") : name);
     model.appendChild(P.el("span", "sr-only", description));
     tr.appendChild(model);
     tr.appendChild(P.el("td", null, P.EM_DASH));

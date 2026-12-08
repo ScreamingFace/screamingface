@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from urllib.parse import quote, urlencode
 
+from .board_compact import compact_parts
 from .page_data import embed, fill, reveal, safe_url, score, text
 from .routes.leaderboard import LeaderboardResponse
 
@@ -44,8 +45,10 @@ def _authors(row: dict[str, Any]) -> str:
         url = safe_url(details.get("website"), allow_userinfo=False)
         full_name = details.get("full_name")
         label = full_name if isinstance(full_name, str) and full_name else author
-        result.append(_link(url, label) if url else text(label))
-    return ", ".join(result) or "—"
+        if result:
+            result.append((", ", None))
+        result.append((label, url))
+    return compact_parts(result, 20, "author list") if result else "—"
 
 
 def _cost(value: str | None) -> str:
@@ -78,7 +81,7 @@ def _community_cells(row: dict[str, Any], benchmark_id: str) -> list[str]:
     href = "/spec.html?" + urlencode({"benchmark": benchmark_id, "spec": row["spec_id"]})
     return [
         "",
-        _link(href, row["spec_id"], "mono"),
+        compact_parts([(row["spec_id"], href)], 25, "submission name"),
         text(", ".join(row["ran_with_providers"])) or "—",
         _authors(row),
         _score_cell(row),
@@ -100,8 +103,8 @@ def _comparison_note(row: dict[str, Any]) -> str:
 def _external_cells(row: dict[str, Any]) -> list[str]:
     url = safe_url(row.get("source_url"))
     name = (
-        f'<span class="mono">{text(row["spec_id"])}</span>'
-        '<span class="sr-only"> External result; not reproducible.</span>'
+        compact_parts([(row["spec_id"], None)], 25, "submission name")
+        + '<span class="sr-only"> External result; not reproducible.</span>'
     )
     return [
         "",
@@ -117,7 +120,17 @@ def _external_cells(row: dict[str, Any]) -> list[str]:
 
 def _table_row(row: dict[str, Any], benchmark_id: str, rank: int) -> str:
     cells = _external_cells(row) if row["external"] else _community_cells(row, benchmark_id)
-    classes = ["num", "col-mark", "cell-wrap", "", "", "num", "num", "", "col-run"]
+    classes = [
+        "num",
+        "col-mark",
+        "cell-wrap col-submission",
+        "",
+        "col-authors",
+        "num",
+        "num",
+        "",
+        "col-run",
+    ]
     cells.insert(0, str(rank))
     css = "external-result" if row["external"] else ""
     return (

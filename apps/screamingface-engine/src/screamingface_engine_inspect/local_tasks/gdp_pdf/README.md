@@ -11,8 +11,8 @@ This is a **local Task** (OME-1875): Surge's inspect task,
 at `7a72a514`, with its scorer and judge prompt copied whole (`vendor/scorer.py`) and its Sample
 builder copied function by function (`vendor/dataset.py`). `gdp_pdf.py` holds only what had to
 change. Its rows are `gdp-pdf` in `benchmarks.py` and `prepare.py`: 5 Attempts per Case,
-averaged by inspect's `mean`, and **unlisted** (runnable by id, off the catalogue and the
-leaderboard) until it is tested on main (owner, 7 Dec).
+averaged by inspect's `mean`. The Benchmark is listed on the catalogue and the leaderboard
+since 8 Dec 2026, after a run on main (owner).
 
 ## Copied code and its licence
 

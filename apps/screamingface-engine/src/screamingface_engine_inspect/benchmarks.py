@@ -9030,10 +9030,6 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             as_of="2026-12",
         ),
         notebook="24_gdp_pdf",
-        # OME-1875 (owner, 7 Dec 2026): off the public catalogue and the leaderboard until it
-        # is tested on main; a later PR lists it. Still installed and runnable by id; the
-        # revision does not move.
-        unlisted=True,
     ),
     # --- importer: generated BenchmarkSpec rows land above this line ---
 )
