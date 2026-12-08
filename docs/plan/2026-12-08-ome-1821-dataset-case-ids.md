@@ -1,9 +1,9 @@
 # OME-1821 — Plan: dataset ids to Case ids, with parity hashes
 
 Spec: `docs/spec/2026-12-08-ome-1821-dataset-case-ids.md`.
-**Status: DRAFT. No code until the owner answers Q1-Q3 and approves this plan.**
-This plan applies the recommended answers (Q1-A, Q2-A, Q3-A). "If Q1-B / Q1-C" notes say what
-changes otherwise.
+**Status: awaiting owner approval, no code before approval.**
+Decisions applied (owner, 2026-12-08; spec section "Decisions"): D1 commit the table in the
+package, D2 detect positional ids, D3 `prompt_sha256` hashes the input as sealed in `cases.json`.
 
 Two PRs, in order, one ticket (as OME-1739):
 
@@ -46,7 +46,7 @@ Plugin (`screamingface_engine_inspect`):
 - `capture.py`: new `captured_cases_with_ids(task, spec, *, answered_pass=False) ->
   tuple[list[PreparedCase], list[str | None], IdKind]`. `captured_case_records` becomes a
   wrapper returning the first item, so `import_replay.py` is untouched. The `IdKind` rule
-  (Q2-A) needs the raw `Sample.id` types and `yielded = len(task.dataset)`, both here.
+  (D2) needs the raw `Sample.id` types and `yielded = len(task.dataset)`, both here.
 - `task_replay.py`: the child writes `"sample_ids"` and `"id_kind"` beside `"prepared"`;
   the parent's shape check accepts them (and a result without them, for safety);
   `TaskReplay` gains `sample_ids` and `id_kind` with defaults. In `prepare_replayed_cases`,
@@ -57,17 +57,20 @@ Plugin (`screamingface_engine_inspect`):
   beside `_write_cases`; builds the rows with the two core hash functions.
   `_refuse_used_bundle` also refuses an `out` holding `case_ids.json`.
 - `case_id_files.py` (new): `CommittedCaseIds(key, case_digest, excluded_ids)` implements
-  `CaseIdSource`, reading `case_ids/<key>.json` with `importlib.resources`, cached, `None`
-  when absent.
+  `CaseIdSource`, reading `case_ids/<key>.json` with `importlib.resources` (as
+  `local_tasks/ifeval/ifeval.py:120` reads its vendored `.jsonl`), cached, `None` when absent.
+- `case_ids/__init__.py` (new, empty): makes the data dir a regular package for
+  `importlib.resources.files("screamingface_engine_inspect.case_ids")`.
 - `case_ids/lab_bench_seqqa.json` (new, data): the first committed table, 600 rows. Generated
   by the script below from a local prepare; reviewed in the PR.
 - `single_shot.py`: `single_shot_benchmark(..., case_ids=None)` passes it to `Benchmark`.
 - `benchmarks.py`: the row factory passes
   `CommittedCaseIds(spec.key, cases_spec.case_digest, frozenset(cases_spec.excluded_sample_ids or ()))`.
   Not added to `revision_pins`.
-- `src/screamingface_engine/benchmarks/prepare.py` (the CLI): strict mode also fails on
-  `CASE_IDS_MISMATCH_KEY`, naming the Benchmark (the image build goes red; the Benchmark is not
-  skipped).
+- `src/screamingface_engine/benchmarks/prepare.py` (the CLI): `_fail_benchmark_build_on_unconfirmed_cases`
+  (`:176`) also lists every bundle whose summary has `CASE_IDS_MISMATCH_KEY` and fails, naming
+  each. Strict mode is the PR image job; dev and release builds log the mismatch and still serve
+  the Benchmark (its Cases are sealed by the digest either way).
 
 Owner tool and docs:
 
@@ -77,14 +80,10 @@ Owner tool and docs:
   copies it into `src/screamingface_engine_inspect/case_ids/<key>.json`. Writes nothing else.
 - `justfile` (Engine): recipe `map-dataset-ids`.
 - `docs/adding-an-imported-benchmark.md`: a short "Dataset ids" section (how to commit a
-  table, what a mismatch means).
+  table, what a mismatch means, and that `prompt_sha256` hashes the input as sealed in
+  `cases.json`, which differs from the served bytes on `candidate_input_envelope` rows).
+- Route docstring and OpenAPI summary: the same envelope note.
 - `CHANGELOG.md` (Engine): one entry.
-
-If Q1-B: drop `case_id_files.py`, the committed data and `--commit`; the source reads
-`<assets_root>/<benchmark_id>/case_ids.json` (root passed by the installer, which already gets
-it); add a chart init container in `deploy/helm/templates/deployment.yaml`, a values switch,
-and a kind smoke. If Q1-C: same file source as Q1-B, no chart change; the control plane has
-no source, so the route answers 409 there.
 
 ### Tests (RED first, in this order)
 
@@ -139,9 +138,11 @@ board-revision fixture tests run unchanged and stay green. No edit to them.
   inspect extra" (files 4-6, `-rs`, fails on "could not import" / "no tests ran").
 - `tests/unit/test_inspect_suite_location.py` keeps inspect-importing tests under
   `tests/unit/inspect/`.
-- "Build the deployable images" builds the benchmark image; a PR build has no HF token, so
-  SeqQA is SKIPPED there and the mismatch check does not run. The real check is the dev build
-  after merge (see Landing).
+- "Build the deployable images" (job `image`, runs when the Engine changed) builds the
+  benchmark image in strict mode (`SCREAMINGFACE_FAIL_BENCHMARK_BUILD_ON_UNCONFIRMED_CASES=1`,
+  `.github/workflows/screamingface-engine-tests.yml:417`). The HF-token skip there applies only
+  to the 8 `needs_hf_token=True` rows; SeqQA is public, so the PR build replays it in full and
+  the committed-table comparison runs on the PR itself. A mismatch fails this job by name.
 
 ### Gates (local, before asking to merge)
 
@@ -157,13 +158,14 @@ board-revision fixture tests run unchanged and stay green. No edit to them.
 
 ### Landing
 
-- After merge: the dev build's benchmark image runs the real prepare with the token; read its
-  log for the SeqQA summary (no `CASE_IDS_MISMATCH_KEY`). Then call the route on the dev
-  Engine. Then release, and call it on the hosted Engine. Only then open PR 2.
+- Before merge: the PR `image` job is green, and its log shows the SeqQA summary with no
+  `CASE_IDS_MISMATCH_KEY`.
+- After merge: call the route on the dev Engine. Then release, and call it on the hosted
+  Engine. Only then open PR 2.
 
 ### Size (estimate)
 
-- `src/`: 9 files (3 new, 6 changed), about 650 lines.
+- `src/`: 10 files (4 new incl. the empty `case_ids/__init__.py`, 6 changed), about 650 lines.
 - `scripts/map_dataset_ids.py` + justfile: about 200 lines.
 - Tests: 6 new files, about 750 lines.
 - Data: `case_ids/lab_bench_seqqa.json`, 3,605 lines indented, about 169 KB (computed on 600
@@ -222,6 +224,24 @@ Paths below are under `packages/screamingface/`.
 - `src/`: 6 files (1 new, 5 changed), about 300 lines.
 - Tests: 3 new files, about 400 lines.
 - Docs + changelog: about 40 lines.
+
+## Not verified
+
+- That production runs from `apps/screamingface-engine/deploy/helm` with the base image on the
+  control plane. Only the chart was read, not the live cluster.
+- That a built wheel contains `case_ids/*.json`. The images use an editable install from the
+  copied `src/` (`Dockerfile:48-55`), so the images are covered; the wheel relies on hatch's
+  default of including every file in the listed package dirs (`pyproject.toml:145-146`), not
+  built or inspected.
+- Whether the PR `image` job is a required check on `main`. Branch protection was not read.
+- The real SeqQA ids, both hashes and the table size: no replay or prepare was run. The size
+  is computed on synthetic rows.
+- That the import child and the image-side child see the same raw `Sample.id` types for every
+  row.
+- How many of the 101 rows D2 marks positional (the ticket names vimgolf and livebench; not
+  counted).
+- The 2026-11-04 hand map was not available; the plan falls back to the raw dataset rows.
+- No tests, gates or `check_layering.py` were run (docs only).
 
 ## Rollback
 

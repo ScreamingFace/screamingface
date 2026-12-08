@@ -19,7 +19,7 @@ spec and plan, then build". This unit is the spec and plan step only.
 ## Planned changes
 
 - `docs/spec/2026-12-08-ome-1821-dataset-case-ids.md` (verified facts, differences from the
-  ticket, Q1-Q3).
+  ticket, owner decisions D1-D3 of 2026-12-08).
 - `docs/plan/2026-12-08-ome-1821-dataset-case-ids.md` (PR 1 Engine, PR 2 SDK, exact files).
 - Code: none in this step. Files per PR are listed in the plan.
 
@@ -30,7 +30,7 @@ spec and plan, then build". This unit is the spec and plan step only.
 
 ## Acceptance
 
-- Owner answers Q1-Q3 and approves the plan in plain words.
+- Owner decisions recorded (2026-12-08: D1-D3). Owner approves the plan in plain words.
 - PR 1: the route maps SeqQA ids on the hosted Engine; fingerprint and board-revision tests
   unchanged and green.
 - PR 2: `sf.benchmarks.case_ids` returns the mapping; the conformance test binds the hash
@@ -42,4 +42,4 @@ spec and plan, then build". This unit is the spec and plan step only.
 - **Commits:** see branch `ome-1821-dataset-case-ids-spec`.
 - **Gates:** docs only; no code gates run.
 - **Deviations:** the hosted control plane has no benchmark assets, so the ticket's
-  "read the sidecar at lookup time" needs an owner choice (spec Q1).
+  "read the sidecar at lookup time" was replaced by a committed table (spec D1, owner 2026-12-08).

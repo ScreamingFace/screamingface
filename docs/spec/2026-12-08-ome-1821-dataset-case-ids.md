@@ -1,7 +1,7 @@
 # OME-1821 — Translate a dataset's own question ids into Case ids, with parity hashes
 
-**Status: DRAFT, three open questions for the owner (Q1-Q3 below).** No code before the owner
-approves the plan (`docs/plan/2026-12-08-ome-1821-dataset-case-ids.md`).
+**Status: decisions recorded (owner, 2026-12-08: Q1-A, Q2-A, Q3-A). Awaiting owner approval
+of the plan; no code before approval** (`docs/plan/2026-12-08-ome-1821-dataset-case-ids.md`).
 Ticket: OME-1821 (parent OME-1294), related OME-1739. Owner ask, 2026-12-08: "Unpark, spec and
 plan, then build". The ticket body holds the design (written 2026-11-04). This spec checks it
 against `origin/main` at `cc3c5bcc7` (2026-12-08). Library facts were read from an installed
@@ -78,11 +78,27 @@ What a sidecar does not move (how I checked):
 - The benchmark image: there is no content fingerprint of the image. `Dockerfile.benchmark`
   runs `python -m screamingface_engine.benchmarks.prepare --root /opt/benchmarks` (`:105`) and
   copies the whole `/opt/benchmarks` (`:115`), so a new file ships with no Dockerfile change.
-  The image is rebuilt on any `src/` change (layer cache only).
+  The image is rebuilt on any `src/` change (layer cache only). The images install the
+  project editable from the copied `src/` tree (`Dockerfile:48-56`), so any file under `src/`
+  is in both images. The wheel config lists whole package dirs
+  (`pyproject.toml:145-146`, hatch `packages = [...]`); non-`.py` package data already ships
+  this way and is read with `importlib.resources`
+  (`local_tasks/ifeval/vendor/data/input_data.jsonl`, read at `local_tasks/ifeval/ifeval.py:120`).
+- Where a build runs Case Preparation in strict mode: the PR job "Build the deployable images"
+  (`.github/workflows/screamingface-engine-tests.yml`, job `image`, runs when the Engine
+  changed) builds the benchmark image with
+  `SCREAMINGFACE_FAIL_BENCHMARK_BUILD_ON_UNCONFIRMED_CASES=1` and
+  `SCREAMINGFACE_SKIP_BENCHMARKS_NEEDING_HF_TOKEN=1` (`:404-421`, strict flag at `:417`). The token skip applies only
+  to rows with `needs_hf_token=True` (`task_replay.py:307-313`, `prepare.py:2549-2587`; 8 rows:
+  xstest, labbench2 picture rows, zerobench, enigmaeval…). LAB-Bench SeqQA is a public dataset
+  with no `needs_hf_token` (`prepare.py:1272-1284`), so the PR build replays it in full. Strict
+  mode is read in `benchmarks/prepare.py:171-197`. The dev and release workflows do not set
+  the strict flag (grep: no hits), so there an unconfirmed Benchmark is skipped and the rest
+  ship.
 - Bundle-file tests: no test asserts the exact set of files in a bundle (searched
   `tests/` for `iterdir` / file-set asserts on bundles).
 
-Hosted topology (the finding that changes the design, see Q1):
+Hosted topology (the finding that changes the design, see D1):
 
 - The control plane, which serves every `/v1/benchmarks…` REST route, runs the BASE image
   (`deploy/helm/values.yaml:23-28`): "private grading assets therefore never reach the
@@ -143,7 +159,7 @@ Dataset ids in inspect:
 1. **The hosted lookup cannot read a bundle file.** The ticket's route reads `case_ids.json`
    "beside the sealed questions" in "the benchmark image of the current deploy". REST runs on
    the control plane, which has no `/opt/benchmarks`. As written, the route works only in local
-   mode. See Q1.
+   mode. Resolved by D1.
 2. **The prompt hash cannot be computed at lookup time on the hosted Engine** (no `cases.json`
    there either). The hashes must be computed at Case Preparation and stored with the ids.
 3. **Choice order is not read through `BoardStore`.** `choices` live in the private
@@ -167,10 +183,12 @@ Dataset ids in inspect:
 9. **Duplicate ids are already refused at import** (R4), so "ids that repeat" can only reach a
    row sealed before R4. The check stays as a backstop.
 10. **The local re-prepare command** in the ticket's "Known limitations" is right
-    (`benchmarks/prepare.py:41-58`, `--root`, `--bundle`). Under Q1-A it is no longer needed for
-    the lookup.
+    (`benchmarks/prepare.py:41-58`, `--root`, `--bundle`). With the committed table (D1) it is no
+    longer needed for the lookup.
+11. **The table the route reads is committed in the package, not read from the bundle** (D1).
+    Case Preparation still writes the bundle copy at every build, to compare against.
 
-## Design (recommended options applied; changes per option are in the plan)
+## Design (decisions D1-D3 applied)
 
 One file format, owned by core, written by the plugin:
 
@@ -182,8 +200,10 @@ One file format, owned by core, written by the plugin:
   `id_kind` is `dataset`, `positional` or `repeated`; `rows` is empty unless `dataset`.
   `parity` is `screamingface.case-parity.v1`, the name of the hash definition.
 - Hashes (one definition, bound to the SDK by a conformance test):
-  - `prompt_sha256` = sha256 of the UTF-8 bytes of the Case's `input` string as written to
-    `cases.json` (Q3).
+  - `prompt_sha256` = sha256 of the UTF-8 bytes of the Case's `input` string as sealed in
+    `cases.json` (D3). On a row with `candidate_input_envelope`, the Cases route serves that
+    input wrapped in a JSON message envelope, so the served bytes differ from what is hashed.
+    The route docs and the SDK docstring say so.
   - `choice_order_sha256` = sha256 of `json.dumps(choices, ensure_ascii=False,
     separators=(",", ":"))` UTF-8; `null` when the Case has no choices.
   - The answer key is never hashed by the Engine.
@@ -191,11 +211,20 @@ One file format, owned by core, written by the plugin:
   records. The child adds `sample_ids` to `result.json`. After the digest check passes,
   `write_case_ids(prepared, sample_ids, out, spec, key)` writes `case_ids.json` before
   `cases.json` (as `provenance.json` is). A skipped Benchmark writes none.
-- `id_kind` rule (Q2): `positional` when any id is `None`, or when every raw id is an `int`
+- `id_kind` rule (D2): `positional` when any id is `None`, or when every raw id is an `int`
   and the set is exactly `1..yielded` (inspect's `auto_id`); `repeated` when two kept ids are
   equal; else `dataset`.
 - Lookup port: optional field on core `Benchmark`, `case_ids: CaseIdSource | None = None`
   (a `Protocol` in `case_ids.py`), like `install`. Unset (MedXpertQA) → 409 by name.
+- Committed table (D1): `src/screamingface_engine_inspect/case_ids/<key>.json`, one per
+  Benchmark, added when a researcher asks (SeqQA first). The plugin's source reads it with
+  `importlib.resources`; the control plane and local mode read the same file. A Task-replay
+  Benchmark with no committed file → 409 "no dataset-id table for <id> yet".
+- Stale guards: offline, a unit test checks each committed file's `case_digest` and
+  `case_count` against its row. At build, Case Preparation compares the table it just built
+  with the committed one; a mismatch adds `CASE_IDS_MISMATCH_KEY` to the summary, and strict
+  mode (the PR image job) fails the build naming the Benchmark. Non-strict builds (dev,
+  release) log it and still serve the Benchmark; its Cases are sealed by the digest either way.
 - Route: `POST /v1/benchmarks/{id}/case-ids`, body `{"dataset_ids": [str, …]}`, 1..1,000
   distinct non-empty strings (cap reuses `MAX_SELECTED_CASE_IDS`). Answer, in request order:
   `{"object": "list", "benchmark": id, "revision", "case_digest", "parity", "data": [rows]}`.
@@ -211,47 +240,26 @@ One file format, owned by core, written by the plugin:
   Engine's detail. Refuses an unknown `parity` value.
 
 Out of scope: the 1,000-id cap and `cases=` runs (unchanged; the mapping feeds them),
-MedXpertQA, the answer-key hash as an API, backfilling every Benchmark (Q1-A ships SeqQA only).
+MedXpertQA, the answer-key hash as an API, backfilling every Benchmark (PR 1 commits SeqQA only).
 
-## Open questions for the owner
+## Decisions (owner, 2026-12-08)
 
-**Q1 — How does the hosted Engine read the table?** (blocks the plan's shape)
+Answered in the orchestrating session's quiz.
 
-- **A (recommended): commit the table per Benchmark, on demand.** `scripts/map_dataset_ids.py
-  --commit <key>` copies a locally prepared `case_ids.json` into
-  `src/screamingface_engine_inspect/case_ids/<key>.json` (package data, in both images).
-  The control plane reads it; a unit test pins each committed file's `case_digest` to its
-  row's, offline. Case Preparation still writes the sidecar at every build and compares it to
-  the committed file; a mismatch fails the strict image build by name. Cost: one backfill
-  run per Benchmark a researcher asks for (no model calls, a Hub download); SeqQA's file is
-  about 169 KB (computed on 600 synthetic UUID rows). Removes the "re-prepare your local bundle" limitation.
-- **B: an init container copies the sidecars into the control-plane pod.** Keeps the ticket's
-  "every Benchmark, every build". Costs a chart change, the large `-benchmark` image pulled on
-  the control-plane node (its private files on that node's disk, not in the App container),
-  and control-plane start-up tied to that pull. Needs a kind/preview smoke.
-- **C: local Engine only.** The route answers 409 "not available on this Engine" on hosted.
-  Smallest change; the hosted researcher still needs us.
-
-**Q2 — Which ids count as positional?**
-
-- **A (recommended): `None`, or all `int` and exactly `1..yielded`.** Catches inspect's
-  `auto_id` with no row field. A dataset whose real ids are the ints 1..N is refused by name
-  (safe, rare).
-- **B: an explicit row field** (`dataset_ids: "positional"`) set by the importer. Exact, but
-  96 rows need a reviewed decision and the importer must learn it.
-- **C: A, plus B as an override** for the rare misread. More surface for a case not yet seen.
-
-**Q3 — Which text does `prompt_sha256` hash?**
-
-- **A (recommended): the Case `input` as written to `cases.json`.** That is what the eval's
-  own solvers render, so a researcher who runs inspect can rebuild it.
-- **B: the bytes the Cases route serves.** Differs from A only on rows with
-  `candidate_input_envelope` (the input wrapped in a JSON message envelope); harder for a
-  researcher to reproduce.
+- **D1 (Q1 = A) — commit the table in the package.** One JSON per Benchmark under the inspect
+  plugin's package data, added when a researcher asks, SeqQA first. A unit test checks the
+  seal offline. The image build fails by name on a mismatch (strict mode, the PR image job).
+  Not taken: an init container copying bundle files into the control plane (B); local-only (C).
+- **D2 (Q2 = A) — detect positional ids.** Any missing id, or ids that are exactly the integers
+  1..N, mark the Benchmark positional; it is refused by name. Not taken: a per-row field (B),
+  or both (C).
+- **D3 (Q3 = A) — `prompt_sha256` hashes the Case input as sealed in `cases.json`.** It can
+  differ from the served bytes on rows with a message envelope (`candidate_input_envelope`);
+  the docs say so. Not taken: hashing the served bytes (B).
 
 ## Known limitations
 
 - Only Task-replay Benchmarks with real, unique ids can be mapped. MedXpertQA and positional
   rows are refused by name.
-- Under Q1-A a Benchmark is mappable on hosted only after its table is committed.
+- A Benchmark is mappable only after its table is committed (D1).
 - The answer-key hash stays an owner command.
