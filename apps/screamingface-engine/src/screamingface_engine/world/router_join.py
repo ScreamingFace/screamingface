@@ -31,6 +31,7 @@ from screamingface_engine.operation_calls import (
 from screamingface_engine.operation_provenance import (
     CallOutcome,
     ProvenanceConflict,
+    SynthesisReceipt,
     call_outcome,
     recorded_step,
     step_payload,
@@ -43,7 +44,7 @@ from screamingface_engine.router_decision import (
     RouterDraft,
     parse_router_decision,
 )
-from screamingface_engine.router_definition import ModelSynthesizer
+from screamingface_engine.router_definition import ModelSynthesizer, VoteSynthesizer
 from screamingface_engine.router_vocabulary import RouterPolicy
 from screamingface_engine.world.errors import RunnerRequestError
 from screamingface_engine.world.router_decide import candidate_slot
@@ -72,6 +73,7 @@ from screamingface_engine.world.router_steps import (
     step_binding,
     step_object,
 )
+from screamingface_engine.world.router_vote import read_vote
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +81,7 @@ _FIXED_KEYS = frozenset({"admit", "decision"})
 _DEFAULT_SLOT = "d"
 _BODY_SLOTS = frozenset({_DEFAULT_SLOT, "panel"})
 Status = Literal["answered", "abstained", "failed"]
+_Consumed = tuple[str, Status, dict[str, object] | None, "_Failure | None"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,8 +308,7 @@ def _accepted_subset(
             quorum,
             None,
         )
-    text, synthesis, failure = _consumed(admission, rows[0], found)
-    status: Status = "answered" if failure is None else "failed"
+    text, status, synthesis, failure = _consumed(admission, rows[0], found)
     return _Ending(text, status, failure, branches, classifier), quorum, synthesis
 
 
@@ -326,9 +328,7 @@ def _unconsumed(admission: Accepted, row: str, found: Verdict) -> None:
         raise benchmark_contract_error("router join: a failed FLOOR was consumed or disagrees")
 
 
-def _consumed(
-    admission: Accepted, row: str, found: Verdict
-) -> tuple[str, dict[str, object] | None, _Failure | None]:
+def _consumed(admission: Accepted, row: str, found: Verdict) -> _Consumed:
     router, binding = admission.admitted.router, admission.admitted.calls.synthesizer
     if binding is None:
         raise benchmark_contract_error("router join: a Model subset has a synthesis binding")
@@ -349,8 +349,10 @@ def _consumed(
             "router join: no consumed receipt for the recomputed FLOOR proof"
         )
     synthesizer = admission.admitted.definition.synthesizer
+    if isinstance(synthesizer, VoteSynthesizer):
+        return _vote(row, router, outcome, receipt)
     if not isinstance(synthesizer, ModelSynthesizer):
-        raise benchmark_contract_error("router join: only Model subset synthesis is enabled")
+        raise benchmark_contract_error("router join: only Model or Vote subset synthesis runs")
     read = bound_row(row, binding, synthesizer.model.model, "join")
     fact = latest_attempt_fact(binding)
     if fact is None:
@@ -360,7 +362,7 @@ def _consumed(
             or not isinstance(read, RowFailure)
         ):
             raise benchmark_contract_error("router join: a synthesizer lost its attempt evidence")
-        return "", None, _Failure("synthesize", read.code, read.permanent)
+        return "", "failed", None, _Failure("synthesize", read.code, read.permanent)
     if outcome.engine_entered_attempt is False:
         raise benchmark_contract_error("router join: a synthesizer fact contradicts its witness")
     failed = isinstance(read, RowFailure)
@@ -372,7 +374,14 @@ def _consumed(
         **_attempts(fact),
     }
     failure = _Failure("synthesize", read.code, read.permanent) if failed else None
-    return ("" if failed else str(read)), synthesis, failure
+    return ("" if failed else str(read)), ("failed" if failed else "answered"), synthesis, failure
+
+
+def _vote(row: str, router: str, outcome: CallOutcome, receipt: SynthesisReceipt) -> _Consumed:
+    """A Vote's status comes from its combine evidence (C4, C10), never from an empty answer."""
+    vote = read_vote(row, router, outcome, receipt)
+    failure = None if vote.failure is None else _Failure("synthesize", *vote.failure)
+    return vote.text, vote.status, vote.synthesis, failure
 
 
 def _outcome(binding: str | None) -> CallOutcome | None:

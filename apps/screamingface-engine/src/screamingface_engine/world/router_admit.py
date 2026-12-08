@@ -27,6 +27,7 @@ import httpx
 
 from screamingface_engine.benchmarks.failure_classes import benchmark_contract_error
 from screamingface_engine.capture_outcomes import current_capture_tally
+from screamingface_engine.combine.endpoint import COMBINE_ROUTE
 from screamingface_engine.operation_accounting import SignalAccounting
 from screamingface_engine.operation_calls import (
     current_operation_calls,
@@ -59,6 +60,7 @@ from screamingface_engine.world.router_spec import (
     ModelSynthesizer,
     RouterSpec,
     RouterSpecError,
+    VoteSynthesizer,
     parse_router_spec,
 )
 from screamingface_engine.world.router_steps import (
@@ -193,16 +195,19 @@ async def admit(
 
 def _reservation(admitted: RouterSpec) -> SynthesisReservation | None:
     definition, binding = admitted.definition, admitted.calls.synthesizer
+    synthesizer = definition.synthesizer
     if not (
         isinstance(definition.policy, RouterPolicy)
         and definition.policy.select == "all"
-        and isinstance(definition.synthesizer, ModelSynthesizer)
         and binding is not None
     ):
         return None
-    return SynthesisReservation(
-        admitted.router, binding, "model", definition.synthesizer.model.model
-    )
+    if isinstance(synthesizer, ModelSynthesizer):
+        return SynthesisReservation(admitted.router, binding, "model", synthesizer.model.model)
+    # INVARIANT (C4): every admitted Vote subset reserves its binding, a held shape too, so an
+    # unmarked combine call on it is refused; FLOOR alone decides which shapes may run.
+    vote = isinstance(synthesizer, VoteSynthesizer)
+    return SynthesisReservation(admitted.router, binding, "vote", COMBINE_ROUTE) if vote else None
 
 
 def _admitted(intent: str, router: str) -> RouterSpec:

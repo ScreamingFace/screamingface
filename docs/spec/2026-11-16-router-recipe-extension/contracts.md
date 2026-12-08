@@ -661,6 +661,12 @@ plan lists, against the landed Unit 5.2 prefix and the unchanged combine.
 - Golden testing includes the claim seam around the real consumers, not only a FLOOR stand-in that
   returns the right bytes.
 - Both lockstep C5 readers accept each golden's expected records before approval.
+- The approved Vote panel golden is `router_subset_gb_numeric_two` (`select="all"`, an `sf.Vote`
+  synthesizer, numeric `quorum=2`, no `default`) with its seven GB rows: GB+, GB-gap,
+  GB-gap-unselected, GB-tie, GB-floor, GB-abstain and GB-fail. It covers only a Vote with a numeric
+  quorum and no default; a Vote with a `default`, or with `quorum="all"`, stays held until its own
+  golden is approved. It does not pin the C15 node extension, so rule 4 keeps refusing a Vote `D`
+  until the SDK pins that extension.
 
 ## C5 — Decision record `screamingface.router-decision.v1` (Units 5.2 and 6)
 
