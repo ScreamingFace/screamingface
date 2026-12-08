@@ -45,6 +45,7 @@ from screamingface_engine.benchmarks.case_records import CANDIDATE_ABSTAINED  # 
 from screamingface_engine_inspect.local_tasks.zebralogic import zebralogic  # noqa: E402
 from screamingface_engine_inspect.local_tasks.zebralogic.vendor import zeroeval  # noqa: E402
 from screamingface_engine_inspect.local_tasks.zebralogic.zebralogic import (  # noqa: E402
+    MISSING_FROM_CELL_ACCURACY,
     SIZE_BUCKETS,
     ZebraLogicRowError,
     load_rows,
@@ -53,6 +54,7 @@ from screamingface_engine_inspect.local_tasks.zebralogic.zebralogic import (  # 
     zebralogic_grid_match,
     zebralogic_summary,
 )
+from screamingface_engine_inspect.scorer_metrics import zero_sample_score  # noqa: E402
 
 _VENDORED: Path = Path(zeroeval.__file__)
 
@@ -391,6 +393,23 @@ def test_the_authors_reply_cleaning_runs_before_marking(case: str) -> None:
     assert (marking.correct_cells, marking.total_cells, marking.solved, marking.parsed) == expected
 
 
+def test_a_reasoning_that_is_not_text_is_ignored_and_the_grid_is_marked() -> None:
+    """The authors' code crashes on a null reasoning (``len(None)``) before it marks a cell. The
+    grid is what is graded, so a right grid with a null reasoning is solved here, as the named
+    deviation says, not counted wrong like the cell and grid shapes above."""
+
+    reply: str = json.dumps({"reasoning": None, "solution": _answer()})
+
+    marking = mark_reply(reply, _GRID)
+
+    assert (marking.correct_cells, marking.total_cells, marking.solved, marking.parsed) == (
+        6,
+        6,
+        True,
+        True,
+    )
+
+
 def _score(reply: str, metadata: dict[str, Any] | None = None) -> Score:
     """Run the scorer on one reply against the stand-in Case's metadata."""
 
@@ -489,6 +508,7 @@ def test_the_summary_pools_cells_and_splits_sizes_as_the_authors_do() -> None:
             "puzzle_accuracy": 0.4,
             "cell_accuracy": 46 / 69,
             "no_answer_rate": 0.2,
+            "puzzles_missing_from_cell_accuracy": 0.0,
             "small_puzzle_accuracy": 0.5,
             "medium_puzzle_accuracy": 0.0,
             "large_puzzle_accuracy": 0.0,
@@ -515,6 +535,7 @@ def test_a_bucket_with_no_puzzle_in_the_run_is_left_out() -> None:
         "puzzle_accuracy",
         "cell_accuracy",
         "no_answer_rate",
+        "puzzles_missing_from_cell_accuracy",
         "small_puzzle_accuracy",
     }
 
@@ -540,6 +561,37 @@ def test_an_abstained_case_is_no_answer_with_no_cell_right() -> None:
 
     assert summary["cell_accuracy"] == pytest.approx(4 / 8)
     assert summary["no_answer_rate"] == pytest.approx(0.5)
+
+
+def test_a_bare_abstained_case_is_an_unsolved_puzzle_missing_from_cell_accuracy() -> None:
+    """The Engine hands a Case whose Score was never filed to the metric as the bare abstain
+    mark (``zero_sample_score(None, n)``): no size, no cells. The run must still summarise, the
+    puzzle counts unsolved and unanswered, and the Report says one puzzle is missing from cell
+    accuracy rather than leaving the smaller denominator unexplained. The docstring's example."""
+
+    summary: dict[str, float] = _summary(
+        [
+            _filed("2*3", 6, 6),
+            _filed("2*3", 5, 6),
+            _filed("3*4", 0, 12, parsed=False),
+            _filed("4*5", 10, 20),
+            _filed("5*5", 25, 25),
+            zero_sample_score(None, 6),
+        ]
+    )
+
+    assert summary == pytest.approx(
+        {
+            "puzzle_accuracy": 2 / 6,
+            "cell_accuracy": 46 / 69,
+            "no_answer_rate": 2 / 6,
+            MISSING_FROM_CELL_ACCURACY: 1.0,
+            "small_puzzle_accuracy": 0.5,
+            "medium_puzzle_accuracy": 0.0,
+            "large_puzzle_accuracy": 0.0,
+            "xl_puzzle_accuracy": 1.0,
+        }
+    )
 
 
 def test_a_score_without_its_cell_count_fails_the_summary_loudly() -> None:

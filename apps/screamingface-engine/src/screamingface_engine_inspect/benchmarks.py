@@ -8946,7 +8946,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
     BenchmarkSpec(
         key="zebralogic",
         # First id, set the day it was added (OME-2123): the fingerprint at that commit.
-        published_revision="8cc99e8c65cf0b35",
+        published_revision="7e3edc5ed31a9683",
         title="ZebraLogic",
         description=(
             "1,000 logic-grid puzzles from ZebraLogic's grid mode: N people live in N houses in a "
@@ -8962,7 +8962,9 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             "cases run. Published beside it, as the authors report them: cell accuracy pooled "
             "over all cells (a 6x6 grid weighs 9 times a 2x2), the share of replies with no "
             "readable grid, and puzzle accuracy for each size bucket (small, medium, large, "
-            "XL; a bucket with no puzzle in the run is left out). Replaying the authors' "
+            "XL; a bucket with no puzzle in the run is left out), plus the count of puzzles "
+            "missing from cell accuracy (a Candidate that abstained with no grade on file). "
+            "Replaying the authors' "
             "published replies for four models reproduced their summary rows exactly. Named "
             "deviations: the authors' run scripts ask for greedy decoding (temperature 0) with "
             "a 4,096-token output cap, though their xAI runs, the 0.926 best score among them, "
@@ -8970,7 +8972,9 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             "own settings, so a reasoning model needs a larger cap than 4,096; their generic "
             'system message ("You are a helpful AI assistant.") is not sent, so the user turn '
             "stays their bytes; and a reply their code would crash on (a number in a cell, a "
-            "grid or a house that is not an object) counts those cells wrong. A failed call "
+            "grid or a house that is not an object) counts those cells wrong; a reasoning "
+            "that is not text also crashes the authors' code, and here it is ignored and the "
+            "grid is marked as usual. A failed call "
             "leaves the score, where the authors count it as no answer. Neither dataset card "
             "states a licence; the answers "
             "are gated on the Hub and stay Grading Material here. Multiple-choice mode is not "

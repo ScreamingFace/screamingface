@@ -2531,13 +2531,14 @@ read, and a puzzle is **solved** only when every cell matches.
 
 **The headline is puzzle accuracy.** Beside it, as the authors report them: `cell_accuracy`
 (cells right over all cells, so a 6x6 grid weighs 9 times a 2x2), `no_answer_rate` (replies with
-no readable grid) and puzzle accuracy per size bucket (`small_…` to `xl_…`; a bucket with no
-puzzle in the run is left out).
+no readable grid), puzzle accuracy per size bucket (`small_…` to `xl_…`; a bucket with no
+puzzle in the run is left out) and `puzzles_missing_from_cell_accuracy` (normally 0).
 
-**Read a score with this in mind.** The authors ran every model greedy with a 4,096-token cap;
-this Benchmark runs your model at its own settings, so a reasoning model needs a much larger
-cap or its grid is cut off. The answer grids are gated on Hugging Face, so `prepare` needs a
-Hub token whose account accepted the dataset's terms."""),
+**Read a score with this in mind.** The authors' scripts ask for greedy decoding with a
+4,096-token cap (their xAI runs got temperature 0.7 and no cap); this Benchmark runs your model
+at its own settings, so a reasoning model needs a much larger cap or its grid is cut off. The
+answer grids are gated on Hugging Face, so `prepare` needs a Hub token whose account accepted the
+dataset's terms."""),
         nbformat.v4.new_markdown_cell(
             _before_running(
                 "## 0. Before running",

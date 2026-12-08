@@ -77,10 +77,15 @@ leaves Blocked).
 - **Deviations:** (1) The Fidelity audit found the authors clean three special-token strings
   out of every reply before marking; the cleaning was copied and applied rather than declared.
   (2) The same audit showed the authors' xAI runs used temperature 0.7 and no cap, not greedy
-  4,096; the row and README now say so. (3) Two lint-driven and audit-driven source edits moved
-  the fingerprint twice before publication (0e1be44c → 99a91abd → 8cc99e8c); the first revision
-  is the last. (4) The authors' older Easy / Hard split is not published: their leaderboard table
+  4,096; the row and README now say so. (3) Lint-, audit- and review-driven source edits moved the
+  fingerprint three times before publication (0e1be44c → 99a91abd → 8cc99e8c → 7e3edc5e); the
+  first revision is the last. (4) The authors' older Easy / Hard split is not published: their leaderboard table
   no longer shows it.
+- **Review (2026-12-08, owner decisions on PR 2289):** the run's summary now takes the Engine's
+  bare abstained Score (an unsolved, no-answer puzzle in no bucket) instead of raising, and
+  publishes `puzzles_missing_from_cell_accuracy` so the smaller cell denominator shows in the
+  Report; a reasoning that is not text, which crashes the authors' code, is named in the
+  deviation and pinned by its own test; the notebook's sampling sentence now matches the card.
 - **Owner-verify:** the Hub account behind the CI `HF_TOKEN_BENCHMARKS` secret accepts the
   terms of `allenai/ZebraLogicBench-private`; a paid smoke run (`24_zebralogic.ipynb`); the
   test-change approval record.

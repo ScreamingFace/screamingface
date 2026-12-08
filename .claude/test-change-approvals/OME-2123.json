@@ -3,7 +3,7 @@
   "branch": "OME-2123-zebralogic-grid-local-task",
   "approver": "Khoa Nguyen (owner), 2026-12-07, go-ahead on OME-2123; to confirm on the PR",
   "date": "2026-12-07",
-  "scope": "Prior-test edits for the one new Benchmark, zebralogic, and nothing else: one row each in replayed_cases_helpers.py (STAND_IN_METADATA: a 2*2 stand-in grid, since the scorer reads the grid from the Case metadata), test_benchmark_declaration.py, test_inspect_imported_benchmarks.py (family free_text), test_failure_policy_rows.py (the coverage_declare group, plus the row counts 100->101 and 19->20 its invariant asserts), test_published_revisions.py and test_benchmark_fingerprints.py (the first revision and fingerprint literal, 8cc99e8c65cf0b35; re-pinned on 2026-12-07 after a lint refactor of the cell check and the authors' reply cleaning moved it from 0e1be44cbad51308, which was never published), and test_whole_run_metric.py (zebralogic joins the owner-decision list of rows that honour a whole-run metric, named in its docstring). No existing row and no existing assertion changes.",
+  "scope": "Prior-test edits for the one new Benchmark, zebralogic, and nothing else: one row each in replayed_cases_helpers.py (STAND_IN_METADATA: a 2*2 stand-in grid, since the scorer reads the grid from the Case metadata), test_benchmark_declaration.py, test_inspect_imported_benchmarks.py (family free_text), test_failure_policy_rows.py (the coverage_declare group, plus the row counts 100->101 and 19->20 its invariant asserts), test_published_revisions.py and test_benchmark_fingerprints.py (the first revision and fingerprint literal, 7e3edc5ed31a9683; re-pinned on 2026-12-07 and 2026-12-08 as a lint refactor, the authors' reply cleaning and the review fixes moved it from 0e1be44cbad51308 via 99a91abd56f4cf01 and 8cc99e8c65cf0b35, none of them ever published), and test_whole_run_metric.py (zebralogic joins the owner-decision list of rows that honour a whole-run metric, named in its docstring). No existing row and no existing assertion changes.",
   "reason": "Each table lists every Benchmark by design, so a new Benchmark adds a row in the same diff (as btf3 did under OME-1938); the rows are the review act for its declaration, family, policy, revision, fingerprint and non-mean headline. The whole-run headline (puzzle accuracy, with pooled cell accuracy, the no-answer rate and the four size buckets beside it) is the authors' summary row, the design of OME-2123.",
   "files": {
     "apps/screamingface-engine/tests/unit/inspect/replayed_cases_helpers.py": {
@@ -16,7 +16,7 @@
     },
     "apps/screamingface-engine/tests/unit/inspect/test_benchmark_fingerprints.py": {
       "base_blob": "ad6c919cab708c1b5a9aa2e65d899cac5d43efbe",
-      "approved_blob": "2b1f3ef1ec63d4b5040c33df07c0fb839a303a6d"
+      "approved_blob": "efaf25f55cf073d1d1e3a6ba051ae4634a789fb6"
     },
     "apps/screamingface-engine/tests/unit/inspect/test_failure_policy_rows.py": {
       "base_blob": "cf395a4710dfb5ab0d0b758a735b580711aa3fa3",
@@ -28,7 +28,7 @@
     },
     "apps/screamingface-engine/tests/unit/inspect/test_published_revisions.py": {
       "base_blob": "4b2263559c5eec0bbe7d01aa2bb80fbc2a04c658",
-      "approved_blob": "e489ae0227c73d6e72d5b38bec9c671f7d3fc93a"
+      "approved_blob": "a22b57cb0e84a8cda83f2aadfe6ed637714872c5"
     },
     "apps/screamingface-engine/tests/unit/inspect/test_whole_run_metric.py": {
       "base_blob": "a28f185eb03dea1f5cc6f1a7c662578687414737",

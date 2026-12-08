@@ -87,6 +87,8 @@ UNSOLVED_SCORE: Final[float] = 0.0
 PUZZLE_ACCURACY: Final[str] = "puzzle_accuracy"
 CELL_ACCURACY: Final[str] = "cell_accuracy"
 NO_ANSWER_RATE: Final[str] = "no_answer_rate"
+#: Bare abstained Cases: no size and no cell count, so absent from cell accuracy and the buckets.
+MISSING_FROM_CELL_ACCURACY: Final[str] = "puzzles_missing_from_cell_accuracy"
 
 
 class ZebraLogicRowError(ValueError):
@@ -232,9 +234,11 @@ def mark_reply(reply: str, solution: Mapping[str, Any]) -> Marking:
     NAMED DEVIATION: where the authors' loop CRASHES, the cell is wrong instead: a cell that is
     a number or an object, a list whose first item is not text, a ``solution`` or a house that
     is not an object (their code raises TypeError, AttributeError or ValueError, which would
-    stop their whole run). Without it such a reply would fail its Case instead of scoring it,
-    and a failed Case leaves the run's denominator. Every reply their code marks is marked the
-    same (``test_local_task_zebralogic.py`` pins the results of their code).
+    stop their whole run). A reasoning that is not text also crashes the authors' code; here it
+    is ignored and the grid is marked as usual (``{"reasoning": null, "solution": <right grid>}``
+    is solved). Without it such a reply would fail its Case instead of scoring it, and a failed
+    Case leaves the run's denominator. Every reply their code marks is marked the same
+    (``test_local_task_zebralogic.py`` pins the results of their code).
     """
 
     # Stage 0 — clean the reply. WHY "": the authors' clear_output ignores its model_name.
@@ -308,10 +312,17 @@ def zebralogic_summary() -> Metric:
 
     An ABSTAINED Case (the Engine's mark for a Candidate that answered nothing,
     ``CANDIDATE_ABSTAINED`` in the Score's metadata) counts as no answer and no cell right,
-    whatever the kept marking says.
+    whatever the kept marking says. A BARE abstained Case, one whose Score was never filed, so
+    the Engine hands over only the abstain mark (``zero_sample_score(None, ...)``), has no size
+    and no cell count: it counts as one unsolved, no-answer puzzle, its cells are missing from
+    cell accuracy's denominator and it sits in no size bucket. So the gap shows in the Report,
+    ``puzzles_missing_from_cell_accuracy`` counts those puzzles, always published (0.0 when none).
+    Worked example: the five puzzles above plus one bare abstain → puzzle accuracy 2/6 = 0.333,
+    cell accuracy still 46/69, no answer 2/6 = 0.333, the buckets unchanged, 1 puzzle missing.
 
-    Raises KeyError on a Score with no size or cell count: only :func:`zebralogic_grid_match`
-    writes them, and a puzzle missing from the cell total would move cell accuracy silently.
+    Raises KeyError on a Score that is not abstained and has no size or cell count: only
+    :func:`zebralogic_grid_match` writes them, and a puzzle missing from the cell total would
+    move cell accuracy silently.
     """
 
     def compute(scores: list[SampleScore]) -> dict[str, float]:
@@ -322,9 +333,15 @@ def zebralogic_summary() -> Metric:
         total_cells: int = 0
         bucket_puzzles: Counter[str] = Counter()
         bucket_solved: Counter[str] = Counter()
+        missing: int = 0
         for sample_score in scores:
             facts: Mapping[str, Any] = sample_score.score.metadata or {}
             abstained: bool = facts.get(CANDIDATE_ABSTAINED) is True
+            if abstained and "total_cells" not in facts:
+                # A bare abstain (see the docstring): unsolved, no answer, no cells, no bucket.
+                no_answer += 1
+                missing += 1
+                continue
             is_solved: bool = sample_score.score.as_float() >= SOLVED_SCORE
             bucket: str = size_bucket(str(facts["size"]))
             total_cells += int(facts["total_cells"])
@@ -337,15 +354,23 @@ def zebralogic_summary() -> Metric:
             PUZZLE_ACCURACY: solved / puzzles if puzzles else 0.0,
             CELL_ACCURACY: correct_cells / total_cells if total_cells else 0.0,
             NO_ANSWER_RATE: no_answer / puzzles if puzzles else 0.0,
+            MISSING_FROM_CELL_ACCURACY: float(missing),
         }
-        for bucket in SIZE_BUCKETS:
-            if bucket_puzzles[bucket]:
-                summary[f"{bucket}_puzzle_accuracy"] = (
-                    bucket_solved[bucket] / bucket_puzzles[bucket]
-                )
+        summary.update(_bucket_accuracies(bucket_puzzles, bucket_solved))
         return summary
 
     return compute
+
+
+def _bucket_accuracies(puzzles: Counter[str], solved: Counter[str]) -> dict[str, float]:
+    """Puzzle accuracy per size bucket, keyed ``small_puzzle_accuracy`` … ``xl_puzzle_accuracy``;
+    a bucket with no puzzle in the run is left out, never shown as 0."""
+
+    return {
+        f"{bucket}_puzzle_accuracy": solved[bucket] / puzzles[bucket]
+        for bucket in SIZE_BUCKETS
+        if puzzles[bucket]
+    }
 
 
 # ── the scorer ─────────────────────────────────────────────────────────────────────────────

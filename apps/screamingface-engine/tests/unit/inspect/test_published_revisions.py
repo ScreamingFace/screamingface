@@ -170,7 +170,7 @@ _PUBLISHED_REVISIONS: dict[str, str] = {
     "btf3": "d1102edd6f6b5c78",
     # OME-2123: ZebraLogic, 1,000 logic-grid puzzles, a local Task graded by the authors' cell
     # match with their summary row; first id, set the day it was added.
-    "zebralogic": "8cc99e8c65cf0b35",
+    "zebralogic": "7e3edc5ed31a9683",
     # OME-1733: LABBench2 FigQA2 and TableQA2 image, a local Task judged by Sonnet 4.5.
     "labbench2_figqa2_img": "770667413b4b1e51",
     "labbench2_tableqa2_img": "742c148e87b15f69",

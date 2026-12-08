@@ -46,6 +46,9 @@ Per run (`zebralogic_summary`, the authors' summary row): `puzzle_accuracy` (the
 Score), `cell_accuracy` pooled over all cells, `no_answer_rate`, and puzzle accuracy per size
 bucket (`small` 2*2 to 3*3 and 4*2; `medium` 3*4 to 3*6, 4*3, 4*4, 5*2, 6*2; `large` 4*5, 4*6,
 5*3, 5*4, 6*3; `xl` 5*5, 5*6, 6*4 to 6*6). Fractions, where the authors print percentages.
+Beside them, `puzzles_missing_from_cell_accuracy` counts the puzzles whose cells are not in
+`cell_accuracy`: a Candidate that abstained with no grade on file has no size or cell count, so
+it counts as an unsolved, no-answer puzzle in no size bucket. Normally 0.
 These are the columns of the authors' leaderboard table (`zebra_grid_eval.py` L323). Their
 `summary.json` also carries an older Easy / Hard split that the table no longer shows (the
 commented-out L322); it is not published.
@@ -60,8 +63,10 @@ commented-out L322); it is not published.
   vLLM runs (the paper's Llama-3.1-8B and Phi-3.5 rows) never got it. It is not sent here: a
   Benchmark cannot set the system role, and folding it into the user turn changes the prompt bytes.
 - **Replies the authors' code crashes on** (a number or an object in a cell, a list whose first
-  item is not text, a `solution` or a house that is not an object) count those cells wrong. Their code
-  would raise and stop the run; here such a Case would otherwise fail and leave the denominator.
+  item is not text, a `solution` or a house that is not an object) count those cells wrong. Their
+  code would raise and stop the run; here such a Case would otherwise fail and leave the
+  denominator. A reasoning that is not text also crashes the authors' code; here it is ignored
+  and the grid is marked as usual.
 - **Failed calls.** The authors count a failed call as a no-answer puzzle. Here a failed Case
   leaves the score and coverage says so (`coverage_declare`): the pooled cell accuracy has no
   cell count for a Case that never answered.
