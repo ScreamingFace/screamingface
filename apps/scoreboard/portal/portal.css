@@ -959,3 +959,24 @@ tr.revision-older td { color: var(--ink-2); }
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
+
+/* bound the text columns, retaining the existing table padding. */
+td.col-submission { min-width: 0; white-space: nowrap; }
+td.col-authors { white-space: nowrap; }
+.compact-text { display: inline-flex; max-width: 25ch; vertical-align: middle; white-space: nowrap; }
+.compact-text--20 { max-width: 20ch; }
+.compact-text__short { overflow: hidden; min-width: 0; }
+.compact-text__details { flex: 0 0 auto; display: inline-block; }
+.compact-text__details > summary { cursor: pointer; list-style: none; margin: 0; padding: 0; min-width: 1ch; text-align: center; }
+.compact-text__details > summary::-webkit-details-marker { display: none; }
+.compact-text__details > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.compact-text__full { display: block; white-space: normal; overflow-wrap: anywhere; }
+.compact-text[data-compact-ready] .compact-text__full {
+  position: fixed; z-index: 220; width: max-content; max-width: min(36rem, calc(100vw - 16px));
+  max-height: min(60vh, 24rem); overflow: auto; padding: var(--space-3);
+  border: 1px solid var(--line-2); background: var(--bg); color: var(--text);
+  font: var(--text-sm)/1.6 var(--f-mono); text-align: left;
+}
+/* Native details remains usable before enhancement and with JavaScript disabled. */
+.compact-text:not([data-compact-ready]) { display: inline-block; white-space: normal; }
+.compact-text:not([data-compact-ready]) .compact-text__details[open] { display: block; }
