@@ -55,3 +55,6 @@ run them against the PR head alongside docs lint/build and the portal suite.
   CodeGraph caller review still applies because production code is unchanged.
 - **Remaining acceptance:** after docs deploy and the leaderboard is promoted, the tools-side
   host list must enable return mode and the complete browser journey must be checked.
+- **CI follow-up:** CodeQL identified case-sensitive HTML tag extraction in the new test
+  harness. Match script tags case-insensitively, as HTML does; the inline program is still
+  selected from the repository file and executed only in the isolated test context.

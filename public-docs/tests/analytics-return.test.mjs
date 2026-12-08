@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm'
 // WHY: docs owns an inline implementation separate from the leaderboard module. Execute
 // the shipped script so its behavior cannot drift while the leaderboard tests stay green.
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
-const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
+const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
   .map((match) => match[1])
   .filter((source) => source.includes('plausible_ignore'))
 assert.equal(scripts.length, 1, 'exactly one docs script must own the opt-out switch')
