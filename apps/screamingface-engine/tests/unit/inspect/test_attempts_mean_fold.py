@@ -53,7 +53,7 @@ from test_whole_run_metric import _assembled, _row, _spec  # noqa: E402
 from screamingface_engine.benchmarks.graded_answer import CASE_ATTEMPTS_SCHEMA  # noqa: E402
 from screamingface_engine.benchmarks.shared_grading.attempt_fold import (  # noqa: E402
     ANY_ATTEMPT_FOLD,
-    MEAN_ATTEMPT_FOLD,
+    PASS_AT_1_ATTEMPT_FOLD,
 )
 from screamingface_engine_inspect import benchmarks  # noqa: E402
 from screamingface_engine_inspect.benchmarks import BenchmarkSpec  # noqa: E402
@@ -172,7 +172,7 @@ def test_a_mean_row_assembles_with_inspects_pass_at_one_and_no_whole_run_metric(
         _spec("aime24", attempts=5, epoch_reducer="pass_at_1"), monkeypatch
     )
 
-    assert assembled.attempt_fold == MEAN_ATTEMPT_FOLD
+    assert assembled.attempt_fold == PASS_AT_1_ATTEMPT_FOLD
     assert assembled.epoch_reducer_factory is not None
     assert reducer_log_names([assembled.epoch_reducer_factory()]) == ["pass_at_1"]
 
@@ -425,7 +425,7 @@ def test_a_silent_refusal_is_a_wrong_try_for_the_fold_and_for_inspects_reducer_a
         metadata={},
     )
     results: list[CaseResult] = [right_try] * right + [silent_refusal] * refused
-    folded = fold_case_attempts(results, fold=MEAN_ATTEMPT_FOLD)
+    folded = fold_case_attempts(results, fold=PASS_AT_1_ATTEMPT_FOLD)
 
     inspects_view = pass_at(1)(
         [Score(value=1.0)] * right + [Score(value=0.0)] * refused  # the scorer grades "" as 0

@@ -183,6 +183,9 @@ def fixture_dataset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[tup
     monkeypatch.setattr(datasets, "load_dataset", fake_load_dataset)
     monkeypatch.setattr(huggingface_hub, "hf_hub_download", fake_hf_hub_download)
     monkeypatch.setattr(task_module, "ROW_COUNT", len(_ROWS))
+    # WHY empty: these fixture rows are none of the 8 oversized tasks, and the loader refuses a
+    # listed task no row matches (review finding 2297-N4).
+    monkeypatch.setattr(task_module, "SHRUNK_TO_THE_PDF_FLOOR", {})
     return asked
 
 

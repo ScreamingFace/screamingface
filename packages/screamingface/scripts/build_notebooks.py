@@ -89,6 +89,7 @@ def notebooks() -> dict[str, NotebookNode]:
         "21_runs.ipynb": _runs(),
         "22_futurex_past.ipynb": _futurex_past_e2e(),
         "23_btf3.ipynb": _btf3_e2e(),
+        "24_gdp_pdf.ipynb": _gdp_pdf_e2e(),
     }
 
 
@@ -2510,6 +2511,123 @@ A `limit=N` run is a smoke test, not a ranking: about two in three questions res
 five questions will not sample that evenly. One pass over all 1,515 questions is 1,515
 Candidate calls per model, with no Judge. There is no spend cap in this stack, so `limit` is the
 only brake."""),
+    )
+
+
+def _gdp_pdf_e2e() -> NotebookNode:
+    """Run two GDP.pdf Cases with one model and read each Case's pass rate, paid run marked."""
+
+    return _notebook(
+        nbformat.v4.new_markdown_cell("""\
+# GDP.pdf — expert questions about real PDFs, judged one criterion at a time
+
+[GDP.pdf](https://arxiv.org/abs/2607.11192) (Surge AI) holds 100 questions that professionals in
+ten fields (finance, law, insurance, construction and six more) asked about a real PDF from their
+work: a benefits packet, a lease, a datasheet, a floor plan. The `gdp-pdf` Benchmark sends the
+Candidate one message: the question, then the PDF itself as a file (about 46 pages on average),
+so **the model must accept PDFs**; a run with a model that doesn't is refused before anything is
+paid.
+
+**How it is graded.** Each question has an expert rubric, 1,275 criteria over the 100 questions.
+A judge (Gemini 3.5 Flash, the authors' own) checks the reply against each criterion on its own,
+without the PDF, and the reply **passes only when every criterion passes**. Each question is
+asked **5 times**, as in the paper, and the Benchmark reports two numbers per question:
+
+- `all_pass`, the headline: the share of the 5 replies that passed every criterion (the paper's
+  strict pass rate, "mean pass@1");
+- `mean_criteria`: the share of criteria met, averaged over the 5 replies.
+
+**Read a score with this in mind.** The 8 PDFs over 15 MB are sent shrunk (their pictures
+re-encoded) so they fit what every provider accepts; the text is unchanged. A reply whose judge
+still can't be read after 5 tries leaves both averages; the authors' harness keeps its other
+criteria in `mean_criteria`. An empty reply scores 0 with no judge call.
+
+**Licence** ([dataset card](https://huggingface.co/datasets/sleepyheeler/GDP.pdf/blob/22254fb435bb1ebad7eb555dfd613274de61b9f6/README.md#licensing)):
+the prompts and criteria are cc-by-4.0; the PDFs are third-party, for non-commercial research
+and evaluation only.
+
+**On an Apple Silicon Mac**, `screamingface prepare gdp-pdf` cannot rebuild these Cases: one PDF
+shrinks to different bytes on arm64, so its Case Digest does not match. Run the prepare in a
+linux/amd64 container, or use the benchmark image, which carries the bundle."""),
+        nbformat.v4.new_markdown_cell(
+            _before_running(
+                "## 0. Before running",
+                """\
+screamingface prepare gdp-pdf  # first run only: download 100 PDFs (~450 MB), shrink the 8 largest
+screamingface up               # start Gateway :9105, Scoreboard :9106, and Engine :9108
+screamingface status""",
+            )
+        ),
+        nbformat.v4.new_code_cell(f"{_TARGET_SETUP}\n\nsf.connect()"),
+        nbformat.v4.new_markdown_cell("""\
+## 1. Read the Benchmark's card
+
+The card carries the pinned dataset, the judge, the licence and the best published score."""),
+        nbformat.v4.new_code_cell("""\
+sf.benchmarks.get("gdp-pdf")"""),
+        nbformat.v4.new_markdown_cell("""\
+## 2. Run two questions with one model
+
+Pick a model that reads PDFs. Two questions are 10 Candidate calls, each carrying a PDF, and
+about 130 judge calls (13 criteria per question on average, for each of the 5 replies)."""),
+        nbformat.v4.new_code_cell("""\
+# No `temperature` here on purpose: several current reasoning models reject the parameter
+# outright (see 13_contracteval for the provider-by-provider detail).
+PARAMS = {"max_tokens": 16384}
+
+solo = sf.Model(model="openrouter/openai/gpt-5.5", params=PARAMS)
+solo"""),
+        nbformat.v4.new_markdown_cell("""\
+⚠️ Running the below code will cost money 💵"""),
+        nbformat.v4.new_code_cell("""\
+report = sf.evaluate(solo, benchmark="gdp-pdf", limit=2)
+report"""),
+        nbformat.v4.new_markdown_cell("""\
+## 3. Read each question's two numbers and its 5 replies
+
+`all_pass` is the question's score. Each reply keeps its own grade, so you can see which of the
+5 passed. A failed question lists its failures instead."""),
+        nbformat.v4.new_code_cell("""\
+for case in report.candidates.only.cases:
+    if case.grade is None:
+        print(case.case_id, case.status, [failure.code for failure in case.failures])
+        continue
+    print(case.case_id, dict(case.grade.scores))
+    for attempt in case.attempts or ():
+        score = None if attempt.grade is None else attempt.grade.score
+        print("   reply", attempt.attempt, attempt.status, score)"""),
+        nbformat.v4.new_markdown_cell("""\
+### Open the PDF a question sent
+
+A Case Result shows its PDF as a placeholder (type, size, sha256, file name), never its bytes.
+`case.media` lists it without a network call; `sf.fetch_media(...)` fetches it from the Engine
+and hands it back only when its size and sha256 match the placeholder, so the file is the one
+the model read. Jupyter can't show a PDF inline, so the cell saves it next to this notebook
+under its own name and prints the path. A local Engine keeps a run's files for 48 hours."""),
+        nbformat.v4.new_code_cell("""\
+first_pdf = next(
+    (
+        media
+        for case in report.candidates.only.cases
+        for media in case.media
+        if media.kind == "file"
+    ),
+    None,
+)
+if first_pdf is None:
+    print("No PDF yet: no question finished.")
+else:
+    print(first_pdf)
+    try:
+        print("saved to", sf.fetch_media(first_pdf).save(first_pdf.default_name))
+    except sf.ScreamingFaceError as exc:
+        print(f"Could not fetch the PDF: {exc.code}: {exc.message}")"""),
+        nbformat.v4.new_markdown_cell("""\
+## 4. Before you scale up
+
+A `limit=N` run is a smoke test, not a ranking. One pass over all 100 questions is 500
+Candidate calls, each with a PDF, and about 6,400 judge calls. There is no spend cap in this
+stack, so `limit` is the only brake."""),
     )
 
 
