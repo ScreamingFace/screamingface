@@ -77,12 +77,26 @@
          the script; '404' and 'Code Copy' are sent from src/lib/analytics.ts callers. -->
     <script>
       // Team self-exclusion, end of the screamingface.ai chain: ?plausible_ignore=1 sets Plausible's
-      // per-browser opt-out, =0 clears it. No further hop.
+      // per-browser opt-out, =0 clears it. No further hop. With &return=1 on the production host
+      // (from tools.openmined.org/exclude/, which walks every measured site in one click) go back
+      // there with the result; that address is fixed here, never read from the URL.
       (function () {
         try {
-          var ig = new URLSearchParams(location.search).get('plausible_ignore')
-          if (ig === '1') localStorage.setItem('plausible_ignore', 'true')
-          if (ig === '0') localStorage.removeItem('plausible_ignore')
+          var q = new URLSearchParams(location.search)
+          var ig = q.get('plausible_ignore')
+          if (ig !== '1' && ig !== '0') return
+          var ok = 1
+          try {
+            if (ig === '1') localStorage.setItem('plausible_ignore', 'true')
+            else localStorage.removeItem('plausible_ignore')
+          } catch (e) {
+            ok = 0
+          }
+          if (q.get('return') === '1' && location.hostname === 'docs.screamingface.ai') {
+            location.replace(
+              'https://tools.openmined.org/exclude/?done=' + location.hostname + '&v=' + ig + '&ok=' + ok,
+            )
+          }
         } catch (e) {}
       })()
     </script>
