@@ -86,6 +86,11 @@ leaves Blocked).
   publishes `puzzles_missing_from_cell_accuracy` so the smaller cell denominator shows in the
   Report; a reasoning that is not text, which crashes the authors' code, is named in the
   deviation and pinned by its own test; the notebook's sampling sentence now matches the card.
+  CI then asked for the row's answer format (now on the page, its four quoted replies graded
+  through the real scorer) and dropped the page's draft-feedback sentence. The row stays
+  `origin="screamingface"` (the code was written in-house) and ships Unlisted: off the
+  public catalogue, runnable by id, until the owner checks it after merge.
 - **Owner-verify:** the Hub account behind the CI `HF_TOKEN_BENCHMARKS` secret accepts the
   terms of `allenai/ZebraLogicBench-private`; a paid smoke run (`24_zebralogic.ipynb`); the
-  test-change approval record.
+  test-change approval record; then list the Benchmark (drop `unlisted=True` from its row and
+  `zebralogic` from `test_unlisted_rows.py`).
