@@ -30,6 +30,7 @@ close: Linear comment (close template) + state Done + mirror closed
 | `asana-product` | Reading product/marketing context from Asana | READ-ONLY. Never creates/updates in Asana; dev items link back via `asana_url` |
 | `working-in-this-repo` | Starting any change; unsure where code goes / which CI / how to PR | The routing map: components, toolchains, CI lanes, release lanes, branch/PR rules |
 | `screamingface-design` | Any UI/UX/visual/copy decision | The brand law (overrides shadcn/Tailwind defaults) |
+| `fusion-naming` | Naming, renaming or reviewing a fusion/pipeline/loop leaderboard entry; adding a model code; display-name or name-registry code | Points at `docs/fusion-naming/` (rules, code table, registry) and lists the easy mistakes: name from the recipe, only model identity changes the name, never invent a code |
 
 Loop parity: the `SHARED-LOOP` regions of `sdlc-python` and `sdlc-electron` are
 byte-identical — edit them TOGETHER, `repo-checks.yml` CI enforces it.

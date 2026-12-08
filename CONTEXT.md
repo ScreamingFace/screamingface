@@ -206,6 +206,14 @@ _Avoid_: Leaderboard Score when referring specifically to the write request
 The ranked projection of a Leaderboard Score shown on a Leaderboard.
 _Avoid_: Score Submission
 
+**Fusion Display Name**:
+The standard name a Leaderboard Entry shows for a composed Candidate (a Fusion, a Pipeline, a
+Corrective Loop or a routed Recipe), such as `PanelSynth OpArAs-Ar V1`. It is built from the
+Recipe's models and structure by the rules in `docs/fusion-naming/README.md`. It never replaces
+the entry's identity: ranking, history and links stay keyed on the submitted spec id, and several
+entries on one Leaderboard can share a display name.
+_Avoid_: spec id, entry name, when referring to the shown standard name
+
 **Pinned Cache**:
 The permanent record of every model answer and web-tool result of one captured run. The AI gateway
 keeps it separately from the ordinary cache, and the Engine seals it when the run ends. The SDK
