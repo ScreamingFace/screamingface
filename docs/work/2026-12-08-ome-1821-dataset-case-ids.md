@@ -98,3 +98,11 @@ PR 1 — Engine (built 2026-12-08, local commit; not pushed, no PR yet):
 - **Not done here (by scope):** push, PR, Linear, PR 2 (SDK). `serve --local` was not run; the
   route was checked in process over the full built-in registry (SeqQA 200, Case 17; medxpert
   409; gsm8k 409 no table).
+- **Review fixes 2 (2026-12-08, local commit):** (A) the 422 for unknown or excluded dataset ids
+  named every id in full; it now names at most 10, each cut to 64 characters, then
+  "and N more" (`_named` in `benchmarks/case_ids.py`; tests `test_case_ids_bounded_detail.py`).
+  (B) confirmed: a Sample with id `""` stays `""`, is kind `dataset`, and `CaseIdRow` refuses
+  it, so the unfenced write in `_write_and_compare_case_ids` aborted the image build. The write
+  is now fenced (`_try_write_case_ids`): no `case_ids.json`, one WARNING naming the Benchmark
+  and the reason, Cases still served, no mismatch key (strict fails only against a committed
+  table, D1). Case Digest path untouched (test `test_case_ids_unformable_table.py`).

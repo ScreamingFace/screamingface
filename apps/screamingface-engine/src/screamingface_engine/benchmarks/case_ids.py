@@ -332,16 +332,35 @@ def _mappable_table(source: CaseIdSource) -> CaseIdTable:
     return table
 
 
+# WHY a bound: a request can list thousands of unknown ids, each of any length, and the 422
+# detail must not grow with it. 10 ids as the selection route names; 64 characters as `/runs`
+# cuts an echoed field name.
+_SHOWN_IDS = 10
+_SHOWN_ID_CHARS = 64
+
+
+def _named(items: Sequence[str]) -> str:
+    """The first ``_SHOWN_IDS`` ids, each cut to ``_SHOWN_ID_CHARS``, then ``and N more``."""
+
+    shown: list[str] = [
+        item if len(item) <= _SHOWN_ID_CHARS else item[:_SHOWN_ID_CHARS] + "\u2026"
+        for item in items[:_SHOWN_IDS]
+    ]
+    text: str = ", ".join(shown)
+    hidden: int = len(items) - _SHOWN_IDS
+    return text if hidden <= 0 else f"{text} and {hidden} more"
+
+
 def _missing_reason(missing: Sequence[str], excluded_ids: frozenset[str]) -> str:
-    """Stage 2 — every id with no Case, unknown ones and excluded ones named apart."""
+    """Stage 2 — every id with no Case, unknown ones and excluded ones named apart (bounded)."""
 
     unknown: list[str] = [item for item in missing if item not in excluded_ids]
     excluded: list[str] = [item for item in missing if item in excluded_ids]
     reasons: list[str] = []
     if unknown:
-        reasons.append(f"unknown dataset ids: {', '.join(unknown)}")
+        reasons.append(f"unknown dataset ids: {_named(unknown)}")
     if excluded:
-        reasons.append(f"excluded from this Benchmark by a Named Deviation: {', '.join(excluded)}")
+        reasons.append(f"excluded from this Benchmark by a Named Deviation: {_named(excluded)}")
     return "; ".join(reasons)
 
 

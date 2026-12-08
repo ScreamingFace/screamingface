@@ -419,23 +419,52 @@ def _write_and_compare_case_ids(
 
     if benchmark_key is None or replay.sample_ids is None or replay.id_kind is None:
         return None
-    built: CaseIdTable = write_case_ids(
-        replay.cases,
-        replay.sample_ids,
-        replay.id_kind,
-        out,
-        spec=spec,
-        benchmark_key=benchmark_key,
-    )
+    built: CaseIdTable | None = _try_write_case_ids(spec, out, replay, benchmark_key)
+    if built is None:
+        return None
     committed_raw: bytes | None = committed_case_ids_bytes(benchmark_key)
     difference: str | None = (
         None if committed_raw is None else _table_difference(committed_raw, built)
     )
-    if difference is None:
-        return None
-    mismatch: str = f"{benchmark_key}: the committed dataset-id table {difference}"
-    print(f"WARNING: {mismatch}", file=sys.stderr, flush=True)
+    mismatch: str | None = (
+        None
+        if difference is None
+        else f"{benchmark_key}: the committed dataset-id table {difference}"
+    )
+    if mismatch is not None:
+        print(f"WARNING: {mismatch}", file=sys.stderr, flush=True)
     return mismatch
+
+
+def _try_write_case_ids(
+    spec: TaskReplayCasesSpec, out: Path, replay: TaskReplay, benchmark_key: str
+) -> CaseIdTable | None:
+    """Write the table, or None (one WARNING line) when the Sample ids cannot form one.
+
+    WHY not a raise: an empty-string Sample id must not abort the image build for every
+    Benchmark; the Cases are sealed by the digest and still serve. ``write_case_ids`` writes
+    only after the table is built, so no file is left. Not a mismatch either: strict mode
+    fails only against a COMMITTED table (D1).
+    """
+
+    assert replay.sample_ids is not None and replay.id_kind is not None  # noqa: S101
+    try:
+        return write_case_ids(
+            replay.cases,
+            replay.sample_ids,
+            replay.id_kind,
+            out,
+            spec=spec,
+            benchmark_key=benchmark_key,
+        )
+    except ValueError as exc:
+        print(
+            f"WARNING: {benchmark_key}: no dataset-id table written, its Sample ids cannot "
+            f"form one: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return None
 
 
 def _table_difference(committed_raw: bytes, built: CaseIdTable) -> str | None:
