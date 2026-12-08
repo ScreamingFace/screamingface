@@ -182,7 +182,17 @@ State on 2026-12-03; the dated entries below say how it got here.
 - 2026-12-08, decided by the requester: the prompt stays the paper's, byte for byte, and a
   list outside a `json` fence stays unread. The Task card no longer says the prompt asks for
   a fenced list; it says the reader requires one and points to the Answer Format.
-- OPEN: a full-set paid run; the rest of the second review (who rules on the decisions marked
-  "owner"; the headline when a subject drops
-  out; a test for repeats; stale text in the spec, plan and PR body); a Fidelity Record audit
-  at the final revision; whether dev or prod override the chart's default run memory budget.
+- 2026-12-08, second review, decided by the requester: the headline metric returns
+  `{"subject_mean", "subjects", "cases"}` and the row names `subject_mean` its
+  `whole_run_headline`, so a Run over fewer than 12 subjects says so (the lighter of the
+  reviewer's two options; a partial Run still gets a headline). A test pins that a repeated
+  number keeps its first place. The comments that called the requester's decisions "owner
+  decision" now say "requester's decision, for the owner to confirm". The spec's sentence on
+  the paper's parser and the plan's Fidelity Record box were corrected. The revision moved
+  from `4ab9b40177cba589` to `0e9f3f4aaea9c5cc`; the two literal tests were re-pinned in the approval file.
+- OPEN: a full-set paid run; the owner's rulings asked for on the PR (whole-run metric opt-in,
+  added test rows, revision moves before publication, the last-block rule); a review of the
+  Named Deviations once a second reviewer is added; a Fidelity Record audit at `0e9f3f4aaea9c5cc`; the PR
+  body refresh; a rebase onto main with the approval manifest's base blobs re-pinned; an
+  organisation mirror for the candidates dataset; whether dev or prod override the chart's
+  default run memory budget.

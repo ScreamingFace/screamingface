@@ -93,7 +93,10 @@ Candidate with a small context window cannot take every Case.
 3. It computes nDCG@10 with binary gain against the question's gold ids. For the same order
    this equals `pytrec_eval`'s `ndcg_cut_10`.
 
-The headline is the mean of the 12 subject means (`bright_task_mean`).
+The headline is the mean of the 12 subject means (`bright_task_mean`, key `subject_mean`).
+Beside it the Run reports `subjects` and `cases`: how many of each the headline covers. A full
+Run says 12 and 1,384. A Run over fewer subjects is a mean over those subjects only; the first
+100 Cases, for example, are all biology.
 
 **Scores are low by construction.** A gold document that is not among the 100 shown still
 counts in the best possible score. For 543 of the 1,384 questions no gold document is among

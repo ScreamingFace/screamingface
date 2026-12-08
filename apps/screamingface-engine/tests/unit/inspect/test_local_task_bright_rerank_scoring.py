@@ -75,9 +75,10 @@ def test_takes_the_last_fenced_list_when_the_reply_has_two() -> None:
 
 
 def test_a_last_fence_that_is_not_a_list_is_no_ranking() -> None:
-    # WHY (PR #2177 review, owner decision 2026-12-07): only the LAST fenced block is the
-    # answer. Walking back to an earlier list graded an order the Candidate had replaced.
-    # This test asserted the opposite until then, as test_skips_a_later_fence_that_is_not_a_list.
+    # WHY (PR #2177 review, requester's decision 2026-12-07, for the owner to confirm): only
+    # the LAST fenced block is the answer. Walking back to an earlier list graded an order
+    # the Candidate had replaced. This test asserted the opposite until then, as
+    # test_skips_a_later_fence_that_is_not_a_list.
     reply = _fenced("[2, 1]") + "\n" + _fenced('{"note": "done"}')
     assert parse_ranking(reply, candidates=2) is None
 
@@ -140,9 +141,9 @@ def test_a_repeated_number_keeps_its_first_place() -> None:
 
 
 def test_reads_a_passage_number_written_as_a_digit_string() -> None:
-    # WHY (Named Deviation, owner decision 2026-12-02): the prompt asks for "a list of ids in
-    # a json format" and shows no example, so `["3", "1"]` is a fair reading of it. In the
-    # first 240-Case run, 35 replies were written this way and each had scored 0.
+    # WHY (Named Deviation, requester's decision 2026-12-02): the prompt asks for "a list of
+    # ids in a json format" and shows no example, so `["3", "1"]` is a fair reading of it. In
+    # the first 240-Case run, 35 replies were written this way and each had scored 0.
     assert parse_ranking(_fenced('["3", "1", "2"]'), candidates=3) == [3, 1, 2]
 
 

@@ -259,11 +259,21 @@ def bright_ndcg10() -> Scorer:
 def bright_task_mean() -> Metric:
     """The paper's headline: the mean over SUBJECTS of each subject's mean nDCG@10.
 
+    Returns `{"subject_mean", "subjects", "cases"}`; the row names `subject_mean` its
+    `whole_run_headline` and the Engine publishes the two counts beside it as run metrics.
+
+    WHY the counts (PR #2177 second review): the headline's make-up changes when Cases or a
+    whole subject drop out, and the number alone does not show it. The first 100 Cases are all
+    biology, so that Run's headline is one subject's mean; a full Run says 12 and 1,384.
+
+    Worked example: biology scores 1 and 0 (mean 0.5), pony scores 1 (mean 1). The result is
+    `{"subject_mean": 0.75, "subjects": 2, "cases": 3}`.
+
     Raises:
         ValueError: a Case carries no `task`, so it belongs to no subject.
     """
 
-    def compute(scores: list[SampleScore]) -> float:
+    def compute(scores: list[SampleScore]) -> dict[str, float | int]:
         totals: dict[str, float] = {}
         counts: dict[str, int] = {}
         for sample in scores:
@@ -278,7 +288,11 @@ def bright_task_mean() -> Metric:
             counts[subject] = counts.get(subject, 0) + 1
         # AIDEV-NOTE: a failed Case never reaches here, so it leaves its subject's mean
         # instead of counting 0; the row declares coverage for that reason.
-        return sum(totals[subject] / counts[subject] for subject in totals) / len(totals)
+        return {
+            "subject_mean": sum(totals[s] / counts[s] for s in totals) / len(totals),
+            "subjects": len(totals),
+            "cases": len(scores),
+        }
 
     return compute
 

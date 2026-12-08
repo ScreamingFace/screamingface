@@ -251,7 +251,12 @@ def _headline(scores: list[SampleScore]) -> float:
     # WHY Any: inspect types a Metric as taking list[Score] or list[SampleScore] by protocol
     # union; the checker cannot tell which this one is.
     compute: Any = bright_task_mean()
-    return float(compute(scores))
+    return float(compute(scores)["subject_mean"])
+
+
+def _run_metrics(scores: list[SampleScore]) -> dict[str, float | int]:
+    compute: Any = bright_task_mean()
+    return dict(compute(scores))
 
 
 def _scored(sample_id: str, value: float, task: str | None) -> SampleScore:
@@ -276,11 +281,26 @@ def test_the_headline_is_the_mean_of_subject_means() -> None:
     assert _headline(scores) == pytest.approx(2 / 3)
 
 
+def test_the_headline_says_how_many_subjects_and_cases_it_covers() -> None:
+    """WHY (PR #2177 second review): the mean of subject means changes its make-up when Cases
+    or a whole subject drop out, and the number alone does not show it. A Run over the first
+    100 Cases is one subject (biology), not twelve."""
+
+    scores = [
+        _scored("biology-0", 1.0, "biology"),
+        _scored("biology-1", 0.0, "biology"),
+        _scored("pony-0", 1.0, "pony"),
+    ]
+
+    assert _run_metrics(scores) == {"subject_mean": pytest.approx(0.75), "subjects": 2, "cases": 3}
+
+
 def test_a_case_without_its_subject_stops_the_headline() -> None:
     # INVARIANT: a Case with no subject is a broken Case, never its own subject. Counting each
     # as its own group turned the headline into the plain mean over Cases with nothing failing
-    # (PR #2177 review, owner decision 2026-12-07). Until then this test asserted that plain
-    # mean, as test_cases_without_metadata_score_as_the_plain_mean.
+    # (PR #2177 review, requester's decision 2026-12-07, for the owner to confirm). Until then
+    # this test asserted that plain mean, as
+    # test_cases_without_metadata_score_as_the_plain_mean.
     scores = [_scored("1", 1.0, "biology"), _scored("2", 0.0, None)]
 
     with pytest.raises(ValueError, match="Case 2 .*'task'"):

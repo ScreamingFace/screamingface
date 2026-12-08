@@ -9139,7 +9139,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
     ),
     BenchmarkSpec(
         key="bright_rerank",
-        published_revision="4ab9b40177cba589",
+        published_revision="0e9f3f4aaea9c5cc",
         title="BRIGHT (reranking)",
         description=(
             "1,384 questions from BRIGHT, a retrieval benchmark whose questions need reasoning "
@@ -9221,11 +9221,15 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         ),
         notebook="24_bright_rerank",
         scorer="screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_ndcg10",
-        # Reviewed: bright_task_mean is a mean of per-subject means of nDCG@10, each in
-        # [0, 1], higher is better — a valid Headline Score.
+        # Reviewed: bright_task_mean's `subject_mean` is a mean of per-subject means of
+        # nDCG@10, each in [0, 1], higher is better — a valid Headline Score.
+        # A dict: subject_mean is the headline; subjects and cases (how many of each the
+        # headline covers) are published as run metrics, so a Run over fewer than the 12
+        # subjects says so.
         whole_run_metric=(
             "screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_task_mean"
         ),
+        whole_run_headline="subject_mean",
     ),
     # --- importer: generated BenchmarkSpec rows land above this line ---
 )

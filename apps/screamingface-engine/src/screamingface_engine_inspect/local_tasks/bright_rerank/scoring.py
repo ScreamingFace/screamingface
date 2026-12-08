@@ -55,7 +55,8 @@ def parse_ranking(reply: str, *, candidates: int) -> list[int] | None:
 
     INVARIANT: only the last fenced block is the answer. An earlier block is a draft the
     Candidate replaced, so it is never graded, even when the last block cannot be read or
-    was cut off before its closing fence (PR #2177 review, owner decision 2026-12-07).
+    was cut off before its closing fence (PR #2177 review; the requester's decision of
+    2026-12-07, for the owner to confirm on the PR).
 
     INVARIANT: never raises on a reply. A scorer error drops the Case from the mean; a reply
     nobody can read must count 0 instead.
