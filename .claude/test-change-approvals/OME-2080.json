@@ -1,0 +1,17 @@
+{
+  "issue": "OME-2080",
+  "branch": "OME-2080-c14-x4-fixture-extraction",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-08",
+  "reason": "Extract the existing X4 PostgreSQL fixtures for reuse and update the qualification file guard without changing fixture behavior.",
+  "files": {
+    "apps/screamingface-engine/tests/qualification/c14_x4/conftest.py": {
+      "base_blob": "fe8dbf99f4165e8ebae3773aa9b0aa170944adca",
+      "approved_blob": "605f6e1a6718466b7c09e0dc5fd6e2039c13daee"
+    },
+    "apps/screamingface-engine/tests/qualification/c14_x4/test_x4_import_marker_guards.py": {
+      "base_blob": "5950c596b50c996bac6e9bace52483e13676bf0e",
+      "approved_blob": "2c43e8e80d7b024d61c64c6ec3becc756cd8b0c8"
+    }
+  }
+}
