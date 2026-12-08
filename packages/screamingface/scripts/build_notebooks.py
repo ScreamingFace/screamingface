@@ -2595,6 +2595,32 @@ for case in report.candidates.only.cases:
         score = None if attempt.grade is None else attempt.grade.score
         print("   reply", attempt.attempt, attempt.status, score)"""),
         nbformat.v4.new_markdown_cell("""\
+### Open the PDF a question sent
+
+A Case Result shows its PDF as a placeholder (type, size, sha256, file name), never its bytes.
+`case.media` lists it without a network call; `sf.fetch_media(...)` fetches it from the Engine
+and hands it back only when its size and sha256 match the placeholder, so the file is the one
+the model read. Jupyter can't show a PDF inline, so the cell saves it next to this notebook
+under its own name and prints the path. A local Engine keeps a run's files for 48 hours."""),
+        nbformat.v4.new_code_cell("""\
+first_pdf = next(
+    (
+        media
+        for case in report.candidates.only.cases
+        for media in case.media
+        if media.kind == "file"
+    ),
+    None,
+)
+if first_pdf is None:
+    print("No PDF yet: no question finished.")
+else:
+    print(first_pdf)
+    try:
+        print("saved to", sf.fetch_media(first_pdf).save(first_pdf.default_name))
+    except sf.ScreamingFaceError as exc:
+        print(f"Could not fetch the PDF: {exc.code}: {exc.message}")"""),
+        nbformat.v4.new_markdown_cell("""\
 ## 4. Before you scale up
 
 A `limit=N` run is a smoke test, not a ranking. One pass over all 100 questions is 500
