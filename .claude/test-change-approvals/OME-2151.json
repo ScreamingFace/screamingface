@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2151",
+  "branch": "OME-2151-engine-standalone-router-model-default",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-08",
+  "reason": "Record the selected Model subset result with an authored default and preserve refusal coverage for Vote synthesis.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_router_subset_runtime.py": {
+      "base_blob": "8e2b558372a61e43a6d1a58ce86c9f8d66090daa",
+      "approved_blob": "034f5a17b7d5cedb64d4663ad4b840b15b7e7d63"
+    }
+  }
+}
