@@ -21,3 +21,10 @@ fidelity-check *args:
 #   just engine map-dataset-ids --bundle <dir> --commit <key>
 map-dataset-ids *args:
     uv run --isolated python scripts/map_dataset_ids.py {{ args }}
+
+# Print the two upstream bump-guard tables (OME-1410): inspect_evals' comparability version per
+# Benchmark and a hash of each upstream scorer package, as dicts to paste into
+# tests/unit/inspect/test_upstream_comparability.py and test_upstream_scorer_sources.py.
+# Edits nothing. Same --isolated reason as benchmark-bump.
+upstream-pins:
+    uv run --isolated --extra inspect python scripts/upstream_pins.py
