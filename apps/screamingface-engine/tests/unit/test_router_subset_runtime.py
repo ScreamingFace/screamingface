@@ -151,20 +151,23 @@ def test_inline_model_subset_returns_one_closed_answer_and_record() -> None:
 
 
 @pytest.mark.parametrize("fixture_name", ["router_subset_gb_numeric_two"])
-def test_inline_vote_hold_keeps_paid_member_accounting(fixture_name: str) -> None:
-    upstream = gateway()
+def test_inline_vote_subset_answers_and_keeps_paid_member_accounting(fixture_name: str) -> None:
+    case = expected_gb_gd("GB+")
+    upstream = gateway(case["injection"]["selector_reply"], members=case["injection"]["members"])
 
     value, accounting, calls = asyncio.run(run_inline(upstream, fixture(fixture_name)))
 
-    assert isinstance(value, ResolutionError)
-    assert (value.code, value.permanent) == ("benchmark_contract_error", True)
+    assert isinstance(value, str), value
+    document = json.loads(value)
+    assert (document["status"], document["answer"]) == ("answered", "4")
+    assert document["decision"] == json.loads(case["expected"]["record"])
     assert chat_models(upstream) == [MODELS["general"], MODELS["code"], MODELS["math"]]
     assert [entry.accounting and entry.accounting.request_model for entry in accounting] == [
         MODELS["general"],
         MODELS["code"],
         MODELS["math"],
     ]
-    assert router_records(calls) == []
+    assert router_records(calls) == []  # C13 keeps its one JOIN record in an isolated capture.
 
 
 def test_inline_tampered_model_panel_refuses_without_writer_or_record() -> None:
@@ -226,15 +229,17 @@ def test_numeric_floor_failure_publishes_once_without_synthesis_dispatch() -> No
     assert document["failure"] == {"phase": "synthesize", "code": "quorum_not_met"}
 
 
-def test_well_formed_vote_subset_remains_held_without_publication() -> None:
-    upstream = gateway()
+def test_well_formed_vote_subset_publishes_its_approved_record() -> None:
+    case = expected_gb_gd("GB+")
+    upstream = gateway(case["injection"]["selector_reply"], members=case["injection"]["members"])
 
     value, calls = asyncio.run(run_direct(upstream, "router_subset_gb_numeric_two"))
 
-    assert isinstance(value, ResolutionError)
-    assert (value.code, value.permanent) == ("benchmark_contract_error", True)
+    assert value == "4"
+    # WHY: a Vote synthesizer is the Engine-local combine, so only selector and members POST.
     assert chat_models(upstream) == [MODELS["general"], MODELS["code"], MODELS["math"]]
-    assert router_records(calls) == []
+    [record] = router_records(calls)
+    assert record.document() == json.loads(case["expected"]["record"])
 
 
 def test_existing_subset_default_path_stays_byte_exact() -> None:
