@@ -74,6 +74,22 @@ def extra_metric_names(scorer: Any) -> tuple[str, ...]:
     return tuple(extras)
 
 
+def declared_score_columns(scorer: Any) -> tuple[str, ...]:
+    """The keys of a dict Score, as the scorer declares its metrics per column, in that order;
+    empty for a scorer with one metric list.
+
+    Worked example, GDP.pdf's scorer: ``{"all_pass": [mean()], "mean_criteria": [mean()]}``
+    gives ``("all_pass", "mean_criteria")``, the headline first, as inspect lists it.
+    """
+    from inspect_ai.scorer._scorer import scorer_metrics
+
+    try:
+        declared: Any = scorer_metrics(scorer)
+    except (KeyError, AttributeError):
+        return ()
+    return tuple(declared) if isinstance(declared, dict) else ()
+
+
 def headline_metric_name(scorer: Any) -> str | None:
     """The unqualified registry name of the headline metric, for a refusal message;
     ``None`` when the scorer declares none, a grouped block, or an unregistered one."""
@@ -269,7 +285,13 @@ def _headline_metric(scorer: Any) -> Any | None:
 
 def _declared_metrics(scorer: Any) -> list[Any | None]:
     """The scorer's declared metrics in order; ``None`` stands for one with no registry
-    identity (a grouped block, an unregistered object); a dict declaration is one ``None``."""
+    identity (a grouped block, an unregistered object).
+
+    A per-column declaration (``{"all_pass": [mean()], "mean_criteria": [mean()]}``, for a
+    scorer whose Score is a dict) is read column by column, in declared order, so its first
+    column's first metric is the headline. Worked example, GDP.pdf's scorer: ``all_pass``'s
+    ``mean()`` is the headline, a plain mean, and ``mean_criteria``'s ``mean()`` is no extra.
+    """
 
     from inspect_ai.scorer._scorer import scorer_metrics
 
@@ -277,11 +299,17 @@ def _declared_metrics(scorer: Any) -> list[Any | None]:
         declared: Any = scorer_metrics(scorer)
     except (KeyError, AttributeError):
         declared = []
-    # WHY: a dict is inspect's grouped-metric form (name → metrics); it has no single
-    # column to average, so the headline cannot be reproduced by a mean.
-    if isinstance(declared, dict):
-        return [None]
-    return [None if _qualified_name(metric) is None else metric for metric in declared]
+    # WHY column by column (OME-1875): inspect applies each column's metrics to that key of
+    # the dict Score and lists the first column first. A row now publishes such a scorer's
+    # columns as Named Scores, headline first, and the tally averages the headline column, so
+    # a first column whose metric is inspect's plain mean is the same number inspect reports.
+    # Before Named Scores the whole dict read as one unnamed block, which no mean reproduces.
+    metrics: list[Any] = (
+        [metric for column in declared.values() for metric in column]
+        if isinstance(declared, dict)
+        else list(declared)
+    )
+    return [None if _qualified_name(metric) is None else metric for metric in metrics]
 
 
 def _is_plain_mean(metric: Any) -> bool:

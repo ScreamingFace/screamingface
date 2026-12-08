@@ -1,13 +1,13 @@
 ---
 id: OME-1875
 linear_url: https://linear.app/openmined/issue/OME-1875/add-gdppdf-as-the-first-benchmark-that-sends-a-pdf-to-the-candidate
-status: in_progress
+status: done
 type: feature
 priority: low
 labels: [screamingface-engine, agentic, deferred]
 parent: OME-1828
 created: 2026-11-11
-closed:
+closed: 2026-12-08
 ---
 
 # Add GDP.pdf as the first Benchmark that sends a PDF to the Candidate
@@ -26,4 +26,13 @@ OME-1971. Planned as a stack of PRs.
   look different from the original's is refused (review round, 7 Dec).
 - 2026-12-07: a new PR before the rows lets a row fold its Attempts by inspect's `mean`, Named
   Scores included (owner chose `mean` over `pass_at_1`, 7 Dec); the stack stays at 6 PRs (the
-  Fidelity Record and docs tables went into the rows PR).
+  Fidelity Record and docs tables went into the rows PR). The GDP.pdf row ships unlisted
+  (runnable by id, off the listing and leaderboard) until a later PR lists it, once it is tested
+  on main (owner, 7 Dec).
+- 2026-12-08: review round on PRs 5 and 6 (owner). PR 5 declares the mean fold's three gaps
+  from inspect in D18. PR 6: the importer writes a dict Score's columns as Named Scores, the
+  loader refuses a stale shrink entry, both rows carry the non-commercial licence of the
+  dataset card, and benchmark bundles are built on amd64 for both images, because one PDF's
+  JPEG 2000 pictures decode differently on arm64. The seal on linux/amd64 gives Case Digest
+  `9389a7ca…`; all 100 Cases read through the Cases route peak at 1,168 MiB under the
+  2,560 MiB limit. Fidelity Record: not-comparable (the 8 shrunk PDFs alone bound 0.08).

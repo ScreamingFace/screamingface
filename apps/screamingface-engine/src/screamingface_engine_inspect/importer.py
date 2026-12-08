@@ -355,6 +355,7 @@ def _scorer_facts(
     """
 
     from screamingface_engine_inspect.scorer_metrics import (
+        declared_score_columns,
         extra_metric_names,
         headline_metric_kind,
         headline_metric_name,
@@ -408,6 +409,10 @@ def _scorer_facts(
             scorer=headline_ref,
             scorer_kwargs=headline_kwargs,
             scorer_name=headline_name,
+            # WHY the declared columns: a scorer whose Score is a dict declares its metrics per
+            # key (GDP.pdf's all_pass, mean_criteria); without Named Scores the row would grade
+            # that dict as no number and fail every Case (OME-1875, review finding 2297-N1).
+            named_scores=declared_score_columns(headline_scorer),
             dropped_metrics=extra_metric_names(headline_scorer),
             whole_run_metric=honoured,
             mean_instead_of=kept_mean,
