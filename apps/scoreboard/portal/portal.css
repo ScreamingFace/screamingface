@@ -918,6 +918,12 @@ td.col-run { white-space: nowrap; }
 .revision-selector__static { color: var(--ink); }
 .revision-notice { font-family: var(--f-mono); font-size: var(--text-sm); color: var(--ink-2); margin: 0 0 var(--space-5); }
 .revision-notice[hidden] { display: none; }
+.revision-change-note {
+  margin: 0 0 var(--space-4); padding-left: var(--space-3);
+  border-left: var(--border-strong) solid var(--line-2);
+  font-size: var(--text-sm); color: var(--text-2); overflow-wrap: anywhere;
+}
+.revision-change-note[hidden] { display: none; }
 .revision-pointer {
   font: inherit;
   color: var(--accent-text);
