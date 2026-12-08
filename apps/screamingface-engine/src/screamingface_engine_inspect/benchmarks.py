@@ -49,8 +49,8 @@ from screamingface_engine.benchmarks.provenance import (
 )
 from screamingface_engine.benchmarks.shared_grading.attempt_fold import (
     ANY_ATTEMPT_FOLD,
-    MEAN_ATTEMPT_FOLD,
-    MEAN_SCORE_ATTEMPT_FOLD,
+    MEAN_REDUCER_ATTEMPT_FOLD,
+    PASS_AT_1_ATTEMPT_FOLD,
     AttemptFold,
 )
 from screamingface_engine_inspect.answer_formats import with_answer_format
@@ -10087,8 +10087,8 @@ def _attempt_fold(spec: BenchmarkSpec) -> AttemptFold:
     )
 
     folds: dict[str | None, AttemptFold] = {
-        MEAN_OVER_ATTEMPTS_REDUCER: MEAN_ATTEMPT_FOLD,
-        MEAN_SCORE_REDUCER: MEAN_SCORE_ATTEMPT_FOLD,
+        MEAN_OVER_ATTEMPTS_REDUCER: PASS_AT_1_ATTEMPT_FOLD,
+        MEAN_SCORE_REDUCER: MEAN_REDUCER_ATTEMPT_FOLD,
     }
     return folds.get(spec.epoch_reducer, ANY_ATTEMPT_FOLD)
 

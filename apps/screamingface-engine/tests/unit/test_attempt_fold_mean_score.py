@@ -1,4 +1,5 @@
-"""The ``mean_score`` fold: a Case asked N times scores the average of its tries, column by column.
+"""The ``mean`` fold (inspect's ``mean`` reducer): a Case asked N times scores the average of
+its tries, column by column.
 
 FEATURE (OME-1875): GDP.pdf asks each Case 5 times, and each reply carries two Named Scores,
 ``all_pass`` (0 or 1, the headline) and ``mean_criteria`` (the share of criteria passed). Surge's
@@ -22,8 +23,8 @@ from test_attempt_fold import _attempt, _check, _failed_attempt
 from screamingface_engine.benchmarks.contract import CaseResult, Failure
 from screamingface_engine.benchmarks.shared_grading.attempt_fold import (
     ANY_ATTEMPT_FOLD,
-    MEAN_ATTEMPT_FOLD,
-    MEAN_SCORE_ATTEMPT_FOLD,
+    MEAN_REDUCER_ATTEMPT_FOLD,
+    PASS_AT_1_ATTEMPT_FOLD,
     fold_case_attempts,
 )
 
@@ -60,9 +61,9 @@ def _judge_never_parsed() -> CaseResult:
 
 
 def _folded(results: Sequence[CaseResult]) -> CaseResult:
-    """The Case Result the ``mean_score`` fold makes of ``results``."""
+    """The Case Result the ``mean`` fold makes of ``results``."""
 
-    return fold_case_attempts(results, fold=MEAN_SCORE_ATTEMPT_FOLD)
+    return fold_case_attempts(results, fold=MEAN_REDUCER_ATTEMPT_FOLD)
 
 
 def test_gdp_pdfs_five_replies_average_each_named_score() -> None:
@@ -93,7 +94,7 @@ def test_the_pass_at_one_mean_would_copy_the_headline_so_it_still_refuses_named_
     # WHY refused, not folded: pass_at(1) key by key turns mean_criteria into the share of
     # replies with every criterion passed, which is all_pass again; the owner chose `mean`.
     with pytest.raises(ValueError, match="Named Scores"):
-        fold_case_attempts([_reply(0, 0.9), _reply(1, 1.0)], fold=MEAN_ATTEMPT_FOLD)
+        fold_case_attempts([_reply(0, 0.9), _reply(1, 1.0)], fold=PASS_AT_1_ATTEMPT_FOLD)
     with pytest.raises(ValueError, match="Named Scores"):
         fold_case_attempts([_reply(0, 0.9), _reply(1, 1.0)], fold=ANY_ATTEMPT_FOLD)
 
@@ -133,7 +134,7 @@ def test_a_partial_headline_is_averaged_not_counted_at_full_marks() -> None:
     whole: CaseResult = _attempt("whole", [_check("1", True)])
 
     averaged: CaseResult = _folded([half, whole])
-    counted: CaseResult = fold_case_attempts([half, whole], fold=MEAN_ATTEMPT_FOLD)
+    counted: CaseResult = fold_case_attempts([half, whole], fold=PASS_AT_1_ATTEMPT_FOLD)
 
     assert averaged.grade is not None and counted.grade is not None
     assert (averaged.grade.score, counted.grade.score) == (0.75, 0.5)
