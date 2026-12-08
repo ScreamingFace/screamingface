@@ -1,9 +1,9 @@
 ---
 ticket: OME-1875
 stack: screamingface-engine
-status: in_progress
+status: done
 started: 2026-12-07
-finished:
+finished: 2026-12-08
 ---
 
 # gdp-pdf-rows — GDP.pdf becomes a runnable Benchmark: its 100 Cases sealed, its row declared
@@ -61,9 +61,26 @@ This unit adds the two rows and seals the full set:
 - `python -m screamingface_engine.benchmarks.prepare --bundle gdp-pdf` verifies 100 Cases.
 - The 8 shrunk Cases each fit 20,000,000 bytes of base64; the other 92 are the dataset's bytes.
 
-## Outcome (fill at the end — required before COMMIT)
+## Outcome
 
-- **Actual files:**
-- **Commits:**
-- **Gates:**
-- **Deviations:**
+- **Actual files:** as planned, plus: `importer.py` (a dict Score's declared columns become the
+  row's Named Scores, review 2297-N1), `judge_provider.py` (one comment), `Dockerfile.benchmark`
+  (the bundle stage runs on the build machine's CPU), `tests/unit/test_benchmark_deployment.py`
+  (one new test), and the fixture line in `test_local_task_gdp_pdf.py`. No docs table lists
+  Benchmark rows, so the Fidelity Record is the only table added.
+- **Commits:** `c5067e872`, `eb7fdbe36`, `adcfc9bfb`, `c89cc4886`, `9dba6ba18` (rows),
+  `bf321173a` (review round), `41ee61b92` (PR 5 merged in), then the Fidelity Record commit.
+- **Gates:** 1,882 passed across the 27 test files that read the touched modules; 654 SDK
+  notebook tests; 28 Fidelity Record tests; ruff, ruff format and pyright clean on the touched
+  files. Each new test was seen failing first. Mutants: the stale-entry check (2) and the
+  declared-columns reader (2, one killed only after a declared-order test was added) all killed.
+- **Measured:** seal on linux/amd64 (emulated on an arm64 Mac): Case Digest `9389a7ca…`; one
+  bundle replay 1,183 s, under the 1,800 s replay timeout; bundle 452 MB. All 100 Cases through
+  the real Cases route plus url4's `parse_collection` under a 2,560 MiB container limit: peak
+  1,168 MiB; largest Case 19,621,930 bytes (limit 28,000,000); most pages in one PDF 200.
+- **Deviations:** the owner declared three more README deviations (D8-D10, 8 Dec); the licence
+  is `LicenseRef-GDP-pdf-non-commercial`; the row's first id is `05ff01c2906bc8f0`; a local
+  `prepare` on an Apple Silicon Mac cannot rebuild GDP.pdf (documented on the card and in the
+  notebook). The arm64 image build is checked only by the release workflow, not by PR CI.
+- **Owner-verify:** the three paid runs the Fidelity Record recommends; listing the row in a
+  later PR once it is tested on main; CI on the pushed head.
