@@ -49,7 +49,8 @@ from screamingface_engine.benchmarks.provenance import (
 )
 from screamingface_engine.benchmarks.shared_grading.attempt_fold import (
     ANY_ATTEMPT_FOLD,
-    MEAN_ATTEMPT_FOLD,
+    MEAN_REDUCER_ATTEMPT_FOLD,
+    PASS_AT_1_ATTEMPT_FOLD,
     AttemptFold,
 )
 from screamingface_engine_inspect.answer_formats import with_answer_format
@@ -9101,18 +9102,22 @@ def _check_whole_run_metric(spec: BenchmarkSpec) -> None:
     Attempts (OME-1458) are fine: the metric reads each Case's Attempt Scores reduced by the
     Task's own any-of-N reducer, which the row must name (``epoch_reducer``). A row naming
     ``pass_at_1`` folds by the mean over Attempts (2026-11-09 amendment, D17): the fold reads
-    it, so it is admitted with or without a metric, but never on a one-Attempt row.
+    it, so it is admitted with or without a metric, but never on a one-Attempt row. A row
+    naming ``mean`` (OME-1875) folds by the average of its tries' own scores: admitted on the
+    same terms, but only without a metric. WHY: the tally's agreement check is proven for
+    ``pass_at_1`` only, and no row needs ``mean`` beside a metric.
     """
 
     from screamingface_engine_inspect.scorer_metrics import (
         MEAN_OVER_ATTEMPTS_REDUCER,
+        MEAN_SCORE_REDUCER,
         any_match_reducers,
     )
 
-    mean_fold: bool = spec.epoch_reducer == MEAN_OVER_ATTEMPTS_REDUCER
+    mean_fold: bool = spec.epoch_reducer in (MEAN_OVER_ATTEMPTS_REDUCER, MEAN_SCORE_REDUCER)
     if mean_fold and spec.attempts <= 1:
         raise ValueError(
-            f"{spec.key}: epoch_reducer {MEAN_OVER_ATTEMPTS_REDUCER} folds Attempts by their "
+            f"{spec.key}: epoch_reducer {spec.epoch_reducer} folds Attempts by their "
             "mean, so it needs attempts above 1; drop it or declare the Attempts"
         )
     replays_attempts: bool = spec.whole_run_metric is not None and spec.attempts > 1
@@ -9121,7 +9126,7 @@ def _check_whole_run_metric(spec: BenchmarkSpec) -> None:
             f"{spec.key}: epoch_reducer is read only by a whole_run_metric on a row with "
             "attempts above 1; drop it"
         )
-    if replays_attempts and not mean_fold:
+    if replays_attempts and spec.epoch_reducer != MEAN_OVER_ATTEMPTS_REDUCER:
         names: list[str] = sorted(any_match_reducers(spec.attempts))
         if spec.epoch_reducer not in names:
             raise ValueError(
@@ -9962,33 +9967,39 @@ def _whole_run_metric_factory(spec: BenchmarkSpec) -> Callable[[], Any] | None:
 
 
 def _epoch_reducer_factory(spec: BenchmarkSpec) -> Callable[[], Any] | None:
-    """Rebuild the Task's own reducer from the row's name, lazily (an any-of-N one, or
-    ``pass_at(1)`` for the mean over Attempts); None when the tally reduces each Case with
-    inspect's default mean."""
+    """Rebuild the Task's own reducer from the row's name, lazily (an any-of-N one,
+    ``pass_at(1)`` for the mean over Attempts, or ``mean``); None when the tally reduces each
+    Case with inspect's default mean."""
 
     name: str | None = spec.epoch_reducer
     if name is None:
         return None
 
     def factory() -> Any:
-        from screamingface_engine_inspect.scorer_metrics import attempts_reducers
+        from screamingface_engine_inspect.scorer_metrics import row_reducers
 
-        return attempts_reducers(spec.attempts)[name]
+        return row_reducers(spec.attempts)[name]
 
     return factory
 
 
 def _attempt_fold(spec: BenchmarkSpec) -> AttemptFold:
     """The marking room's fold rule for the row: the mean over Attempts when the row names
-    inspect's ``pass_at_1``, else any-of-N (2026-11-09 amendment of OME-1458)."""
+    inspect's ``pass_at_1`` (2026-11-09 amendment of OME-1458), the average of the tries' own
+    scores when it names ``mean`` (OME-1875), else any-of-N."""
 
     # WHY a string compare, not the reducer: the core fold must not import inspect, and the
     # row's name is already Benchmark identity (`_whole_run_metric_pins`).
-    from screamingface_engine_inspect.scorer_metrics import MEAN_OVER_ATTEMPTS_REDUCER
-
-    return (
-        MEAN_ATTEMPT_FOLD if spec.epoch_reducer == MEAN_OVER_ATTEMPTS_REDUCER else ANY_ATTEMPT_FOLD
+    from screamingface_engine_inspect.scorer_metrics import (
+        MEAN_OVER_ATTEMPTS_REDUCER,
+        MEAN_SCORE_REDUCER,
     )
+
+    folds: dict[str | None, AttemptFold] = {
+        MEAN_OVER_ATTEMPTS_REDUCER: PASS_AT_1_ATTEMPT_FOLD,
+        MEAN_SCORE_REDUCER: MEAN_REDUCER_ATTEMPT_FOLD,
+    }
+    return folds.get(spec.epoch_reducer, ANY_ATTEMPT_FOLD)
 
 
 def _constructor(reference: str) -> Any:

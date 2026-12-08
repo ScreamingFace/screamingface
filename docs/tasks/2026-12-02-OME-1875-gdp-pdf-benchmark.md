@@ -24,3 +24,6 @@ OME-1971. Planned as a stack of PRs.
 - 2026-12-02: PR 2 adds the shrink for the 8 oversized PDFs: only pictures of a known kind are
   resampled, at the highest dpi and JPEG quality that fits, and a result whose rendered pages
   look different from the original's is refused (review round, 7 Dec).
+- 2026-12-07: a new PR before the rows lets a row fold its Attempts by inspect's `mean`, Named
+  Scores included (owner chose `mean` over `pass_at_1`, 7 Dec); the stack stays at 6 PRs (the
+  Fidelity Record and docs tables went into the rows PR).
