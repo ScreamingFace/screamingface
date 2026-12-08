@@ -5,7 +5,7 @@
 
 FEATURE (OME-1875): GDP.pdf's row asks each Case 5 times and names ``epoch_reducer="mean"``,
 the reducer ``inspect eval --epochs 5`` uses on Surge's task, which declares none. The row check
-admits it as it admits ``pass_at_1``, the row's fold becomes ``mean_score``, and the number is
+admits it as it admits ``pass_at_1``, the row's fold becomes ``mean``, and the number is
 what inspect's own ``mean_score`` computes over the same Scores, key by key.
 
 INVARIANT: when every Attempt was graded, the Engine's fold and inspect's reducer give the same
@@ -34,7 +34,7 @@ from screamingface_engine.benchmarks.contract import (  # noqa: E402
     Failure,
 )
 from screamingface_engine.benchmarks.shared_grading.attempt_fold import (  # noqa: E402
-    MEAN_SCORE_ATTEMPT_FOLD,
+    MEAN_REDUCER_ATTEMPT_FOLD,
     fold_case_attempts,
 )
 from screamingface_engine_inspect.scorer_metrics import (  # noqa: E402
@@ -85,9 +85,22 @@ def test_a_mean_row_assembles_with_inspects_mean_and_the_average_fold(
         _spec("aime24", attempts=5, epoch_reducer="mean"), monkeypatch
     )
 
-    assert assembled.attempt_fold == MEAN_SCORE_ATTEMPT_FOLD
+    assert assembled.attempt_fold == MEAN_REDUCER_ATTEMPT_FOLD
     assert assembled.epoch_reducer_factory is not None
     assert reducer_log_names([assembled.epoch_reducer_factory()]) == ["mean"]
+
+
+@pytest.mark.parametrize("reducer", ["pass_at_1", "mean"])
+def test_a_rows_fold_is_named_as_the_reducer_it_wrote(
+    monkeypatch: pytest.MonkeyPatch, reducer: str
+) -> None:
+    # INVARIANT (owner, 8 Dec): a fold is spelled as the reducer a row names, so `mean` is
+    # always inspect's average and never its pass_at(1); renaming one side alone fails here.
+    assembled: ImportedBenchmark = _assembled(
+        _spec("aime24", attempts=5, epoch_reducer=reducer), monkeypatch
+    )
+
+    assert assembled.attempt_fold == reducer
 
 
 def test_the_mean_on_a_one_attempt_row_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -125,7 +138,7 @@ def test_the_fold_equals_inspects_own_mean_over_the_same_scores() -> None:
         [Score(value={"all_pass": ap, "mean_criteria": mc}) for ap, mc in marks]
     )
     folded: CaseResult = fold_case_attempts(
-        [_reply(ap, mc) for ap, mc in marks], fold=MEAN_SCORE_ATTEMPT_FOLD
+        [_reply(ap, mc) for ap, mc in marks], fold=MEAN_REDUCER_ATTEMPT_FOLD
     )
 
     assert isinstance(reduced.value, dict)
@@ -174,7 +187,7 @@ def test_a_never_parsed_judge_leaves_every_column_where_inspect_drops_only_its_n
     )
     folded: CaseResult = fold_case_attempts(
         [_judge_never_parsed(), _reply(1.0, 1.0), _reply(0.0, 0.8)],
-        fold=MEAN_SCORE_ATTEMPT_FOLD,
+        fold=MEAN_REDUCER_ATTEMPT_FOLD,
     )
 
     assert isinstance(reduced.value, dict)

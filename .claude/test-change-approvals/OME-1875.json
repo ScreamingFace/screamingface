@@ -1,0 +1,22 @@
+{
+  "issue": "OME-1875",
+  "branch": "OME-1875-pr5-named-score-fold",
+  "approver": "owner (asked for the fold rename in the OME-1875 session, 2026-12-08)",
+  "date": "2026-12-08",
+  "scope": "A rename only, in 3 pre-existing test files: the imported constant MEAN_ATTEMPT_FOLD becomes PASS_AT_1_ATTEMPT_FOLD (import line and every use). The fold it names, its value's meaning and every assertion are unchanged. No assertion is removed or loosened.",
+  "reason": "The fold named \"mean\" was inspect's pass_at(1), while a row naming inspect's \"mean\" got a fold named \"mean_score\". The owner asked for each fold to be spelled as the reducer a row writes (\"pass_at_1\", \"mean\"), so the old constant name is retired and every importer of it is renamed.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/inspect/test_attempts_mean_fold.py": {
+      "base_blob": "1ae982c1e1a95be9a676bf200f1314793e017070",
+      "approved_blob": "3d3a5615ca61ab941043b101c1bfef3095df0d01"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_nan_headline_unparsed_judge.py": {
+      "base_blob": "d926782c570b0421b613cda1f6f3acbe10c71a72",
+      "approved_blob": "ae1d9a99fdb9d0f1806e15e0ae6c4e78cd515dc7"
+    },
+    "apps/screamingface-engine/tests/unit/test_attempt_fold.py": {
+      "base_blob": "0a9affb2b01cc2ad645b15f4f0643a0ea78c7a1e",
+      "approved_blob": "ab057ea0ef5572d1539466cf608edc5d646f7cbc"
+    }
+  }
+}

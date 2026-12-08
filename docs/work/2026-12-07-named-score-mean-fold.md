@@ -25,7 +25,8 @@ the tries, and each Named Score key by key, as inspect's `mean_score` does.
 ## Planned changes
 
 - `apps/screamingface-engine/src/screamingface_engine/benchmarks/shared_grading/attempt_fold.py`:
-  a third fold, `mean_score`; Named Scores averaged per key; the headline column equals the score.
+  a third fold, `mean` (the older `mean` fold, inspect's `pass_at(1)`, is renamed `pass_at_1`,
+  owner 8 Dec); Named Scores averaged per key; the headline column equals the score.
 - `apps/screamingface-engine/src/screamingface_engine_inspect/scorer_metrics.py`: `mean` joins
   the reducers a row may name, built from inspect's own `mean_score`.
 - `apps/screamingface-engine/src/screamingface_engine_inspect/benchmarks.py`: the row check

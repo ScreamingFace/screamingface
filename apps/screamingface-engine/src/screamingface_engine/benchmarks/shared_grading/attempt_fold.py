@@ -5,16 +5,19 @@ marked on its own by the Benchmark's own Grading; this module only decides what 
 earns overall, and which sheet a reader is shown. The Benchmark names the rule:
 
     ``any``   a Check is met if any Attempt met it (OME-1458; ARC-AGI-2's rule)
-    ``mean``  the Case scores the share of its tries at full marks, which is what inspect's
+    ``pass_at_1``  the Case scores the share of its tries at full marks, which is what inspect's
               ``pass_at(1)`` computes over N epochs: 1 - C(n-c, 1)/C(n, 1) = c/n
               (``docs/spec/2026-11-09-attempts-mean-fold.md``; ZeroBench's pass@1). A try is
               a graded Attempt or an empty answer (below); an Attempt the gateway or a timeout
               failed never reached the Candidate and is left out, as inspect leaves out an
               errored epoch
-    ``mean_score``  the Case scores the average of its tries' own scores, and each Named Score
+    ``mean``  the Case scores the average of its tries' own scores, and each Named Score
               the average of its column, which is what inspect's ``mean`` reducer computes
               key by key over N epochs (OME-1875; GDP.pdf's ``all_pass`` and
-              ``mean_criteria``). Tries and left-out Attempts are counted as under ``mean``
+              ``mean_criteria``). Tries and left-out Attempts are counted as under ``pass_at_1``
+
+Each rule is named as the row names inspect's reducer (``epoch_reducer``), so the fold a row
+gets is the reducer it wrote: ``pass_at_1`` is not an average of scores, ``mean`` is.
 
 FEATURE (OME-1458): ARC-AGI-2 gives two Attempts per test grid, and its own scorer credits each
 grid separately. A task with grids A and B where Attempt 1 got A and Attempt 2 got B scores 1.0
@@ -25,23 +28,23 @@ The stages, in execution order:
     Stage 1  keep every Attempt as a `CaseAttempt`, its cost records with it; count the empty
              answers: a failed Attempt whose leading failure is one of `EMPTY_ANSWER_CODES`
              (a textless refusal, a reasoning-only reply, a token budget spent before any
-             text). inspect's scorer grades that empty completion 0, so under ``mean`` it is
-             a wrong try; under ``any`` it adds nothing either way
+             text). inspect's scorer grades that empty completion 0, so under either mean rule
+             it is a wrong try; under ``any`` it adds nothing either way
     Stage 2  no Attempt was graded → the Case is Attempt 1's failure, with every Attempt kept
              (five silent refusals score the Case 0 under both rules, as inspect does)
     Stage 3  (``any`` only) every graded Check must be met or missed (0 or 1) → else the Case
-             fails as `attempt_grade_not_pass_fail`, never a guessed fold. Under ``mean`` a
+             fails as `attempt_grade_not_pass_fail`, never a guessed fold. Under ``pass_at_1`` a
              partial mark is a defined number: not full marks, so not right (inspect's rule);
-             under ``mean_score`` it is averaged as it is. Named Scores fold only under
-             ``mean_score``: the other two rules have no per-column meaning for them
+             under ``mean`` it is averaged as it is. Named Scores fold only under
+             ``mean``: the other two rules have no per-column meaning for them
     Stage 4  ``any``: per Check, met if ANY graded Attempt met it; Case score = met Checks /
-             Checks. ``mean``: per Check, the share of tries that met it; Case
+             Checks. ``pass_at_1``: per Check, the share of tries that met it; Case
              score = Attempts whose own score is 1.0 / tries (graded + empty answers).
-             ``mean_score``: Checks as under ``mean``; Case score = sum of the graded
+             ``mean``: Checks as under ``pass_at_1``; Case score = sum of the graded
              Attempts' own scores / tries, each Named Score the same over its column
     Stage 5  shown answer = the first graded Attempt with the highest own Case score; the Case
              Result is that Attempt's, with the folded grade and the Attempts list. Under
-             ``mean`` and ``mean_score`` the folded grade's metrics also count the Attempts
+             ``pass_at_1`` and ``mean`` the folded grade's metrics also count the Attempts
              left out of the average, per failure code (`attempts_left_out_<code>`), so the
              run can add them up
 
@@ -51,25 +54,26 @@ Worked example, ``any`` — two Checks (grid A, grid B), two Attempts:
     Attempt 2: A UNMET, B MET → own score 0.5
     fold: A MET (by 1), B MET (by 2) → Case score 2 / 2 = 1.0; shown answer: Attempt 1
 
-Worked example, ``mean`` — one Check, five Attempts marked 1, 0, 1, 0, 0:
+Worked example, ``pass_at_1`` — one Check, five Attempts marked 1, 0, 1, 0, 0:
 
     fold: 2 of 5 Attempts at full marks → Case score 2 / 5 = 0.4 (any-of-5 would say 1.0);
     the Check's score is 0.4 too, met by Attempts [1, 3]; shown answer: Attempt 1
 
-Worked example, ``mean`` — one right Attempt and four textless provider refusals:
+Worked example, ``pass_at_1`` — one right Attempt and four textless provider refusals:
 
     fold: 1 right of 5 tries → 1 / 5 = 0.2, as inspect scores the four empty completions 0
     (any-of-5 says 1.0). With a gateway failure in place of one refusal: 1 / 4 = 0.25, the
     failed call never reached the Candidate, so it is no try at all
 
-Worked example, ``mean_score`` — GDP.pdf, five replies with Named Scores ``all_pass`` (the
+Worked example, ``mean`` — GDP.pdf, five replies with Named Scores ``all_pass`` (the
 headline) and ``mean_criteria``:
 
     all_pass       0,   1,   0,   1,   0    → 2 / 5 = 0.4, the Case score
     mean_criteria  0.9, 1.0, 0.8, 1.0, 0.9  → 4.6 / 5 = 0.92
-    (``mean``, inspect's pass_at(1), would give mean_criteria 2 / 5 = 0.4: a copy of all_pass)
+    (``pass_at_1`` would give mean_criteria 2 / 5 = 0.4: a copy of all_pass)
 
-Worked example, ``mean`` — one right Attempt and four whose judge never gave a parseable verdict:
+Worked example, ``pass_at_1`` — one right Attempt and four whose judge never gave a parseable
+verdict:
 
     fold: 1 right of 1 try → 1.0, and the Case's grade metrics carry
     ``attempts_left_out_judge_reply_invalid: 4``. WHY the count: the score alone reads as five
@@ -97,7 +101,7 @@ from screamingface_engine.benchmarks.contract import (
 ATTEMPT_GRADE_NOT_PASS_FAIL = "attempt_grade_not_pass_fail"
 # WHY (D15, second pass): these are the Candidate's own empty answers — the request reached
 # the model and it gave nothing a scorer can read. inspect never errors on them: the scorer
-# sees an empty completion and grades it 0, so under ``mean`` each one is a wrong try. Every
+# sees an empty completion and grades it 0, so under ``pass_at_1`` each one is a wrong try. Every
 # other declared code (the gateway family, timeouts, the grading itself) is a call inspect
 # would have errored and left out of ``pass_at(1)``, so it leaves the mean over the rest.
 # INVARIANT: a Case score of 1.0 means every try was right, never "the one try that got
@@ -117,14 +121,15 @@ MET_BY_ATTEMPTS_KEY = "met_by_attempts"
 ATTEMPTS_LEFT_OUT_PREFIX = "attempts_left_out_"
 _SCORE_DIGITS = 4
 
-#: The fold rules a Benchmark may declare (module docstring). The plugin maps a row's
-#: ``epoch_reducer`` onto one of these; this core module never sees inspect's names.
-AttemptFold = Literal["any", "mean", "mean_score"]
+#: The fold rules a Benchmark may declare (module docstring). Each is spelled as the row's
+#: ``epoch_reducer`` names inspect's reducer, so a row's fold is the reducer it wrote; this core
+#: module still imports nothing of inspect.
+AttemptFold = Literal["any", "pass_at_1", "mean"]
 ANY_ATTEMPT_FOLD: AttemptFold = "any"
 #: inspect's ``pass_at(1)``: the share of tries at full marks.
-MEAN_ATTEMPT_FOLD: AttemptFold = "mean"
-#: inspect's ``mean`` reducer (``mean_score``): the average of the tries' own scores.
-MEAN_SCORE_ATTEMPT_FOLD: AttemptFold = "mean_score"
+PASS_AT_1_ATTEMPT_FOLD: AttemptFold = "pass_at_1"
+#: inspect's ``mean`` reducer (``mean_score`` in its code): the average of the tries' own scores.
+MEAN_REDUCER_ATTEMPT_FOLD: AttemptFold = "mean"
 
 
 def fold_case_attempts(
@@ -136,7 +141,7 @@ def fold_case_attempts(
         results: one Case Result per Attempt, in Attempt order (Attempt 1 first), each built by
             the marking room exactly as a one-Attempt Case would be.
         fold: the Benchmark's rule, ``any`` (the default, so every caller that never named one
-            is unchanged), ``mean`` or ``mean_score`` (module docstring).
+            is unchanged), ``pass_at_1`` or ``mean`` (module docstring).
 
     Returns:
         The Case's Case Result: the shown Attempt's answer, the per-Check folded grade, and an
@@ -144,7 +149,7 @@ def fold_case_attempts(
 
     Raises:
         ValueError: fewer than two Attempts, Attempts graded on different Checks or different
-            Named Scores, or a Benchmark with Named Scores under ``any`` or ``mean`` (they have
+            Named Scores, or a Benchmark with Named Scores under ``any`` or ``pass_at_1`` (they have
             no per-Check meaning to fold).
     """
 
@@ -166,7 +171,7 @@ def fold_case_attempts(
     # Stage 3 — any-match only means something for a Check that was met or missed; the mean
     # reads a partial mark as "not full marks", as inspect's pass_at(1, value=1.0) does, and
     # the average reads it as the number it is.
-    if fold != MEAN_SCORE_ATTEMPT_FOLD:
+    if fold != MEAN_REDUCER_ATTEMPT_FOLD:
         unfoldable: tuple[int, str] | None = _first_partial_check(graded)
         if fold == ANY_ATTEMPT_FOLD and unfoldable is not None:
             return _not_pass_fail(results[0], attempts, *unfoldable)
@@ -193,7 +198,7 @@ def _folded_grade(
     """Stage 4: the folded Checks, the Case score and the Named Scores, by the rule.
 
     ``tries`` is the graded Attempts plus the empty answers (Stage 1); the Named Scores are
-    ``{}`` except under ``mean_score``, the one rule that folds them.
+    ``{}`` except under ``mean``, the one rule that folds them.
     """
 
     if fold == ANY_ATTEMPT_FOLD:
@@ -201,7 +206,7 @@ def _folded_grade(
         met: int = sum(1 for check in checks if check.outcome == "MET")
         return checks, met / len(checks), {}
     checks = _averaged_checks(graded, tries)
-    if fold == MEAN_SCORE_ATTEMPT_FOLD:
+    if fold == MEAN_REDUCER_ATTEMPT_FOLD:
         # INVARIANT: inspect's mean_score over the Scores its scorer would file: each try's own
         # score summed and divided by the tries, an empty answer a 0 (Stage 1).
         score: float = sum(_own_score(result) for _, result in graded) / tries
@@ -355,7 +360,7 @@ def _folded_checks(graded: Sequence[tuple[int, CaseResult]]) -> list[Check]:
 
 
 def _averaged_checks(graded: Sequence[tuple[int, CaseResult]], tries: int) -> list[Check]:
-    """Each Check carrying the share of the ``tries`` that met it (``mean`` rule): MET when
+    """Each Check carrying the share of the ``tries`` that met it (both mean rules): MET when
     all did, UNMET when none did, no outcome otherwise, and which Attempts met it. An empty
     answer is a try no Check was graded on, so it counts against every Check."""
 
@@ -378,7 +383,7 @@ def _averaged_checks(graded: Sequence[tuple[int, CaseResult]], tries: int) -> li
 def _averaged_named_scores(
     graded: Sequence[tuple[int, CaseResult]], tries: int, score: float
 ) -> dict[str, float | None]:
-    """Each Named Score averaged over the tries (``mean_score`` rule), headline first; ``{}``
+    """Each Named Score averaged over the tries (``mean`` rule), headline first; ``{}``
     for a Benchmark without Named Scores.
 
     The headline column IS the Case score, so it is set from ``score``, never recomputed: the
@@ -467,8 +472,8 @@ __all__ = [
     "ATTEMPTS_LEFT_OUT_PREFIX",
     "ATTEMPT_GRADE_NOT_PASS_FAIL",
     "EMPTY_ANSWER_CODES",
-    "MEAN_ATTEMPT_FOLD",
-    "MEAN_SCORE_ATTEMPT_FOLD",
+    "PASS_AT_1_ATTEMPT_FOLD",
+    "MEAN_REDUCER_ATTEMPT_FOLD",
     "MET_BY_ATTEMPTS_KEY",
     "AttemptFold",
     "fold_case_attempts",
