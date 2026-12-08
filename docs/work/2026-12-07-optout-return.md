@@ -35,3 +35,23 @@ OpenMined's team opts out of Plausible from one page, tools.openmined.org/exclud
 - **Commits:** see the PR
 - **Gates:** `node --test tests/portal/*.test.js` in apps/scoreboard: 401/401 pass; the docs snippet parses
 - **Deviations:** the return check is its own `wantsReturn()` so `selfExclusion()` keeps its shape and the existing tests stay unchanged
+
+## Review follow-up (2026-12-08)
+
+Filip took over PR #2316 to close the docs test gap before merging. Add a Node test that
+executes the actual opt-out script from `public-docs/index.html`, covering opt-in/out,
+production host restrictions, invalid parameters, the fixed return address, and storage
+failures. Run it in the public-docs CI job with no new dependency. Existing tests and
+production behavior stay unchanged. Verify the tests reject the pre-PR docs script, then
+run them against the PR head alongside docs lint/build and the portal suite.
+
+- **Files:** `public-docs/tests/analytics-return.test.mjs`, the public-docs CI workflow,
+  and this ledger. No production code, prior tests, or dependencies changed.
+- **Validation:** 11 docs tests pass; 6 fail against the pre-PR docs script. All 401 portal
+  tests pass. Docs oxlint, ESLint, type-check/build, and unskipped `repo` and `scoreboard`
+  gates pass. The docs test is named explicitly in CI so a missing file cannot pass silently.
+- **Review:** the tests execute the real inline code, assert storage writes and exact return
+  addresses, and cover denied storage access as well as denied storage methods. The existing
+  CodeGraph caller review still applies because production code is unchanged.
+- **Remaining acceptance:** after docs deploy and the leaderboard is promoted, the tools-side
+  host list must enable return mode and the complete browser journey must be checked.
