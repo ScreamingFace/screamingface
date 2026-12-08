@@ -8978,7 +8978,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             "leaves the score, where the authors count it as no answer. Neither dataset card "
             "states a licence; the answers "
             "are gated on the Hub and stay Grading Material here. Multiple-choice mode is not "
-            "served. No mid-run check surface."
+            "served."
         ),
         focus="Logic-grid puzzles, deductive reasoning, a filled JSON grid graded cell by cell",
         dataset_url="https://huggingface.co/datasets/allenai/ZebraLogicBench-private",
