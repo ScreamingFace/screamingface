@@ -208,6 +208,11 @@ State on 2026-12-03; the dated entries below say how it got here.
   opener, a no-break-space indent, or after U+2028 or a form feed. Known and left: the
   INVARIANT comment in `scoring.py` says an earlier block is never graded, which the mid-line
   cut-off case contradicts; fixing the comment would move the revision.
+- 2026-12-08, rebased onto main again (`e90ed7ad7`, 27 commits). Main had added `gdp-pdf`
+  (OME-1875) to the same tables, so eight files conflicted; both Benchmarks' rows are kept,
+  `bright_rerank`'s after `gdp-pdf`'s. The row counts in `test_failure_policy_rows.py` are now
+  102 and 21. The example notebook moved from 24 to 25 because `gdp-pdf` took 24. The approval
+  file's blobs were re-pinned. The revision did not move and the Fidelity Record is still fresh.
 - OPEN: a full-set paid run; the owner's rulings asked for on the PR (whole-run metric opt-in,
   added test rows, revision moves before publication, the last-block rule); a review of the
   Named Deviations once a second reviewer is added; an

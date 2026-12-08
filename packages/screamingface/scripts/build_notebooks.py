@@ -91,7 +91,7 @@ def notebooks() -> dict[str, NotebookNode]:
         "23_btf3.ipynb": _btf3_e2e(),
         "24_gdp_pdf.ipynb": _gdp_pdf_e2e(),
         "25_zebralogic.ipynb": _zebralogic_e2e(),
-        "24_bright_rerank.ipynb": _bright_rerank_e2e(),
+        "25_bright_rerank.ipynb": _bright_rerank_e2e(),
     }
 
 
