@@ -150,12 +150,8 @@ def test_inline_model_subset_returns_one_closed_answer_and_record() -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    "fixture_name", ["router_subset_gb_numeric_two", "router_subset_gd_default"]
-)
-def test_inline_vote_and_selected_default_holds_keep_paid_member_accounting(
-    fixture_name: str,
-) -> None:
+@pytest.mark.parametrize("fixture_name", ["router_subset_gb_numeric_two"])
+def test_inline_vote_hold_keeps_paid_member_accounting(fixture_name: str) -> None:
     upstream = gateway()
 
     value, accounting, calls = asyncio.run(run_inline(upstream, fixture(fixture_name)))
@@ -251,14 +247,18 @@ def test_existing_subset_default_path_stays_byte_exact() -> None:
     assert record.document() == json.loads(expected_gb_gd("GD-default")["expected"]["record"])
 
 
-def test_selected_subset_with_default_remains_held() -> None:
+def test_selected_subset_with_default_publishes_its_approved_record() -> None:
     upstream = gateway()
 
     value, calls = asyncio.run(run_direct(upstream, "router_subset_gd_default"))
 
-    assert isinstance(value, ResolutionError) and value.code == "benchmark_contract_error"
-    assert chat_models(upstream) == [MODELS["general"], MODELS["code"], MODELS["math"]]
-    assert router_records(calls) == []
+    [record] = router_records(calls)
+    assert value == "written"
+    assert chat_models(upstream) == [MODELS["general"], MODELS["code"], MODELS["math"], PUBLIC]
+    assert writer_outputs(upstream) == "member_2: 4\nmember_3: x = 2"
+    # WHY: the default Model shares the synthesizer's route; only its binding tells them apart.
+    assert not any(("binding", "model_4") in call.params for call in calls)
+    assert record.document() == json.loads(expected_gb_gd("GD-selected")["expected"]["record"])
 
 
 def test_gd_admit_reserves_unmarked_synthesizer_without_changing_default() -> None:

@@ -283,8 +283,13 @@ def _attempts(fact: AttemptFact) -> dict[str, object]:
 def _accepted_subset(
     admission: Accepted, draft: RouterDraft, slots: dict[str, object]
 ) -> tuple[_Ending, dict[str, int], dict[str, object] | None]:
-    if slots.keys() != {"panel"}:
-        raise benchmark_contract_error("router join: a Model subset carries exactly its panel")
+    if slots.keys() != _slot_names(admission.admitted):
+        raise benchmark_contract_error(
+            "router join: a Model subset carries its panel and its default slot, if any"
+        )
+    # INVARIANT (C4, C6): a selected subset never takes its default; that slot stays closed.
+    if any(read_rows(slots[key], "join") for key in slots.keys() - {"panel"}):
+        raise benchmark_contract_error("router join: a selected Model subset ran its default")
     rows = read_rows(slots["panel"], "join")
     if len(rows) != 1:
         raise benchmark_contract_error("router join: the panel iterate left one row")

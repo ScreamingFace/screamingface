@@ -85,6 +85,9 @@ def selected_model_subset(
         raise benchmark_contract_error(f"router {step}: an unadmitted occurrence has no panel")
     definition = admission.admitted.definition
     policy = definition.policy
+    # INVARIANT (C4, C6): an authored default never runs for a selected subset; it may only be
+    # present, and only beside `quorum: all` (the approved slice). A numeric quorum with a default
+    # keeps the old hold. JOIN proves the default slot stayed closed.
     if (
         draft.revision != admission.admitted.revision
         or draft.policy != policy
@@ -93,13 +96,11 @@ def selected_model_subset(
         or not isinstance(policy, RouterPolicy)
         or policy.select != "all"
         or not isinstance(definition.synthesizer, ModelSynthesizer)
-        or definition.default is not None
         or definition.quorum is None
+        or (definition.default is not None and definition.quorum != "all")
         or any(index >= len(definition.candidates) for index in draft.selected)
     ):
-        raise benchmark_contract_error(
-            f"router {step}: not a selected Model subset without a default"
-        )
+        raise benchmark_contract_error(f"router {step}: not a selected Model subset")
     return admission, draft
 
 
