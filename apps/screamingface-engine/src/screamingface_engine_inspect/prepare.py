@@ -2438,6 +2438,30 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
         #  decision on OME-1938 (2026-11-17), as for worldsense (2026-10-01).
         license="cc-by-nc-4.0",
     ),
+    # gdp-pdf — imported by Task replay on 2026-12-08 from
+    #   screamingface_engine_inspect.local_tasks.gdp_pdf.gdp_pdf:gdp_pdf, sealed on linux/amd64
+    #   (the PDF shrink's bytes differ on arm64).
+    # Case Sources, as recorded at import (review them; the Case Digest pins them):
+    #   hugging-face sleepyheeler/GDP.pdf
+    #     pin revision 22254fb435bb1ebad7eb555dfd613274de61b9f6
+    #   the 100 PDFs under hugging-face sleepyheeler/GDP.pdf/pdfs/, one per Case, each at the
+    #     same pin revision; 8 are shrunk under the per-PDF floor (deviation D7), and each of
+    #     those Cases records how in its metadata.
+    "gdp-pdf": TaskReplayCasesSpec(
+        task="screamingface_engine_inspect.local_tasks.gdp_pdf.gdp_pdf:gdp_pdf",
+        case_count=100,
+        case_digest="9389a7ca155c57dc2b2b914c94a30aae55bd39f5515a36121da431c64a0f0259",
+        case_set_digest="e6c70d313e5971082da9dc51cc83b271b710cbf12a5b93bd43b8de31870441c7",
+        keep_sample_metadata=True,
+        keep_sample_input=True,
+        source_pins={
+            "sleepyheeler/GDP.pdf": "22254fb435bb1ebad7eb555dfd613274de61b9f6",
+        },
+        # License: owner decision 5 on OME-1875 (2026-12-02): no licence found; the dataset has
+        #  no card and Surge's repository no LICENSE file. Its 101 "configs" are the one
+        #  dataset and its 100 PDFs, one source. Copied pending Surge's answer.
+        license="unknown",
+    ),
     # --- importer: generated TaskReplayCasesSpec rows land above this line ---
 }
 

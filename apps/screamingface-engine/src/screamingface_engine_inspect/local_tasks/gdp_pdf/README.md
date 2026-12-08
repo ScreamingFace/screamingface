@@ -10,8 +10,9 @@ This is a **local Task** (OME-1875): Surge's inspect task,
 [surge-ai/gdp-pdf](https://github.com/surge-ai/gdp-pdf/tree/7a72a514a6ab19c90babb00adc817e4ae86b9c1b)
 at `7a72a514`, with its scorer and judge prompt copied whole (`vendor/scorer.py`) and its Sample
 builder copied function by function (`vendor/dataset.py`). `gdp_pdf.py` holds only what had to
-change. The Benchmark rows are not in this package yet; they land in a later PR of the same
-ticket.
+change. Its rows are `gdp-pdf` in `benchmarks.py` and `prepare.py`: 5 Attempts per Case,
+averaged by inspect's `mean`, and **unlisted** (runnable by id, off the catalogue and the
+leaderboard) until it is tested on main (owner, 7 Dec).
 
 ## Copied code and its licence
 
@@ -62,3 +63,4 @@ judge.
 | D4 | Resolves the judge when the Task is built | Resolves it at the first Case graded | The importer builds the Task in a child with no provider SDK, where resolving raises |
 | D5 | Patches inspect's Google provider; takes 7 task arguments | No patch; `judge_model` only | The Engine never calls a model through inspect's Google provider, and the importer pins the data |
 | D6 | One judge call raises: the other calls of that Case keep running, their replies discarded | The other calls are cancelled before the error leaves the scorer | Up to 29 paid judge calls for a Case already failed. No score changes: the Case fails either way |
+| D7 | Sends every PDF as the dataset has it | The 8 PDFs over the per-PDF floor (15,000,000 bytes of file) have their pictures re-encoded until they fit, named in `SHRUNK_TO_THE_PDF_FLOOR`; each of those Cases records how under `pdf_shrink` in its metadata | No provider route accepts a larger PDF, so those 8 Cases could not be sent at all (team decision, 24–25 Nov). The other 92 PDFs are the dataset's own bytes |

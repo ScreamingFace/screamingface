@@ -150,6 +150,7 @@ _COVERAGE_DECLARE: frozenset[str] = frozenset(
         "futurex_past",
         "futurex_past_study",
         "btf3",
+        "gdp-pdf",
         # G: open (negative grades).
         "healthbench-worst30",
     }
@@ -172,11 +173,11 @@ def test_failure_policy_is_a_required_row_field_after_difficulty() -> None:
 
 
 def test_every_row_declares_the_policy_of_the_table() -> None:
-    # INVARIANT: 100 imported rows, each with exactly the policy the table names. A new row or a
+    # INVARIANT: 101 imported rows, each with exactly the policy the table names. A new row or a
     # changed policy trips here, deliberately.
-    assert len(BENCHMARKS) == 100
+    assert len(BENCHMARKS) == 101
     assert len(_WITHHOLD) == 81
-    assert len(_COVERAGE_DECLARE) == 19
+    assert len(_COVERAGE_DECLARE) == 20
     actual = {spec.key: spec.failure_policy for spec in BENCHMARKS}
     assert actual == _EXPECTED
 
