@@ -25,7 +25,7 @@ OME-1971. Planned as a stack of PRs.
   resampled, at the highest dpi and JPEG quality that fits, and a result whose rendered pages
   look different from the original's is refused (review round, 7 Dec).
 - 2026-12-07: a new PR before the rows lets a row fold its Attempts by inspect's `mean`, Named
-  Scores included (owner chose `mean` over `pass_at_1`, 7 Dec); the stack grows to 7 PRs.
-- 2026-12-07: the Fidelity Record and the docs tables fold into the rows PR, so the stack is back
-  to 6 PRs; the GDP.pdf row ships unlisted (runnable by id, off the listing and leaderboard)
-  until a later PR lists it, once it is tested on main (owner, 7 Dec).
+  Scores included (owner chose `mean` over `pass_at_1`, 7 Dec); the stack stays at 6 PRs (the
+  Fidelity Record and docs tables went into the rows PR). The GDP.pdf row ships unlisted
+  (runnable by id, off the listing and leaderboard) until a later PR lists it, once it is tested
+  on main (owner, 7 Dec).

@@ -8,8 +8,11 @@ the reducer ``inspect eval --epochs 5`` uses on Surge's task, which declares non
 admits it as it admits ``pass_at_1``, the row's fold becomes ``mean_score``, and the number is
 what inspect's own ``mean_score`` computes over the same Scores, key by key.
 
-INVARIANT: the Engine's fold and inspect's reducer give the same Case score and the same Named
-Scores. ``mean`` beside a whole-run metric stays refused (test_whole_run_metric pins it).
+INVARIANT: when every Attempt was graded, the Engine's fold and inspect's reducer give the same
+Case score and the same Named Scores (to 4 places). The declared deviations are in D18 of
+docs/spec/2026-11-09-attempts-mean-fold.md: an Attempt whose judge never parsed leaves every
+column here, but only its NaN column in inspect. ``mean`` beside a whole-run metric stays
+refused (test_whole_run_metric pins it).
 
 Runs only with the ``inspect`` extra installed. No model is called.
 """
@@ -24,7 +27,12 @@ from inspect_ai.scorer import Score, mean_score  # noqa: E402
 from inspect_ai.scorer._reducer.registry import reducer_log_names  # noqa: E402
 from test_whole_run_metric import _assembled, _spec  # noqa: E402
 
-from screamingface_engine.benchmarks.contract import CaseGrade, CaseResult, Check  # noqa: E402
+from screamingface_engine.benchmarks.contract import (  # noqa: E402
+    CaseGrade,
+    CaseResult,
+    Check,
+    Failure,
+)
 from screamingface_engine.benchmarks.shared_grading.attempt_fold import (  # noqa: E402
     MEAN_SCORE_ATTEMPT_FOLD,
     fold_case_attempts,
@@ -125,4 +133,52 @@ def test_the_fold_equals_inspects_own_mean_over_the_same_scores() -> None:
     assert folded.grade.scores == {
         name: round(float(value), 4) for name, value in reduced.value.items()
     }
+    assert folded.grade.score == round(float(reduced.value["all_pass"]), 4)
+
+
+def _judge_never_parsed() -> CaseResult:
+    """An Attempt (stand-in) whose judge never gave a parseable verdict: no grade, one failure."""
+
+    return CaseResult(
+        status="failed",
+        case_id=1,
+        input="According to the attached file, which EDS subtype is linked to TNXB?",
+        output="the reply",
+        finish_reason="stop",
+        refusal=None,
+        grade=None,
+        failures=[
+            Failure(
+                stage="grading",
+                code="judge_reply_invalid",
+                message="a criterion's judge reply never parsed after 5 tries",
+                retryable=False,
+                case_id=1,
+                metadata={},
+            )
+        ],
+        metadata={},
+    )
+
+
+def test_a_never_parsed_judge_leaves_every_column_where_inspect_drops_only_its_nan() -> None:
+    # A declared deviation (D18): the fold drops the Attempt from EVERY column; inspect's
+    # mean_score skips the NaN headline only, so it still averages that reply's mean_criteria.
+    # all_pass agrees; mean_criteria does not: (1.0 + 0.8) / 2 = 0.9 here, 2.3 / 3 = 0.7667 there.
+    reduced: Score = mean_score()(
+        [
+            Score(value={"all_pass": float("nan"), "mean_criteria": 0.5}),
+            Score(value={"all_pass": 1.0, "mean_criteria": 1.0}),
+            Score(value={"all_pass": 0.0, "mean_criteria": 0.8}),
+        ]
+    )
+    folded: CaseResult = fold_case_attempts(
+        [_judge_never_parsed(), _reply(1.0, 1.0), _reply(0.0, 0.8)],
+        fold=MEAN_SCORE_ATTEMPT_FOLD,
+    )
+
+    assert isinstance(reduced.value, dict)
+    assert round(float(reduced.value["mean_criteria"]), 4) == 0.7667
+    assert folded.grade is not None
+    assert folded.grade.scores == {"all_pass": 0.5, "mean_criteria": 0.9}
     assert folded.grade.score == round(float(reduced.value["all_pass"]), 4)
