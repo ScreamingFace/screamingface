@@ -17,6 +17,9 @@ Changed grades: run ``just engine benchmark-bump <key>`` and get the owner's sig
 ``docs/adding-an-imported-benchmark.md``, "Changing a Benchmark's published revision"). Print
 the new literals with ``just engine upstream-pins``.
 
+Limit: the digest covers ``.py`` files only. A changed prompt, YAML or JSON file in one of
+these directories is not seen here (the Engine's own scorer pins work the same way).
+
 Runs only with the `inspect` extra installed.
 """
 
