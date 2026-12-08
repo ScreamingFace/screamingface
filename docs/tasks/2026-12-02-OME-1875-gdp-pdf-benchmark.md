@@ -36,3 +36,6 @@ OME-1971. Planned as a stack of PRs.
   JPEG 2000 pictures decode differently on arm64. The seal on linux/amd64 gives Case Digest
   `9389a7ca…`; all 100 Cases read through the Cases route peak at 1,168 MiB under the
   2,560 MiB limit. Fidelity Record: not-comparable (the 8 shrunk PDFs alone bound 0.08).
+- 2026-12-08: PR 7 lists GDP.pdf: the row drops `unlisted`, so the catalogue and the
+  leaderboard show it. Tested on main first, on a local stack: 10 Cases, 50 of 50 replies
+  graded with no failure codes. The revision does not move.

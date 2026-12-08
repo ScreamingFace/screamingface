@@ -132,6 +132,16 @@ underlying broker text, which can carry connection strings.
 Distinct from `terminated.error` (a *run* failure): this is a *protocol* nack, so it carries no
 `permanent` flag.
 
+**C14 addition: `stop_unconfirmed`.** This code comes with the C14 stop path
+(`docs/spec/2026-11-16-router-recipe-extension/contracts.md`, C14) and is not emitted before that
+path ships. The app sends it when it cannot confirm a `stop`: the durable stop decision could not be
+recorded, or the queue stop after it could not be completed. It does not mean that no stop was
+recorded. It goes only to the connection that sent the `stop`, with `ref_id` set to that `stop`'s
+`id`, and its fixed message names no internal state. It is never published to the run's stream, so
+other observers do not see it. The connection and its topic subscription stay open, and heartbeats
+continue. The client may send the `stop` again or use `DELETE /`. A successful `stop` still has no
+acknowledgement: the run's `terminated` frame with status `stopped` is its outcome.
+
 ---
 
 ## 6. Sequencing & resume — CloudEvents `sequence` + SSE `Last-Event-ID`
