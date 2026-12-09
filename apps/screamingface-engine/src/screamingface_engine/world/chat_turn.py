@@ -259,17 +259,17 @@ def chat_result_from_invocation(
     return _answered(invocation, final, final_call, step, text)
 
 
-def _final_reasoning(
-    expression: str, final: OperationOutput | None, reasonings: StepReasonings
-) -> str | None:
-    """The Final Step's reasoning, or None for a reducer, an unattributed or a shared step.
+def _final_reasoning(final: OperationOutput | None, reasonings: StepReasonings) -> str | None:
+    """The Final Step's reasoning, or None for a reducer or an unattributed final operation.
 
-    WHY the attribution rule: the entry is read only for a model step that is the one claimant
-    of its request identity, so two steps on the same route never lend each other reasoning.
+    The collector was bound for the Final Step's identity only (a model step that is the one
+    claimant of its request identity), so two steps on the same route never lend each other
+    reasoning. WHY the reducer check: an early exit; a reducer's identity is never a model call,
+    so its collector is empty anyway.
     """
     if final is None or final.combine is not None:
         return None
-    return reasonings.reasoning_of(final_operation_fingerprint(expression))
+    return reasonings.reasoning
 
 
 class ChatTurnRoute:
@@ -310,7 +310,9 @@ class ChatTurnRoute:
         expression = request.intent if turn is None else tools_expression(request.intent)
         # INVARIANT: an error of the evaluation propagates unchanged, so the terminal frame
         # carries its Engine code (CR-S5).
-        reasonings = StepReasonings()
+        # FEATURE (OME-2160): the collector keeps only the Final Step's reasoning, so the turn
+        # holds at most one text however many steps the recipe runs.
+        reasonings = StepReasonings(final_operation_fingerprint(expression))
         with (
             candidate_invocation_scope(),
             final_turn_scope(turn),
@@ -332,7 +334,7 @@ class ChatTurnRoute:
             final,
             abstain_reason=reason,
             final_call=call,
-            reasoning=_final_reasoning(expression, final, reasonings),
+            reasoning=_final_reasoning(final, reasonings),
         )
         return encode_chat_result(result).decode("utf-8")
 

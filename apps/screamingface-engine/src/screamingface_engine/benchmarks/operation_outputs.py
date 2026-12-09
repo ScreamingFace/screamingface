@@ -150,9 +150,11 @@ def final_operation(
 def final_operation_fingerprint(expression: str) -> tuple[str, tuple[tuple[str, str], ...]] | None:
     """The request identity (path, sorted params) of the final operation, or None.
 
-    FEATURE (OME-2160): a chat turn reads the Final Step's reasoning by this identity, under the
-    rule `_attributed` applies to its output: only a binding that is the ONE claimant of its
-    fingerprint, outside any optional subtree, owns its calls. Anything else is None, never a guess.
+    FEATURE (OME-2160): a chat turn keeps the Final Step's reasoning by this identity. Only a
+    binding that is the ONE claimant of its fingerprint owns its calls, as in `_attributed`.
+    WHY stricter than `_attributed`: attribution still gives an optional sole claimant its output,
+    but an optional step can fail after its call was recorded, so this lookup returns None for it
+    and the reply says null rather than reasoning for an answer that may not be the reply's.
     """
 
     name = _final_reference(expression)

@@ -14,8 +14,9 @@ closed: 2026-12-09
 
 A chat reply returns the reasoning text of its Final Step as `message.reasoning`, `null` when
 there is none, in the plain and the streamed reply. The SDK exposes it as
-`ChatMessage.reasoning`. Only the Final Step's reasoning comes back: a reducer answer, a shared
-call, a refusal or an abstention gives none. Each text is capped at 1 MiB, held only inside a
+`ChatMessage.reasoning`. Only the Final Step's reasoning comes back: a reducer answer, a Gate or
+Router answer without tools, a shared call, a refusal or an abstention gives none. Reasoning a
+client echoes back is dropped before the provider call. Each text is capped at 1 MiB, held only inside a
 chat turn, and never stored in a Benchmark record or written to a log.
 
 Ledger: `docs/work/2026-12-09-chat-reply-reasoning.md`. Closed on merge.

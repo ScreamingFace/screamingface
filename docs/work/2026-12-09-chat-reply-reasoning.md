@@ -51,6 +51,17 @@ cannot read. Design: the OME-2160 ticket.
   40 chat and model-inference test files plus the docs page and snippet tests; ruff and pyright
   clean on touched files. New tests red on main: SDK 4 of 5 fail (the "not sent back" guard
   passes on main by design); Engine file fails collection (the collector module is new).
+- **Review round 1 (owner decisions on the PR #2341 review page):** A1 regenerated the SDK
+  public surface snapshot (owner-approved, `.claude/test-change-approvals/OME-2160.json`). A2 the
+  final step now drops the `reasoning` key of a client's assistant message before the provider
+  call, so echoed reasoning is never billed again (other keys such as `reasoning_details` still
+  pass). N1 the collector is bound for the Final Step's identity only and holds one text per
+  turn. N2 tests pin last-answer-wins and the optional rule (now documented as stricter than
+  attribution). N3 a Gate or Router answer without tools is null (with tools the chosen branch's
+  final call carries it); docs list the case. Targeted mutations: 11 of 12 caught; the survivor
+  is the reducer early exit, which changes nothing because a reducer never has an entry.
+  Gates after the round: Engine 1,382 passed in 83 files; SDK 678 passed in 41 files (surface
+  test included).
 - **Deviations:** the tools path keeps its reasoning on `FinalCall` rather than the collector
   (that collector already exists per turn). The SDK `to_dict` writes `reasoning` only when set,
   so existing dicts keep their keys. Not checked: a live gateway cache hit replaying reasoning

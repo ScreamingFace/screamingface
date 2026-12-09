@@ -1,0 +1,14 @@
+{
+  "issue": "OME-2160",
+  "branch": "OME-2160-chat-reply-reasoning",
+  "approver": "Khoa Nguyen (owner)",
+  "date": "2026-12-09",
+  "scope": "SDK public surface snapshot: ChatMessage and ChatDelta gain a reasoning field (constructor and member list)",
+  "reason": "owner approved review finding A1 on PR #2341: the new public reasoning field is an intended append to the SDK surface",
+  "files": {
+    "packages/screamingface/tests/public_surface_snapshot.json": {
+      "base_blob": "5ed77874f1e703bec20b674bf7b1d41d0029f4cf",
+      "approved_blob": "82866168f5b3a3eb82f1a41a4edb79b4a4f88f95"
+    }
+  }
+}

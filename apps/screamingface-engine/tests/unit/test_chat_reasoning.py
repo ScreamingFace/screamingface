@@ -34,17 +34,23 @@ from _chat_world import (
     run_candidate_route,
     run_turn,
 )
+from _gate_world import fixture
 from pydantic import ValidationError
 
+import screamingface_engine.world.chat_turn
+from screamingface_engine.benchmarks.operation_outputs import final_operation_fingerprint
 from screamingface_engine.chat.recipe import one_model_recipe
 from screamingface_engine.chat.result import ChatResult, decode_chat_result, encode_chat_result
+from screamingface_engine.chat.views import RETURNED_REASONING_KEY
+from screamingface_engine.chat.wire import ResponseMessage
 from screamingface_engine.world.chat_reasoning import (
     MAX_REASONING_BYTES,
+    StepReasonings,
     current_step_reasonings,
     record_step_reasoning,
 )
 from screamingface_engine.world.model_response import parse_choice
-from url4 import render, text
+from url4 import RelExpr, expr, render, src, text
 
 MODEL = "prov/a"
 MESSAGES = [{"role": "user", "content": "A square is cut along both diagonals. How many parts?"}]
@@ -325,3 +331,152 @@ async def test_a_stream_with_no_reasoning_sends_no_reasoning_key() -> None:
 
     chunks = [p for p in data_payloads(resp.content) if isinstance(p, dict) and p.get("choices")]
     assert chunks[0]["choices"][0]["delta"] == {"role": "assistant", "content": "Paris"}
+
+
+# --- N1: the turn holds one text however many steps run ----------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_fusion_turn_holds_only_the_final_steps_reasoning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Four steps write reasoning, one is read: the collector keeps that one and drops the three
+    member texts as they arrive, so a turn's memory is one text, not one per step."""
+    made: list[StepReasonings] = []
+
+    def spy(target: Any) -> StepReasonings:
+        collector = StepReasonings(target)
+        made.append(collector)
+        return collector
+
+    monkeypatch.setattr(screamingface_engine.world.chat_turn, "StepReasonings", spy)
+    recipe = (_COMBINE_CONTRACT / "model_synthesizer_candidate.url4").read_text("utf-8").strip()
+    replies = {"prov/member-a": "4", "prov/member-b": "4", "prov/member-c": "5", "prov/synth": "4"}
+    reasoning = {model: f"{model} thinks" for model in replies} | {"prov/synth": THINKING}
+
+    result = await _turn(recipe, replies, reasoning)
+
+    (collector,) = made
+    assert len(collector) == 1
+    assert collector.reasoning == THINKING
+    assert result.reasoning == THINKING
+
+
+def test_a_later_answer_of_the_final_step_replaces_its_reasoning() -> None:
+    """When the Final Step answers twice, the reply carries the second answer, so it must carry
+    the second answer's reasoning too, never the first's."""
+    target = ("/prov/a", ())
+    collector = StepReasonings(target)
+
+    collector.add(target, "first thoughts")
+    collector.add(("/prov/b", ()), "another step's thoughts")
+    collector.add(target, "second thoughts")
+
+    assert collector.reasoning == "second thoughts"
+    assert len(collector) == 1
+
+
+def test_a_collector_with_no_final_step_keeps_nothing() -> None:
+    collector = StepReasonings(None)
+
+    collector.add(("/prov/a", ()), THINKING)
+
+    assert collector.reasoning is None
+    assert len(collector) == 0
+
+
+@pytest.mark.parametrize(("required", "expected"), [(True, True), (False, False)])
+def test_an_optional_final_step_has_no_reasoning_identity(required: bool, expected: bool) -> None:
+    """Stricter than attribution on purpose: an optional step can fail after its call was
+    recorded, so its identity is None and the reply says null."""
+    recipe = render(
+        expr(
+            src(
+                RelExpr(path="/prov/a", context="$input", intent=text("Answer.")),
+                name="model_1",
+                weight=0.0,
+                required=required,
+            ),
+            intent=text("$model_1"),
+        )
+    )
+
+    fingerprint = final_operation_fingerprint(recipe)
+
+    assert (fingerprint == ("/prov/a", ())) is expected
+    assert (fingerprint is None) is not expected
+
+
+# --- N3: a Gate or Router answer ----------------------------------------------------------------
+
+_GATE_REPLIES = {"prov/math": "M", "prov/coder": "C", "prov/general": "G"}
+_GATE_MESSAGES = [{"role": "user", "content": "An integral please: what is 2 + 2?"}]
+
+
+@pytest.mark.asyncio
+async def test_a_gate_answer_without_tools_has_no_reasoning() -> None:
+    """The final operation of a Gate is its JOIN, not a model call, so the turn cannot tell which
+    branch step wrote the answer from the recipe alone: null, never a guess."""
+    gateway = ThinkingGateway(Gateway(dict(_GATE_REPLIES)), dict.fromkeys(_GATE_REPLIES, THINKING))
+    store, _ = chat_store()
+    ref, reader = ingest_chat_input(store, _GATE_MESSAGES)
+
+    async with chat_world(gateway) as node:  # type: ignore[arg-type]
+        result = await run_turn(node, fixture("keyword_router.url4"), ref, reader)
+
+    assert result.content == "M"
+    assert result.reasoning is None
+
+
+@pytest.mark.asyncio
+async def test_a_gate_answer_with_tools_returns_the_chosen_branch_reasoning() -> None:
+    """With client tools the chosen branch's model step runs on the final-step route, which
+    records exactly one final call, so its reasoning is known and comes back."""
+    replies = {model: Reply(content=answer) for model, answer in _GATE_REPLIES.items()}
+    gateway = ThinkingGateway(ToolGateway(replies), {"prov/math": THINKING})
+    store, _ = chat_store()
+    ref, reader = ingest_chat_input(store, _GATE_MESSAGES, [TOOL])
+
+    async with tools_world(gateway) as node:  # type: ignore[arg-type]
+        result = await run_turn(node, fixture("keyword_router.url4"), ref, reader)
+
+    assert result.content == "M"
+    assert result.reasoning == THINKING
+
+
+# --- A2: the reasoning a client echoes back is not sent to the provider --------------------------
+
+
+@pytest.mark.asyncio
+async def test_reasoning_in_the_client_history_is_not_sent_to_the_provider() -> None:
+    """A client that appends the reply message to its next request echoes `reasoning`. The final
+    step drops that one key before the provider call (it would be billed again as prompt), and
+    keeps every other key the client sent, such as `reasoning_details`."""
+    details = [{"type": "reasoning.text", "text": "kept for tool continuity"}]
+    history: list[dict[str, Any]] = [
+        {"role": "user", "content": "Weather in Paris?"},
+        {
+            "role": "assistant",
+            "content": "Sunny.",
+            "reasoning": THINKING,
+            "reasoning_details": details,
+        },
+        {"role": "user", "content": "And tomorrow?"},
+    ]
+    gateway = ToolGateway({MODEL: Reply(content="Rain.")})
+    store, _ = chat_store()
+    ref, reader = ingest_chat_input(store, history, [TOOL])
+
+    async with tools_world(gateway) as node:
+        result = await run_turn(node, one_model_recipe(MODEL), ref, reader)
+
+    assert result.content == "Rain."
+    (sent,) = gateway.seen
+    (assistant,) = [m for m in sent["messages"] if m["role"] == "assistant"]
+    assert assistant == {"role": "assistant", "content": "Sunny.", "reasoning_details": details}
+    assert THINKING not in json.dumps(sent)
+
+
+def test_the_dropped_key_is_the_reply_field() -> None:
+    """The key the final step drops is the field the reply writes, so the two cannot drift."""
+    assert RETURNED_REASONING_KEY in ResponseMessage.model_fields
