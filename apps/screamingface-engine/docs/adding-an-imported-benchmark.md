@@ -487,9 +487,10 @@ are positions (missing, or exactly the integers 1..N) or repeat gets a table wit
 refused by name.
 
 What a mismatch means: every image build rebuilds the table and compares it with the committed
-one. A difference sets `case_ids_mismatch` in the bundle's summary. The PR image job (strict mode)
-fails by name; dev and release builds log it and still serve the Benchmark, whose Cases the
-Case Digest seals either way. A moved Case Digest also fails
+one. A difference sets `case_ids_mismatch` in the bundle's summary, and every build (PR, dev and
+release) fails naming the Benchmark; the bundle's Cases are still written, sealed by the Case
+Digest. An Engine that holds the bundle also refuses the lookup (409) while its table differs from
+the committed one; its Cases keep serving. A moved Case Digest also fails
 `tests/unit/inspect/test_committed_case_ids.py` offline. Re-prepare and recommit; never edit a
 table by hand.
 

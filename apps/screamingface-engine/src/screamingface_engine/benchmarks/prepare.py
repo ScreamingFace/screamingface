@@ -169,27 +169,43 @@ def _prepare(root: Path, only: tuple[str, ...] | None) -> int:
     except BenchmarkAssetPreparationError as exc:
         print(f"benchmark asset preparation failed: {exc}", file=sys.stderr)
         return 1
-    if os.environ.get(FAIL_BENCHMARK_BUILD_ON_UNCONFIRMED_CASES_ENV) == "1":
-        return _fail_benchmark_build_on_unconfirmed_cases(prepared)
-    return 0
+    return _failed_build(
+        prepared,
+        strict=os.environ.get(FAIL_BENCHMARK_BUILD_ON_UNCONFIRMED_CASES_ENV) == "1",
+    )
 
 
 def _fail_benchmark_build_on_unconfirmed_cases(prepared: dict[str, BenchmarkAssetSummary]) -> int:
     """Strict mode: list every bundle skipped for unconfirmed Cases or holding a stale
-    dataset-id table (OME-1821), and fail if there is any.
+    dataset-id table (OME-1821), and fail if there is any."""
 
-    WHY after the loop, not inside the preparer: one run reports every unconfirmed bundle, so a
+    return _failed_build(prepared, strict=True)
+
+
+def _failed_build(prepared: dict[str, BenchmarkAssetSummary], *, strict: bool) -> int:
+    """List every bundle that must fail this build, and return 1 if there is any.
+
+    Unconfirmed Cases fail only a ``strict`` build (the PR image job; dev and release builds
+    skip that Benchmark and ship the rest). A dataset-id table mismatch fails EVERY build
+    (OME-1821, owner 2026-12-09), the bundle's Cases still written.
+
+    WHY after the loop, not inside the preparer: one run reports every failing bundle, so a
     dependency bump that moves three Benchmarks shows all three in one CI log.
     """
 
-    unconfirmed: dict[str, str] = {
-        bundle: str(summary[UNCONFIRMED_CASES_KEY])
-        for bundle, summary in prepared.items()
-        if UNCONFIRMED_CASES_KEY in summary
-    }
+    unconfirmed: dict[str, str] = (
+        {
+            bundle: str(summary[UNCONFIRMED_CASES_KEY])
+            for bundle, summary in prepared.items()
+            if UNCONFIRMED_CASES_KEY in summary
+        }
+        if strict
+        else {}
+    )
     # FEATURE (OME-1821, D1): a bundle whose rebuilt dataset-id table differs from the one
-    # committed in the package. Its Cases are sealed, so it still serves; but the hosted lookup
-    # answers from the committed table, so a stale one must not merge.
+    # committed in the package. Its Cases are sealed, so it still serves; but the Case Digest
+    # does not cover dataset ids, so a stale table must be neither promoted nor shipped
+    # (PR #2327 review, finding 2).
     mismatched: dict[str, str] = {
         bundle: str(summary[CASE_IDS_MISMATCH_KEY])
         for bundle, summary in prepared.items()
@@ -204,11 +220,14 @@ def _fail_benchmark_build_on_unconfirmed_cases(prepared: dict[str, BenchmarkAsse
             file=sys.stderr,
         )
     if mismatched:
+        # WHY neutral: a replay that sent no ids, or ids that no longer form a table, is not
+        # fixed by recommitting; only a table this build made and that is intended may be.
         print(
-            f"benchmark asset preparation failed: {len(mismatched)} bundle(s) rebuilt a "
-            "dataset-id table that differs from the committed one; recommit it with "
-            f"`just engine map-dataset-ids --bundle <dir> --commit <key>` "
-            f"({FAIL_BENCHMARK_BUILD_ON_UNCONFIRMED_CASES_ENV}=1)",
+            f"benchmark asset preparation failed: {len(mismatched)} bundle(s) disagree with "
+            "the committed dataset-id table (each reason above). Where this build made the "
+            "intended table, commit it with "
+            "`just engine map-dataset-ids --bundle <dir> --commit <key>`; where it made none, "
+            "fix the replay first. This fails every build (OME-1821).",
             file=sys.stderr,
         )
     return 1 if unconfirmed or mismatched else 0

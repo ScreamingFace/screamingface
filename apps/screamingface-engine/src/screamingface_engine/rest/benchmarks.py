@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path as FilePath
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Path, Query, Request
+from fastapi import APIRouter, FastAPI, Header, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
 
 from screamingface_engine.auth import ProblemException
@@ -33,6 +34,22 @@ MAX_CASE_IDS_BODY_BYTES: int = 1024 * 1024
 
 def _registry(request: Request) -> BenchmarkRegistry:
     return request.app.state.benchmarks
+
+
+def install_benchmark_assets_root(app: FastAPI, root: FilePath | None) -> None:
+    """Tell the dataset-id lookup where this Engine holds prepared bundles (OME-1821).
+
+    None (the hosted control plane, which holds none) keeps the lookup on the committed table.
+    WHY app state set by the composition root: ``create_app`` takes no asset root, and only
+    the composition knows the env that declares one.
+    """
+
+    app.state.benchmark_assets_root = root
+
+
+def _benchmark_assets_root(request: Request) -> FilePath | None:
+    root: FilePath | None = getattr(request.app.state, "benchmark_assets_root", None)
+    return root
 
 
 @router.get(
@@ -208,6 +225,8 @@ async def map_benchmark_case_ids(
 
     WHY a committed table and not a bundle file: this route runs on the control plane, which
     has no benchmark assets (D1). INVARIANT: the answer comes from the checked table only.
+    REGRESSION (PR #2327 review, finding 2): an Engine that holds the Benchmark's prepared
+    bundle answers 409 when the bundle's own table differs from the committed one.
     """
 
     benchmark = _registry(request).get(benchmark_id)
@@ -229,7 +248,9 @@ async def map_benchmark_case_ids(
         dataset_ids: list[str] = requested_dataset_ids(body)
         if benchmark.case_ids is None:
             raise CaseIdRefusal(409, "this Benchmark declares no dataset-id lookup")
-        rows: list[CaseIdRow] = map_dataset_ids(benchmark.case_ids, dataset_ids)
+        rows: list[CaseIdRow] = map_dataset_ids(
+            benchmark.case_ids, dataset_ids, assets_root=_benchmark_assets_root(request)
+        )
     except CaseIdRefusal as exc:
         raise ProblemException(
             status=exc.status,
@@ -249,4 +270,4 @@ async def map_benchmark_case_ids(
     )
 
 
-__all__ = ["router"]
+__all__ = ["install_benchmark_assets_root", "router"]

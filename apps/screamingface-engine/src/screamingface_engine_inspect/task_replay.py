@@ -392,7 +392,8 @@ def prepare_replayed_cases(
         "out": str(out),
         PROVENANCE_KEY: provenance,
         # WHY a summary key and not a skip: the Cases are sealed by the digest either way, so
-        # the Benchmark still serves; strict builds fail on the key by name (D1).
+        # the Benchmark still serves; every build fails on the key by name after
+        # preparation (D1, owner 2026-12-09).
         **({} if mismatch is None else {CASE_IDS_MISMATCH_KEY: mismatch}),
     }
 
@@ -422,15 +423,15 @@ def _write_and_compare_case_ids(
     committed_raw: bytes | None = committed_case_ids_bytes(benchmark_key)
     difference: str | None = None
     if replay.sample_ids is None or replay.id_kind is None:
-        # PR #2327 review: a COMMITTED table that cannot be compared is a mismatch (strict
-        # fails by name); with no committed table, missing ids stay silent.
+        # PR #2327 review: a COMMITTED table that cannot be compared is a mismatch (the
+        # build fails by name); with no committed table, missing ids stay silent.
         if committed_raw is not None:
             difference = "exists, but this build's replay sent no Sample ids to compare"
     else:
         built: CaseIdTable | None = _try_write_case_ids(spec, out, replay, benchmark_key)
         if committed_raw is not None:
             # Owner 2026-12-08: ids that can no longer form a table, against a COMMITTED
-            # table, are a mismatch (strict fails by name); with no committed table it stays
+            # table, are a mismatch (the build fails by name); with no committed table it stays
             # a warning.
             difference = (
                 "exists, but this build's Sample ids can no longer form a table"
@@ -454,7 +455,7 @@ def _try_write_case_ids(
 
     WHY not a raise: an empty-string Sample id must not abort the image build for every
     Benchmark; the Cases are sealed by the digest and still serve. ``write_case_ids`` writes
-    only after the table is built, so no file is left. Not a mismatch either: strict mode
+    only after the table is built, so no file is left. Not a mismatch either: the build
     fails only against a COMMITTED table (D1).
     """
 

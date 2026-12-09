@@ -70,7 +70,8 @@ Plugin (`screamingface_engine_inspect`):
 - `src/screamingface_engine/benchmarks/prepare.py` (the CLI): `_fail_benchmark_build_on_unconfirmed_cases`
   (`:176`) also lists every bundle whose summary has `CASE_IDS_MISMATCH_KEY` and fails, naming
   each. Strict mode is the PR image job; dev and release builds log the mismatch and still serve
-  the Benchmark (its Cases are sealed by the digest either way).
+  the Benchmark (its Cases are sealed by the digest either way). Superseded 2026-12-09 (spec
+  D4): a mismatch fails every build, and an Engine holding the bundle refuses the lookup.
 
 Owner tool and docs:
 

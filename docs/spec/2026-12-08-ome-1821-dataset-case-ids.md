@@ -222,15 +222,18 @@ One file format, owned by core, written by the plugin:
   Benchmark with no committed file → 409 "no dataset-id table for <id> yet".
 - Stale guards: offline, a unit test checks each committed file's `case_digest` and
   `case_count` against its row. At build, Case Preparation compares the table it just built
-  with the committed one; a mismatch adds `CASE_IDS_MISMATCH_KEY` to the summary, and strict
-  mode (the PR image job) fails the build naming the Benchmark. Non-strict builds (dev,
-  release) log it and still serve the Benchmark; its Cases are sealed by the digest either way.
+  with the committed one; a mismatch adds `CASE_IDS_MISMATCH_KEY` to the summary, and every
+  build (PR, dev, release) fails naming the Benchmark (D4). The bundle's Cases are still
+  written; unconfirmed Cases stay strict-only. At serve time, an Engine that holds the
+  Benchmark's prepared bundle answers the lookup only when the bundle's own `case_ids.json`
+  equals the committed table (compared parsed, not as bytes), else 409 (D4).
 - Route: `POST /v1/benchmarks/{id}/case-ids`, body `{"dataset_ids": [str, …]}`, 1..1,000
   distinct non-empty strings (cap reuses `MAX_SELECTED_CASE_IDS`). Answer, in request order:
   `{"object": "list", "benchmark": id, "revision", "case_digest", "parity", "data": [rows]}`.
   Refusals: 404 unknown Benchmark; 422 bad body, or unknown ids (all named; an id the row's
   `excluded_sample_ids` dropped is named as excluded); 409 no table, `positional`,
-  `repeated`, or a table whose `case_digest` differs from the row's. No ETag; a POST answer.
+  `repeated`, a table whose `case_digest` differs from the row's, or (on an Engine holding the
+  bundle) a committed table the bundle's own table disagrees with. No ETag; a POST answer.
 - Owner tool `apps/screamingface-engine/scripts/map_dataset_ids.py`: reads a prepared local
   bundle, maps ids, checks the table, prints the answer-key hash. Never an API.
 - SDK (PR 2): `sf.benchmarks.case_ids(benchmark, dataset_ids=[...])` and
@@ -256,6 +259,17 @@ Answered in the orchestrating session's quiz.
 - **D3 (Q3 = A) — `prompt_sha256` hashes the Case input as sealed in `cases.json`.** It can
   differ from the served bytes on rows with a message envelope (`candidate_input_envelope`);
   the docs say so. Not taken: hashing the served bytes (B).
+
+## Decision (owner, 2026-12-09)
+
+- **D4 — a dataset-id table mismatch fails every build, and the lookup refuses it.** Chosen:
+  "Fail all builds + refuse in lookup". Trigger: PR #2327 review finding 2 — the Case Digest
+  does not cover dataset ids, so in a same-digest id swap the build saw the drift but only a
+  strict build failed, and the lookup still served the old Case id. Now an id-table mismatch
+  fails dev and release builds too (unconfirmed Cases stay strict-only), and any Engine that
+  holds a bundle answers 409 when the bundle's table differs from the committed one; Cases
+  keep serving. This reverses D1's "dev/release log it" for the id table only. Not changed:
+  the order of image pushes in the dev and release workflows.
 
 ## Known limitations
 

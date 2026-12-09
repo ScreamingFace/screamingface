@@ -30,7 +30,8 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, cast
+from pathlib import Path
+from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from screamingface_engine.benchmarks.selection import MAX_SELECTED_CASE_IDS
 
@@ -43,7 +44,7 @@ CASE_IDS_SCHEMA: str = "screamingface.case-ids.v1"
 #: new name, so a client never compares hashes made two different ways.
 CASE_PARITY: str = "screamingface.case-parity.v1"
 #: The summary key Case Preparation sets when the table it just built differs from the
-#: committed one; the strict prepare CLI fails on it by name (D1).
+#: committed one; the prepare CLI fails on it by name in every mode (D1, owner 2026-12-09).
 CASE_IDS_MISMATCH_KEY: str = "case_ids_mismatch"
 
 #: How a Benchmark's Samples are named (D2). ``dataset``: real, unique ids, mappable.
@@ -247,6 +248,33 @@ class CaseIdSource(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class HeldCaseIds:
+    """What this Engine's prepared bundle holds for a Benchmark's table (OME-1821).
+
+    ``raw`` is the bundle's ``case_ids.json`` bytes, or None when the bundle finished without
+    one (its replay sent no ids, or they could not form a table).
+    """
+
+    raw: bytes | None
+
+
+@runtime_checkable
+class BundleCaseIdSource(CaseIdSource, Protocol):
+    """A :class:`CaseIdSource` that can also read the prepared bundle an Engine holds.
+
+    REGRESSION (PR #2327 review, finding 2; owner 2026-12-09): the Case Digest does not cover
+    dataset ids, so a committed table with two ids swapped still matches the seal. An Engine
+    that holds the Benchmark's bundle checks the committed table against the bundle's own,
+    which this build made from the same replay as the Cases.
+    INVARIANT: core reads no bundle itself; the plugin knows where its bundle lives.
+    """
+
+    def held_case_ids(self, assets_root: Path) -> HeldCaseIds | None:
+        """The bundle's table under ``assets_root``, or None when no prepared bundle is held."""
+        ...
+
+
 class CaseIdRefusal(Exception):
     """A lookup the Engine refuses: ``status`` 409 (cannot map) or 422 (bad request)."""
 
@@ -284,12 +312,18 @@ def requested_dataset_ids(body: object) -> list[str]:
     return texts
 
 
-def map_dataset_ids(source: CaseIdSource, dataset_ids: Sequence[str]) -> list[CaseIdRow]:
+def map_dataset_ids(
+    source: CaseIdSource, dataset_ids: Sequence[str], *, assets_root: Path | None = None
+) -> list[CaseIdRow]:
     """Each requested id's row, in request order; every lookup refusal lives here.
 
-    Stage 1 — the table: none committed, positional, repeated, unreadable, or sealed for
-              another Case Digest → 409 (nothing can be mapped truthfully).
+    Stage 1 — the table: none committed, positional, repeated, unreadable, sealed for
+              another Case Digest, or (``assets_root`` given and a prepared bundle held there)
+              not the bundle's own table → 409 (nothing can be mapped truthfully).
     Stage 2 — the ids: every unknown id is named, an excluded one as excluded → 422.
+
+    ``assets_root``: where this Engine holds prepared bundles, or None (the hosted control
+    plane), which leaves the lookup on the committed table alone.
 
     Raises:
         CaseIdRefusal: 409 or 422 with a one-line reason.
@@ -297,6 +331,8 @@ def map_dataset_ids(source: CaseIdSource, dataset_ids: Sequence[str]) -> list[Ca
 
     # Stage 1
     table: CaseIdTable = _mappable_table(source)
+    if assets_root is not None and isinstance(source, BundleCaseIdSource):
+        _confirm_by_bundle(table, source.held_case_ids(assets_root))
     # Stage 2
     by_id: dict[str, CaseIdRow] = {row.dataset_id: row for row in table.rows}
     missing: list[str] = [item for item in dataset_ids if item not in by_id]
@@ -330,6 +366,30 @@ def _mappable_table(source: CaseIdSource) -> CaseIdTable:
             f"Benchmark's {source.case_digest}",
         )
     return table
+
+
+def _confirm_by_bundle(committed: CaseIdTable, held: HeldCaseIds | None) -> None:
+    """Stage 1, on an Engine holding the bundle: refuse a committed table it disagrees with.
+
+    WHY parsed tables, not bytes: equal tables written with other whitespace or key order (an
+    editor's reformat of the committed file) must still serve; what matters is every row.
+    INVARIANT: no reason echoes an id or the bundle's text, so the detail stays one short line.
+    """
+
+    if held is None:
+        return
+    if held.raw is None:
+        raise CaseIdRefusal(
+            409, "this build prepared no dataset-id table to confirm the committed one"
+        )
+    try:
+        built: CaseIdTable = decode_case_ids(held.raw)
+    except ValueError:
+        raise CaseIdRefusal(409, "this build's dataset-id table is unreadable") from None
+    if built != committed:
+        raise CaseIdRefusal(
+            409, "the committed dataset-id table differs from the one this build prepared"
+        )
 
 
 # WHY a bound: a request can list thousands of unknown ids, each of any length, and the 422
@@ -374,10 +434,12 @@ __all__ = [
     "CASE_IDS_SCHEMA",
     "CASE_PARITY",
     "ID_KINDS",
+    "BundleCaseIdSource",
     "CaseIdRefusal",
     "CaseIdRow",
     "CaseIdSource",
     "CaseIdTable",
+    "HeldCaseIds",
     "IdKind",
     "choice_order_sha256",
     "decode_case_ids",

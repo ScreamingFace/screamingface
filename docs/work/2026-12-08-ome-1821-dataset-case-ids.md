@@ -122,3 +122,15 @@ PR 1 — Engine (built 2026-12-08, local commit; not pushed, no PR yet):
     `rest/benchmarks.py`) before JSON parsing; over the cap is a 413 Problem. Test
     `test_case_ids_body_cap.py`.
   - Not done: finding 2 (stale table still served in non-strict builds), awaiting owner decision.
+- **PR #2327 finding 2 (owner 2026-12-09, "Fail all builds + refuse in lookup", spec D4):**
+  - An id-table mismatch now fails every build (`_failed_build` in `benchmarks/prepare.py`);
+    unconfirmed Cases stay strict-only. Test `test_case_ids_bundle_confirmation.py`.
+  - An Engine holding the bundle answers 409 when its `case_ids.json` differs (parsed) from the
+    committed table (`BundleCaseIdSource`/`HeldCaseIds` in core, `CommittedCaseIds.held_case_ids`
+    in the plugin, root from `URL4_BENCHMARK_ASSETS`); no root keeps the old answer.
+  - Non-strict same-digest id swap regression: build exits 1, lookup 409, Cases still serve.
+    Test `tests/unit/inspect/test_case_ids_nonstrict_swap.py` (red before, green after).
+  - The mismatch hint no longer tells a replay with no ids to recommit (worded per cause).
+  - Not done: `map_dataset_ids.py --commit` case_count check (needs a new row lookup seam).
+  - Known gap: dev/release push the control-plane image before the benchmark build, so a
+    control-plane tag can exist whose benchmark build then failed (workflows not touched).
