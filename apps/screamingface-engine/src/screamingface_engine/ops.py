@@ -128,7 +128,9 @@ def metrics(request: Request) -> Response:
 async def runner_demand(request: Request) -> JSONResponse:  # noqa: PLR0911 - one exit per status
     """The claimable runner demand for the KEDA `metrics-api` trigger (spec D3).
 
-    - 200 with a fresh sample that read at least one bound bucket consumer.
+    - 200 with a fresh sample that read at least one bound bucket consumer. The body also has a
+      `runners` object when the App has runner reports (OME-2133). The other keys keep their
+      meaning, so the KEDA trigger is unchanged.
     - 503 `stale` when there is no sample or it is older than `runner_demand_stale_s`. The KEDA
       scaler then fails and the HPA keeps the current count.
     - 503 `unbound` when the fresh sample found no bound bucket consumer (no worker has bound
@@ -156,17 +158,26 @@ async def runner_demand(request: Request) -> JSONResponse:  # noqa: PLR0911 - on
     demand, sampled_at, age_s = fresh
     if not sampler.bound():
         return JSONResponse({"status": "unbound", "age_s": round(age_s, 3)}, status_code=503)
-    return JSONResponse(
-        {
-            "demand": demand.demand,
-            "running": demand.running,
-            "claimable": demand.claimable,
-            "queued": demand.queued,
-            "unbound_buckets": demand.unbound_buckets,
-            "sampled_at": _utc_z(sampled_at),
-            "age_s": round(age_s, 3),
+    body: dict[str, Any] = {
+        "demand": demand.demand,
+        "running": demand.running,
+        "claimable": demand.claimable,
+        "queued": demand.queued,
+        "unbound_buckets": demand.unbound_buckets,
+        "sampled_at": _utc_z(sampled_at),
+        "age_s": round(age_s, 3),
+    }
+    if demand.reported is not None:
+        # WHY only with reports: without them the body is the one the KEDA trigger has always read.
+        body["runners"] = {
+            "source": demand.running_source,
+            "running_broker": demand.broker_count,
+            "running_reported": demand.reported.live_busy,
+            "running_draining": demand.reported.draining_busy,
+            "reporting": demand.reported.live_runners,
+            "draining": demand.reported.draining_runners,
         }
-    )
+    return JSONResponse(body)
 
 
 def _utc_z(moment: datetime) -> str:

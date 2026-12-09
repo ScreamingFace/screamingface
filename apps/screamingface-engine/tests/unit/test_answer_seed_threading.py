@@ -206,6 +206,7 @@ class _SeedRecordingRunner(RecordingJobRunner):
         enqueued_at: Any = None,
         result_prefix: str | None = None,
         exclusive: bool = False,
+        deadline_at: Any = None,
     ) -> str:
         self.answer_seeds.append(answer_seed)
         return await super().schedule(

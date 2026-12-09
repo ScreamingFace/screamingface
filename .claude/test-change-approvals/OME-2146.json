@@ -1,0 +1,25 @@
+{
+  "issue": "OME-2146",
+  "branch": "OME-2146-standalone-router-model-synthesis",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-07",
+  "reason": "Pin standalone Router Model subset expressions and preserve refusal coverage for unsupported modes.",
+  "files": {
+    "packages/screamingface/tests/data/router_recipe_metadata.json": {
+      "base_blob": "e30dc080234ec08946fe4d8fe995b1f1430d53a3",
+      "approved_blob": "08cf6eadb50635f1fd58320d6f71860d78c3f867"
+    },
+    "packages/screamingface/tests/test_router_answer_preflight.py": {
+      "base_blob": "3cea3dca63b94d3d0ff2a3703bf2954f0665db23",
+      "approved_blob": "74fb44cd2d1326eddd69793aba683f816baa3693"
+    },
+    "packages/screamingface/tests/test_router_metadata_refusals.py": {
+      "base_blob": "4b30390d577f4b7190e7195fca86e2dcd871faa6",
+      "approved_blob": "00a49bbd8a46105358ecc8a4ec09e56527cb95fc"
+    },
+    "packages/screamingface/tests/test_router_surface.py": {
+      "base_blob": "08876f5d971b8122e521f9cd960de62eae978f31",
+      "approved_blob": "3ba3e007f1069db3515c022baa7cb1700ac203cd"
+    }
+  }
+}

@@ -304,9 +304,10 @@ class _TopologyWalker:
         self._model(join, (), (*operations, *dict.fromkeys(results)))
 
     def _router(self, node: _RecipeTopology) -> None:
-        """A root Router (C15): every call reads only the admitted Case input; the JOIN depends on
-        the selector and each opened call. WHY no synthesizer leaf: select all does not compile, so
-        a node that names one fails closed against its calls."""
+        """A root Router (C15): no leaf references another model call in its URL4 context.
+
+        The synthesis operation depends on the panel members through FLOOR; JOIN follows every leaf.
+        """
 
         assert node.router is not None
         leaves = [] if node.router.classifier is None else [node.router.classifier]
@@ -314,6 +315,10 @@ class _TopologyWalker:
             self._model(_router_leaf(node, leaves[0], "selector"), (), ())
         for binding in node.router.opened:
             self._model(_router_leaf(node, binding, "model"), (), ())
+            leaves.append(binding)
+        if node.router.synthesizer is not None:
+            binding = node.router.synthesizer
+            self._model(_router_leaf(node, binding, "synthesis"), (), node.router.candidates)
             leaves.append(binding)
         self._model(_router_leaf(node, block_join(node.binding), "router"), (), tuple(leaves))
 

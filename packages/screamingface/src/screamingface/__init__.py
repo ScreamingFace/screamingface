@@ -92,6 +92,8 @@ from screamingface.errors import (
     PlanningError,
     ProviderConnectionError,
     ReproductionError,
+    RouterExecutionError,
+    RouterResultError,
     ScreamingFaceError,
 )
 from screamingface.events import Event
@@ -125,7 +127,15 @@ from screamingface.report import (
     Report,
     Usage,
 )
-from screamingface.routing import RoutedAnswer
+from screamingface.routing import (
+    RoutedAnswer,
+    RouterAnswer,
+    RouterDecisionPolicy,
+    RouterQuorum,
+    RouterScoreEvidence,
+    RouterSelectorEvidence,
+    RouterSynthesis,
+)
 from screamingface.runs import CandidateRun, Run, RunProgress
 from screamingface.signal_sources import Consistency, Entropy, Logprob, Sum, Verbalized
 from screamingface.url4 import Url4
@@ -250,6 +260,14 @@ __all__ = [
     "Reproduction",
     "ReproductionOutcome",
     "RoutedAnswer",
+    "RouterAnswer",
+    "RouterDecisionPolicy",
+    "RouterExecutionError",
+    "RouterQuorum",
+    "RouterResultError",
+    "RouterScoreEvidence",
+    "RouterSelectorEvidence",
+    "RouterSynthesis",
     "Run",
     "RunProgress",
     "ScoreMetadataEvent",

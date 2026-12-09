@@ -558,6 +558,13 @@ async def get_leaderboard(
     )
 
 
+# WHY: ASGI decodes %2F before path matching. A query parameter accepts slash
+# names without overlapping the separate external-results/{id}/history route.
+@router.get(
+    "/leaderboard/{benchmark_id}/history",
+    response_model=HistoryResponse,
+    tags=["leaderboard"],
+)
 @router.get(
     "/leaderboard/{benchmark_id}/{spec_id}/history",
     response_model=HistoryResponse,

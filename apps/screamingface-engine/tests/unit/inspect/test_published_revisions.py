@@ -168,6 +168,12 @@ _PUBLISHED_REVISIONS: dict[str, str] = {
     # OME-1938: BTF-3, an outside contribution: the binary questions at accuracy with Brier;
     # first id, set the day it was added.
     "btf3": "d1102edd6f6b5c78",
+    # OME-1875: GDP.pdf, a local Task over 100 professional PDFs (8 shrunk), 5 Attempts folded by
+    # inspect's mean; first id, set the day it was added.
+    "gdp-pdf": "05ff01c2906bc8f0",
+    # OME-2123: ZebraLogic, 1,000 logic-grid puzzles, a local Task graded by the authors' cell
+    # match with their summary row; first id, set the day it was added.
+    "zebralogic": "7e3edc5ed31a9683",
     # OME-1733: LABBench2 FigQA2 and TableQA2 image, a local Task judged by Sonnet 4.5.
     "labbench2_figqa2_img": "770667413b4b1e51",
     "labbench2_tableqa2_img": "742c148e87b15f69",
@@ -179,7 +185,9 @@ _PUBLISHED_REVISIONS: dict[str, str] = {
     "macbench": "a8d8e6ccc379924f",
     # OME-1874: EnigmaEval, 1,158 puzzle-hunt puzzles with their pictures, a local Task graded
     # by the authors' exact match; sealed on linux/amd64.
-    "enigmaeval": "863b8c98762520a2",
+    # OME-1978: was 863b8c98762520a2; all 1,161 puzzles served (two Puzzle Potluck pictures
+    # shrunk to the hosts' per-picture floor), so the Cases changed and the id moves.
+    "enigmaeval": "d2772452f1a9076a",
     "frontierscience": "826050de44778515",
     # was 15e20f21d0a78fd9: OME-1907 grading change (OME-1958).
     "pubmedqa": "a1f2388c0f271b91",

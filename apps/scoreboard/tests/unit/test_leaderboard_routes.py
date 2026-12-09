@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from decimal import Decimal
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -1918,3 +1919,127 @@ async def test_get_spec_history_masks_authors_metadata_by_published_name(
     assert response.status_code == 200
     submission = response.json()["submissions"][0]
     assert submission["authors_metadata"] == _EXPECTED_MASKED_METADATA
+
+
+# OME-2048: URL decoding must not turn a recipe name into a missing route.
+@pytest.mark.parametrize(
+    "spec_id",
+    [
+        "OpenRouter Auto Router Beta - 537/541 graded (partial) - 2026-11-25",
+        "ordinary-spec",
+        "Recipe with spaces (partial)",
+        "team/model/revision",
+        "/leading//and/trailing/",
+        "recipe/history",
+        "external-results/123e4567-e89b-12d3-a456-426614174000",
+        "recipe%2Fversion",
+        "recipe%252Fversion",
+        "模型/évaluation (50%)?a=1#result",
+    ],
+)
+async def test_history_resolves_the_exact_url_encoded_recipe(
+    async_client: httpx.AsyncClient, spec_id: str
+) -> None:
+    store = ScoreStore()
+    await _register_benchmark(store)
+    expected, _ = await store.submit(_submission(spec_id=spec_id))
+    # INVARIANT: decoding must not merge literal percent escapes with slash names.
+    for other in {"recipe/version", "recipe%2Fversion", "recipe/history/extra"} - {spec_id}:
+        await store.submit(_submission(spec_id=other))
+    response = await async_client.get(
+        f"/v1/leaderboard/hle/history?spec_id={quote(spec_id, safe='')}"
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["spec_id"] == spec_id
+    assert body["benchmark_id"] == "hle"
+    assert [row["id"] for row in body["submissions"]] == [str(expected.id)]
+
+
+async def test_unknown_slash_recipe_keeps_public_history_semantics(
+    async_client: httpx.AsyncClient,
+) -> None:
+    await _register_benchmark(ScoreStore())
+    recipe = quote("missing/recipe (partial)", safe="")
+    response = await async_client.get(f"/v1/leaderboard/hle/history?spec_id={recipe}")
+    assert response.status_code == 200
+    assert response.json() == {
+        "benchmark_id": "hle",
+        "spec_id": "missing/recipe (partial)",
+        "submissions": [],
+    }
+    missing_board = await async_client.get(f"/v1/leaderboard/missing/history?spec_id={recipe}")
+    assert missing_board.status_code == 404
+
+
+@pytest.mark.parametrize("caller", [ALICE_EMAIL, BOB_EMAIL, None])
+async def test_slash_recipe_history_keeps_private_owner_scope(
+    header_mode_client: httpx.AsyncClient, caller: str | None
+) -> None:
+    store = await _seed_private_challenge()
+    spec_id = "shared/model (partial)"
+    alice, _ = await store.submit(
+        _private_submission(submitted_by=ALICE_EMAIL, spec_id=spec_id, score=0.5),
+        identity_verified=True,
+    )
+    bob, _ = await store.submit(
+        _private_submission(submitted_by=BOB_EMAIL, spec_id=spec_id, score=0.9),
+        identity_verified=True,
+    )
+    headers = _as(caller) if caller else {}
+    response = await header_mode_client.get(
+        f"/v1/leaderboard/{PRIVATE_ID}/history?spec_id={quote(spec_id, safe='')}", headers=headers
+    )
+    assert response.headers["cache-control"] == "private, no-store"
+    if caller is None:
+        assert response.status_code == 404
+    else:
+        assert response.status_code == 200
+        expected = alice if caller == ALICE_EMAIL else bob
+        assert [row["id"] for row in response.json()["submissions"]] == [str(expected.id)]
+
+
+async def test_other_owners_slash_recipe_is_indistinguishable_from_missing(
+    header_mode_client: httpx.AsyncClient,
+) -> None:
+    store = await _seed_private_challenge()
+    await store.submit(
+        _private_submission(submitted_by=BOB_EMAIL, spec_id="bob/model", score=0.9),
+        identity_verified=True,
+    )
+    theirs = await header_mode_client.get(
+        f"/v1/leaderboard/{PRIVATE_ID}/history?spec_id=bob%2Fmodel", headers=_as(ALICE_EMAIL)
+    )
+    missing = await header_mode_client.get(
+        f"/v1/leaderboard/{PRIVATE_ID}/history?spec_id=missing%2Fmodel", headers=_as(ALICE_EMAIL)
+    )
+    assert theirs.status_code == missing.status_code == 404
+    assert theirs.json() == missing.json()
+    assert (
+        theirs.headers["cache-control"] == missing.headers["cache-control"] == "private, no-store"
+    )
+
+
+async def test_query_history_matches_legacy_response_and_limit(
+    async_client: httpx.AsyncClient,
+) -> None:
+    store = ScoreStore()
+    await _register_benchmark(store)
+    for score in [0.5, 0.7, 0.9]:
+        await store.submit(_submission(spec_id="ordinary-spec", score=score))
+    legacy = await async_client.get("/v1/leaderboard/hle/ordinary-spec/history?limit=2")
+    query = await async_client.get(
+        "/v1/leaderboard/hle/history", params={"spec_id": "ordinary-spec", "limit": 2}
+    )
+    assert query.status_code == legacy.status_code == 200
+    assert query.json() == legacy.json()
+    assert len(query.json()["submissions"]) == 2
+
+
+@pytest.mark.parametrize("params", [{}, {"spec_id": "a/b", "limit": 0}])
+async def test_query_history_rejects_missing_name_and_invalid_limit(
+    async_client: httpx.AsyncClient, params: dict[str, str | int]
+) -> None:
+    response = await async_client.get("/v1/leaderboard/hle/history", params=params)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "spec_id" if not params else "limit"]

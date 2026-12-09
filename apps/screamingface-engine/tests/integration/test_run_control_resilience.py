@@ -72,6 +72,7 @@ class _RecordingJobRunner(IdentityAwareJobRunner):
         enqueued_at: Any = None,
         result_prefix: str | None = None,
         exclusive: bool = False,
+        deadline_at: Any = None,
     ) -> str:
         del url4, deadline_s, traceparent, credential, identity, cache
         del answer_seed, client_version, shape

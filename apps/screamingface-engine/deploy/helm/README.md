@@ -80,7 +80,7 @@ Delete these from your values file:
 | --- | --- | --- |
 | `rbac.*` | The App no longer creates Jobs, so it needs no Role/RoleBinding at all — the pool pulls from the queue and `automountServiceAccountToken: false` | none; the RBAC objects are no longer rendered |
 | `runner.resources` | Per-run Pod sizing died with the per-run Pod | `runnerPool.perRunCharge` + `runnerPool.overhead`, which size the *worker* pod as `workerSlots × perRunCharge + overhead` |
-| `runner.jobTtlSeconds` | `ttlSecondsAfterFinished` was the Job's single-use replay guard; a claimed queue message is guarded by the durable consumer instead | none, and none needed — the queue's own max age (24 h, `run_queue_max_age_s`, not chart-exposed) bounds an unclaimed run |
+| `runner.jobTtlSeconds` | `ttlSecondsAfterFinished` was the Job's single-use replay guard; a claimed queue message is guarded by the durable consumer instead | none, and none needed — the queue's own max age (8 days, `run_queue_max_age_s`, not chart-exposed; it must exceed a detached Run's longest deadline, 7 days) bounds an unclaimed run |
 
 `runner.backend` and `runner.image` are **unchanged** and still required.
 
@@ -102,6 +102,9 @@ one Service means the edge contract is defined twice and diverges).
 > **INVARIANT — the timeout contract.** This app holds one long-lived WebSocket per run plus REST
 > calls that legitimately block for `config.syncMaxWaitS`. Whatever serves the edge **must** allow
 > a response to outlive `config.jobDeadlineS` (16 h), or it severs live runs mid-stream.
+>
+> A detached Run's Candidate can run up to 7 days (OME-2085), but this bound does not change:
+> the Run continues without a follower, and a follower whose socket closes can open it again.
 >
 > An `Ingress` has **no portable timeout field**. On Traefik these are static
 > `entryPoints.<name>.transport.respondingTimeouts` settings applied when the *controller* is
@@ -235,9 +238,28 @@ queued_b    = num_pending                             # not yet delivered
 headroom_b  = max(0, max_ack_pending_b - running_b)   # how many more this bucket may start
 claimable_b = min(queued_b, headroom_b)
 
-demand  = sum(running_b + claimable_b)
+demand  = running + sum(claimable_b)
 replicas = ceil(demand / workerSlots)                 # done by the HPA (the KEDA ScaledObject)
 ```
+
+**Where `running` comes from (OME-2133).** Each runner process publishes its busy slot count on
+the NATS subject `url4.runslots.<runner id>`: at start, on each change and every 15 s. The App
+keeps the latest report of each runner in memory and drops a report 45 s after its last refresh.
+`running` is the sum of the busy slots of the live runners. A runner that got the drain signal
+(a Terminating pod) reports as draining: its runs are not in `running`, because its slots take no
+new work. WHY: the broker's `num_ack_pending` can leave out runs that still execute (14 read while
+27 executed, 7 Dec 2026), and the pool then kept too few pods.
+
+`running` is never below a floor: `max(0, sum(running_b) - draining)`, the broker's count less
+the busy slots that the draining runners report. WHY: a runner that died with no last report drops
+out of the reports after 45 s, but the broker still holds its runs and gives them out again. A
+runner on an image from before the reports is in the broker's count only. So the deploy order of
+the App and the runner pool does not matter.
+
+`running` is `sum(running_b)`, the broker's count, in two cases: the first 35 s after the App
+subscribes (App start or a broker reconnect), and a lost subscription. `claimable_b` always uses
+the broker's `running_b`, because the broker's own count decides if it hands out one more message
+of that bucket.
 
 The HPA does this exactly only with `scaleUp.tolerance: 0` (the chart default). By default the
 HPA does nothing while `demand / (replicas × workerSlots)` stays within 10 % of 1. Example: 3 pods
@@ -271,8 +293,10 @@ with four slots each run eight runs, and a third caller queues `n` runs. The dem
 - `minReplicas` is greater than `maxReplicas`.
 - `runnerPool.maxAckPending` is not set. The derived value `replicas × workerSlots` has no meaning
   when the replica count changes (OME-1142).
-- `runnerPool.drainGraceS` is less than `config.jobDeadlineS` (the longest run, default 57600 s).
-  `terminationGracePeriodSeconds` must then be at least `drainGraceS + 25`, as always.
+- `runnerPool.drainGraceS` is less than the longest run: the larger of `config.jobDeadlineS`
+  (default 57600 s) and 605100 s (a detached Run's Candidate: `run_detached_deadline_max_s`,
+  7 days, plus 300 s). `terminationGracePeriodSeconds` must then be at least `drainGraceS + 25`
+  (605125 s), as always.
 - `runnerPool.autoscaling.targetPerPod` is greater than `runnerPool.workerSlots`. A pod cannot run
   more runs than its slots, so claimable runs would wait.
 - `runnerPool.autoscaling.targetPerPod` is 0 or less. The values schema refuses this value.
@@ -284,12 +308,19 @@ cap from the broker, so the signal always follows the cap the consumers really h
 
 Why the drain rule: on scale-down Kubernetes can remove a busy pod while idle pods exist. The drain
 keeps that pod's runs only for `drainGraceS` and then stops them. The chart default (30 s) stops
-almost every real run, so the chart refuses it when autoscaling is on. Prod uses 57600 s.
+almost every real run, so the chart refuses it when autoscaling is on. A detached Run's Candidate
+can run up to 7 days (OME-2085), so set `drainGraceS: 605100` and
+`terminationGracePeriodSeconds: 605125` or more. A draining pod with no run in flight leaves at
+once, so only the pods that hold a run stay. Each release can keep old pods, with old code, for up
+to 7 days. Size the namespace quota for them.
 
 **Fail-static.** `GET /runner-demand` answers as follows:
 
 - 200 with `{demand, running, claimable, queued, unbound_buckets, sampled_at, age_s}` for a fresh
-  sample that read at least one bound bucket consumer.
+  sample that read at least one bound bucket consumer. When the App has runner reports, the body
+  also has `runners: {source, running_broker, running_reported, running_draining, reporting,
+  draining}`: `source` is `runners` or `broker` (which count `running` used), and the two
+  running counts are side by side so a difference shows.
 - 503 when there is no sample, or when the sample is older than the App setting
   `runner_demand_stale_s` (default 30 s).
 - 503 `{"status": "unbound"}` when the fresh sample found no bound bucket consumer (no worker has
@@ -311,6 +342,10 @@ The App also exports the same numbers as gauges: `screamingface_engine_runner_de
 `screamingface_engine_runner_demand_queued`,
 `screamingface_engine_runner_demand_unbound_buckets` and
 `screamingface_engine_runner_demand_sample_age_s`. The gauges are absent before the first sample.
+With runner reports it also exports `screamingface_engine_runner_demand_running_broker`,
+`..._running_reported`, `..._running_draining` and `..._reporting_runners`, and it logs
+`runner demand counts differ` (at most one line each 60 s) while the two counts differ. Each
+runner exports `screamingface_engine_worker_slot_report_writes_total{outcome}`.
 
 **Scale-down.** The preStop drain protects runs on scale-down. Without
 `controller.kubernetes.io/pod-deletion-cost`, the ReplicaSet can pick a busy pod. That pod drains
@@ -335,7 +370,7 @@ by itself.
    first.
 5. Argo CD: removing `spec.replicas` from a live Deployment drops it to 1 pod once. Use
    server-side apply, or `ignoreDifferences` on the runner Deployment's `/spec/replicas`.
-   Draining pods keep their runs (the render enforces `drainGraceS >= config.jobDeadlineS`), so
+   Draining pods keep their runs (the render enforces `drainGraceS` >= the longest run, 605100 s), so
    no run is lost. Capacity dips until KEDA acts.
 6. Per-env values: in `values/<env>.yaml`, set `runnerPool.autoscaling.enabled: true`,
    `minReplicas`, and `maxReplicas`.

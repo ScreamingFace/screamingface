@@ -187,6 +187,17 @@ JUDGED: Mapping[str, AnswerFormat] = {
             "identifiable. Met lines add their points and met penalty lines subtract."
         ),
     ),
+    # local_tasks/gdp_pdf/vendor/scorer.py JUDGE_PROMPT_TEMPLATE (the reply and one criterion,
+    # never the PDF; "1" only if the reply perfectly satisfies it) and its pass condition
+    # (every scored criterion at 1).
+    f"{_LOCAL}.gdp_pdf.gdp_pdf:gdp_pdf_rubric": AnswerFormat(
+        sentence=(
+            "Answer format: no fixed format. A judge checks the whole reply against each of the "
+            "task's expert-written criteria, one at a time, without seeing the PDF; a criterion "
+            "passes only when the reply perfectly satisfies it, and the reply passes only when "
+            "every criterion does."
+        ),
+    ),
     # local_tasks/healthbench/prompts.py:21-70 (the reference grader prompt, all criteria of a
     # line must hold) and :88-105 (the reply appended as the conversation's last turn).
     f"{_LOCAL}.healthbench.healthbench:healthbench_rubric": AnswerFormat(

@@ -15,3 +15,10 @@ benchmark-bump key:
 # the value that moved, no record, orphan record. Offline, no model. `--markdown` for a PR table.
 fidelity-check *args:
     uv run --isolated --extra inspect python scripts/fidelity_check.py {{ args }}
+
+# Print the two upstream bump-guard tables (OME-1410): inspect_evals' comparability version per
+# Benchmark and a hash of each upstream scorer package, as dicts to paste into
+# tests/unit/inspect/test_upstream_comparability.py and test_upstream_scorer_sources.py.
+# Edits nothing. Same --isolated reason as benchmark-bump.
+upstream-pins:
+    uv run --isolated --extra inspect python scripts/upstream_pins.py

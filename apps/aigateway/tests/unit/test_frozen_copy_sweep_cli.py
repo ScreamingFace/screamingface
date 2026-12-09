@@ -33,7 +33,9 @@ def _state(client: TestClient, copy_id: str) -> tuple[str, Any, Any, int]:
 
 def _command(client: TestClient, argv: list[str]) -> None:
     args = cli._parse_args(argv)
-    no_env_file: dict[str, Any] = {"_env_file": None}
+    # WHY 24 h idle: these tests age their copies by hours against a 24 h idle time. The default
+    # is 8 days since OME-2141 and is tested in test_frozen_copy_idle_detached_candidate.py.
+    no_env_file: dict[str, Any] = {"_env_file": None, "frozen_copy_open_idle_seconds": 86_400}
     settings = Settings(**no_env_file)
     run_async(client, lambda: cli._amain(args, settings))
 

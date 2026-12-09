@@ -141,8 +141,9 @@ _FINGERPRINTS: dict[str, str] = {
     # OME-1854: MaCBench, chemistry and materials pictures, letters graded as a set.
     "macbench": "a8d8e6ccc379924f",
     # OME-1874: EnigmaEval, a local Task; its source is hashed, so an edit to the prompt
-    # builder or the copied marking moves this.
-    "enigmaeval": "863b8c98762520a2",
+    # builder or the copied marking moves this. OME-1978: was 863b8c98762520a2; all 1,161
+    # puzzles served, two pictures shrunk, re-sealed on linux/amd64.
+    "enigmaeval": "d2772452f1a9076a",
     "frontierscience": "826050de44778515",
     "onet_m6": "f0abec484f0d9a59",
     "pubmedqa": "a1f2388c0f271b91",
@@ -196,6 +197,10 @@ _FINGERPRINTS: dict[str, str] = {
     "medmcqa": "e9e7ca645e342f81",
     "futurex_past_study": "3c66e638e04516ed",
     "btf3": "d1102edd6f6b5c78",
+    "gdp-pdf": "05ff01c2906bc8f0",
+    # OME-2123: ZebraLogic, a local Task; its source is hashed, so an edit to the prompt, the
+    # copied reader or the marking moves this.
+    "zebralogic": "7e3edc5ed31a9683",
     # The hand-built Benchmark (screamingface_engine.benchmarks.medxpert).
     # Moved from 1e5a3b8a461a52f7 (OME-1786): turn 2 carries turn 1's answer text, not its record.
     # Moved from 490235dc9a53b7d9 (OME-1980): turn 2 continues the Candidate's own chat.

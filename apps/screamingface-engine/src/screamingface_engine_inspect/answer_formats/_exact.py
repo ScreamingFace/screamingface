@@ -350,4 +350,56 @@ EXACT: Mapping[str, AnswerFormat] = {
             ),
         )
     ),
+    # local_tasks/zebralogic/zebralogic.py `zebralogic_grid_match` → `mark_reply`: the last
+    # complete JSON object in the reply (the authors' `extract_last_complete_json`) must hold a
+    # non-null "solution"; each cell is compared lowercased and trimmed, and the Case scores 1
+    # only when every cell is right.
+    "screamingface_engine_inspect.local_tasks.zebralogic.zebralogic:zebralogic_grid_match": (
+        AnswerFormat(
+            sentence=(
+                "Answer format: fill in the empty JSON grid the prompt ends with, and make it "
+                "the last complete JSON object in the reply. Each cell is compared after "
+                "lowercasing and trimming, and the puzzle scores 1 only when every cell is "
+                "right. For two houses, Arnold with the cat and Eric with the dog, "
+                '\'{"solution": {"House 1": {"Name": "Arnold", "Pet": "cat"}, "House 2": '
+                '{"Name": "Eric", "Pet": "dog"}}}\' scores 1, and so does '
+                '\'Grid: {"solution": {"House 1": {"Name": " ARNOLD", "Pet": "Cat"}, "House 2": '
+                '{"Name": "eric", "Pet": "dog"}}}\'. Swapping the names, as in '
+                '\'{"solution": {"House 1": {"Name": "Eric", "Pet": "cat"}, "House 2": '
+                '{"Name": "Arnold", "Pet": "dog"}}}\', scores 0 (its right cells still count in '
+                "cell accuracy), and so does a right grid followed by another JSON object, as in "
+                '\'{"solution": {"House 1": {"Name": "Arnold", "Pet": "cat"}, "House 2": '
+                '{"Name": "Eric", "Pet": "dog"}}} {"confidence": "high"}\', because only the '
+                "last object is read."
+            ),
+            case_input="Who lives in each house, and which pet does each keep?",
+            # WHY "size" and "solution": the scorer reads the grid from the Case's metadata and
+            # the whole-run summary buckets it by size; "2*2" is the authors' smallest size.
+            material={
+                "target": (
+                    '{"header": ["House", "Name", "Pet"], "rows": [["1", "Arnold", "cat"], '
+                    '["2", "Eric", "dog"]]}'
+                ),
+                "metadata": {
+                    "size": "2*2",
+                    "solution": {
+                        "header": ["House", "Name", "Pet"],
+                        "rows": [["1", "Arnold", "cat"], ["2", "Eric", "dog"]],
+                    },
+                },
+            },
+            accepted=(
+                '{"solution": {"House 1": {"Name": "Arnold", "Pet": "cat"}, "House 2": '
+                '{"Name": "Eric", "Pet": "dog"}}}',
+                'Grid: {"solution": {"House 1": {"Name": " ARNOLD", "Pet": "Cat"}, "House 2": '
+                '{"Name": "eric", "Pet": "dog"}}}',
+            ),
+            rejected=(
+                '{"solution": {"House 1": {"Name": "Eric", "Pet": "cat"}, "House 2": '
+                '{"Name": "Arnold", "Pet": "dog"}}}',
+                '{"solution": {"House 1": {"Name": "Arnold", "Pet": "cat"}, "House 2": '
+                '{"Name": "Eric", "Pet": "dog"}}} {"confidence": "high"}',
+            ),
+        )
+    ),
 }

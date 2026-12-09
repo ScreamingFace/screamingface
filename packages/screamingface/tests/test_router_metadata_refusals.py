@@ -208,7 +208,7 @@ CATALOGUE: dict[str, tuple[str, Mutation, str]] = {
     "N42": (_C, lambda u: with_block(u, _second_admit), "R4"),
     "PREP": (_C, _admit(lambda c: replace(c, intent=RelUrl("/inputs/v1/router-spec"))), "R4"),
     "VOTE": (_L, _select_all_router(_VOTE_SYNTHESIZER), "R4"),
-    "ALL": (_L, _select_all_router(_MODEL_SYNTHESIZER), "ALL"),
+    "ALL": (_L, _select_all_router(_MODEL_SYNTHESIZER), "R5"),
     "N43": (_R, _keywords_as_selector, "R5"),
     "N44": (_C, lambda u: with_call(u, JOIN, _join_on_gate_route), "R5"),
 }
@@ -234,7 +234,8 @@ def test_each_negative_is_refused_by_its_own_rule(identifier: str, decoder: str)
 
 @pytest.mark.parametrize("identifier", ["VOTE", "ALL"])
 def test_the_select_all_definitions_pass_the_definition_check(identifier: str) -> None:
-    # Rule 4's D check accepts both, so VOTE is refused for its synthesizer and ALL for select all.
+    # Rule 4's D check accepts both: VOTE is refused for its synthesizer, and ALL, whose body has
+    # no synthesis call, by the topology walk (rule 5).
     case, mutate, _ = CATALOGUE[identifier]
     from _router_mutations import envelope
 

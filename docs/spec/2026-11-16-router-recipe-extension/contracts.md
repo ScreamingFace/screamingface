@@ -661,6 +661,12 @@ plan lists, against the landed Unit 5.2 prefix and the unchanged combine.
 - Golden testing includes the claim seam around the real consumers, not only a FLOOR stand-in that
   returns the right bytes.
 - Both lockstep C5 readers accept each golden's expected records before approval.
+- The approved Vote panel golden is `router_subset_gb_numeric_two` (`select="all"`, an `sf.Vote`
+  synthesizer, numeric `quorum=2`, no `default`) with its seven GB rows: GB+, GB-gap,
+  GB-gap-unselected, GB-tie, GB-floor, GB-abstain and GB-fail. It covers only a Vote with a numeric
+  quorum and no default; a Vote with a `default`, or with `quorum="all"`, stays held until its own
+  golden is approved. It does not pin the C15 node extension, so rule 4 keeps refusing a Vote `D`
+  until the SDK pins that extension.
 
 ## C5 — Decision record `screamingface.router-decision.v1` (Units 5.2 and 6)
 
@@ -935,13 +941,12 @@ C15 read-back does not need the source. C9 replay executes and still needs autho
 inputs. Withdraw new prepared admissions first and retain accepted input holds through drain.
 
 **Input-leaf decision:** sign one worker-visible Engine backend and its numeric queue/run/recovery
-horizon, margin, quotas, expiry and question cap before code. Prefer a dedicated durable namespace
-with bounded absolute expiry only if admission can prove the source outlives that horizon and no
-purge can preempt it. Otherwise use a durable admission hold in `runs/`: commit it before queueing,
-reconcile interrupted admissions and sweep only expired, unheld data. Qualify worker recovery and
-sweep/admission races. Confirm the candidate SDK/API and the 16,384- versus 65,536-byte prepared
-question cap against the supported C7 target and byte budget in that same decision. A backend or
-horizon that cannot carry a queued run blocks the leaf.
+horizon, margin, quotas, expiry and question cap before code. Holds are durable admission holds in
+the Runs database (see "Admission authority and duplicate starts" below): commit them before
+queueing, reconcile interrupted admissions only as that section allows and sweep only expired,
+unheld data. Qualify worker recovery and sweep/admission races. Confirm the candidate SDK/API and
+the 16,384- versus 65,536-byte prepared question cap against the supported C7 target and byte
+budget in that same decision. A backend or horizon that cannot carry a queued run blocks the leaf.
 Pin the exact closed C2 discriminator for prepared definitions in this decision. The proposed
 definition path identifies the reader codec at the executor boundary; it is not a fetch that
 executes inside the URL4 block.
@@ -951,6 +956,166 @@ evictable Gateway attachment cache is not the worker-visible source authority; t
 Engine blob store and result-artifact store do not supply this contract unchanged. Reuse only
 verified storage primitives behind the bounded text/JSON reader and write policy. World/runner use
 a framework-free port; only `runs/` may import the database stack or own new migrations.
+
+### Admission authority and duplicate starts
+
+- Prepared-input admission has one durable authority, the Engine's Runs PostgreSQL database, with
+  two admission kinds. `run`: the registered `evaluate` path keeps `POST /runs` and its Run
+  lifecycle unchanged. `get`: the standalone Router keeps the authenticated root `GET /?q=` with an
+  internal admission identity, no public `run_id` (C13) and no `POST /runs` fallback. Qualification
+  covers both kinds.
+- One transaction commits the admission, the exact authorized input generations and their
+  retention holds before enqueue; queue publication follows that commit. A refused admission
+  commits neither holds nor a queued job. Holds preserve bytes through the required horizon; they
+  never override revocation, integrity checks or the read cutoff.
+- When publication may have succeeded, keep the holds through their cleanup horizon. The client
+  recovers through the same capability's events and never sends a second execution GET (C13).
+  Internal recovery may continue only that same admission, and only when continuing is proved
+  safe: a missing local queue sequence, an absent queue record or broker deduplication alone does
+  not prove that a publish failed. Reconcile and every republish path skip terminal admissions, and
+  a terminal or unreadable stream tail prevents republish.
+- Stop and prepared admission contend on one unique topic decision in that database, or an
+  equivalent transaction guard. Separate reads of each other's records are not enough.
+- A repeated execution GET on an admitted topic is refused with `409` and no new enqueue, and the
+  first execution is unchanged. This holds after that execution ended and its stream was
+  reclaimed, beyond the broker deduplication window and across an App restart. The refusal reads
+  the durable admission identity, kept while the capability could still pass admission, never queue
+  or stream state (`QueueJobRunner.exists` sees only scheduled or running work). Keeping that
+  identity does not keep the input bytes. A duplicate GET is never a recovery operation.
+
+### Cancellation
+
+- The existing topic-scoped capability token authorizes both the durable terminal write and the
+  stop for its topic. It grants no admission or read permission. While prepared admission is
+  enabled or draining, check the token before any admission lookup.
+- Runs owns one cancellation decision. `DELETE /`, the WebSocket `StopEvent` and the orphan reaper
+  (`RunReaper`) each translate its outcome and do not repeat the ordering rule. For an admitted
+  prepared GET, commit terminal state idempotently, then make the bound stop
+  (`IdentityAwareJobRunner.stop_bound`), also when this App has no local schedule. No queue stop or
+  stream purge happens before the durable decision. The WebSocket stop purges no stream and emits
+  no synthetic terminal. A reaper that cannot record terminal state re-arms without stopping or
+  purging.
+- If the stop wins before any admission exists, record a stop marker for the topic. The marker
+  creates no admission, Run, binding or hold, and only prepared-GET admission enforces it: a later
+  prepared GET on that topic is refused before enqueue. Ordinary root GET and `POST /runs` keep
+  their admission behavior. Keep the marker while the topic could still pass prepared admission,
+  including a start already in flight: check the signed `exp` after winning the topic decision, on
+  the same clock as cleanup, and never sweep a marker that a paused GET could still pass. This bound
+  applies only to unused-topic markers; it never shortens the retention or recovery of a committed
+  admission.
+- Unused-marker work has its own bound. Exhausting it never blocks the stop of an admitted
+  execution and must not make ordinary stops unavailable (gate 3 below).
+- While prepared admission is enabled or draining, a database outage also refuses otherwise
+  authorized ordinary root stops, because the topic alone does not show whether a prepared
+  admission exists. Once prepared admission is dormant and no admission remains to drain, or it
+  was never enabled, the root stop keeps the legacy path with no new lookup.
+- Withdrawal stops new prepared admissions first and keeps terminal decisions, the durable stop
+  path, worker readers and holds for accepted work through drain. The drain ends only when every
+  replica has stopped new prepared admissions and no accepted admission can still run or recover.
+  A changed configuration on one App is not that proof.
+- A committed terminal decision does not prove that the worker stopped, and an accepted worker
+  control message is not a terminal event. Cancellation does not retract work already dispatched;
+  it stops recovery or redelivery from dispatching new paid work for that admission.
+
+### Stop and start responses
+
+| Entry | Outcome | Response |
+|---|---|---|
+| `DELETE /` | Durable decision committed and the stop operation completed, with the bound stop where one applies | `204`, the same bytes for a prepared, an ordinary and an unknown topic |
+| `DELETE /` | The durable decision, a needed new marker or the queue stop after the commit cannot be confirmed | `503` problem with `Retry-After`, in the existing problem shape. Retrying `DELETE` is safe: a committed terminal decision survives a queue failure, and a retry makes no second terminal transition |
+| `DELETE /` | Token for another topic | `403`, before any database lookup |
+| WebSocket `StopEvent` | Stop decided | Unchanged: no acknowledgement; an attached stream receives the stopped terminal frame |
+| WebSocket `StopEvent` | Stop cannot be confirmed | `ai.url4.error` with `code: stop_unconfirmed` and `ref_id` set to the `StopEvent` id, to the sending connection only. A database failure makes no queue stop |
+| Prepared `GET /?q=` | A marker or terminal state won before admission and before any publish | `409` problem with `code: run_canceled`, before any admission row, hold or enqueue |
+| Prepared `GET /?q=` | Publication or continuation uncertain after the admission commit | `503` problem with `code: start_unconfirmed`, without `Retry-After` or advice to resend |
+| Prepared `GET /?q=` | The topic already has an admission | `409`, no new enqueue |
+| Ordinary root `GET /?q=` | Any | Unchanged |
+
+- The root `DELETE` response declaration lists only `204` and `403` today. Declare the `503`, and
+  state that `204` means the durable decision is committed and the stop operation completed, with
+  the bound stop where one applies. It does not mean that a worker received the stop.
+- The prepared path sends `409 run_canceled` only when the stop won before admission and before
+  any publish. Today the root GET also sends that code when a stop lands after a successful queue
+  publish (`StoppedBeforeSchedule`). On the prepared path, a stop that lands after the admission
+  commit or after a publish never yields `run_canceled`, and its answer never claims that the call
+  did not run. The ordinary root GET keeps its existing behavior.
+- The prepared path never reuses the ordinary root GET's queue-unavailable branch or its
+  `Retry-After`. Only an Engine-authored `start_unconfirmed` marks a start as uncertain; any other
+  structured `503` proves nothing about whether the execution started (C13).
+- `stop_unconfirmed` means that the durable stop decision could not be recorded or the queue stop
+  after it could not be completed; it does not mean that no stop was recorded. It has a fixed
+  message that names no internal state and is never published to the run's stream, so other
+  observers do not see it. The connection and its subscription stay open and heartbeats continue.
+  The client may send the stop again or use `DELETE /`. It uses the advisory error envelope of
+  `apps/screamingface-engine/docs/protocol.md` §5.5; pin the code's entry there before
+  implementation.
+- A stop or start-cancel outcome is not a prepared-input diagnostic. It never uses phase `input`
+  or a reserved input code.
+
+### URL4 boundary
+
+- C14 adds no dependency to URL4 grammar, AST, DAG semantics, the generic I/O port, provider routing
+  or the core URL4 SDK. It adds no retry, transport choice or cancellation mechanism to the generic
+  URL4 runtime.
+- The root execution GET is single-shot; never infer idempotence from the method. An uncertain start
+  follows only the existing capability and event stream, with no second execution GET, automatic
+  `POST /runs` or new public Run ID. Recovery keeps the same trace, event and accounting identity.
+- `stop_unconfirmed` uses the existing per-connection advisory error envelope, whose shape is
+  unchanged. It is not a run event or a telemetry signal.
+
+### Migration timing
+
+- Hold every C14 product migration in `runs/` until the generalized X4 PostgreSQL authority
+  qualification and the generalized X5 broker claim-fault qualification both pass on the same exact
+  schema candidate. X4 covers the generalized key for both admission kinds, durable transaction
+  visibility, worker authorization and cleanup. X5 exercises actual delivery, restart and recovery
+  beyond the broker deduplication window. Earlier run-keyed X4 and partial X5 results do not
+  qualify that schema.
+- This adds qualification before the product migration inside the Unit 6 sequence. It moves neither
+  activation nor prepared-input parity out of Unit 6. The migration and its SQLite and PostgreSQL
+  tests still land before their reader, readers before `router-input-ref-v1` is advertised (C12),
+  and the SDK writer last.
+- A released migration runs before install or upgrade even while the feature is dormant, so it is
+  not inert: verify the previous Engine against the expanded schema for rollback. Landing the
+  migration activates nothing.
+
+### Qualification before activation
+
+Prepared admission stays dormant, and `router-input-ref-v1` unadvertised, until each gate passes.
+Gates 1 and 3 run on the qualified hosted profile. Ordered queue doubles prove order and error
+mapping only; they do not qualify these availability and redelivery claims.
+
+1. **Hosted non-replay.** Through every hop in front of the App (edge, any tunnel in front of the
+   origin, ingress), inject each fault in turn: the first start response lost after publication, a
+   transport reset, and a `start_unconfirmed` answer. Correlate at the App and at the client:
+   exactly one execution GET reaches the Engine, one admission is used and recovery reads the
+   original stream. Any replayed execution GET that reaches the Engine fails the gate. A repository
+   chart without a retry directive is not evidence.
+2. **Duplicate refusal**, separate from gate 1: a repeated execution GET gets `409`, makes no new
+   enqueue and leaves the first execution unchanged, after its terminal state and stream reclaim,
+   beyond the broker deduplication window and after an App restart.
+3. **Ordinary stop under unrelated marker load.** At the actual App, database and queue limits,
+   saturate unused-marker work from one traffic class. Ordinary queued and running work must still
+   stop through HTTP and through an already connected WebSocket, and stops of admitted prepared
+   executions must not spend the unused-marker budget. No success response is allowed when the
+   required durable state or the ordinary stop was not established. A global marker cap alone fails
+   this gate. The candidate mechanism, verified caller isolation at ingress plus bounded
+   unused-marker storage and reserved stop capacity at the shared resources, is qualified here, not
+   fixed. Automatic admission pause and new token semantics are not part of this contract.
+4. **Lost acknowledgment and worker loss.** When the database commit applies but the App loses its
+   acknowledgment, a repeated stop still drives the queue stop, and a named durable owner completes
+   it if the client disappears. A worker killed after accepting a stop and before its terminal
+   frame must not let redelivery or recovery dispatch new paid work for that admission.
+5. **Same-topic identity.** An ordinary and a prepared submission on one topic never let recovery
+   read the other's events as its own, across restart and different App replicas. Local queue state
+   is not proof of identity.
+6. **Withdrawal.** Withdraw prepared admission across the fleet before the drain cutoff, then stop
+   and recover already accepted work.
+
+**Not fixed here:** the overload mechanism and its limits, the `Retry-After` values, the marker time
+bound, the retention horizon and quotas (input-leaf decision), the preparation wire (candidate
+above), the C11 presentation of reserved input codes and the exact prepared-GET answer when a stop
+lands after the admission commit.
 
 ## C15 — Kinds, topology, stored results and reports (Units 6 and 7)
 
@@ -1034,12 +1199,13 @@ a framework-free port; only `runs/` may import the database stack or own new mig
   `synthesis`), and the JOIN `router_N`, with a new role `router` whose operation kind and label
   suffix are `router` (`_operation_shape`, `:134-155`), as a Gate JOIN's are `gate`.
   - Context dependencies: none for any leaf. A Router call reads `$router_N_admit.input`, which
-    is no reference (`_references`, `url4.py:258-262`: `REFERENCE_END` rejects `router_N`
-    followed by `_admit`), and OPEN helpers. The Model synthesizer reads `$panel_N`, a
-    reference, but the panel's slots are iterations, which `_panel_dependencies`
-    (`url4.py:237-255`) skips, so it adds no dependency. If C19 or Unit 7 makes a panel slot
-    contribute its source, the synthesizer's context dependencies become the candidates, and
-    rule 5's expectation changes with it.
+    is no reference (`_references`, `url4.py:271-275`: `REFERENCE_END` rejects `router_N`
+    followed by `_admit`), and OPEN helpers. The Model synthesizer reads `$router_N_floor` (C4),
+    which is no reference either (`REFERENCE_END` rejects `router_N` followed by `_floor`), so
+    it adds no dependency. Only the FLOOR helper reads `$panel_N`, and FLOOR is no parsed call.
+    So a later change that lets a panel slot contribute its source (`_panel_dependencies`,
+    `url4.py:250-268`) does not reach the synthesizer; rule 5's expectation changes only if the
+    FLOOR binding becomes a reference.
   - Operation dependencies are the DAG edges: the classifier, the candidates and the default have
     none, the synthesizer depends on the candidates in author order, and the JOIN depends on
     every `calls` binding in leaf order.

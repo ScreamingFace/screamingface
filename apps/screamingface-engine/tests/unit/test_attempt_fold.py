@@ -37,9 +37,10 @@ from screamingface_engine.benchmarks.graded_answer import (
 from screamingface_engine.benchmarks.shared_grading.attempt_fold import (
     ANY_ATTEMPT_FOLD,
     ATTEMPT_GRADE_NOT_PASS_FAIL,
-    MEAN_ATTEMPT_FOLD,
     MET_BY_ATTEMPTS_KEY,
+    PASS_AT_1_ATTEMPT_FOLD,
     fold_case_attempts,
+    run_attempts_left_out,
 )
 from screamingface_engine.benchmarks.shared_grading.benchmark_aggregation import (
     BenchmarkAggregation,
@@ -409,7 +410,7 @@ def test_the_mean_fold_scores_the_share_of_attempts_fully_right(
 ) -> None:
     # INVARIANT: c right of 5 scores c/5, inspect's pass_at(1) over 5 epochs; any-of-5 would
     # score 1.0 for the middle row.
-    folded = fold_case_attempts(_marks(*marks), fold=MEAN_ATTEMPT_FOLD)
+    folded = fold_case_attempts(_marks(*marks), fold=PASS_AT_1_ATTEMPT_FOLD)
 
     assert folded.grade is not None
     assert folded.grade.score == score
@@ -423,7 +424,7 @@ def test_the_mean_fold_counts_a_partial_attempt_as_not_right() -> None:
     # WHY (D15): inspect's pass_at(1, value=1.0) counts an epoch right only at full marks, so
     # [0.5, 1.0] is 1/2, not the 0.75 a plain average would give; the any rule fails this
     # Case by name instead.
-    folded = fold_case_attempts(_marks(0.5, 1.0), fold=MEAN_ATTEMPT_FOLD)
+    folded = fold_case_attempts(_marks(0.5, 1.0), fold=PASS_AT_1_ATTEMPT_FOLD)
 
     assert folded.status == "scored"
     assert folded.grade is not None
@@ -485,7 +486,7 @@ def test_the_mean_fold_counts_an_empty_answer_as_a_wrong_try(
     # never 1/1; the authors' harness and inspect_evals count it the same way.
     results: list[CaseResult] = _marks(1.0) + [_empty_answer_attempt(code) for code in codes]
 
-    folded = fold_case_attempts(results, fold=MEAN_ATTEMPT_FOLD)
+    folded = fold_case_attempts(results, fold=PASS_AT_1_ATTEMPT_FOLD)
 
     assert folded.status == "scored"
     assert folded.grade is not None
@@ -500,7 +501,7 @@ def test_the_mean_fold_counts_an_empty_answer_as_a_wrong_try(
 def test_two_right_and_three_silent_refusals_score_two_fifths() -> None:
     results: list[CaseResult] = _marks(1.0, 1.0) + [_empty_answer_attempt("provider_refusal")] * 3
 
-    folded = fold_case_attempts(results, fold=MEAN_ATTEMPT_FOLD)
+    folded = fold_case_attempts(results, fold=PASS_AT_1_ATTEMPT_FOLD)
 
     assert folded.grade is not None
     assert folded.grade.score == 0.4
@@ -520,7 +521,7 @@ def test_the_any_fold_still_credits_a_case_with_one_right_try_among_silent_refus
 def test_every_try_a_silent_refusal_fails_the_case_under_the_mean_as_well() -> None:
     results: list[CaseResult] = [_empty_answer_attempt("provider_refusal")] * 5
 
-    folded = fold_case_attempts(results, fold=MEAN_ATTEMPT_FOLD)
+    folded = fold_case_attempts(results, fold=PASS_AT_1_ATTEMPT_FOLD)
 
     assert folded.status == "failed"
     assert folded.grade is None
@@ -535,7 +536,7 @@ def test_the_mean_fold_leaves_an_errored_attempt_out_of_the_average(code: str) -
     results: list[CaseResult] = _marks(1.0, 0.0, 0.0)
     results.insert(1, _errored_attempt(code))
 
-    folded = fold_case_attempts(results, fold=MEAN_ATTEMPT_FOLD)
+    folded = fold_case_attempts(results, fold=PASS_AT_1_ATTEMPT_FOLD)
 
     assert folded.grade is not None
     assert folded.grade.score == round(1 / 3, 4)
@@ -548,16 +549,16 @@ def test_the_mean_fold_leaves_an_errored_attempt_out_of_the_average(code: str) -
 
 
 def test_the_mean_fold_shows_the_first_attempt_that_earned_the_most() -> None:
-    folded = fold_case_attempts(_marks(0.0, 1.0, 1.0), fold=MEAN_ATTEMPT_FOLD)
+    folded = fold_case_attempts(_marks(0.0, 1.0, 1.0), fold=PASS_AT_1_ATTEMPT_FOLD)
 
     assert folded.output == "1.0"
     assert [attempt.output for attempt in folded.attempts or []] == ["0.0", "1.0", "1.0"]
 
 
 def test_the_mean_fold_marks_a_check_met_only_when_every_attempt_met_it() -> None:
-    all_met = fold_case_attempts(_marks(1.0, 1.0), fold=MEAN_ATTEMPT_FOLD)
-    none_met = fold_case_attempts(_marks(0.0, 0.0), fold=MEAN_ATTEMPT_FOLD)
-    some_met = fold_case_attempts(_marks(1.0, 0.0), fold=MEAN_ATTEMPT_FOLD)
+    all_met = fold_case_attempts(_marks(1.0, 1.0), fold=PASS_AT_1_ATTEMPT_FOLD)
+    none_met = fold_case_attempts(_marks(0.0, 0.0), fold=PASS_AT_1_ATTEMPT_FOLD)
+    some_met = fold_case_attempts(_marks(1.0, 0.0), fold=PASS_AT_1_ATTEMPT_FOLD)
 
     assert all_met.grade is not None and all_met.grade.checks[0].outcome == "MET"
     assert none_met.grade is not None and none_met.grade.checks[0].outcome == "UNMET"
@@ -584,7 +585,7 @@ def _aggregate_mean(rows: list[object], expected: list[str]) -> dict[str, Any]:
         method="inspect_scorer",
         grading_failure_code="invalid_case_evaluation",
         grading_failure_message="test",
-        attempt_fold=MEAN_ATTEMPT_FOLD,
+        attempt_fold=PASS_AT_1_ATTEMPT_FOLD,
     )
 
     def scorer(cases: Sequence[CaseResult]) -> CandidateScore:
@@ -658,3 +659,80 @@ def test_four_right_tries_and_one_errored_call_score_as_inspect_counts_them(
     for case in (any_case, mean_case):
         assert [attempt["status"] for attempt in case["attempts"]][-1] == "failed"
         assert case["attempts"][-1]["failures"][0]["code"] == code
+
+
+# ── the Attempts the mean leaves out are counted, per failure code (OME-1875) ──────────────
+
+
+def test_the_mean_fold_counts_the_attempts_it_left_out_per_failure_code() -> None:
+    # WHY: 1 right of 1 try scores 1.0, the same number as five right answers. The count is
+    # the only place the Case says four of its Attempts were never graded.
+    results: list[CaseResult] = [
+        *_marks(1.0),
+        _errored_attempt("judge_reply_invalid"),
+        _errored_attempt("judge_reply_invalid"),
+        _errored_attempt("aigateway_transport_error"),
+        _errored_attempt("judge_reply_invalid"),
+    ]
+
+    folded = fold_case_attempts(results, fold=PASS_AT_1_ATTEMPT_FOLD)
+
+    assert folded.grade is not None
+    assert folded.grade.score == 1.0
+    assert folded.grade.metrics == {
+        "attempts_left_out_aigateway_transport_error": 1,
+        "attempts_left_out_judge_reply_invalid": 3,
+    }
+
+
+def test_an_empty_answer_is_a_wrong_try_and_never_counted_as_left_out() -> None:
+    # WHY: the mean already counts a silent refusal as a try graded 0 (1 right of 2 tries);
+    # counting it as left out too would report one Attempt twice.
+    results: list[CaseResult] = [
+        *_marks(1.0),
+        _empty_answer_attempt("provider_refusal"),
+        _errored_attempt("judge_reply_invalid"),
+    ]
+
+    folded = fold_case_attempts(results, fold=PASS_AT_1_ATTEMPT_FOLD)
+
+    assert folded.grade is not None
+    assert folded.grade.score == 0.5
+    assert folded.grade.metrics == {"attempts_left_out_judge_reply_invalid": 1}
+
+
+def test_a_case_with_every_attempt_graded_carries_no_left_out_key() -> None:
+    # INVARIANT: a Case that left nothing out keeps the grade metrics it had, so every
+    # existing mean-fold result is byte-identical.
+    folded = fold_case_attempts(_marks(1.0, 0.0, 1.0), fold=PASS_AT_1_ATTEMPT_FOLD)
+
+    assert folded.grade is not None
+    assert folded.grade.metrics == {}
+
+
+def test_the_any_fold_counts_nothing_as_left_out() -> None:
+    # WHY: "left out" is the mean's denominator; under any-match a failed Attempt changes no
+    # average, and ARC-AGI-2's results must not move.
+    results: list[CaseResult] = [*_marks(1.0), _errored_attempt("judge_reply_invalid")]
+
+    folded = fold_case_attempts(results)
+
+    assert folded.grade is not None
+    assert folded.grade.metrics == {}
+
+
+def test_the_run_adds_up_each_graded_cases_left_out_counts() -> None:
+    assert run_attempts_left_out(
+        [
+            {"attempts_left_out_judge_reply_invalid": 1, "verdicts_expected": 8},
+            {},
+            {
+                "attempts_left_out_judge_reply_invalid": 4,
+                "attempts_left_out_aigateway_transport_error": 2,
+            },
+        ]
+    ) == {
+        "attempts_left_out_aigateway_transport_error": 2,
+        "attempts_left_out_judge_reply_invalid": 5,
+    }
+    assert run_attempts_left_out([{}, {"verdicts_expected": 8}]) == {}

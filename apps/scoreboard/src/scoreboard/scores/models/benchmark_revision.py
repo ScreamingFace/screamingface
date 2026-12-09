@@ -34,6 +34,12 @@ class BaseBenchmarkRevision(BaseScoreboardModel):
     # can never exceed its revision's Cases and a partial run reports fewer, but if every result
     # is partial the inference is too small; this flag lets the page say so.
     case_count_inferred = fields.BooleanField(default=False)
+    # FEATURE: OME-2001 — the revision note: one line the Engine serves for this revision saying
+    # what changed and whether scores still compare. NULL means no note was ever served.
+    # INVARIANT: never erased by a deploy that sends no note, so a revision keeps its reason even
+    # when the Engine later drops it; changed text replaces it. At most 500 characters, a safety
+    # bound (`REVISION_NOTE_STORAGE_BOUND` in `scores/revisions.py`); the Engine's cap is 120.
+    note = fields.CharField(max_length=500, null=True)
 
 
 class BenchmarkRevision(BaseBenchmarkRevision):

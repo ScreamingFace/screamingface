@@ -345,7 +345,7 @@
         "drainGraceS": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "Seconds a draining worker keeps its in-flight children alive after SIGTERM (`worker_drain_grace_s`)."
+          "description": "Seconds a draining worker keeps its in-flight children alive after SIGTERM (`worker_drain_grace_s`). With `runnerPool.autoscaling.enabled`, the render refuses a value below the longest run: the larger of `config.jobDeadlineS` and 605100 (a detached Run's Candidate, 7 days + 300 s)."
         },
         "terminationGracePeriodSeconds": {
           "type": "integer",

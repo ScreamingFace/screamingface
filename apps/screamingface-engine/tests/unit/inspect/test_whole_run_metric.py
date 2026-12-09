@@ -863,7 +863,9 @@ def test_no_published_row_opts_in_so_no_revision_moves() -> None:
     confirm on the PR: the paper's and the study's headline is the 10/20/30/40 tier-weighted
     score, not the mean over questions), and btf3 (ScreamingFace/screamingface#1868, OME-1938:
     accuracy at 0.5 over every question, a reply with no forecast a miss, the Brier score and
-    the counts beside it). Any other row joining this list is a new owner decision and must be
+    the counts beside it), and zebralogic (OME-2123, owner go-ahead 2026-12-07: the authors'
+    summary row, puzzle accuracy the headline, cell accuracy pooled over cells and the size
+    buckets beside it). Any other row joining this list is a new owner decision and must be
     named here."""
 
     opted_in: list[str] = [spec.key for spec in BENCHMARKS if spec.whole_run_metric is not None]
@@ -877,6 +879,7 @@ def test_no_published_row_opts_in_so_no_revision_moves() -> None:
         "futurex_past",
         "futurex_past_study",
         "btf3",
+        "zebralogic",
     ]
     assert all(
         benchmarks._whole_run_metric_pins(spec) == ()

@@ -1,0 +1,252 @@
+"""The inline sf.Router call's one execution GET on the Engine root, ``GET /?q=`` (C13, C16).
+
+Stage 1 - ``root_path``: the origin-form target the GET sends, refused before any request when the
+    final encoded ``path?query`` (the Engine URL's path prefix included) passes 8 KiB.
+Stage 2 - ``send``: one GET carrying the capability (and, for capture or replay, its mode header),
+    never marked safe to replay, read with a bound.
+Stage 3 - the answer: a ``200`` body is the run's result; a ``202``, or an answer that may never
+    have come from the Engine (a lost connection after the send, an edge 5xx), is ``Pending`` and
+    is recovered from the same capability's events; an Engine problem raises its own error.
+
+INVARIANT: the execution GET is paid and is sent exactly once. Nothing here re-sends it: the auth
+layer re-sends only a request marked safe to replay, and an ``EngineGet`` never marks one.
+INVARIANT: "no live provider call was made" is said only for the Engine's own structured
+replay refusal of a replay call; every other answer keeps the may-have-billed wording.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, NoReturn
+from urllib.parse import urlsplit
+
+import httpx
+
+from screamingface.errors import (
+    AuthenticationError,
+    EngineUnavailableError,
+    ExecutionError,
+    PlanningError,
+    RouterResultError,
+)
+
+if TYPE_CHECKING:
+    from screamingface._engine.direct_get import EngineGet
+
+#: The Engine's limit on a root ``GET /?q=`` target (C16); one byte more answers 414.
+ROOT_TARGET_LIMIT_BYTES = 8 * 1024
+CAPABILITY_HEADER = "URL4-Capability"
+#: The Engine's request headers for a capture run and for a replay of a sealed copy.
+CAPTURE_HEADER = "X-Capture"
+REPLAY_HEADER = "X-Replay-Frozen-Copy"
+#: The Engine's structured refusals of a replay, in the SDK's confirmed words.
+_REPLAY_REFUSED = {
+    "frozen_copy_miss": (
+        "The sf.Router replay did not match the pinned cache; no live provider call was made"
+    ),
+    "frozen_copy_unavailable": (
+        "The sf.Router replay could not read the pinned cache; no live provider call was made"
+    ),
+}
+#: WHY 8 MiB: the root inlines a spilled result whole, and a Router answer is one Model's text.
+_READ_LIMIT_BYTES = 8 * 1024 * 1024
+_CHUNK_BYTES = 65536
+#: WHY 15 s over the Engine's 30 s synchronous wait: at its bound the root answers `202`, and the
+#: margin lets that answer arrive instead of a client timeout.
+_TIMEOUT = httpx.Timeout(30.0, read=45.0)
+#: The transport failures raised before the request left the client.
+_NEVER_SENT: tuple[type[httpx.TransportError], ...] = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+)
+_PROBLEM = "application/problem+json"
+#: The root's answer for a run whose spilled result is gone (`rest/routes._result_response`).
+_ARTIFACT_GONE = "Result artifact unavailable"
+_REFUSED_BEFORE_RUN = frozenset({400, 414})
+#: WHY the SDK's own words for the root's 503: the Engine's detail advises a retry, which holds
+#: for the Engine's own topic, while asking again mints a new one. The detail stays in `details`.
+_UNCONFIRMED = "the SF Engine answered HTTP 503 and did not confirm whether the run started"
+
+
+@dataclass(frozen=True)
+class Pending:
+    """The run's outcome is on the capability's events: ``accepted`` when the root said `202`
+    (the run exists), else the answer was lost and the run may or may not exist."""
+
+    accepted: bool
+
+
+def root_path(engine_url: str, expression: str) -> str:
+    """``/?q=<expression>``, refused when its final encoded target passes the Engine's limit.
+
+    WHY measured through httpx on the whole target: it percent-encodes the query as it is sent, and
+    the Engine counts the bytes of ``path?query`` as they travelled. The Engine URL's path prefix
+    travels in the target too, so it is counted.
+    """
+
+    path = "/?" + str(httpx.QueryParams({"q": expression}))
+    prefix = urlsplit(engine_url).path.rstrip("/")
+    size = len(httpx.URL(prefix + path).raw_path)
+    if size > ROOT_TARGET_LIMIT_BYTES:
+        # INVARIANT: the refusal carries counts only, never the expression: it holds the question.
+        raise PlanningError(
+            f"The sf.Router call is {size} bytes once encoded; the SF Engine takes at most "
+            f"{ROOT_TARGET_LIMIT_BYTES}",
+            code="uri_too_long",
+            permanent=True,
+            details={"encoded_bytes": size, "limit_bytes": ROOT_TARGET_LIMIT_BYTES},
+            hint="Shorten the question or the sf.Router's text. Quotes, newlines and non-ASCII "
+            "text take several bytes per character once encoded.",
+        )
+    return path
+
+
+def send(
+    get: EngineGet,
+    engine_url: str,
+    path: str,
+    token: str,
+    *,
+    capture: bool = False,
+    pinned_cache: str | None = None,
+) -> bytes | Pending:
+    """The run's result body, or ``Pending`` when it must be read from the capability's events."""
+
+    headers = {CAPABILITY_HEADER: token}
+    if capture:
+        headers[CAPTURE_HEADER] = "true"
+    if pinned_cache is not None:
+        headers[REPLAY_HEADER] = pinned_cache
+    try:
+        with get(path, headers=headers, timeout=_TIMEOUT) as response:
+            status, answered = response.status_code, response.headers
+            body = read_bounded(response)
+    except _NEVER_SENT as exc:
+        raise EngineUnavailableError(
+            "Could not reach the SF Engine to run the sf.Router", engine_url=engine_url
+        ) from exc
+    except httpx.HTTPError:
+        # WHY not an error: the request left the client, so the run may exist and go on.
+        return Pending(accepted=False)
+    return _answer(status, answered, body, replay=pinned_cache is not None)
+
+
+def read_bounded(response: httpx.Response) -> bytes:
+    """The answer's body, refused once it passes the read limit."""
+
+    chunks: list[bytes] = []
+    received = 0
+    for chunk in response.iter_bytes(chunk_size=_CHUNK_BYTES):
+        received += len(chunk)
+        if received > _READ_LIMIT_BYTES:
+            raise RouterResultError(
+                f"The sf.Router answer passed the {_READ_LIMIT_BYTES} byte read limit",
+                code="result_too_large",
+                run_id=None,
+                status=response.status_code,
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _answer(status: int, headers: httpx.Headers, body: bytes, *, replay: bool) -> bytes | Pending:
+    if status == 200:
+        return body
+    if status == 202:
+        return Pending(accepted=True)
+    problem = _problem(headers, body)
+    if problem is None:
+        if status >= 500:
+            # WHY followed: an edge answered for an Engine it could not reach in time; the root
+            # may have received the call and started the run.
+            return Pending(accepted=False)
+        _refused(status, f"HTTP {status}", None, {})
+    detail = _text(problem, "detail") or f"HTTP {status}"
+    _refused(status, detail, _text(problem, "code"), problem, replay=replay)
+
+
+def _refused(
+    status: int, detail: str, code: str | None, problem: dict[str, object], *, replay: bool = False
+) -> NoReturn:
+    """The root's refusal as the SDK error of its kind; the problem document is its details."""
+
+    details = problem or None
+    if status in (401, 403):
+        raise AuthenticationError(
+            f"The SF Engine refused the sf.Router call: {detail}",
+            code=code,
+            status=status,
+            permanent=True,
+            details=details,
+        )
+    if status == 404 and problem.get("title") == _ARTIFACT_GONE:
+        raise RouterResultError(
+            f"The sf.Router call finished, but its result could not be read: {detail}; asking "
+            "again would run it again",
+            code="result_unavailable",
+            run_id=None,
+            status=status,
+            details=details,
+        )
+    if status in _REFUSED_BEFORE_RUN:
+        raise PlanningError(
+            f"The SF Engine refused the sf.Router call before it ran: {detail}",
+            code=code,
+            status=status,
+            permanent=True,
+            details=details,
+        )
+    if replay and code in _REPLAY_REFUSED:
+        # WHY its own words: the Engine refused the replay before any provider call, and its
+        # structured code proves the call ran in replay mode.
+        raise ExecutionError(
+            _REPLAY_REFUSED[code],
+            code=code,
+            status=status,
+            permanent=True,
+            details=details,
+            trace_id=_text(problem, "trace_id"),
+        )
+    # INVARIANT: the GET was sent, so the run may have started and billed; asking again runs it
+    # again. Never retryable, whatever the problem says: its own permanence stays in the details.
+    shown = _UNCONFIRMED if status == 503 else detail
+    raise ExecutionError(
+        f"The sf.Router call failed ({shown}); it may have run and been billed, and asking "
+        "again would run it again",
+        code=code,
+        status=status,
+        permanent=True,
+        details=details,
+        trace_id=_text(problem, "trace_id"),
+    )
+
+
+def _problem(headers: httpx.Headers, body: bytes) -> dict[str, object] | None:
+    """The Engine's RFC 9457 document, when the answer is one."""
+
+    if headers.get("content-type", "").split(";", 1)[0].strip().casefold() != _PROBLEM:
+        return None
+    try:
+        document: object = json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _text(problem: dict[str, object], key: str) -> str | None:
+    value = problem.get(key)
+    return value if isinstance(value, str) else None
+
+
+__all__ = [
+    "CAPABILITY_HEADER",
+    "CAPTURE_HEADER",
+    "REPLAY_HEADER",
+    "ROOT_TARGET_LIMIT_BYTES",
+    "Pending",
+    "read_bounded",
+    "root_path",
+    "send",
+]

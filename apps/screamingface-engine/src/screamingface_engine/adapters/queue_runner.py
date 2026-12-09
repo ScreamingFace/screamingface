@@ -95,10 +95,10 @@ CANCELLED = "cancelled"
 CONTROL_TIMEOUT_S = 1.0
 # The floor for a caller-cap `Retry-After` estimate (review follow-up P2-11): tens of
 # seconds, so a well-behaved client honouring the header cannot be turned into a hot
-# loop against the API for up to the 16h run ceiling.
+# loop against the API for as long as a run can live (16 h, or a detached Run's deadline).
 CALLER_RETRY_FLOOR_S = 30
 # V-10: the caller retry estimate's upper clamp. The estimate is the age of the caller's
-# OLDEST in-flight run, which can reach the 16h run ceiling — but the slot frees when ANY
+# OLDEST in-flight run, which can reach 16 h (days for a detached Run) — but the slot frees when ANY
 # of the caller's runs ends, and a `Retry-After` of hours tells a well-behaved client to
 # give up or poll at a useless cadence. The cap is a poll cadence, not a deadline.
 CALLER_RETRY_MAX_S = 300
@@ -135,6 +135,24 @@ class _Hold(NamedTuple):
     until: datetime
 
 
+# WHY 1 h (OME-2085 spec C10): the worker's limit for a detached Run's Candidate is the Run's
+# deadline plus the driver's backstop (120 s), and its hard wall adds the stream grace and the
+# kill margins. One hour covers these and a clock skew between pods.
+_DEADLINE_RECORD_SLACK = timedelta(hours=1)
+
+
+class _Scheduled(NamedTuple):
+    """This replica's record of a run it accepted (OME-2085 spec C10, plan P6)."""
+
+    # When the queue acknowledged the publish: `accepted_ages` reads it.
+    accepted_at: datetime
+    # When the run can no longer be alive: the capability boundary and `_prune` read it.
+    valid_until: datetime
+    # The stream sequence of the publish acknowledgement (OME-2058 spec D1); `None` when the
+    # queue gave none. `accepted_sequences` reads it; it leaves with the record.
+    queue_seq: int | None = None
+
+
 class _Queue(Protocol):
     """The slice of ``RunQueue`` the queue runner uses."""
 
@@ -144,8 +162,13 @@ class _Queue(Protocol):
         *,
         identity: Mapping[str, str] | None = None,
         enqueued_at: datetime | None = None,
-    ) -> None:
-        """INVARIANT: raises `PublishOutcomeUnknown` when the run may be stored; the runner
+    ) -> int | None:
+        """Returns the stream sequence of the acknowledgement (`RunQueue` always does).
+
+        WHY `int | None`: a queue that reports no sequence (the older fakes) keeps the run with
+        no sequence rather than breaking it.
+
+        INVARIANT: raises `PublishOutcomeUnknown` when the run may be stored; the runner
         holds the caller's slot on that type alone."""
         ...
 
@@ -228,8 +251,9 @@ class QueueJobRunner(IdentityAwareJobRunner):
     ``queue``, ``publisher`` and ``control`` are injected (the factory builds the real
     ``RunQueue``, ``JetStreamPublisher`` and ``ControlClient``; tests hand in fakes).
     ``clock`` and ``capability_lifetime_s`` are the capability-validity inputs: a run with
-    no stream evidence is ``scheduled`` while its capability is unexpired and ``not_found``
-    once it has expired.
+    no stream evidence is ``scheduled`` while its record is valid and ``not_found`` after. The
+    record is valid for the capability lifetime, or until a detached Run's deadline plus 1 h
+    when that is later (`_Scheduled.valid_until`, OME-2085 spec C10).
 
     INVARIANT: the schedule-time record is in-memory, like ``InProcessJobRunner._tasks`` —
     this is not a new store. The terminal and running rows of the status table read the
@@ -293,10 +317,11 @@ class QueueJobRunner(IdentityAwareJobRunner):
         self._depth_ceiling = depth_ceiling
         self._caller_inflight_cap = caller_inflight_cap
         self._state_cache_ttl_s = state_cache_ttl_s
-        # topic → when this replica accepted it. The capability-validity input for the
-        # scheduled/not_found boundary; pruned on each schedule so it stays bounded by the
-        # topics accepted within one capability lifetime.
-        self._scheduled_at: dict[str, datetime] = {}
+        # topic → this replica's record of the run: when it accepted it, and until when the run
+        # can be alive (the later of the capability lifetime and a detached Run's deadline + 1 h,
+        # OME-2085 spec C10). The capability-validity input for the scheduled/not_found boundary;
+        # pruned on each schedule.
+        self._scheduled_at: dict[str, _Scheduled] = {}
         # topic → when a bound stop tombstoned it before this replica scheduled it (E5 P1 spec
         # D12): its later `schedule()` queues nothing, so no admission slot waits on a run the
         # worker would skip. Kept, not consumed, so every racing schedule of the topic releases
@@ -360,6 +385,7 @@ class QueueJobRunner(IdentityAwareJobRunner):
         enqueued_at: datetime | None = None,
         result_prefix: str | None = None,
         exclusive: bool = False,
+        deadline_at: datetime | None = None,
     ) -> str:
         """Publish the run to the queue and return its job name.
 
@@ -419,8 +445,11 @@ class QueueJobRunner(IdentityAwareJobRunner):
                     world_digest=self._world_digest,
                     result_prefix=result_prefix,
                     exclusive=exclusive,
+                    deadline_at=deadline_at,
                 )
-                await self._queue.publish(message, identity=identity, enqueued_at=enqueued_at)
+                queue_seq = await self._queue.publish(
+                    message, identity=identity, enqueued_at=enqueued_at
+                )
                 # AFTER the publish: a line claiming a run was scheduled when the publish then
                 # failed would send an operator hunting a run that never existed.
                 log_scheduled(
@@ -454,7 +483,7 @@ class QueueJobRunner(IdentityAwareJobRunner):
                 # would wait on a run that never executes.
                 await self._release_reservation(topic, caller_key(identity), reservation)
                 raise StoppedBeforeSchedule(topic)
-            self._scheduled_at[topic] = self._clock()
+            self._scheduled_at[topic] = self._record(deadline_at, queue_seq)
             return job_name(topic)
 
     async def _settle_failed_publish(
@@ -706,14 +735,29 @@ class QueueJobRunner(IdentityAwareJobRunner):
         unclaimed-run warner's input. It is the schedule-time record the capability-validity
         boundary already keeps (`_scheduled_at`), read on the same clock, so "when was it
         accepted" has ONE answer in this process. A run appears only after its publish was
-        acknowledged, and leaves when `_prune` drops it at capability expiry.
+        acknowledged, and leaves when `_prune` drops it once its record is no longer valid.
 
         It says nothing about whether the run STARTED — that is `status()`'s stream read,
         which the warner makes only for the runs this snapshot shows past its grace. A copy,
         so the caller cannot mutate the runner's record.
         """
         now = self._clock()
-        return {topic: (now - at).total_seconds() for topic, at in self._scheduled_at.items()}
+        return {
+            topic: (now - record.accepted_at).total_seconds()
+            for topic, record in self._scheduled_at.items()
+        }
+
+    def accepted_sequences(self) -> dict[str, int]:
+        """The queue stream sequence of each accepted run this replica still remembers.
+
+        FEATURE: lost-run check (OME-2058 spec D1). Kept beside the accept time and pruned
+        with it. A run whose publish outcome was unknown has no sequence and is absent. A copy.
+        """
+        return {
+            topic: record.queue_seq
+            for topic, record in self._scheduled_at.items()
+            if record.queue_seq is not None
+        }
 
     @property
     def publisher(self) -> _Publisher:
@@ -916,7 +960,8 @@ class QueueJobRunner(IdentityAwareJobRunner):
         WHY the lease of a queued run is applied here and not in `_expire_leases` (OME-1880,
         #1744 review): only a read can tell a queued or running run from a tail the broker
         cannot serve. A run waits in the queue behind its bucket's `max_ack_pending` and then
-        runs up to its deadline (16 h), so a lease counted from admission freed the slot of a
+        runs up to its deadline (16 h, or a detached Run's deadline, OME-2085), so a lease
+        counted from admission freed the slot of a
         live run after one hour, and the caller could then admit past its cap, hour after hour.
         A readable tail without a terminal frame now keeps the slot; the capability lifetime
         (`_prune`) still bounds it.
@@ -1140,26 +1185,33 @@ class QueueJobRunner(IdentityAwareJobRunner):
     # --- capability validity ---------------------------------------------------------------
 
     def _capability_valid(self, topic: str) -> bool:
-        """Whether the run's capability is still valid: accepted within
-        `capability_lifetime_s`, on this replica's clock.
+        """Whether the run is accepted, and its record still valid (`_Scheduled.valid_until`),
+        on this replica's clock.
 
         A topic this replica never scheduled has no capability to speak of — `not_found`,
         the conservative answer for the reaper.
         """
-        scheduled_at = self._scheduled_at.get(topic)
-        if scheduled_at is None:
+        record = self._scheduled_at.get(topic)
+        if record is None:
             return False
-        return (self._clock() - scheduled_at).total_seconds() < self._capability_lifetime_s
+        return self._clock() < record.valid_until
+
+    def _record(self, deadline_at: datetime | None, queue_seq: int | None = None) -> _Scheduled:
+        """The record of a run accepted now (OME-2085 spec C10): valid until the later of the
+        capability lifetime and its deadline plus `_DEADLINE_RECORD_SLACK`."""
+        accepted_at = self._clock()
+        valid_until = accepted_at + timedelta(seconds=self._capability_lifetime_s)
+        if deadline_at is not None:
+            valid_until = max(valid_until, deadline_at + _DEADLINE_RECORD_SLACK)
+        return _Scheduled(accepted_at, valid_until, queue_seq)
 
     def _prune(self) -> None:
-        """Drop schedule records whose capability has expired, so the dict stays bounded by
-        the topics accepted within one capability lifetime — and release their in-flight
-        slots, so the per-caller cap reflects only live runs."""
+        """Drop schedule records whose record is no longer valid (`_Scheduled.valid_until`), so
+        the dict stays bounded by the topics accepted within one record lifetime — and release
+        their in-flight slots, so the per-caller cap reflects only live runs."""
         now = self._clock()
         expired = [
-            topic
-            for topic, at in self._scheduled_at.items()
-            if (now - at).total_seconds() >= self._capability_lifetime_s
+            topic for topic, record in self._scheduled_at.items() if now >= record.valid_until
         ]
         for topic in expired:
             del self._scheduled_at[topic]
