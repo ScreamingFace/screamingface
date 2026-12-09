@@ -243,6 +243,7 @@ class ControlClient:
         self._url = nats_url
         self._nc: Client | None = None
         self._lock = asyncio.Lock()
+        self._interruptions = 0
 
     async def _client(self) -> Client:
         nc = self._nc
@@ -252,20 +253,34 @@ class ControlClient:
             nc = self._nc
             if nc is not None and not nc.is_closed:
                 return nc
-            nc = await nats.connect(self._url)
+            nc = await nats.connect(self._url, disconnected_cb=self._on_disconnected)
             self._nc = nc
             return nc
 
+    async def _on_disconnected(self) -> None:
+        self._interruptions += 1
+
+    @property
+    def interruptions(self) -> int:
+        """How many times a connection of this client dropped (nats-py's disconnected
+        callback). Compared before and after a request: a change means the request may have
+        lost its reply in flight, even when the connection is back now (PR #2302 review 2).
+        """
+        return self._interruptions
+
     @property
     def is_disconnected(self) -> bool:
-        """True when this client has dialed and is not connected now (reconnecting, closed).
-        A client never dialed is not disconnected: its next request dials. Read only.
+        """True when this client has dialed and is RECONNECTING now. A client never dialed, or
+        one that reached CLOSED, is not disconnected: its next request dials. Read only.
 
         FEATURE: lost-run sweep (OME-2058, PR #2302 review): a request made while reconnecting
         is buffered and then times out, which must not read as "no worker replied".
+        WHY a CLOSED client is not (review 2): nats-py gives up reconnecting and closes after a
+        long outage. Reading that as down forever rejected every probe before `_client()` could
+        redial, so the sweep never recovered on its own.
         """
         nc = self._nc
-        return nc is not None and not nc.is_connected
+        return nc is not None and not nc.is_connected and not getattr(nc, "is_closed", False)
 
     async def request(self, subject: str, payload: bytes = b"", *, timeout: float) -> Msg:
         nc = await self._client()
@@ -889,9 +904,13 @@ class QueueJobRunner(IdentityAwareJobRunner):
         INVARIANT (PR #2302 review): a timeout means "not held" ONLY on a connection that was up
         before and after the request. nats-py buffers a request made while the App's own control
         connection reconnects and then raises `TimeoutError`: that is the App's blip, UNKNOWN.
+        So is a timeout after the connection dropped and came BACK while the request was in
+        flight (review 2): the worker's reply may have been lost, so `interruptions` changing
+        across the request is unknown too.
         """
         if self._control_disconnected():
             raise QueueReadError(f"ownership probe for {topic} not sent: control client is down")
+        before = self._control_interruptions()
         try:
             await self._control.request(
                 ownership_subject_for(topic), b"", timeout=self._control_timeout_s
@@ -899,7 +918,7 @@ class QueueJobRunner(IdentityAwareJobRunner):
         except NoRespondersError:
             return False
         except TimeoutError as exc:
-            if self._control_disconnected():
+            if self._control_disconnected() or self._control_interruptions() != before:
                 raise QueueReadError(
                     f"ownership probe for {topic} timed out while the control client was down"
                 ) from exc
@@ -912,6 +931,12 @@ class QueueJobRunner(IdentityAwareJobRunner):
         """The control client's `is_disconnected`; a client that does not report it (a test
         fake) reads as connected."""
         return getattr(self._control, "is_disconnected", False) is True
+
+    def _control_interruptions(self) -> int:
+        """The control client's `interruptions`; a client that does not count them (a test
+        fake) reads as never interrupted."""
+        count = getattr(self._control, "interruptions", 0)
+        return count if isinstance(count, int) else 0
 
     async def has_any_frame(self, topic: str) -> bool:
         """Whether the run's event stream holds ANY frame, decodable by this build or not.

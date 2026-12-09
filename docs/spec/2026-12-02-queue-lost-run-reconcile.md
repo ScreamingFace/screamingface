@@ -76,14 +76,17 @@ For a run past the grace whose event stream has no frame:
    **waiting**.
 3. Found, and `seq` is at or below `delivered.stream_seq`: delivered at least once and not
    started. This is waiting (NAK'd, or inside `ack_wait`) unless the broker gave up on it.
-   Two signals make it **lost**; otherwise it is **waiting**:
-   - the give-up record from D3 names this sequence (`deliveries_exhausted`);
+   One signal makes it **lost**; otherwise it is **waiting**:
    - the bucket consumer reports `num_ack_pending = 0`. The broker then holds nothing as
      delivered, so it has nothing to redeliver, and this message is behind its delivered
      sequence (`consumer_forgot`). OME-2058 names this as the reading that still fits the
      2026-11-28 logs: the consumer's record stopped matching the stream. Measured: an
      exhausted message reads exactly like this, and a NAK'd message that waits for
      redelivery still counts as pending, so it is not misread as lost (section 6).
+   The sweep does not read the D3 give-up record: an exhausted message reads
+   `consumer_forgot` on its own, so there is no separate `deliveries_exhausted` reason. A busy
+   bucket defers it: `num_ack_pending` is per bucket, so while any unrelated delivery on the
+   bucket is pending, a forgotten message reads waiting.
 
 Any read error is **unknown**. It never becomes waiting or lost.
 
@@ -126,8 +129,8 @@ on a healthy pool; the saturated pool of 2026-11-28 is where this cost is paid.
 
 ### D5 — What the operator sees
 
-- Log, once per lost run: topic, wait in seconds, and the reason (`message_gone`,
-  `deliveries_exhausted` or `consumer_forgot`).
+- Log, once per lost run: topic, wait in seconds, and the reason (`message_gone` or
+  `consumer_forgot`, the two labels the sweep emits).
 - Counter `screamingface_engine_queue_lost_runs_total{reason}`.
 - No queue internals in any client-facing text, as in `unclaimed.py`.
 
@@ -186,9 +189,7 @@ Two findings change the design:
 - Sweep policy, no broker: waiting, unknown and lost for each of the three reads; a read
   error decides nothing; a lost run is decided once; a run with any frame is skipped.
 - Integration: publish, ack without running, sweep reports `message_gone`.
-- Integration: exhaust the deliveries, sweep reports `deliveries_exhausted`.
-- Integration: exhaust the deliveries with no give-up record present, sweep reports
-  `consumer_forgot`.
+- Integration: exhaust the deliveries, sweep reports `consumer_forgot`.
 - Integration: a NAK'd message that waits for redelivery is reported waiting.
 - Integration: a real max-deliveries advisory fails the run it names (F1).
 - Integration: an advisory published while the App is disconnected is handled after reconnect.

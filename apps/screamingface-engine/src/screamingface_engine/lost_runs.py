@@ -51,7 +51,12 @@ LIMITS (accepted for this version):
   exhausted one is still failed through the max-deliveries advisory.
 - A worker that cannot answer the ownership probe within `CONTROL_TIMEOUT_S` (an old build, one
   cut off from the broker, or one whose event loop is stalled past the timeout) reads as holding
-  nothing. A probe on the App's OWN disconnected control client is unknown, never "not held".
+  nothing. A probe on the App's OWN disconnected control client is unknown, never "not held",
+  and so is one whose connection dropped while it was in flight, even if it is back by the
+  time the timeout is handled.
+- A BUSY BUCKET DEFERS `consumer_forgot`: `num_ack_pending` is per bucket, so while ANY
+  unrelated delivery on the same bucket is pending, a forgotten message reads waiting. It is
+  found on a sweep when the bucket has nothing pending. `message_gone` is not deferred.
 
 COST: per run past the grace, per sweep, one raw tail read and one `get_msg`; each bucket
 consumer is read at most once per sweep (memoised inside one `sweep()` call).

@@ -93,6 +93,16 @@ PR 2 (this branch, `OME-2058-lost-run-sweep`), all under `apps/screamingface-eng
     because this PR's existing test fakes (append-only) do not implement them. The real
     `QueueJobRunner` and `JetStreamPublisher` always have both. `_install_lost_run_sweeper`
     logs nothing when not installed, like its neighbours.
+- **Review fixes, round 2 (PR #2302, 2026-12-09):**
+  - Case 2 fixed: a probe whose control connection dropped in flight is unknown even when it is
+    back at the timeout (`ControlClient.interruptions`, nats-py `disconnected_cb`); real-NATS test
+    `test_lost_runs_probe_blip_nats.py` reads `message_gone: 1` without the fix, 0 with it.
+  - Case 3 fixed: a CLOSED control client is not "disconnected", so the probe redials.
+  - The raw tail read raises `QueueReadError` on any JetStream error but not-found (500/503).
+  - Docstring: a busy bucket defers `consumer_forgot`. Spec: reasons are `message_gone` and
+    `consumer_forgot` only.
+  - Case 1 (re-read the verdict after the probe) is PARKED: it changes the call order pinned by
+    the existing `test_the_reads_run_in_the_safe_order`; owner decision needed.
 - **Residual risk:** a worker that cannot answer the ownership probe (an old build, or one cut
   off from the broker) while it starts a run whose copy was acked away reads as holding
   nothing. Documented in the `lost_runs.py` docstring.

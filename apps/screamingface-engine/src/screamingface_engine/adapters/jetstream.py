@@ -501,12 +501,17 @@ class _JetStreamConnection:
         try:
             js = await self._jetstream()
             return await js.get_last_msg(self._events.name, subject_for(topic))
-        except APIError as exc:
+        except NotFoundError as exc:
             # A JetStream verdict: no message on this subject, or no stream yet — both a REAL
-            # answer, "no frame". (`NotFoundError` is an `APIError`.)
+            # answer, "no frame".
             if exc.err_code == STREAM_NOT_FOUND_ERR_CODE:
                 await self.ensure_stream(topic)
             return None
+        except APIError as exc:
+            # Any other JetStream answer (a 500 or 503: the server or the stream leader is
+            # busy or unavailable) is NOT a confirmed absence (OME-2058, PR #2302 review 2).
+            # Read as "no frame", it would let a writer treat a run that started as frameless.
+            raise QueueReadError(f"stream tail unreadable for {topic}: {exc!r}") from exc
         except NatsError as exc:
             # Transport-level, during the connect or the read: a request timeout, a closed
             # connection, a reconnect in flight (review V-7). That is NOT "no frame" —
