@@ -171,6 +171,9 @@ _PUBLISHED_REVISIONS: dict[str, str] = {
     # OME-1875: GDP.pdf, a local Task over 100 professional PDFs (8 shrunk), 5 Attempts folded by
     # inspect's mean; first id, set the day it was added.
     "gdp-pdf": "05ff01c2906bc8f0",
+    # OME-2123: ZebraLogic, 1,000 logic-grid puzzles, a local Task graded by the authors' cell
+    # match with their summary row; first id, set the day it was added.
+    "zebralogic": "7e3edc5ed31a9683",
     # OME-1733: LABBench2 FigQA2 and TableQA2 image, a local Task judged by Sonnet 4.5.
     "labbench2_figqa2_img": "770667413b4b1e51",
     "labbench2_tableqa2_img": "742c148e87b15f69",
