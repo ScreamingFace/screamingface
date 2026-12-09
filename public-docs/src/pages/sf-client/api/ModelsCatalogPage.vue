@@ -95,9 +95,7 @@ const modelSig = `sf.Model(
             <code>int</code>, <code>float</code>, or <code>bool</code>, and floats have to be finite.
             The SDK adds no defaults, so only the params you set get sent. Transport, tool, and
             benchmark-protocol names (such as <code>model</code>, <code>messages</code>,
-            <code>tools</code>, and <code>web_search</code>) are reserved and will be rejected. The
-            one exception is <code>web_search=False</code>, which turns web search off for this
-            model.
+            <code>tools</code>, and <code>web_search</code>) are reserved and will be rejected.
           </td>
         </tr>
         <tr>

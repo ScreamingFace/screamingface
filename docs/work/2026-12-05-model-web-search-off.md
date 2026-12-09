@@ -22,7 +22,9 @@ what a Benchmark allows.
   `web_search=False`; every other value and every other search parameter stays reserved
 - `packages/screamingface/tests/test_fusion_retrieval_scope.py`
 - `packages/screamingface/CHANGELOG.md`
-- `public-docs`: the `sf.Model` params row and the chat guide's web search note
+- `public-docs`: the `sf.Model` params row and the chat guide's web search note. Deferred out of
+  this PR (review of 2026-12-09): the site would publish the example before a release accepts it,
+  so both pages ship with the first SDK release that includes this change
 
 ## Test plan
 
@@ -37,7 +39,7 @@ what a Benchmark allows.
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:** as planned, plus `_evaluation/model_parameters.py` and this ledger
+- **Actual files:** as planned, minus the `public-docs` pages, plus `_evaluation/model_parameters.py` and this ledger
 - **Commits:** see the PR (#2274)
 - **Gates:** `tests/test_fusion_retrieval_scope.py`: 25 passed; ruff and pyright clean on it
 - **Deviations:** Benchmark preflight skips exactly `web_search=False`, because the Engine reads
