@@ -5,10 +5,11 @@
 ### Added
 
 * `sf.Model(..., params={"web_search": False})` turns web search off for that model, as the chat
-  guide describes. Before, the SDK refused every `web_search` value, so a chat call built from
-  `sf.Model` could not opt out of the search that OpenRouter routes run by default. `True` and the
-  other search parameters stay reserved for Benchmark and Engine execution. Benchmark preflight
-  accepts the opt-out on routes whose Gateway contract has no `web_search` parameter.
+  guide describes. `sf.Judge` and `FieldRule.model` take the same opt-out in their `params`. Before,
+  the SDK refused every `web_search` value, so a chat call built from `sf.Model` could not opt out
+  of the search that OpenRouter routes run by default. `True` and the other search parameters stay
+  reserved for Benchmark and Engine execution. Benchmark preflight accepts the opt-out on routes
+  whose Gateway contract has no `web_search` parameter.
 
 * `Client.route_answer(profile, input)` accepts an authored `sf.Router` and returns a typed
   `RouterAnswer`. Set `capture=True` to get frozen-copy metadata, or pass `pinned_cache` to
