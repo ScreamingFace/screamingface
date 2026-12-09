@@ -103,6 +103,12 @@ PR 2 (this branch, `OME-2058-lost-run-sweep`), all under `apps/screamingface-eng
     `consumer_forgot` only.
   - Case 1 (re-read the verdict after the probe) is PARKED: it changes the call order pinned by
     the existing `test_the_reads_run_in_the_safe_order`; owner decision needed.
+  - Case 1 fixed (owner decision 2026-12-09): after the probe the verdict is re-read fresh and
+    the failure is written only for the same reason; the one approved edit is that test's call
+    list. Real-NATS `test_lost_runs_recreated_consumer_nats.py` reads `consumer_forgot: 1`
+    without the fix, 0 with it (nats 2.10 and 2.12). The round-trip window left is documented.
+  - Checked: a JetStream 5xx on the raw tail read now takes each worker caller's existing
+    `QueueReadError` path, as a transport timeout did; no worker fix needed.
 - **Residual risk:** a worker that cannot answer the ownership probe (an old build, or one cut
   off from the broker) while it starts a run whose copy was acked away reads as holding
   nothing. Documented in the `lost_runs.py` docstring.

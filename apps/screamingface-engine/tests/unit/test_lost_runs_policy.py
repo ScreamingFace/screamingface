@@ -404,7 +404,7 @@ async def test_the_reads_run_in_the_safe_order() -> None:
 
     await _sweeper(runs).sweep()
 
-    assert runs.calls == ["frame", "message", "reading", "owner", "fail"]
+    assert runs.calls == ["frame", "message", "reading", "owner", "message", "reading", "fail"]
 
 
 @pytest.mark.asyncio

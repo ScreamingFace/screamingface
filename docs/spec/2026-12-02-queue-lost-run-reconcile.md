@@ -98,6 +98,12 @@ Added while building PR 2 (owner-accepted, section 5, and PR #2302 review):
 - Before a **lost** verdict is acted on, the ownership probe (`url4.runown.<topic>`) is asked; a
   worker that answers holds the run, so it is **waiting**. A probe made while the App's own
   control connection is down is **unknown**, never "not held".
+- After the probe, the message and its bucket consumer are read again, fresh, and the failure is
+  written only when the verdict is still **lost** for the same reason; otherwise, or on a read
+  error, nothing is decided (PR #2302 review 2: a consumer recreated during the probe delivers
+  the message again). Accepted limit (owner, 2026-12-09): a consumer recreated in the few
+  broker round trips between that re-read and the write is not seen, because JetStream has no
+  write conditional on a consumer's state.
 - The failure frame is written only onto an EMPTY subject (`Nats-Expected-Last-Subject-Sequence:
   0`), so the broker refuses it when any frame landed after the last read: a frame stands.
 

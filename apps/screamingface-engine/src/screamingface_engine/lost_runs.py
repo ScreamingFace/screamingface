@@ -27,6 +27,9 @@ THE ORDER OF THE READS (what keeps a run that started from ever being failed):
 3. The ownership probe: a worker still STARTING the run has no frame yet, and its message can
    already be gone (a redelivery during a slow start, acked away as a duplicate by another
    pod). A worker that answers holds the run: waiting.
+3b. Step 2 AGAIN, fresh (no memo): a durable consumer recreated while the probe ran delivers
+   the message again. Only the same "lost" verdict, for the same reason, goes on to step 4; a
+   changed verdict or a read that raises decides nothing.
 4. `fail_lost_run` re-reads the raw tail and publishes nothing over ANY frame, and its write is
    conditional on an EMPTY subject, so the broker refuses it if a frame lands in between. A
    worker publishes its frames before it acks, so a run that finished while steps 1-3 ran is
@@ -57,9 +60,13 @@ LIMITS (accepted for this version):
 - A BUSY BUCKET DEFERS `consumer_forgot`: `num_ack_pending` is per bucket, so while ANY
   unrelated delivery on the same bucket is pending, a forgotten message reads waiting. It is
   found on a sweep when the bucket has nothing pending. `message_gone` is not deferred.
+- A WINDOW OF A FEW BROKER ROUND TRIPS REMAINS between the re-read of step 3b and the write of
+  step 4: a consumer recreated inside it is not seen, because JetStream has no write
+  conditional on a consumer's state. The write still never lands over any frame.
 
 COST: per run past the grace, per sweep, one raw tail read and one `get_msg`; each bucket
-consumer is read at most once per sweep (memoised inside one `sweep()` call).
+consumer is read at most once per sweep (memoised inside one `sweep()` call). A run that reads
+lost costs one ownership probe, one more `get_msg` and one more consumer read (step 3b).
 
 AIDEV-NOTE: POLICY ONLY — no FastAPI, no task ownership, no adapter import. It reaches the
 queue through `LostRunSource`, which `QueueJobRunner` satisfies. The loop lives in
@@ -188,6 +195,22 @@ class LostRunSweeper:
             return bool(await raw(topic))
         return await self._runs.last_frame(topic) is not None
 
+    async def _verdict(
+        self, seq: int, readings: dict[str, BucketReading | None] | None
+    ) -> LostReason | None:
+        """The verdict table's answer for `seq`. `readings` memoises each bucket consumer within
+        one sweep; None reads it fresh."""
+        subject = await self._runs.message_subject(seq)
+        reading = None
+        if subject is not None:
+            if readings is None:
+                reading = await self._runs.bucket_reading(subject)
+            else:
+                if subject not in readings:
+                    readings[subject] = await self._runs.bucket_reading(subject)
+                reading = readings[subject]
+        return lost_reason(seq, message_found=subject is not None, reading=reading)
+
     async def _check(
         self, topic: str, seq: int, age: float, readings: dict[str, BucketReading | None]
     ) -> None:
@@ -195,14 +218,15 @@ class LostRunSweeper:
         if await self._has_any_frame(topic):
             self._decided.add(topic)
             return
-        subject = await self._runs.message_subject(seq)
-        reading = None
-        if subject is not None:
-            if subject not in readings:
-                readings[subject] = await self._runs.bucket_reading(subject)
-            reading = readings[subject]
-        reason = lost_reason(seq, message_found=subject is not None, reading=reading)
-        if reason is None or await self._runs.owned_by_worker(topic):
+        reason = await self._verdict(seq, readings)
+        # INVARIANT (PR #2302 review 2): after the probe the verdict is read AGAIN, fresh (no
+        # memo), right before the write. A consumer recreated while the probe ran delivers the
+        # message again; a verdict that changed, or a read that raises, decides nothing.
+        if (
+            reason is None
+            or await self._runs.owned_by_worker(topic)
+            or await self._verdict(seq, None) != reason
+        ):
             return
         landed = await self._runs.fail_lost_run(topic)
         # INVARIANT: decided whether or not the failure landed. False means a frame stands (the
