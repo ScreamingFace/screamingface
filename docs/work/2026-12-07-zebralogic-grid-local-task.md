@@ -88,9 +88,9 @@ leaves Blocked).
   deviation and pinned by its own test; the notebook's sampling sentence now matches the card.
   CI then asked for the row's answer format (now on the page, its four quoted replies graded
   through the real scorer) and dropped the page's draft-feedback sentence. The row stays
-  `origin="screamingface"` (the code was written in-house) and ships Unlisted: off the
-  public catalogue, runnable by id, until the owner checks it after merge.
+  `origin="screamingface"` (the code was written in-house) and ships listed: a local paid
+  smoke run (2026-12-09, Claude Haiku 4.5, 8 Cases, two per size bucket, $0.15) graded all 8
+  with no failure, and the authors' unchanged grader gave the same 8 marks and the same summary
+  row (puzzle 0.875, cell 0.9866), so the owner listed it before merge.
 - **Owner-verify:** the Hub account behind the CI `HF_TOKEN_BENCHMARKS` secret accepts the
-  terms of `allenai/ZebraLogicBench-private`; a paid smoke run (`25_zebralogic.ipynb`); the
-  test-change approval record; then list the Benchmark (drop `unlisted=True` from its row and
-  `zebralogic` from `test_unlisted_rows.py`).
+  terms of `allenai/ZebraLogicBench-private`; the test-change approval record.

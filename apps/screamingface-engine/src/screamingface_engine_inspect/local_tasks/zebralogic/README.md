@@ -6,8 +6,6 @@ numbered clues pin down who lives where. Sizes run from 2 houses by 2 traits to 
 puzzles of each size. The Candidate answers with the filled grid as JSON.
 
 Catalogue id `zebralogic`, OME-2123. A local Task: `inspect_evals` 0.20.0 has no ZebraLogic.
-Unlisted for now: off the public catalogue and the leaderboard, but runnable by id, until a
-paid run after merge checks it.
 
 ## Dataset
 

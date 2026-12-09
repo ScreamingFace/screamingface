@@ -9136,9 +9136,6 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         # R1). The metric returns the authors' summary row; the other keys are run metrics.
         whole_run_metric="screamingface_engine_inspect.local_tasks.zebralogic.zebralogic:zebralogic_summary",
         whole_run_headline="puzzle_accuracy",
-        # OME-2123 (owner, 2026-12-08): off the public catalogue until a paid run after merge
-        # checks it end to end; the owner lists it then. Runnable by id meanwhile.
-        unlisted=True,
     ),
     # --- importer: generated BenchmarkSpec rows land above this line ---
 )

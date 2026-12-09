@@ -6,9 +6,8 @@
 INVARIANT: the Unlisted set is an owner decision written on the row, never inferred from a
 family or a content warning. Adding a row to it, or taking one out, is a diff on this
 literal — the review act. Today it is the three WMDP Benchmarks, which product asked for off
-the public catalogue (hazardous-knowledge elicitation reads as an invitation), and ZebraLogic,
-which the owner keeps off until a paid run after merge checks it (OME-2123, 8 Dec 2026).
-GDP.pdf was in the set until it was tested on main, and is listed since 8 Dec 2026 (OME-1875).
+the public catalogue (hazardous-knowledge elicitation reads as an invitation). GDP.pdf was in
+the set until it was tested on main, and is listed since 8 Dec 2026 (OME-1875).
 
 The set test reads the spec rows only, so it runs in the extra-less CI lane; the assembly
 test needs the `inspect` extra.
@@ -20,8 +19,8 @@ import pytest
 
 from screamingface_engine_inspect.benchmarks import BENCHMARKS
 
-#: key → Unlisted, for every row that carries the mark (OME-1714, OME-2123).
-_UNLISTED: frozenset[str] = frozenset({"wmdp_bio", "wmdp_chem", "wmdp_cyber", "zebralogic"})
+#: key → Unlisted, for every row that carries the mark (OME-1714).
+_UNLISTED: frozenset[str] = frozenset({"wmdp_bio", "wmdp_chem", "wmdp_cyber"})
 
 
 def test_exactly_the_named_rows_are_unlisted() -> None:
