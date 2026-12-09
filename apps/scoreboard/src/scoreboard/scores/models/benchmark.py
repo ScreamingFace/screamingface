@@ -59,6 +59,13 @@ class BaseBenchmark(BaseScoreboardModel):
     # OME-1455: the derived saturation verdict (saturated / open / unknown), its own column
     # because it is the one provenance value a catalogue page will sort and filter on.
     saturation = fields.CharField(max_length=16, null=True)
+    # OME-2159: the Benchmark Overview, copied from the Engine catalogue at seed time (summary,
+    # sections, and an optional caveat, facts, answer format and canary). WHY one JSON column:
+    # the same reasons as `provenance`. This board is a copy, not an authority; nothing queries
+    # a section title; and a part the Engine adds later needs no migration here. WHY nullable:
+    # NULL means the Engine published no usable block, and the API serves null so a page shows
+    # the plain `description` instead.
+    overview = fields.JSONField(null=True)
     created_at = fields.DatetimeField(auto_now_add=True)
 
 

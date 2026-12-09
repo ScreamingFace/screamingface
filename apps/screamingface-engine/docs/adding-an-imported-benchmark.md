@@ -148,6 +148,12 @@ flags. The importing agent (not a human) resolves all of them:
   grading works, and how the score is computed — string-match benchmarks say that no judge
   tokens are spent, judged benchmarks say judge calls are routed and metered through our
   gateway).
+- **`overview`** (optional) — the same facts as a Benchmark Overview, so the leaderboard page
+  shows one summary sentence and a fold per topic in place of the paragraph. Write the value
+  in `screamingface_engine_inspect/overviews.py` and name it on the row. Leave `answer_format`
+  unset (assembly fills it from the row's answer format), and state no number the
+  `description` does not state: `tests/unit/inspect/test_benchmark_overviews.py` compares
+  them. A row without one is served as before.
 - **`TODO(review)` flags** — the licence the owner must decide, the reason for a Named
   Deviation, a judge to pin. Resolve each with a reason in the comment, or stop: silently
   shipping a different benchmark is the one unforgivable outcome.

@@ -452,6 +452,107 @@
     return sync;
   }
 
+  // Shown on the fold of a benchmark that publishes an overview, so its summary sentence is set
+  // at standfirst size instead of paragraph size.
+  var OVERVIEW_CLASS = "has-overview";
+  // One name for every fold makes them exclusive: opening one closes the one that was open, so
+  // the leaderboard table below never moves more than one fold's height away.
+  var OVERVIEW_FOLD_GROUP = "benchmark-overview";
+
+  // What one fold holds: a list of points, the answer format with its example replies, or links.
+  function overviewFoldBody(fold) {
+    var body = P.el("div", "board-overview__body");
+    if (fold.kind === "points") {
+      var points = P.el("ul");
+      fold.points.forEach(function (point) {
+        points.appendChild(P.el("li", null, point));
+      });
+      body.appendChild(points);
+    } else if (fold.kind === "answer") {
+      body.appendChild(P.el("p", null, fold.lead));
+      if (fold.examples.length) {
+        var examples = P.el("ul", "board-overview__examples");
+        fold.examples.forEach(function (example) {
+          var item = P.el("li");
+          var mark = P.el("span", "markbox sm " + (example.counts ? "markbox--ok" : "markbox--bad"));
+          mark.setAttribute("aria-hidden", "true");
+          item.appendChild(mark);
+          item.appendChild(P.el("code", "board-overview__reply", example.reply));
+          item.appendChild(P.el("span", "board-overview__verdict", example.counts ? "Counts" : "Scores 0"));
+          examples.appendChild(item);
+        });
+        body.appendChild(examples);
+      }
+    } else {
+      var links = P.el("ul", "board-overview__links");
+      fold.links.forEach(function (source) {
+        var item = P.el("li");
+        var anchor = P.link(null, source.url, source.label);
+        anchor.setAttribute("rel", "noopener noreferrer");
+        item.appendChild(anchor);
+        links.appendChild(item);
+      });
+      body.appendChild(links);
+    }
+    return body;
+  }
+
+  // Draws a benchmark's overview under its summary sentence: the strip of facts, the caveat, one
+  // fold per topic and the canary line. `model` comes from overviewModel in leaderboard-logic.js;
+  // null empties and hides the node, which is how a benchmark with no overview looks as before.
+  // Every value is written as text, never as markup.
+  function renderOverview(node, model) {
+    if (!node) return;
+    node.hidden = !model;
+    P.clear(node);
+    if (!model) return;
+    if (model.facts.length) {
+      var strip = P.el("dl", "board-overview__facts");
+      model.facts.forEach(function (fact) {
+        var item = P.el("div", "board-overview__fact");
+        item.appendChild(P.el("dt", null, fact.label));
+        item.appendChild(P.el("dd", null, fact.value));
+        strip.appendChild(item);
+      });
+      node.appendChild(strip);
+    }
+    if (model.caveat) {
+      var caveat = P.el("p", "board-overview__caveat");
+      caveat.appendChild(P.el("span", "board-overview__caveat-label", "Before you compare"));
+      caveat.appendChild(P.el("span", null, model.caveat));
+      node.appendChild(caveat);
+    }
+    model.folds.forEach(function (fold) {
+      var details = P.el("details", "board-overview__fold");
+      details.setAttribute("name", OVERVIEW_FOLD_GROUP);
+      var summary = P.el("summary");
+      summary.appendChild(P.el("span", "board-overview__title", fold.title));
+      summary.appendChild(P.el("span", "board-overview__hint", fold.hint));
+      details.appendChild(summary);
+      details.appendChild(overviewFoldBody(fold));
+      node.appendChild(details);
+    });
+    if (model.canary) {
+      var canary = P.el("p", "board-overview__canary");
+      canary.appendChild(P.el("span", "board-overview__canary-label", "Canary"));
+      canary.appendChild(P.el("span", null, model.canary));
+      node.appendChild(canary);
+    }
+  }
+
+  // Writes a benchmark's text into the page. With an overview: the summary sentence goes where
+  // the description was and the overview is drawn under it. Without one: the description, as
+  // before. A reader without scripts keeps the description the server wrote.
+  function showBenchmarkText(benchmark, descNode, foldNode, overviewNode) {
+    var model = L.overviewModel(benchmark, P.httpUrlOrNull);
+    descNode.textContent = model ? model.summary : benchmark.description || "";
+    if (foldNode) {
+      if (model) foldNode.classList.add(OVERVIEW_CLASS);
+      else foldNode.classList.remove(OVERVIEW_CLASS);
+    }
+    renderOverview(overviewNode, model);
+  }
+
   function setBenchmarkCrumb(crumbNode, name) {
     var nav = crumbNode.parentNode;
     crumbNode.textContent = name;
@@ -467,8 +568,10 @@
     var nameNode = document.getElementById("benchmark-name");
     var descNode = document.getElementById("benchmark-desc");
     var crumbNode = document.getElementById("crumb-benchmark");
+    var descFoldNode = document.getElementById("benchmark-desc-fold");
+    var overviewNode = document.getElementById("benchmark-overview");
     var syncDescriptionFold = initDescriptionFold(
-      document.getElementById("benchmark-desc-fold"),
+      descFoldNode,
       descNode,
       document.getElementById("benchmark-desc-toggle")
     );
@@ -587,7 +690,7 @@
             var name = b.display_name || b.id;
             nameNode.textContent = name;
             setBenchmarkCrumb(crumbNode, name);
-            descNode.textContent = b.description || "";
+            showBenchmarkText(b, descNode, descFoldNode, overviewNode);
             syncDescriptionFold();
             // At /benchmarks/<id>/ the server already wrote this board's title, with the words a
             // search result shows. Only the shared benchmark.html still needs one from here.
@@ -828,12 +931,14 @@
     );
   }
 
-  // Read by the portal's tests: the switch's shipped value, the Run cell for either setting, and
-  // the description fold.
+  // Read by the portal's tests: the switch's shipped value, the Run cell for either setting, the
+  // description fold and the overview.
   window.SFBenchmarkPage = {
     SHOW_REPRODUCE_BUTTON: SHOW_REPRODUCE_BUTTON,
     renderRunCell: renderRunCell,
     initDescriptionFold: initDescriptionFold,
+    renderOverview: renderOverview,
+    showBenchmarkText: showBenchmarkText,
   };
 
   P.ready(init);

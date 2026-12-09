@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from pydantic import (
@@ -1051,6 +1051,196 @@ class ProvenanceSchema(BaseModel):
         return cls(**kept) if kept else None
 
 
+# OME-2159: upper bounds on the Benchmark Overview this board will store and serve. The Engine
+# is the authority: it refuses an over-long block where the block is written. These numbers
+# only keep another service's text from growing without limit in this copy; a part over its
+# bound is dropped here, never rejected with its row.
+OVERVIEW_SUMMARY_MAX_CHARS = 160
+OVERVIEW_CAVEAT_MAX_CHARS = 200
+OVERVIEW_CANARY_MAX_CHARS = 120
+OVERVIEW_FACTS_MAX = 4
+OVERVIEW_FACT_LABEL_MAX_CHARS = 24
+OVERVIEW_FACT_VALUE_MAX_CHARS = 48
+OVERVIEW_SECTIONS_MAX = 6
+OVERVIEW_SECTION_TITLE_MAX_CHARS = 48
+OVERVIEW_POINTS_MAX = 8
+OVERVIEW_POINT_MAX_CHARS = 400
+
+
+def _usable_overview_text(value: str) -> str:
+    """Refuse text a reader could not see or the table could not hold.
+
+    Blank text is "non-empty" by length only, and the page would print an empty line for it.
+    A NUL character is refused because PostgreSQL rejects it inside a JSON value, so storing
+    it would abort the Benchmark's whole seed transaction (the `revision_notes` rule).
+    """
+
+    if not value.strip() or "\x00" in value:
+        raise ValueError("text must be visible and hold no NUL character")
+    return value
+
+
+_OverviewText = Annotated[str, AfterValidator(_usable_overview_text)]
+
+
+class OverviewFactSchema(BaseModel):
+    """One labelled fact of a Benchmark Overview, such as "Graded by: code, exact match"."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    label: _OverviewText = Field(max_length=OVERVIEW_FACT_LABEL_MAX_CHARS)
+    value: _OverviewText = Field(max_length=OVERVIEW_FACT_VALUE_MAX_CHARS)
+
+
+class OverviewSectionSchema(BaseModel):
+    """One titled section of a Benchmark Overview: a heading and its bullet points."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: _OverviewText = Field(max_length=OVERVIEW_SECTION_TITLE_MAX_CHARS)
+    points: list[Annotated[_OverviewText, Field(max_length=OVERVIEW_POINT_MAX_CHARS)]] = Field(
+        min_length=1, max_length=OVERVIEW_POINTS_MAX
+    )
+
+
+class OverviewAnswerFormatSchema(BaseModel):
+    """How a Candidate must write its answer: one sentence, then accepted and rejected examples."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    sentence: _OverviewText
+    accepted: list[_OverviewText] = Field(default_factory=list)
+    rejected: list[_OverviewText] = Field(default_factory=list)
+
+
+class OverviewSchema(BaseModel):
+    """The Benchmark Overview as the Engine declared it (OME-2159).
+
+    The reader-facing account of a Benchmark: a summary sentence and labelled sections, plus an
+    optional caveat, facts, answer format and canary. The Leaderboard page prints it in place
+    of the plain description. Copied from the Engine catalogue, never written here.
+
+    WHY ``extra="ignore"`` on this schema and every schema nested in it, where every other DTO
+    here forbids: the same reason as :class:`ProvenanceSchema`. It is built from a stored JSON
+    copy, and a key this build does not declare can sit in that copy after a Helm rollback.
+    Pydantic applies each model's OWN rule, so one nested ``forbid`` would turn one stray key
+    into a 500 on the whole catalogue listing.
+
+    INVARIANT: this is the ONE reader of the block, on both sides of the table. The seed cleans
+    a catalogue entry's block through :meth:`from_stored` and the API read rebuilds the DTO from
+    the stored copy through the same method.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    summary: _OverviewText = Field(max_length=OVERVIEW_SUMMARY_MAX_CHARS)
+    sections: list[OverviewSectionSchema] = Field(min_length=1, max_length=OVERVIEW_SECTIONS_MAX)
+    caveat: Annotated[_OverviewText, Field(max_length=OVERVIEW_CAVEAT_MAX_CHARS)] | None = None
+    facts: list[OverviewFactSchema] | None = Field(default=None, max_length=OVERVIEW_FACTS_MAX)
+    answer_format: OverviewAnswerFormatSchema | None = None
+    canary: Annotated[_OverviewText, Field(max_length=OVERVIEW_CANARY_MAX_CHARS)] | None = None
+
+    @classmethod
+    def from_stored(cls, raw: object) -> OverviewSchema | None:
+        """Read a block part by part, so a bad optional part costs itself and never the block.
+
+        Stage 1: anything that is not an object is no block.
+        Stage 2: keep each section that validates on its own (a title and 1 to 8 points), up
+        to the first 6. No usable section means no block.
+        Stage 3: validate the summary beside those sections. A missing, blank or over-long
+        summary means no block: the page would have no sentence to lead with, so it falls
+        back to the plain description.
+        Stage 4: keep each fact that validates on its own, up to the first 4.
+        Stage 5: try `caveat`, `answer_format` and `canary` one at a time; one that does not
+        validate is left out.
+
+        Worked example: ``{"summary": "All 1,161 puzzles.", "sections": [{"title": "What it
+        tests", "points": ["Long puzzles."]}, {"title": "", "points": []}], "facts": "none",
+        "canary": 7}`` keeps the summary and the first section; the second section, the
+        facts and the canary are dropped.
+
+        WHY never raise: the seed runs this over another service's data, where a raise costs
+        the Benchmark its whole catalogue row, and the catalogue listing maps every stored row
+        through it, where a raise is a 500 for every board.
+
+        Args:
+            raw: the block as served under a catalogue entry's ``overview`` key, or as stored
+                in the ``overview`` column. Any type is accepted.
+
+        Returns:
+            The usable parts as this schema, or None when the summary or every section is
+            unusable.
+        """
+        # Stage 1: not an object, no block.
+        if not isinstance(raw, Mapping):
+            return None
+        # Stage 2: the usable sections.
+        sections: list[OverviewSectionSchema] = _each_readable(
+            OverviewSectionSchema, raw.get("sections"), OVERVIEW_SECTIONS_MAX
+        )
+        # Stage 3: the summary, validated beside the sections already known to be good. An
+        # empty section list fails here too (the field needs at least one).
+        required: dict[str, Any] = {"summary": raw.get("summary"), "sections": sections}
+        try:
+            cls.model_validate(required)
+        except ValidationError:
+            return None
+        # Stages 4 and 5: the optional parts.
+        return cls.model_validate({**required, **cls._usable_optional_parts(raw, required)})
+
+    @classmethod
+    def _usable_optional_parts(
+        cls, raw: Mapping[Any, Any], required: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Collect the optional parts of a block that validate, each tried on its own.
+
+        Args:
+            raw: the block being read.
+            required: its summary and sections, already validated; each optional part is
+                validated beside them because the schema cannot be built without them.
+
+        Returns:
+            The usable optional parts by field name; a bad or absent part has no entry.
+        """
+        kept: dict[str, Any] = {}
+        # Stage 4: the usable facts.
+        facts: list[OverviewFactSchema] = _each_readable(
+            OverviewFactSchema, raw.get("facts"), OVERVIEW_FACTS_MAX
+        )
+        if facts:
+            kept["facts"] = facts
+        # Stage 5: the remaining optional parts, one at a time.
+        for name in ("caveat", "answer_format", "canary"):
+            if name not in raw:
+                continue
+            try:
+                checked: OverviewSchema = cls.model_validate({**required, name: raw[name]})
+            except ValidationError:
+                continue
+            value: Any = getattr(checked, name)
+            if value is not None:
+                kept[name] = value
+        return kept
+
+
+def _each_readable[ItemT: BaseModel](schema: type[ItemT], raw: object, limit: int) -> list[ItemT]:
+    """Keep the items of a stored list that validate on their own, up to the first `limit`.
+
+    A value that is not a list holds no items. An item that does not validate is skipped, so
+    one bad fact or section costs itself and never its neighbours.
+    """
+
+    if not isinstance(raw, list):
+        return []
+    readable: list[ItemT] = []
+    for item in cast("list[object]", raw):
+        try:
+            readable.append(schema.model_validate(item))
+        except ValidationError:
+            continue
+    return readable[:limit]
+
+
 class BenchmarkSchema(BaseModel):
     """Read DTO for benchmarks."""
 
@@ -1078,6 +1268,10 @@ class BenchmarkSchema(BaseModel):
     # stores as null rather than invent "unknown" on the Engine's behalf.
     provenance: ProvenanceSchema | None
     saturation: str | None
+    # OME-2159: the Benchmark Overview (summary, sections, optional caveat, facts, answer format
+    # and canary), copied from the Engine catalogue. Null when the Engine published no usable
+    # block; the page then shows the plain `description`.
+    overview: OverviewSchema | None
     visibility: Visibility
     created_at: datetime
 

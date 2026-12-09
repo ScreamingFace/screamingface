@@ -641,6 +641,39 @@ def test_local_seed_preserves_current_and_historical_revision_notes() -> None:
     assert row["revision_notes"] == benchmark.catalog_entry()["revision_notes"]
 
 
+def test_local_seed_carries_the_benchmark_overview_as_one_key() -> None:
+    # INVARIANT (OME-2159): the local board must show the Benchmark Overview the deployed board
+    # shows. The scoreboard's seed parser forbids unknown keys, so the block travels as the one
+    # `overview` key, unchanged; its other half is the scoreboard's
+    # `test_the_local_seed_twins_row_shape_is_accepted_by_the_seed_parser`.
+    overview: dict[str, object] = {
+        "summary": "All 1,161 puzzle-hunt puzzles with no stated instructions.",
+        "sections": [{"title": "What it tests", "points": ["Long, multi-step puzzles."]}],
+        "facts": [{"label": "Graded by", "value": "code, exact match"}],
+    }
+
+    class Benchmark:
+        id = "enigmaeval"
+        title = "EnigmaEval"
+        description = "Puzzle-hunt puzzles."
+        revision = "revision-from-engine"
+
+        def catalog_entry(self) -> dict[str, object]:
+            return {"overview": overview}
+
+    class Plain(Benchmark):
+        id = "ifeval"
+
+        def catalog_entry(self) -> dict[str, object]:
+            return {}
+
+    described, plain = json.loads(scoreboard_seed_json([Benchmark(), Plain()]))
+
+    assert described["overview"] == overview
+    # WHY omitted, not null: an absent key is how the seed row says "no overview declared".
+    assert "overview" not in plain
+
+
 # --- the [runtime] extra preflight (OME-1036) ---------------------------------------------
 
 

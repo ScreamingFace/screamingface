@@ -44,6 +44,7 @@ from .schemas import (
     CaptureStatus,
     LeaderboardEntry,
     LeaderboardStoreEntry,
+    OverviewSchema,
     ProvenanceSchema,
     ReproductionSchema,
     ReproductionSubmission,
@@ -169,6 +170,11 @@ def benchmark_to_schema(model: Benchmark) -> BenchmarkSchema:
             else None
         ),
         saturation=model.saturation,
+        # OME-2159: part by part, like `provenance` — a stored part this build cannot read
+        # costs that part (or the block), never the row.
+        overview=(
+            OverviewSchema.from_stored(model.overview) if isinstance(model.overview, dict) else None
+        ),
         # A pre-migration row can carry NULL; it was world-readable before the column existed,
         # so it reads as public. The column stays nullable so 0008 need not rebuild the table.
         visibility=cast(Visibility, model.visibility or "public"),
@@ -1339,6 +1345,7 @@ class ScoreStore:
         case_count: int | None | _Unset = _UNSET,
         provenance: dict[str, object] | None | _Unset = _UNSET,
         saturation: str | None | _Unset = _UNSET,
+        overview: dict[str, object] | None | _Unset = _UNSET,
     ) -> BenchmarkSchema:
         defaults: dict[str, object] = {
             "display_name": display_name,
@@ -1367,6 +1374,10 @@ class ScoreStore:
                     f"saturation must be one of {SATURATION_VERDICTS}, got {saturation!r}"
                 )
             defaults["saturation"] = saturation
+        # OME-2159: the same sentinel as `provenance`, for the same reason — the Engine seed
+        # passes explicit None to CLEAR a Benchmark Overview the Engine no longer publishes.
+        if not isinstance(overview, _Unset):
+            defaults["overview"] = overview
         if visibility is not None:
             # WHY conditional (OME-894): seeding runs on every deploy, and an omitted visibility
             # must mean "leave it alone" rather than "reset to public" — otherwise a routine

@@ -498,6 +498,42 @@ html { scroll-padding-top: calc(var(--rail-h) + var(--space-4)); }
 .board-desc__toggle { padding: var(--space-1) 0; }
 .board-desc__toggle:focus-visible { outline: var(--border-strong) solid var(--focus); outline-offset: var(--space-1); }
 
+/* ---- benchmark overview -------------------------------------------- */
+/* A benchmark that publishes an overview shows one summary sentence, a strip of facts and one
+   fold per topic in place of the long paragraph. The summary is written into the description
+   paragraph itself, at standfirst size; benchmark.js builds everything else. Prose is held to
+   the reading column, so a line never runs the full width of the page. */
+.board-desc.has-overview .lead { font-size: var(--text-lead); line-height: var(--leading-snug); letter-spacing: var(--tracking-tight); max-width: var(--col); margin-bottom: 0; }
+.board-overview { max-width: var(--col); margin: 0 0 var(--space-5); }
+/* The strip's hairlines are the strip's own colour showing through one-pixel gaps, so a fact
+   that wraps to a second row still has a rule on every side and no row ends in an empty cell. */
+.board-overview__facts { display: flex; flex-wrap: wrap; gap: var(--border-hairline); margin: 0 0 var(--space-4); border: var(--border-hairline) solid var(--line); background: var(--line); }
+.board-overview__fact { flex: 1 1 auto; padding: var(--space-3) var(--space-4); background: var(--bg); }
+.board-overview__fact dt, .board-overview__caveat-label, .board-overview__canary-label { font-family: var(--f-mono); font-weight: var(--weight-medium); font-size: var(--text-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--ink-2); }
+.board-overview__fact dd { margin: var(--space-1) 0 0; font-family: var(--f-mono); font-size: var(--text-sm); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; color: var(--ink); }
+/* The one line a reader needs before comparing a score with a published one. A left rule in the
+   warning tone, square and flat; the page's terminal-style note box stays the only one of its kind. */
+.board-overview__caveat { display: flex; flex-direction: column; gap: var(--space-1); margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); border-left: var(--border-strong) solid var(--warning-solid); background: var(--surface); font-size: var(--text-sm); line-height: var(--leading-body); color: var(--ink); }
+.board-overview__caveat-label { color: var(--warning-text-low); }
+.board-overview__fold { border-top: var(--border-hairline) solid var(--line); }
+.board-overview__fold:last-of-type { border-bottom: var(--border-hairline) solid var(--line); }
+.board-overview__fold summary { display: flex; align-items: center; gap: var(--space-3); min-height: var(--rail-h); cursor: pointer; list-style: none; font-family: var(--f-sans); font-size: var(--text-body); font-weight: var(--weight-medium); color: var(--ink); }
+.board-overview__fold summary::-webkit-details-marker { display: none; }
+.board-overview__fold summary::before { content: "+"; flex: 0 0 var(--space-4); font-family: var(--f-mono); color: var(--ink-2); }
+.board-overview__fold[open] summary::before { content: "−"; }
+.board-overview__fold summary:focus-visible { outline: var(--border-strong) solid var(--focus); outline-offset: var(--space-1); }
+.board-overview__hint { margin-left: auto; font-family: var(--f-mono); font-size: var(--text-sm); color: var(--ink-2); text-align: right; }
+.board-overview__body { padding: 0 0 var(--space-4) calc(var(--space-4) + var(--space-3)); font-size: var(--text-body); line-height: var(--leading-body); color: var(--ink); }
+.board-overview__body p { margin: 0 0 var(--space-3); }
+.board-overview__body ul { margin: 0; padding-left: var(--space-4); }
+.board-overview__body li + li { margin-top: var(--space-2); }
+.board-overview__body .board-overview__examples { list-style: none; padding-left: 0; border-top: var(--border-hairline) solid var(--line); }
+.board-overview__examples li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: var(--space-1) var(--space-3); align-items: center; padding: var(--space-2) 0; border-bottom: var(--border-hairline) solid var(--line); }
+.board-overview__examples li + li { margin-top: 0; }
+.board-overview__reply { padding: 0; border: 0; background: none; font-family: var(--f-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.board-overview__verdict { font-family: var(--f-mono); font-size: var(--text-sm); color: var(--ink-2); }
+.board-overview__canary { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: var(--space-3) 0 0; font-family: var(--f-mono); font-size: var(--text-micro); color: var(--ink-2); overflow-wrap: anywhere; }
+
 /* ---- two-card summary strip ---------------------------------------- */
 /* style.css sets `.stats { grid-template-columns: repeat(3,1fr) }` and is vendored,
    so it is not edited. This leaderboard summary has two cards; without a modifier,

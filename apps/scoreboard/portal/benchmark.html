@@ -73,6 +73,10 @@
       <button type="button" class="btn--link board-desc__toggle" id="benchmark-desc-toggle" aria-controls="benchmark-desc" aria-expanded="false" hidden>Show more</button>
     </div>
 
+    <!-- A benchmark that publishes an overview gets its facts and one fold per topic here, under
+         the summary sentence. Filled and shown by benchmark.js; empty and hidden otherwise. -->
+    <div class="board-overview" id="benchmark-overview" data-section="overview" hidden></div>
+
     <div class="note" data-section="note">
       <span class="kicker">about</span> The leaderboard's top row is the current state of the art. Every submission carries its <a href="https://docs.screamingface.ai/learn/url4" target="_blank" rel="noopener">url4</a> expression, a complete recipe for the run. Open Run to copy the recipe or replay a captured evaluation.</div>
 

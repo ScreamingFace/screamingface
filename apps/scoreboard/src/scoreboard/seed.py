@@ -29,7 +29,13 @@ from .scores.revisions import (
     unnoted_current_revision,
     usable_revision_note,
 )
-from .scores.schemas import SATURATION_VERDICTS, BenchmarkSchema, ProvenanceSchema, Visibility
+from .scores.schemas import (
+    SATURATION_VERDICTS,
+    BenchmarkSchema,
+    OverviewSchema,
+    ProvenanceSchema,
+    Visibility,
+)
 from .scores.store import ScoreStore
 
 SEED_BENCHMARKS_ENV = "SCOREBOARD_SEED_BENCHMARKS_JSON"
@@ -101,6 +107,12 @@ class SeedBenchmark(BaseModel):
     # INVARIANT: Engine-owned, exactly like `revision` — refused from deployment configuration
     # by `_classify_configured`; it reaches this model only via `_CatalogEntry.as_seed`.
     revision_notes: dict[str, str] = Field(default_factory=dict)
+    # OME-2159: the Benchmark Overview (summary, sections, and an optional caveat, facts, answer
+    # format and canary).
+    # INVARIANT: Engine-owned, exactly like `case_count` — refused from deployment configuration
+    # by `_classify_configured`; it reaches this model only via `_CatalogEntry.as_seed`. The
+    # block is a copy stored whole (one JSON column, like `provenance`).
+    overview: dict[str, Any] | None = None
 
 
 class _CatalogEntry(BaseModel):
@@ -151,6 +163,24 @@ class _CatalogEntry(BaseModel):
     # OME-2001: the Engine serves this always, `{}` when a Benchmark has no notes; an Engine
     # from before notes sends no key, and the board then stores nothing.
     revision_notes: dict[str, str] = Field(default_factory=dict)
+    # OME-2159: the Engine serves the Benchmark Overview nested under this one key, and only
+    # for a Benchmark that declares one. Held here already cleaned (see the validator below).
+    overview: dict[str, Any] | None = None
+
+    @field_validator("overview", mode="before")
+    @classmethod
+    def _unusable_overview_is_absent(cls, value: object) -> dict[str, Any] | None:
+        """Keep the usable parts of the block; an unusable block costs itself, never the row.
+
+        INVARIANT: Engine-owned, exactly like `case_count`, so the same tolerance applies: a
+        Benchmark must not leave the board because another service wrote a bad block.
+        `OverviewSchema.from_stored` ignores an unknown key, drops a bad optional part, and
+        answers None when the summary or every section is unusable; the page then shows the
+        plain description. None, not {}, for the same reason as the provenance block.
+        """
+
+        block: OverviewSchema | None = OverviewSchema.from_stored(value)
+        return block.model_dump(exclude_none=True) if block is not None else None
 
     @field_validator("revision_notes", mode="before")
     @classmethod
@@ -231,6 +261,7 @@ class _CatalogEntry(BaseModel):
             provenance=self.provenance,
             saturation=self.saturation,
             revision_notes=self.revision_notes,
+            overview=self.overview,
         )
 
     # OME-1455: the Engine serves the provenance keys FLAT beside `title`, present-only. They
@@ -510,6 +541,9 @@ def _classify_configured(
             or row.provenance is not None
             or row.saturation is not None
             or row.revision_notes
+            # OME-2159: Engine-owned, exactly like `case_count` — a hand-written Benchmark
+            # Overview would let chart values stand in for prose the Engine published.
+            or row.overview is not None
             or row.id in engine_owned
         ):
             report.refused.append(row.id)
@@ -680,6 +714,8 @@ async def seed_benchmarks(benchmarks: Sequence[SeedBenchmark]) -> list[Benchmark
                 case_count=benchmark.case_count,
                 provenance=benchmark.provenance,
                 saturation=benchmark.saturation,
+                # OME-2159: explicit None from an Engine row CLEARS a stale stored block.
+                overview=benchmark.overview,
             )
             await record_revision_notes(benchmark.id, benchmark.revision_notes)
         seeded.append(row)
