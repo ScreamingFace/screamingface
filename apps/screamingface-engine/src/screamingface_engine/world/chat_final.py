@@ -80,8 +80,8 @@ class FinalCall:
     tool_calls: tuple[wire.ToolCall, ...]
     finish_reason: str | None
     accounting: OperationAccounting | None
-    # FEATURE (OME-2160): the step's reasoning text, None when it had none or it was over the
-    # 1 MiB cap. Message content: never logged.
+    # FEATURE (OME-2160): the step's reasoning text, None when it had none; over the 1 MiB cap
+    # its middle is cut out (`capped_reasoning`). Message content: never logged.
     reasoning: str | None = None
 
 

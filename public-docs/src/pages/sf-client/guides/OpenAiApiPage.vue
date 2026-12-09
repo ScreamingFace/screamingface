@@ -355,7 +355,9 @@ const errorEnvelope = `{
       <code>reasoning_effort</code> in the recipe. A streamed answer carries the whole reasoning in
       the first chunk, as <code>delta.reasoning</code>. When you add the reply message to the next
       request, the Engine drops its <code>reasoning</code> key before the model call, so the
-      reasoning is never sent back to the model and billed again.
+      reasoning is never sent back to the model and billed again. A reasoning longer than 1 MiB
+      keeps its first and last 512 KiB, with a marker between them that says how many bytes were
+      cut.
     </p>
 
     <h3>Streaming</h3>

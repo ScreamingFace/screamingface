@@ -18,7 +18,7 @@ cannot read. Design: the OME-2160 ticket.
 ## Planned changes
 
 - Engine: `world/model_response.py` keeps the text on `Choice`; new `world/chat_reasoning.py`
-  (the per-chat-turn collector, 1 MiB cap); `world/connector.py` records the terminal round;
+  (the per-chat-turn collector, 1 MiB cap that cuts out the middle); `world/connector.py` records the terminal round;
   `world/chat_final.py` carries it on `FinalCall`; `operation_calls.py` exposes the bound call
   fingerprint; `benchmarks/operation_outputs.py` gives the final operation's fingerprint;
   `world/chat_turn.py` picks the Final Step's entry; `chat/result.py`, `chat/wire.py`,
@@ -30,7 +30,8 @@ cannot read. Design: the OME-2160 ticket.
 ## Test plan
 
 - Engine `tests/unit/test_chat_reasoning.py`: both reply spellings; one model; Fusion returns the
-  synthesizer's; Vote gives null; a shared call gives null; 1 MiB cap (size-only log); tools
+  synthesizer's; Vote gives null; a shared call gives null; over 1 MiB both ends kept around a
+  marker (size-only log); tools
   path; Benchmark run holds none; result rules; plain reply and stream shape.
 - SDK `tests/test_chat_reasoning.py`: message and delta carry it; no key when absent; a second
   reasoning delta is refused; the reasoning is not sent back on the next turn.
@@ -62,6 +63,11 @@ cannot read. Design: the OME-2160 ticket.
   is the reducer early exit, which changes nothing because a reducer never has an entry.
   Gates after the round: Engine 1,382 passed in 83 files; SDK 678 passed in 41 files (surface
   test included).
+- **Review round 2 (owner, 9 Dec):** a reasoning over 1 MiB no longer becomes null: it keeps its
+  first and last 512 KiB with a marker between them, `[… N bytes of reasoning cut here: T bytes
+  in total, 1 MiB kept …]`, because the conclusion is at the end and a partial text beats none.
+  Cuts land on whole UTF-8 characters. Two tests pin it (both ends plus marker; a cut inside a
+  2-byte character), and both fail on the drop-to-null code.
 - **Deviations:** the tools path keeps its reasoning on `FinalCall` rather than the collector
   (that collector already exists per turn). The SDK `to_dict` writes `reasoning` only when set,
   so existing dicts keep their keys. Not checked: a live gateway cache hit replaying reasoning

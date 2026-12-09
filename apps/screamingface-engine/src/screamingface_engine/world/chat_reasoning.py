@@ -14,8 +14,8 @@ Stages, in execution order:
    nothing.
 2. Each model step's terminal round calls `record_step_reasoning` with the reply's reasoning.
    A step with another identity is ignored, so the turn holds at most ONE text however many
-   steps the recipe runs. A text over `MAX_REASONING_BYTES` is kept as None, so the reply says
-   null rather than a truncated text.
+   steps the recipe runs. A text over `MAX_REASONING_BYTES` keeps its first and last 512 KiB
+   with a marker between them that names how much was cut (`capped_reasoning`).
 3. When the Final Step answers more than once in a turn, the LAST answer wins, as attribution
    takes the last call of a one-claimant binding: the reasoning goes with the answer the caller
    gets.
@@ -55,23 +55,51 @@ WHY: the whole chat result record is capped at 8 MiB, and an unbounded reasoning
 let one verbose model step fail the reply it was only meant to annotate.
 """
 
+_KEPT_END_BYTES = MAX_REASONING_BYTES // 2
+"""How much of each end a text over the cap keeps: 512 KiB of its start, 512 KiB of its end."""
+
+_CUT_MARKER = (
+    "\n\n[… {cut:,} bytes of reasoning cut here: {total:,} bytes in total, 1 MiB kept …]\n\n"
+)
+
 type _Fingerprint = tuple[str, tuple[tuple[str, str], ...]]
 
 _logger = logging.getLogger(__name__)
 
 
 def capped_reasoning(text: str | None) -> str | None:
-    """The reasoning text when it fits under `MAX_REASONING_BYTES`, else None (size logged)."""
+    """The reasoning text, with its middle cut out when it is over `MAX_REASONING_BYTES`.
+
+    A text at or under the cap comes back unchanged. A longer one keeps its first and its last
+    512 KiB, joined by a marker that names the bytes cut and the original size, and one log line
+    names the size.
+
+    Worked example: a 2,310,442-byte text keeps bytes 0 to 524,287 (the start of the thinking)
+    and its last 524,288 bytes (where the model reaches its conclusion), and the marker between
+    them reads "1,261,866 bytes of reasoning cut here: 2,310,442 bytes in total". 1,261,866 is
+    the total minus the 1,048,576 bytes kept.
+
+    WHY both ends and not a plain cut: reasoning ends on its conclusion, so a text cut at
+    1 MiB would lose the part a reader most wants. WHY a marker: without it a cut text reads as
+    complete.
+    WHY `errors="ignore"`: a cut can land inside a multi-byte character; the half character is
+    dropped (at most 3 bytes per end), so the text stays valid UTF-8. The cut count is exact
+    (total minus the bytes really kept); "1 MiB kept" is then up to 6 bytes high.
+    """
     if text is None:
         return None
-    size: int = len(text.encode("utf-8"))
-    if size > MAX_REASONING_BYTES:
-        # INVARIANT: the size only, never the text.
-        _logger.warning(
-            "chat reasoning dropped: %d bytes is over the %d-byte cap", size, MAX_REASONING_BYTES
-        )
-        return None
-    return text
+    raw: bytes = text.encode("utf-8")
+    size: int = len(raw)
+    if size <= MAX_REASONING_BYTES:
+        return text
+    # INVARIANT: the size only, never the text.
+    _logger.warning(
+        "chat reasoning cut: %d bytes is over the %d-byte cap", size, MAX_REASONING_BYTES
+    )
+    start: str = raw[:_KEPT_END_BYTES].decode("utf-8", errors="ignore")
+    end: str = raw[-_KEPT_END_BYTES:].decode("utf-8", errors="ignore")
+    kept: int = len(start.encode("utf-8")) + len(end.encode("utf-8"))
+    return start + _CUT_MARKER.format(cut=size - kept, total=size) + end
 
 
 class StepReasonings:
@@ -99,7 +127,7 @@ class StepReasonings:
 
     @property
     def reasoning(self) -> str | None:
-        """The Final Step's reasoning, or None when it had none, was over the cap, or never ran."""
+        """The Final Step's reasoning (middle cut out if over the cap); None if none or not run."""
         return self._reasoning
 
     def __len__(self) -> int:

@@ -46,6 +46,7 @@ from screamingface_engine.chat.wire import ResponseMessage
 from screamingface_engine.world.chat_reasoning import (
     MAX_REASONING_BYTES,
     StepReasonings,
+    capped_reasoning,
     current_step_reasonings,
     record_step_reasoning,
 )
@@ -206,23 +207,48 @@ async def test_a_final_step_that_shares_its_call_with_a_member_has_no_reasoning(
 
 
 @pytest.mark.asyncio
-async def test_reasoning_over_the_cap_is_dropped_and_only_its_size_is_logged(
+async def test_reasoning_over_the_cap_keeps_both_ends_and_logs_only_its_size(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """F3: a reasoning over 1 MiB gives null and one log line with the size, never the text."""
-    huge = "x" * (MAX_REASONING_BYTES + 1)
+    """F3: a 2,100,000-byte reasoning keeps its first and last 512 KiB around a marker naming
+    the cut, because the conclusion is at the end and a cut text must not read as complete."""
+    huge = "S" * 600_000 + "M" * 900_000 + "E" * 600_000
 
     with caplog.at_level(logging.WARNING, logger=_LOGGER):
         result = await _turn(one_model_recipe(MODEL), {MODEL: "4"}, {MODEL: huge})
 
     assert result.content == "4"
-    assert result.reasoning is None
+    # 1,051,424 = 2,100,000 total minus the 1,048,576 bytes kept; no byte of the middle survives.
+    assert result.reasoning == (
+        "S" * 524_288
+        + "\n\n[… 1,051,424 bytes of reasoning cut here: "
+        + "2,100,000 bytes in total, 1 MiB kept …]\n\n"
+        + "E" * 524_288
+    )
     lines = [r.getMessage() for r in caplog.records if r.name == _LOGGER]
     assert lines == [
-        f"chat reasoning dropped: {MAX_REASONING_BYTES + 1} bytes is over the "
-        f"{MAX_REASONING_BYTES}-byte cap"
+        f"chat reasoning cut: 2100000 bytes is over the {MAX_REASONING_BYTES}-byte cap"
     ]
-    assert "xxxx" not in caplog.text
+    assert "SSSS" not in caplog.text
+
+
+def test_a_cut_inside_a_character_drops_the_half_character_and_counts_exactly() -> None:
+    """Both cuts land inside a 2-byte "é": the half characters go, so the text stays valid UTF-8,
+    and the marker counts the bytes really cut (2 more than 1 MiB short of the total)."""
+    text_in = (
+        "x" + "é" * 600_000 + "y"
+    )  # 1,200,002 bytes; byte 524,288 and the tail start split an é
+
+    capped = capped_reasoning(text_in)
+
+    assert capped == (
+        "x"
+        + "é" * 262_143
+        + "\n\n[… 151,428 bytes of reasoning cut here: "
+        + "1,200,002 bytes in total, 1 MiB kept …]\n\n"
+        + "é" * 262_143
+        + "y"
+    )
 
 
 @pytest.mark.asyncio
