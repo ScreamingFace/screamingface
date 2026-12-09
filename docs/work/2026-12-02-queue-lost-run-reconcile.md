@@ -107,6 +107,14 @@ PR 2 (this branch, `OME-2058-lost-run-sweep`), all under `apps/screamingface-eng
     without the fix, 0 with it (nats 2.10 and 2.12). The round-trip window left is documented.
   - Checked: a JetStream 5xx on the raw tail read now takes each worker caller's existing
     `QueueReadError` path, as a transport timeout did; no worker fix needed.
+- **Review fixes, round 3 (PR #2302, 2026-12-09):**
+  - "No responders" across a control-connection interruption is unknown, like a timeout: after
+    a reconnect it can arrive before a worker has re-subscribed. Two unit tests (unknown across
+    an interruption, still "not held" on a steady connection).
+  - The real-broker CI job now runs `test_lost_runs_probe_blip_nats.py` and
+    `test_lost_runs_recreated_consumer_nats.py`, in both the run step and the skip check.
+  - Gates: ruff, pyright 0 errors, layering OK, unit 14669 passed / 551 skipped. The broker
+    tests were not rerun locally this round; CI runs them.
 - **Residual risk:** a worker that cannot answer the ownership probe (an old build, or one cut
   off from the broker) while it starts a run whose copy was acked away reads as holding
   nothing. Documented in the `lost_runs.py` docstring.

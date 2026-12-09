@@ -4,8 +4,8 @@ FEATURE: find and fail a run the queue will never start (GitHub #2107).
 
 RULE: never fail a run that can still start; when in doubt the sweep answers unknown.
 
-(Case 1 of the review, a consumer recreated while the probe runs, needs an existing order
-test changed and is parked for the owner.)
+(Case 1 of the review, a consumer recreated while the probe runs, is covered in
+`test_lost_runs_verdict_recheck.py`.)
 
 2. A probe whose control connection dropped while it was in flight is unknown, even when the
    connection is back by the time the timeout is handled.
@@ -136,3 +136,31 @@ async def test_a_jetstream_5xx_on_the_raw_read_is_unknown(exc: Exception) -> Non
 @pytest.mark.asyncio
 async def test_a_not_found_is_still_a_confirmed_absence() -> None:
     assert await _publisher(NotFoundError()).has_any_frame("t") is False
+
+
+# --- review 3: "no responders" across an interruption is unknown too ---------------------------
+
+
+class _NoRespondersAfterBlip:
+    """The connection dropped and came back while the request was in flight, and the broker
+    answered "no responders" before any worker had re-subscribed."""
+
+    def __init__(self, *, blips: int) -> None:
+        self.is_disconnected = False
+        self.interruptions = 3
+        self._blips = blips
+
+    async def request(self, subject: str, payload: bytes, *, timeout: float) -> Any:
+        self.interruptions += self._blips
+        raise queue_runner_module.NoRespondersError
+
+
+@pytest.mark.asyncio
+async def test_no_responders_across_an_interruption_is_unknown() -> None:
+    with pytest.raises(QueueReadError):
+        await _runner(control=_NoRespondersAfterBlip(blips=1)).owned_by_worker("t")
+
+
+@pytest.mark.asyncio
+async def test_no_responders_on_a_steady_connection_is_still_not_held() -> None:
+    assert await _runner(control=_NoRespondersAfterBlip(blips=0)).owned_by_worker("t") is False

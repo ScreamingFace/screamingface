@@ -906,7 +906,8 @@ class QueueJobRunner(IdentityAwareJobRunner):
         connection reconnects and then raises `TimeoutError`: that is the App's blip, UNKNOWN.
         So is a timeout after the connection dropped and came BACK while the request was in
         flight (review 2): the worker's reply may have been lost, so `interruptions` changing
-        across the request is unknown too.
+        across the request is unknown too. "No responders" across an interruption is the same
+        case (review 3): after a reconnect it can arrive before a worker has re-subscribed.
         """
         if self._control_disconnected():
             raise QueueReadError(f"ownership probe for {topic} not sent: control client is down")
@@ -915,12 +916,12 @@ class QueueJobRunner(IdentityAwareJobRunner):
             await self._control.request(
                 ownership_subject_for(topic), b"", timeout=self._control_timeout_s
             )
-        except NoRespondersError:
-            return False
-        except TimeoutError as exc:
+        except (NoRespondersError, TimeoutError) as exc:
+            # "No responders" after a reconnect can arrive before any worker has re-subscribed
+            # (review 3), so it is as unknown as a timeout across an interruption.
             if self._control_disconnected() or self._control_interruptions() != before:
                 raise QueueReadError(
-                    f"ownership probe for {topic} timed out while the control client was down"
+                    f"ownership probe for {topic} got no answer while the control client was down"
                 ) from exc
             return False
         except (nats.errors.Error, OSError) as exc:
