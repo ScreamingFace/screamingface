@@ -70,5 +70,11 @@ cannot read. Design: the OME-2160 ticket.
   2-byte character), and both fail on the drop-to-null code.
 - **Deviations:** the tools path keeps its reasoning on `FinalCall` rather than the collector
   (that collector already exists per turn). The SDK `to_dict` writes `reasoning` only when set,
-  so existing dicts keep their keys. Not checked: a live gateway cache hit replaying reasoning
-  (needs a paid call; the cache stores the whole reply body, per a code read).
+  so existing dicts keep their keys. Cache hits checked live (below).
+- **Live check (owner, 9 Dec, local stack on this branch, Kimi K2.6 on OpenRouter):** a plain
+  reply returned 3,339 bytes of reasoning ($0.0116); the same call again was a gateway cache hit
+  ($0) with the same reasoning; the streamed reply carried all of it in the first of 2 chunks; a
+  Fusion of DeepSeek V4.1 Flash and GLM-5.3 with a Kimi K2.6 synthesizer returned the
+  synthesizer's 10,364 bytes. The SDK's follow-up request was 1,469 bytes, so it did not resend
+  the reasoning. Not run live: the Engine dropping a client-echoed `reasoning` key (Kimi took
+  over 136 s on the follow-up and the call was stopped); a unit test pins it.
