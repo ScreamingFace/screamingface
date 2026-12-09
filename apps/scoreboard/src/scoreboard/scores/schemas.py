@@ -1065,6 +1065,9 @@ OVERVIEW_SECTIONS_MAX = 6
 OVERVIEW_SECTION_TITLE_MAX_CHARS = 48
 OVERVIEW_POINTS_MAX = 8
 OVERVIEW_POINT_MAX_CHARS = 400
+OVERVIEW_ANSWER_SENTENCE_MAX_CHARS = 1200
+OVERVIEW_EXAMPLE_REPLIES_MAX = 8
+OVERVIEW_EXAMPLE_REPLY_MAX_CHARS = 200
 
 
 def _usable_overview_text(value: str) -> str:
@@ -1081,6 +1084,7 @@ def _usable_overview_text(value: str) -> str:
 
 
 _OverviewText = Annotated[str, AfterValidator(_usable_overview_text)]
+_OverviewExampleReply = Annotated[_OverviewText, Field(max_length=OVERVIEW_EXAMPLE_REPLY_MAX_CHARS)]
 
 
 class OverviewFactSchema(BaseModel):
@@ -1108,9 +1112,13 @@ class OverviewAnswerFormatSchema(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    sentence: _OverviewText
-    accepted: list[_OverviewText] = Field(default_factory=list)
-    rejected: list[_OverviewText] = Field(default_factory=list)
+    sentence: _OverviewText = Field(max_length=OVERVIEW_ANSWER_SENTENCE_MAX_CHARS)
+    accepted: list[_OverviewExampleReply] = Field(
+        default_factory=list, max_length=OVERVIEW_EXAMPLE_REPLIES_MAX
+    )
+    rejected: list[_OverviewExampleReply] = Field(
+        default_factory=list, max_length=OVERVIEW_EXAMPLE_REPLIES_MAX
+    )
 
 
 class OverviewSchema(BaseModel):

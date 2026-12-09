@@ -18,8 +18,11 @@ import pytest
 
 from screamingface_engine.benchmarks import Benchmark, BenchmarkDeclaration
 from screamingface_engine.benchmarks.overview import (
+    ANSWER_SENTENCE_LIMIT,
     CAVEAT_LIMIT,
+    EXAMPLE_REPLY_LIMIT,
     FACT_VALUE_LIMIT,
+    MAX_EXAMPLE_REPLIES,
     MAX_FACTS,
     MAX_POINTS,
     MAX_SECTIONS,
@@ -137,6 +140,30 @@ def test_a_judge_graded_answer_format_serves_its_sentence_with_no_example_replie
         "accepted": [],
         "rejected": [],
     }
+
+
+def test_an_answer_format_is_bounded_like_every_other_part() -> None:
+    """WHY bound a derived part: it is drawn on the same page and stored in the same copy as the
+    hand-written parts, so an answer format that grows long examples must fail where it is
+    declared, not overflow a fold."""
+
+    OverviewAnswerFormat(
+        sentence="x" * ANSWER_SENTENCE_LIMIT,
+        accepted=tuple("x" * EXAMPLE_REPLY_LIMIT for _ in range(MAX_EXAMPLE_REPLIES)),
+    )
+    with pytest.raises(ValueError, match="sentence must be at most"):
+        OverviewAnswerFormat(sentence="x" * (ANSWER_SENTENCE_LIMIT + 1))
+    with pytest.raises(ValueError, match="rejected must be at most"):
+        OverviewAnswerFormat(
+            sentence="End with the answer.",
+            rejected=tuple("no" for _ in range(MAX_EXAMPLE_REPLIES + 1)),
+        )
+    with pytest.raises(ValueError, match="accepted reply must be at most"):
+        OverviewAnswerFormat(
+            sentence="End with the answer.", accepted=("x" * (EXAMPLE_REPLY_LIMIT + 1),)
+        )
+    with pytest.raises(ValueError, match="accepted reply must be non-empty"):
+        OverviewAnswerFormat(sentence="End with the answer.", accepted=("",))
 
 
 def test_the_summary_is_held_to_one_short_sentence() -> None:

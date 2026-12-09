@@ -17,7 +17,7 @@ in the catalogue under one key, the scoreboard copies it, and the page draws it.
 
 ```json
 "overview": {
-  "summary": "All 1,161 puzzle-hunt puzzles with no stated instructions. ...",
+  "summary": "Puzzle-hunt puzzles with no stated instructions. ...",
   "caveat": "Not comparable to the paper: its numbers are on the first release, ...",
   "facts": [{"label": "Graded by", "value": "code, exact match"}],
   "sections": [{"title": "What it tests", "points": ["Long, multi-step puzzles ..."]}],
@@ -33,7 +33,7 @@ in the catalogue under one key, the scoreboard copies it, and the page draws it.
 | `caveat` | no | 200 characters | hand |
 | `facts` | no | 4; label 24, value 48 characters | hand |
 | `canary` | no | 120 characters | hand |
-| `answer_format` | no | none | the Engine, from the row's answer format |
+| `answer_format` | no | sentence 1,200 characters; 8 replies per list, 200 characters each | the Engine, from the row's answer format |
 
 ## Rules
 
@@ -48,7 +48,9 @@ in the catalogue under one key, the scoreboard copies it, and the page draws it.
 4. **The answer format is derived, never typed.** Its example replies are the ones a test
    already runs through the real grader. A judge-graded Benchmark has a sentence and no
    examples.
-5. **The Case count is not a fact in the overview.** The page reads it from `case_count`.
+5. **A number that changes between revisions comes only from per-revision data, never from
+   hand-written overview text.** The overview is one text for every revision; the page reads
+   the Case count from `case_count`, which follows the revision on screen.
 6. **The scoreboard is a tolerant copy.** A bad optional part is dropped, a block without a
    usable summary or section is stored as NULL, and the row is always seeded. Deployment
    configuration may not set the block.

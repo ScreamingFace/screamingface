@@ -39,14 +39,14 @@ function enigmaEval() {
       homepage_url: "https://example.org/enigmaeval",
     },
     overview: {
-      summary: "All 1,161 puzzle-hunt puzzles with no stated instructions.",
+      summary: "Puzzle-hunt puzzles with no stated instructions.",
       caveat: "Not comparable to the paper: its numbers are on the first release.",
       facts: [
         { label: "Graded by", value: "code, exact match" },
         { label: "Attempts", value: "1 per Case" },
       ],
       sections: [
-        { title: "What it tests", points: ["Long puzzles.", "1,049 come with pictures."] },
+        { title: "What it tests", points: ["Long puzzles.", "Most come with pictures."] },
         { title: "Licences", points: ["Ring Toss states no licence."] },
       ],
       answer_format: {
@@ -97,6 +97,16 @@ test("the Cases fact comes first and is read from the benchmark, not from the ov
   ]);
 });
 
+test("on an older revision the Cases fact follows that revision's count", () => {
+  // WHY: the overview text is the same for every revision, so the count is the one number that
+  // must come from the revision on screen. EnigmaEval still lists a revision with 1,158 Cases.
+  const older = enigmaEval();
+  older.case_count = 1158;
+  const model = L.overviewModel(older, httpsOnly);
+  assert.deepEqual(model.facts[0], { label: "Cases", value: "1,158" });
+  assert.equal(/\d/.test(model.summary), false);
+});
+
 test("folds are the sections in order, then Answer format, then Sources", () => {
   const model = L.overviewModel(enigmaEval(), httpsOnly);
   assert.deepEqual(
@@ -108,7 +118,7 @@ test("folds are the sections in order, then Answer format, then Sources", () => 
       ["Sources", "3 links"],
     ]
   );
-  assert.equal(model.summary, "All 1,161 puzzle-hunt puzzles with no stated instructions.");
+  assert.equal(model.summary, "Puzzle-hunt puzzles with no stated instructions.");
   assert.equal(model.caveat, "Not comparable to the paper: its numbers are on the first release.");
   assert.equal(model.canary, "enigmaeval:6h1k:26b5c67b");
 });
@@ -238,7 +248,7 @@ test("a benchmark with an overview shows its summary where the description was, 
   const page = makePage();
   loadPage().showBenchmarkText(enigmaEval(), page.desc, page.fold, page.overview);
 
-  assert.equal(page.desc.textContent, "All 1,161 puzzle-hunt puzzles with no stated instructions.");
+  assert.equal(page.desc.textContent, "Puzzle-hunt puzzles with no stated instructions.");
   assert.equal(page.fold.classes.has("has-overview"), true);
   assert.equal(page.overview.hidden, false);
   assert.deepEqual(

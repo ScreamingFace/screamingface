@@ -151,7 +151,8 @@ flags. The importing agent (not a human) resolves all of them:
 - **`overview`** (optional) — the same facts as a Benchmark Overview, so the leaderboard page
   shows one summary sentence and a fold per topic in place of the paragraph. Write the value
   in `screamingface_engine_inspect/overviews.py` and name it on the row. Leave `answer_format`
-  unset (assembly fills it from the row's answer format), and state no number the
+  unset (assembly fills it from the row's answer format), write no number that changes between
+  revisions (the Case count, a count of Cases with pictures), and state no number the
   `description` does not state: `tests/unit/inspect/test_benchmark_overviews.py` compares
   them. A row without one is served as before.
 - **`TODO(review)` flags** — the licence the owner must decide, the reason for a Named
