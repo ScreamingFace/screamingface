@@ -112,3 +112,13 @@ PR 1 — Engine (built 2026-12-08, local commit; not pushed, no PR yet):
   build's Sample ids can no longer form a table"), so strict builds fail by name and other
   builds log it and still serve. With no committed table: warning only, as before. Test:
   `test_case_ids_unformable_committed.py`. Plan status line updated: PR 1 approved and built.
+- **PR #2327 review fixes (2026-12-09, local commits):**
+  - Missing replay `sample_ids`/`id_kind` against a committed table is now a `case_ids_mismatch`
+    (strict fails by name); no committed table stays silent. Test
+    `test_case_ids_missing_replay_ids.py` (red before, green after).
+  - `map_dataset_ids.py --commit` refuses a positional or repeated table, matching
+    `test_committed_case_ids.py`. Test appended to `test_map_dataset_ids_script.py`.
+  - The lookup route reads the body through `capped_body` (1 MiB, arithmetic in
+    `rest/benchmarks.py`) before JSON parsing; over the cap is a 413 Problem. Test
+    `test_case_ids_body_cap.py`.
+  - Not done: finding 2 (stale table still served in non-strict builds), awaiting owner decision.

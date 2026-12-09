@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Path, Query, Request
@@ -17,9 +18,17 @@ from screamingface_engine.benchmarks.case_ids import (
     requested_dataset_ids,
 )
 from screamingface_engine.benchmarks.selection import MAX_SELECTED_CASE_IDS, CaseSelection
+from screamingface_engine.rest.capped_body import BodyTooLarge, capped_body
 from screamingface_engine.rest.conditional import conditional_json_response
 
 router = APIRouter()
+
+#: The dataset-id lookup's body cap, checked before any JSON parsing (PR #2327 review).
+#: WHY 1 MiB: no per-id length cap exists, so it is sized for MAX_SELECTED_CASE_IDS (1,000) ids
+#: of 1,000 characters each: 1,000 x (1,000 + 2 quotes) + 999 x 2 (", ") + 19 (the
+#: ``{"dataset_ids": [`` ``]}`` envelope) = 1,004,017 bytes <= 1,048,576. The longest committed
+#: dataset id today is 36 characters (SeqQA UUIDs).
+MAX_CASE_IDS_BODY_BYTES: int = 1024 * 1024
 
 
 def _registry(request: Request) -> BenchmarkRegistry:
@@ -209,7 +218,11 @@ async def map_benchmark_case_ids(
             detail=f"no Benchmark is installed under {benchmark_id!r}",
         )
     try:
-        body: object = await request.json()
+        raw: bytes = await capped_body(request, MAX_CASE_IDS_BODY_BYTES)
+    except BodyTooLarge as exc:
+        raise ProblemException(status=413, title="Content Too Large", detail=str(exc)) from None
+    try:
+        body: object = json.loads(raw)
     except ValueError:  # json.JSONDecodeError and UnicodeDecodeError are ValueErrors
         body = None
     try:

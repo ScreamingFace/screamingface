@@ -417,18 +417,26 @@ def _write_and_compare_case_ids(
     child sent no ids. A difference is also logged as a WARNING.
     """
 
-    if benchmark_key is None or replay.sample_ids is None or replay.id_kind is None:
+    if benchmark_key is None:
         return None
-    built: CaseIdTable | None = _try_write_case_ids(spec, out, replay, benchmark_key)
     committed_raw: bytes | None = committed_case_ids_bytes(benchmark_key)
     difference: str | None = None
-    if built is None:
-        # Owner 2026-12-08: ids that can no longer form a table, against a COMMITTED table, are
-        # a mismatch (strict fails by name); with no committed table it stays a warning.
+    if replay.sample_ids is None or replay.id_kind is None:
+        # PR #2327 review: a COMMITTED table that cannot be compared is a mismatch (strict
+        # fails by name); with no committed table, missing ids stay silent.
         if committed_raw is not None:
-            difference = "exists, but this build's Sample ids can no longer form a table"
-    elif committed_raw is not None:
-        difference = _table_difference(committed_raw, built)
+            difference = "exists, but this build's replay sent no Sample ids to compare"
+    else:
+        built: CaseIdTable | None = _try_write_case_ids(spec, out, replay, benchmark_key)
+        if committed_raw is not None:
+            # Owner 2026-12-08: ids that can no longer form a table, against a COMMITTED
+            # table, are a mismatch (strict fails by name); with no committed table it stays
+            # a warning.
+            difference = (
+                "exists, but this build's Sample ids can no longer form a table"
+                if built is None
+                else _table_difference(committed_raw, built)
+            )
     mismatch: str | None = (
         None
         if difference is None

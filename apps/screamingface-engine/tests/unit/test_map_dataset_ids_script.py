@@ -177,3 +177,35 @@ def test_the_row_digest_comes_from_the_case_preparation_declaration() -> None:
     assert _script().row_case_digest("lab_bench_seqqa") == (
         "b11b60d26139ccf4d937cb48ddcaa84c5d931cb838e857c1cab0b4ff8ce89c0d"
     )
+
+
+@pytest.mark.parametrize("id_kind", ["positional", "repeated"])
+def test_commit_refuses_a_table_that_maps_no_dataset_ids(
+    id_kind: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """PR #2327 review: the command agrees with the committed-table test, which rejects any
+    ``id_kind`` but ``dataset`` (tests/unit/inspect/test_committed_case_ids.py)."""
+
+    bundle: Path = tmp_path / "bundle"
+    bundle.mkdir()
+    table = CaseIdTable(
+        benchmark_key="smoke",
+        case_digest=_DIGEST,
+        case_count=2,
+        id_kind=id_kind,  # type: ignore[arg-type]
+        rows=(),
+    )
+    (bundle / CASE_IDS_FILE).write_bytes(encode_case_ids(table))
+    module: ModuleType = _script()
+    committed: Path = tmp_path / "committed"
+    committed.mkdir()
+    monkeypatch.setattr(module, "COMMITTED_DIR", committed)
+    monkeypatch.setattr(module, "row_case_digest", lambda key: _DIGEST)
+
+    assert module.main(["--bundle", str(bundle), "--commit", "smoke"]) == 1
+
+    assert list(committed.iterdir()) == []
+    assert id_kind in capsys.readouterr().err

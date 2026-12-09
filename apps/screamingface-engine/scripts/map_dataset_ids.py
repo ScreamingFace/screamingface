@@ -16,8 +16,8 @@ Mapping prints one line per id, tab-separated, in file order::
 sha256 of the three bytes ``"B"``), read from the bundle's private ``targets/``. It is for the
 owner only: the Engine never serves it.
 
-``--commit <key>`` checks the bundle's ``case_ids.json`` (a v1 table, built for ``<key>``,
-sealed for the Case Digest the row declares) and copies it, byte for byte, into
+``--commit <key>`` checks the bundle's ``case_ids.json`` (a v1 ``dataset`` table, built for
+``<key>``, sealed for the Case Digest the row declares) and copies it, byte for byte, into
 ``src/screamingface_engine_inspect/case_ids/<key>.json``, the table the hosted lookup reads
 (D1). It writes nothing else.
 
@@ -150,6 +150,10 @@ def _commit(bundle: Path, table: CaseIdTable, key: str) -> None:
 
     if table.benchmark_key != key:
         raise _Refused(f"the bundle's table was built for {table.benchmark_key!r}, not {key!r}")
+    if table.id_kind != "dataset":
+        # WHY: a positional or repeated table maps nothing; the committed-table test rejects
+        # it (tests/unit/inspect/test_committed_case_ids.py), so the command refuses it too.
+        raise _Refused(f"the bundle's table maps no dataset ids (id_kind {table.id_kind!r})")
     declared: str | None = row_case_digest(key)
     if declared is None:
         raise _Refused(f"no Case Preparation row is named {key!r}")
