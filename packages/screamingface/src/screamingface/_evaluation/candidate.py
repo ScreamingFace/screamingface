@@ -193,6 +193,17 @@ def recipes_need_operators(recipes: Sequence[Recipe]) -> bool:
 def _needs_operators(value: Recipe | Reducer) -> bool:
     if isinstance(value, Reducer):
         return True
+    # WHY lazy: the Router compiler imports this module's helpers at load (C15 slice).
+    from screamingface._evaluation.router_compile import supports_router
+    from screamingface._surface.router import Router
+    from screamingface._surface.steps import Vote
+
+    if isinstance(value, Router):
+        # WHY a direct branch, not _children: a Vote is a surface step, which the other
+        # _children callers do not handle, and a Router is root-only, so nothing recurses.
+        # INVARIANT (G2): only a shape the compiler admits asks for the catalog, so a held
+        # shape keeps its requests and its refusal exactly.
+        return isinstance(value.synthesizer, Vote) and supports_router(value)
     return any(_needs_operators(child) for child in _children(value))
 
 
