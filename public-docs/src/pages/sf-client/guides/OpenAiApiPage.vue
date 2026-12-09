@@ -344,6 +344,18 @@ const errorEnvelope = `{
       no text, <code>content</code> is null, as OpenAI sends it.
     </p>
 
+    <p>
+      <code>message.reasoning</code> holds the reasoning text that the final step wrote before its
+      answer, the field name OpenRouter uses. It is null when the model sent no readable
+      reasoning (some providers keep it private, even though its tokens are billed), when the
+      answer came from a reducer such as a vote, when two steps of the recipe make the same call,
+      and when the ensemble abstains or the provider refuses. Only the final step's reasoning is
+      returned, not each member's of a fusion. To ask a model to think more or less, set
+      <code>reasoning_effort</code> in the recipe. A streamed answer carries the whole reasoning in
+      the first chunk, as <code>delta.reasoning</code>. The ScreamingFace SDK does not send the
+      reasoning back when you add its reply message to the next request.
+    </p>
+
     <h3>Streaming</h3>
 
     <p>

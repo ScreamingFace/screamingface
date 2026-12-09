@@ -1,0 +1,57 @@
+---
+ticket: OME-2160
+stack: screamingface-engine, screamingface (SDK), public-docs
+status: done
+started: 2026-12-09
+finished: 2026-12-09
+---
+
+# chat-reply-reasoning — return the model's reasoning text in chat replies
+
+## Intent
+
+A chat reply returns the reasoning text its Final Step wrote, as `message.reasoning` (the field
+name OpenRouter uses), and the SDK exposes it as `ChatMessage.reasoning`. Today the Engine reads
+the reasoning only to ask whether there is any, then drops it, so the caller pays for text they
+cannot read. Design: the OME-2160 ticket.
+
+## Planned changes
+
+- Engine: `world/model_response.py` keeps the text on `Choice`; new `world/chat_reasoning.py`
+  (the per-chat-turn collector, 1 MiB cap); `world/connector.py` records the terminal round;
+  `world/chat_final.py` carries it on `FinalCall`; `operation_calls.py` exposes the bound call
+  fingerprint; `benchmarks/operation_outputs.py` gives the final operation's fingerprint;
+  `world/chat_turn.py` picks the Final Step's entry; `chat/result.py`, `chat/wire.py`,
+  `rest/chat_answer.py`, `chat/sse.py` carry it to the reply and the stream.
+- SDK: `chat_completion.py` (`ChatMessage.reasoning`, `ChatDelta.reasoning`),
+  `_inference/frames.py` (read the delta), CHANGELOG.
+- Docs: `public-docs` chat API page and OpenAI guide.
+
+## Test plan
+
+- Engine `tests/unit/test_chat_reasoning.py`: both reply spellings; one model; Fusion returns the
+  synthesizer's; Vote gives null; a shared call gives null; 1 MiB cap (size-only log); tools
+  path; Benchmark run holds none; result rules; plain reply and stream shape.
+- SDK `tests/test_chat_reasoning.py`: message and delta carry it; no key when absent; a second
+  reasoning delta is refused; the reasoning is not sent back on the next turn.
+
+## Acceptance
+
+- A one-model chat reply whose provider sent reasoning returns it in `message.reasoning`.
+- A reply with no reasoning keeps its CHAT_RESULT bytes and its SDK `to_dict` keys.
+- No Benchmark record carries reasoning.
+
+## Outcome
+
+- **Actual files:** as planned, plus two edits to pre-existing tests: the stream/plain parity
+  reference builder of `test_chat_stream_retry_flag.py` learns the reasoning field (and gains a
+  reasoning row), and `test_reply_logprobs.py`'s pinned `Choice` field list gains `reasoning`.
+- **Commits:** the commit of this PR.
+- **Gates:** Engine 1,373 passed across 83 touched/importing test files; SDK 670 passed across
+  40 chat and model-inference test files plus the docs page and snippet tests; ruff and pyright
+  clean on touched files. New tests red on main: SDK 4 of 5 fail (the "not sent back" guard
+  passes on main by design); Engine file fails collection (the collector module is new).
+- **Deviations:** the tools path keeps its reasoning on `FinalCall` rather than the collector
+  (that collector already exists per turn). The SDK `to_dict` writes `reasoning` only when set,
+  so existing dicts keep their keys. Not checked: a live gateway cache hit replaying reasoning
+  (needs a paid call; the cache stores the whole reply body, per a code read).

@@ -147,6 +147,9 @@ class ChatMessage(OpenAIDump):
     content: str | None
     tool_calls: tuple[ChatToolCall, ...] | None
     refusal: str | None
+    # FEATURE (OME-2160): the Final Step's reasoning text, as OpenRouter names it; None when the
+    # Engine sent none (no reasoning, a reducer answer, or an Engine older than this field).
+    reasoning: str | None = None
     function_call: ClassVar[None] = None
     audio: ClassVar[None] = None
     annotations: ClassVar[None] = None
@@ -163,6 +166,9 @@ class ChatMessage(OpenAIDump):
                 else None
             ),
             "refusal": self.refusal,
+            # WHY only when set: a dict with no reasoning keeps its keys, and appending it to the
+            # next request sends no reasoning key back (OME-2160).
+            **({} if self.reasoning is None else {"reasoning": self.reasoning}),
         }
 
 
@@ -250,6 +256,7 @@ class ChatDelta(OpenAIDump):
     content: str | None
     tool_calls: tuple[ChatDeltaToolCall, ...] | None
     refusal: str | None
+    reasoning: str | None = None
     function_call: ClassVar[None] = None
 
     def to_dict(self) -> dict[str, object]:
@@ -264,6 +271,9 @@ class ChatDelta(OpenAIDump):
                 else None
             ),
             "refusal": self.refusal,
+            # WHY only when set: a dict with no reasoning keeps its keys, and appending it to the
+            # next request sends no reasoning key back (OME-2160).
+            **({} if self.reasoning is None else {"reasoning": self.reasoning}),
         }
 
 

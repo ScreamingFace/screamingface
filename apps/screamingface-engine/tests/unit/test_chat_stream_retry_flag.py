@@ -159,7 +159,12 @@ def _reply_from_chunks(payloads: list[dict[str, Any] | str]) -> dict[str, Any]:
     """
     assert payloads[-1] == "[DONE]"
     chunks = [p for p in payloads if isinstance(p, dict)]
-    message: dict[str, Any] = {"role": "assistant", "content": None, "refusal": None}
+    message: dict[str, Any] = {
+        "role": "assistant",
+        "content": None,
+        "refusal": None,
+        "reasoning": None,
+    }
     tool_calls: list[dict[str, Any]] = []
     finish_reason = None
     usage = info = None
@@ -170,6 +175,9 @@ def _reply_from_chunks(payloads: list[dict[str, Any] | str]) -> dict[str, Any]:
                 message["content"] = delta["content"]
             if "refusal" in delta:
                 message["refusal"] = delta["refusal"]
+            # OME-2160: the whole reasoning comes once, in the first delta.
+            if "reasoning" in delta:
+                message["reasoning"] = delta["reasoning"]
             for call in delta.get("tool_calls", []):
                 tool_calls.append({k: v for k, v in call.items() if k != "index"})
             if choice["finish_reason"] is not None:
@@ -186,6 +194,7 @@ def _reply_from_chunks(payloads: list[dict[str, Any] | str]) -> dict[str, Any]:
 
 _RESULTS: list[tuple[str, ChatResult, bool]] = [
     ("text", chat_result(), True),
+    ("text-with-reasoning", chat_result(reasoning="Two diagonals give four triangles."), True),
     ("text-no-cost", chat_result(), False),
     (
         "refusal",

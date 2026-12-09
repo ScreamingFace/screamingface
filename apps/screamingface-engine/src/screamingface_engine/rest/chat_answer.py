@@ -240,6 +240,7 @@ def _completion(
         content=None if refused or no_text else result.content,
         tool_calls=list(result.tool_calls) or None,
         refusal=result.refusal,
+        reasoning=result.reasoning,
     )
     return ChatCompletionResponse(
         id=completion_id(),

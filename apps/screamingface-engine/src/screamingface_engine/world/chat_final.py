@@ -37,6 +37,7 @@ from screamingface_engine.operation_calls import operation_call_identity, record
 from screamingface_engine.request_scope import current_scope
 from screamingface_engine.world import connector, gateway_transport
 from screamingface_engine.world.chat_marker import chat_run_reader
+from screamingface_engine.world.chat_reasoning import capped_reasoning
 from screamingface_engine.world.config import ModelSpec, provider_of, routes_for
 from screamingface_engine.world.connector import AigatewayConfig, AigatewayWorld
 from screamingface_engine.world.errors import RunnerRequestError
@@ -79,6 +80,9 @@ class FinalCall:
     tool_calls: tuple[wire.ToolCall, ...]
     finish_reason: str | None
     accounting: OperationAccounting | None
+    # FEATURE (OME-2160): the step's reasoning text, None when it had none or it was over the
+    # 1 MiB cap. Message content: never logged.
+    reasoning: str | None = None
 
 
 class FinalCalls:
@@ -288,7 +292,15 @@ class ChatFinalEndpoint:
             combine_signal_accounting(signal_accounting),
             reply_logprobs=reply_rounds[-1] if reply_rounds else None,
         )
-        turn.calls.add(FinalCall(binding, tool_calls, choice.finish_reason, accounting))
+        turn.calls.add(
+            FinalCall(
+                binding,
+                tool_calls,
+                choice.finish_reason,
+                accounting,
+                reasoning=capped_reasoning(choice.reasoning),
+            )
+        )
         _logger.info("chat final step binding=%s tool_calls=%d", binding, len(tool_calls))
         return content
 

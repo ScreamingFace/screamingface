@@ -147,6 +147,26 @@ def final_operation(
     return matches[0] if len(matches) == 1 else None
 
 
+def final_operation_fingerprint(expression: str) -> tuple[str, tuple[tuple[str, str], ...]] | None:
+    """The request identity (path, sorted params) of the final operation, or None.
+
+    FEATURE (OME-2160): a chat turn reads the Final Step's reasoning by this identity, under the
+    rule `_attributed` applies to its output: only a binding that is the ONE claimant of its
+    fingerprint, outside any optional subtree, owns its calls. Anything else is None, never a guess.
+    """
+
+    name = _final_reference(expression)
+    if name is None:
+        return None
+    bindings = _operation_bindings(expression)
+    finals = [binding for binding in bindings if binding.binding == name]
+    if len(finals) != 1 or finals[0].fingerprint is None or finals[0].optional:
+        return None
+    fingerprint = finals[0].fingerprint
+    claimants = sum(1 for binding in bindings if binding.fingerprint == fingerprint)
+    return fingerprint if claimants == 1 else None
+
+
 def final_operation_abstain_reason(
     expression: str, operations: Sequence[OperationOutput] | None
 ) -> str | None:
@@ -429,6 +449,7 @@ __all__ = [
     "final_operation",
     "final_operation_abstain_reason",
     "final_operation_abstained",
+    "final_operation_fingerprint",
     "final_reference",
     "parsed_iterate_body",
 ]

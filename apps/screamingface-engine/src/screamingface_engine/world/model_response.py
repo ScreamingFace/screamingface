@@ -20,6 +20,10 @@ class Choice:
     # channel and `content: null`. Distinguishing that from a truly empty message is what
     # separates "the model wrote no answer" from "the gateway sent garbage" (OME-1126).
     has_reasoning: bool = False
+    # FEATURE (OME-2160): the reasoning text itself, so a chat turn can return its Final Step's
+    # reasoning to the caller. None when the reply carried no non-blank reasoning string.
+    # INVARIANT: message content — never logged, never put in a trace span or a run event.
+    reasoning: str | None = None
 
 
 def parse_choice(data: dict) -> Choice:
@@ -41,8 +45,14 @@ def parse_choice(data: dict) -> Choice:
         tool_calls=tool_calls,
         finish_reason=finish_reason if isinstance(finish_reason, str) else None,
         refusal=refusal if isinstance(refusal, str) and refusal.strip() else None,
-        has_reasoning=isinstance(reasoning, str) and bool(reasoning.strip()),
+        has_reasoning=_reasoning_text(reasoning) is not None,
+        reasoning=_reasoning_text(reasoning),
     )
+
+
+def _reasoning_text(raw: object) -> str | None:
+    """The reasoning string of a reply, or None when it is absent, blank or not a string."""
+    return raw if isinstance(raw, str) and raw.strip() else None
 
 
 def raise_if_unusable(choice: Choice, *, max_tokens: object | None = None) -> None:

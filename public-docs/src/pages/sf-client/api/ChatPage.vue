@@ -511,7 +511,8 @@ sf.chat.endpoint(model)`
           <td>
             <code>id</code>, <code>object</code>, <code>created</code>, <code>model</code>,
             <code>choices</code> (one <code>ChatChoice</code> with <code>message</code> and
-            <code>finish_reason</code>), <code>usage</code> (<code>ChatUsage</code>),
+            <code>finish_reason</code>; <code>message.reasoning</code> is the reasoning text of the
+            final step, or <code>None</code>), <code>usage</code> (<code>ChatUsage</code>),
             <code>screamingface</code> (<code>InferenceInfo</code>). Short forms: <code>text</code>,
             <code>tool_calls</code>, <code>cost_usd</code>, <code>trace_id</code>.
           </td>
@@ -551,7 +552,7 @@ sf.chat.endpoint(model)`
         <tr>
           <td><code>ChatDelta</code></td>
           <td>
-            <code>role</code>, <code>content</code>, <code>refusal</code>,
+            <code>role</code>, <code>content</code>, <code>refusal</code>, <code>reasoning</code>,
             <code>tool_calls</code> (<code>ChatDeltaToolCall</code> items).
           </td>
         </tr>

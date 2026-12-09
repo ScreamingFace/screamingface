@@ -69,6 +69,9 @@ class ChatResult(BaseModel):
     refusal: str | None = None
     abstain_reason: str | None = None
     final_step: FinalStep | None = None
+    # FEATURE (OME-2160): the Final Step's reasoning text. Left out of the record when absent
+    # (not written as null), so every result with no reasoning keeps its bytes.
+    reasoning: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _status_rules(self) -> ChatResult:
@@ -78,6 +81,9 @@ class ChatResult(BaseModel):
             raise ValueError("only a refused result has a refusal")
         if self.abstain_reason is not None and self.status != "abstained":
             raise ValueError("only an abstained result has an abstain reason")
+        # WHY: a refused or abstained result has no answer, so it has no reasoning for one.
+        if self.reasoning is not None and self.status != "answered":
+            raise ValueError("only an answered result has reasoning")
         return self
 
 
@@ -97,7 +103,7 @@ def finish_reason_of(provider_value: str | None, tool_calls: Sequence[object]) -
 
 
 def encode_chat_result(result: ChatResult) -> bytes:
-    """The canonical JSON of a result. Every field is written."""
+    """The canonical JSON of a result. Every field is written, except an absent reasoning."""
 
     return canonical_json(result.model_dump(mode="json", by_alias=True))
 
