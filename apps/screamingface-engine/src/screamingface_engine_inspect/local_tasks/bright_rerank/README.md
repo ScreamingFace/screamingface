@@ -198,5 +198,5 @@ screamingface prepare bright_rerank
 ```
 
 Then `sf.evaluate(candidate, benchmark="bright_rerank", limit=5)`; see
-`packages/screamingface/examples/25_bright_rerank.ipynb`. Spec:
+`packages/screamingface/examples/26_bright_rerank.ipynb`. Spec:
 `docs/spec/2026-11-20-bright-rerank-task.md`.

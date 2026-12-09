@@ -213,6 +213,12 @@ State on 2026-12-03; the dated entries below say how it got here.
   `bright_rerank`'s after `gdp-pdf`'s. The row counts in `test_failure_policy_rows.py` are now
   102 and 21. The example notebook moved from 24 to 25 because `gdp-pdf` took 24. The approval
   file's blobs were re-pinned. The revision did not move and the Fidelity Record is still fresh.
+- 2026-12-09, rebased onto main again (`4ff82463f`, 18 commits). Main had added `zebralogic`
+  (OME-2123) to the same tables, so ten files conflicted; both Benchmarks' rows are kept,
+  `bright_rerank`'s after `zebralogic`'s. The row counts in `test_failure_policy_rows.py` are
+  now 103 and 22. The example notebook moved from 25 to 26 because `zebralogic` took 25. The
+  approval file's blobs were re-pinned. The revision did not move and the Fidelity Record is
+  still fresh, so it was not re-audited.
 - OPEN: a full-set paid run; the owner's rulings asked for on the PR (whole-run metric opt-in,
   added test rows, revision moves before publication, the last-block rule); a review of the
   Named Deviations once a second reviewer is added; an

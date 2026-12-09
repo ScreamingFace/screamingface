@@ -9219,7 +9219,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             source_url="https://arxiv.org/abs/2407.12883",
             as_of="2024-07",
         ),
-        notebook="25_bright_rerank",
+        notebook="26_bright_rerank",
         scorer="screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_ndcg10",
         # Reviewed: bright_task_mean's `subject_mean` is a mean of per-subject means of
         # nDCG@10, each in [0, 1], higher is better — a valid Headline Score.

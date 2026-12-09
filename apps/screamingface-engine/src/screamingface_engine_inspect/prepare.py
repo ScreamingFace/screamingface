@@ -2486,7 +2486,6 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
         #  with the owner's go-ahead on OME-2123 (2026-12-07).
         license="unknown",
     ),
-    #   when the prompt went from 30 to 100 candidates, from
     # bright_rerank — imported by Task replay on 2026-12-02 from
     #   screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_rerank.
     # Case Sources, as recorded at import (review them; the Case Digest pins them):
