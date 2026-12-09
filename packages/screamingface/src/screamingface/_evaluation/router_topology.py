@@ -56,7 +56,8 @@ _NODE = "URL4 Candidate has invalid Router metadata"
 _RESULT = "URL4 Candidate has an unsupported result binding"
 _DEFINITION = "URL4 Candidate has an invalid Router definition"
 _SELECT_ALL = (
-    "URL4 Candidate Router selects all candidates with an unsupported default or synthesis"
+    "URL4 Candidate Router selects all candidates with unsupported synthesis parameters "
+    "or a numeric-quorum default"
 )
 
 
@@ -244,11 +245,12 @@ def _check_envelope(envelope: dict[str, Any], topology: _RecipeTopology) -> None
 
 
 def check_router_select(envelope: Mapping[str, Any]) -> None:
-    """Rule 4 has already checked the Model synthesizer; hold default and its params here."""
+    """Rule 4 has already checked the Model synthesizer; hold its parameters here."""
 
     definition = envelope["definition"]
     if definition["policy"]["select"] == "all" and (
-        definition["default"] is not None or definition["synthesizer"]["model"]["params"]
+        definition["synthesizer"]["model"]["params"]
+        or (definition["default"] is not None and definition["quorum"] != "all")
     ):
         raise ValueError(_SELECT_ALL)
 

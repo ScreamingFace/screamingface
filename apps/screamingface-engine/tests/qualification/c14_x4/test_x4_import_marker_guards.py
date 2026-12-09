@@ -19,6 +19,7 @@ LINE_BUDGETS = {
     "x4_journal.py": 240,
     "x4_faults.py": 300,
     "x4_metrics.py": 250,
+    "x4_world.py": 350,
     "conftest.py": 350,
     "test_x4_transactions.py": 450,
     "test_x4_quota_sweep.py": 450,

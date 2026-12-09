@@ -282,12 +282,12 @@ def test_a_custom_synthesis_prompt_is_the_synthesis_intent_and_stays_authored() 
     assert block == expected
 
 
-# INVARIANT (C4 holds): a selected subset with a default, and a Model synthesizer with parameters,
+# INVARIANT (C4 holds): a numeric quorum with a default, and a Model synthesizer with parameters,
 # do not run. The call refuses each with the existing recipe code before any request.
 # WHY before the compile: a compile refusal raised as `ValueError` would surface as
 # `invalid_request`, and an Engine given a held mode bills the selected members before it fails.
 HELD: dict[str, Callable[[], sf.Router]] = {
-    "default": lambda: _ga_router(default=f"{BYOM}/general"),
+    "numeric_default": lambda: _ga_router(default=f"{BYOM}/general", quorum=2),
     "synthesizer_params": lambda: _ga_router(
         synthesizer=sf.Model(SYNTHESIZER, params={"max_tokens": 256})
     ),

@@ -79,7 +79,10 @@ _INPUT = f"${_ADMIT}.input"
 _PANEL = f"panel_{_N}"
 _FLOOR = f"{_JOIN}_floor"
 _SYNTHESIS = f"synthesis_{_N}"
-SELECT_ALL = 'sf.Router select="all" requires Model synthesis with no params and no default'
+SELECT_ALL = (
+    'sf.Router select="all" requires Model synthesis with no params; '
+    'an authored default requires quorum="all"'
+)
 ROUTER_LABEL_TEMPLATE_ID = "router-label-template@1"
 
 
@@ -109,7 +112,9 @@ def supports_router(router: Router) -> bool:
 
     synthesis = router.synthesizer
     return router.select == "one" or (
-        isinstance(synthesis, Model) and not synthesis.params and router.default is None
+        isinstance(synthesis, Model)
+        and not synthesis.params
+        and (router.default is None or router.quorum == "all")
     )
 
 
@@ -126,8 +131,12 @@ def compile_router(compiler: _CandidateCompiler, router: Router) -> _ResolvedRec
     sources.append(_helper(_DECIDE, DECIDE_ROUTE, context, "", bound=True))
     join = {"admit": f"${_ADMIT}", "decision": f"${_DECIDE}"}
     if isinstance(router.synthesizer, Model):
-        sources.extend(_subset_panel(compiler, router, router.synthesizer, calls))
+        panel, default = _subset_panel(compiler, router, router.synthesizer, calls)
+        sources.extend(panel)
         join["panel"] = f"${_JOIN}_panel"
+        if default is not None:
+            sources += _opened(f"{_JOIN}_d", f"${_DECIDE}", "default", default)
+            join["d"] = f"${_JOIN}_d"
     else:
         for slot, word, model in _answer_slots(router):
             body, call = _answer(compiler, router, model)
@@ -151,7 +160,7 @@ def compile_router(compiler: _CandidateCompiler, router: Router) -> _ResolvedRec
 
 def _subset_panel(
     compiler: _CandidateCompiler, router: Router, model: Model, calls: list[_SourceCall]
-) -> list[Node]:
+) -> tuple[list[Node], Node | None]:
     sources: list[Source] = []
     members: list[Node] = []
     candidate_ops: list[str] = []
@@ -174,6 +183,12 @@ def _subset_panel(
                 at_most_one=True,
             )
         )
+    # INVARIANT (C15): calls and operations keep author order — candidates, default, synthesis —
+    # while the default source itself follows the panel and opens only on DECIDE's default word.
+    default: Node | None = None
+    if router.default is not None:
+        default, call = _answer(compiler, router, router.default)
+        calls.append(call)
     # WHY optional, quorum=0: FLOOR checks the selected members and preserves their outcomes.
     sources.append(
         Source(
@@ -188,19 +203,22 @@ def _subset_panel(
     sources.append(_helper(_FLOOR, FLOOR_ROUTE, floor, "", bound=True))
     sources.append(_synthesis(compiler, router, model, calls, tuple(candidate_ops)))
     opener = f"{_JOIN}_open_p"
-    return [
-        _helper(opener, OPEN_ROUTE, f"${_DECIDE}", "panel"),
-        src(
-            iterate(
-                url4_ref(opener),
-                body=tuple(sources),
-                intent=Text(f"${_SYNTHESIS}"),
-                on_error="collect",
+    return (
+        [
+            _helper(opener, OPEN_ROUTE, f"${_DECIDE}", "panel"),
+            src(
+                iterate(
+                    url4_ref(opener),
+                    body=tuple(sources),
+                    intent=Text(f"${_SYNTHESIS}"),
+                    on_error="collect",
+                ),
+                name=f"{_JOIN}_panel",
+                weight=0.0,
             ),
-            name=f"{_JOIN}_panel",
-            weight=0.0,
-        ),
-    ]
+        ],
+        default,
+    )
 
 
 def _synthesis(
