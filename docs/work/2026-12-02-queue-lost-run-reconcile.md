@@ -101,8 +101,6 @@ PR 2 (this branch, `OME-2058-lost-run-sweep`), all under `apps/screamingface-eng
   - The raw tail read raises `QueueReadError` on any JetStream error but not-found (500/503).
   - Docstring: a busy bucket defers `consumer_forgot`. Spec: reasons are `message_gone` and
     `consumer_forgot` only.
-  - Case 1 (re-read the verdict after the probe) is PARKED: it changes the call order pinned by
-    the existing `test_the_reads_run_in_the_safe_order`; owner decision needed.
   - Case 1 fixed (owner decision 2026-12-09): after the probe the verdict is re-read fresh and
     the failure is written only for the same reason; the one approved edit is that test's call
     list. Real-NATS `test_lost_runs_recreated_consumer_nats.py` reads `consumer_forgot: 1`
