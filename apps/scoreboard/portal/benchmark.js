@@ -208,6 +208,7 @@
   }
 
   function renderBody(bodyNode) {
+    if (window.SFCompactText) window.SFCompactText.close(false);
     window.SFRunMenu.close();
     P.clear(bodyNode);
     var barMax = bestScore(state.rows);
@@ -228,7 +229,9 @@
       tr.appendChild(renderMarkSlot(entry));
 
       var specTd = P.el("td", "cell-wrap");
-      specTd.appendChild(P.link("mono", P.pageHref("spec.html?benchmark=" + encodeURIComponent(state.benchmarkId) + "&spec=" + encodeURIComponent(entry.spec_id)), entry.spec_id));
+      specTd.className += " col-submission";
+      var specLink = P.link("mono", P.pageHref("spec.html?benchmark=" + encodeURIComponent(state.benchmarkId) + "&spec=" + encodeURIComponent(entry.spec_id)), entry.spec_id);
+      specTd.appendChild(window.SFCompactText ? window.SFCompactText.create(specLink, 25, "submission name") : specLink);
       // Colour must not be the only carrier of the meaning — and the wording is
       // deliberately "highest score", not "state of the art": this row may be
       // unverified.
@@ -253,8 +256,9 @@
       var backendsTd = P.el("td", null, P.formatProviders(entry.ran_with_providers));
       backendsTd.appendChild(renderOpenness(entry));
       tr.appendChild(backendsTd);
-      var authorsTd = P.el("td", null);
-      authorsTd.appendChild(P.formatAuthors(entry.authors, entry.authors_metadata));
+      var authorsTd = P.el("td", "col-authors");
+      var authorList = P.formatAuthors(entry.authors, entry.authors_metadata);
+      authorsTd.appendChild(window.SFCompactText ? window.SFCompactText.create(authorList, 20, "author list") : authorList);
       tr.appendChild(authorsTd);
       tr.appendChild(appendGradedNote(renderScoreCell(entry.score, barMin, barMax), entry));
       // WHY the title: the cell rounds to cents, but the frontier compares the full stored

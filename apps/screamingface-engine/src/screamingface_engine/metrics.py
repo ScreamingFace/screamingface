@@ -408,6 +408,9 @@ class _RunnerDemandCollector:
     WHY absent before the first sample, like the queue gauges: a confident 0 at cold start is
     the false reading the endpoint refuses to give. The series stay after a failed sample, and
     `..._sample_age_s` keeps growing, so an operator sees a stuck sampler.
+
+    With the runners' slot reports (OME-2133), four more gauges show the broker's count next to
+    the reported counts, present only while the table gives counts.
     """
 
     def __init__(self, get_sampler: Callable[[], Any]) -> None:
@@ -455,6 +458,30 @@ class _RunnerDemandCollector:
             yield GaugeMetricFamily(
                 f"screamingface_engine_runner_demand{suffix}", help_text, value=float(value)
             )
+        if demand.reported is not None:
+            for name, help_text, value in (
+                (
+                    "screamingface_engine_runner_demand_running_broker",
+                    "Runs delivered to a worker and not yet acked, as the broker counts them.",
+                    demand.broker_count,
+                ),
+                (
+                    "screamingface_engine_runner_demand_running_reported",
+                    "Busy slots that the live runners report.",
+                    demand.reported.live_busy,
+                ),
+                (
+                    "screamingface_engine_runner_demand_running_draining",
+                    "Busy slots that the draining runners report; not in the demand.",
+                    demand.reported.draining_busy,
+                ),
+                (
+                    "screamingface_engine_runner_demand_reporting_runners",
+                    "Live runners with a current slot report.",
+                    demand.reported.live_runners,
+                ),
+            ):
+                yield GaugeMetricFamily(name, help_text, value=float(value))
         age = sampler.age_s()
         if age is not None:
             yield GaugeMetricFamily(

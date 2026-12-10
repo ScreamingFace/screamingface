@@ -349,6 +349,7 @@ jobs:
             tests/integration/test_warm_child_process.py \
             tests/integration/test_queue_unclaimed_depth_nats.py \
             tests/integration/test_runner_demand_nats.py \
+            tests/integration/test_runner_slots_nats.py \
             tests/integration/test_run_queue_reconcile_nats.py \
             tests/integration/test_max_deliveries_advisory_nats.py \
             tests/integration/test_lost_runs_nats.py \
@@ -371,6 +372,7 @@ jobs:
             tests/integration/test_warm_child_process.py \
             tests/integration/test_queue_unclaimed_depth_nats.py \
             tests/integration/test_runner_demand_nats.py \
+            tests/integration/test_runner_slots_nats.py \
             tests/integration/test_run_queue_reconcile_nats.py \
             tests/integration/test_max_deliveries_advisory_nats.py \
             tests/integration/test_lost_runs_nats.py \

@@ -1,0 +1,22 @@
+{
+  "issue": "OME-2141",
+  "branch": "OME-2141-frozen-copy-idle-8-days",
+  "approver": "owner — approved in session 2026-12-07 (two answers: the three default assertions, then the 24 h idle time in the sweep command tests' helper)",
+  "date": "2026-12-07",
+  "scope": "tests/unit/test_frozen_copy_sweep_settings.py: in test_the_sweep_settings_have_their_defaults the expected tuple (3600, 86400, 100000) becomes (3600, 691200, 100000). tests/unit/test_chart_render_frozen_copy_sweep.py: in test_the_chart_defaults_reach_the_settings the expected \"86400\" becomes \"691200\" and 86400 becomes 691200; in test_the_prod_values_keep_the_chart_defaults the expected \"86400\" becomes \"691200\". Nothing else in the two files changes. tests/unit/test_frozen_copy_sweep_cli.py: the shared helper _command passes frozen_copy_open_idle_seconds=86_400 to Settings, with a WHY comment (owner-approved 2026-12-07, second answer). Nothing else in that file changes.",
+  "reason": "The default idle time of an open frozen copy changes from 86400 s (24 h) to 691200 s (8 days), spec docs/spec/2026-12-07-frozen-copy-idle-detached-candidate.md section 2: a Candidate of a detached Run runs up to 7 days (OME-2085), and a 24 h idle time abandons its copy while the Candidate is still in progress. These assertions check the default, so their expected number changes.",
+  "files": {
+    "apps/aigateway/tests/unit/test_frozen_copy_sweep_settings.py": {
+      "base_blob": "c05897d1affb3f0ca129101e06c1367e720df080",
+      "approved_blob": "8f80af7418fe93a70d209bcfd795a18f4d09b47e"
+    },
+    "apps/aigateway/tests/unit/test_chart_render_frozen_copy_sweep.py": {
+      "base_blob": "b4f21a61b839b051e21b3ed07df5f2f097efefd5",
+      "approved_blob": "43831c57e686797a531c8032c2006915f887a93d"
+    },
+    "apps/aigateway/tests/unit/test_frozen_copy_sweep_cli.py": {
+      "base_blob": "50bf4cf9658795136706db4eebe4207ce0e3f753",
+      "approved_blob": "579b4cf2511f4cb1f3f3e4fd090c29d7e709692f"
+    }
+  }
+}

@@ -36,7 +36,7 @@ from test_whole_run_metric import _row  # noqa: E402
 
 from screamingface_engine.benchmarks.graded_answer import CASE_ATTEMPTS_SCHEMA  # noqa: E402
 from screamingface_engine.benchmarks.shared_grading.attempt_fold import (  # noqa: E402
-    MEAN_ATTEMPT_FOLD,
+    PASS_AT_1_ATTEMPT_FOLD,
 )
 from screamingface_engine.benchmarks.shared_grading.benchmark_aggregation import (  # noqa: E402
     CaseGradeOutcome,
@@ -198,7 +198,7 @@ def _benchmark(key: str, opted_in: bool) -> ImportedBenchmark:
         difficulty="hard",
         failure_policy="coverage_declare",
         attempts=5,
-        attempt_fold=MEAN_ATTEMPT_FOLD,
+        attempt_fold=PASS_AT_1_ATTEMPT_FOLD,
         nan_headline_is_unparsed_judge=opted_in,
     )
 

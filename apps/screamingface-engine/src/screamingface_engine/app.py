@@ -93,6 +93,7 @@ from screamingface_engine.rest.runs import router as runs_router
 from screamingface_engine.rest.runs_events import router as runs_events_router
 from screamingface_engine.rest.runs_objects import router as runs_objects_router
 from screamingface_engine.runner_demand import DemandSource, RunnerDemandSampler
+from screamingface_engine.runner_slots import SlotReportTable
 from screamingface_engine.runs.wiring import install_runs
 from screamingface_engine.schemas import customize_openapi
 from screamingface_engine.tracing.loader import load_span_sink
@@ -800,10 +801,13 @@ def _install_runner_demand_sampler(
 
     Same shape as `_install_unclaimed_run_warner`: one task per App process, the loop is the
     shared `_install_periodic`. It does not touch admission state. It samples once at startup so
-    the first reading does not wait a full tick.
+    the first reading does not wait a full tick. On the queue backend the sampler also reads the
+    runners' slot reports, when they are live (OME-2133).
     """
     app.state.runner_demand = None
     app.state.runner_demand_task = None
+    app.state.runner_slots_listener = None
+    app.state.runner_slots_task = None
     if not isinstance(job_runner, DemandSource) or settings.runner_demand_sample_s <= 0:
         # WHY structural: only a queue-backed runner reads bucket consumers. A stream-only App,
         # the in-process runner and `URL4_CLOUD_RUNNER_DEMAND_SAMPLE_S=0` install nothing, and
@@ -815,7 +819,13 @@ def _install_runner_demand_sampler(
         # (unit-test fakes) is still a `DemandSource`; this check keeps it from logging a
         # TypeError every tick. Default True keeps any other `DemandSource` installed.
         return
-    sampler = RunnerDemandSampler(job_runner, stale_s=settings.runner_demand_stale_s, clock=clock)
+    table = _install_runner_slot_reports(app, settings)
+    sampler = RunnerDemandSampler(
+        job_runner,
+        stale_s=settings.runner_demand_stale_s,
+        clock=clock,
+        slots=None if table is None else table.counts,
+    )
     app.state.runner_demand = sampler
 
     def _armed() -> None:
@@ -840,6 +850,39 @@ def _install_runner_demand_sampler(
         on_start=_armed,
         sweep_on_start=True,
     )
+
+
+def _install_runner_slot_reports(app: FastAPI, settings: Settings) -> SlotReportTable | None:
+    """Wire the runner slot-report listener: a background task that records each runner's
+    busy-slot report in a table for the runner-demand sampler (OME-2133).
+
+    Same shape as `_install_max_deliveries_advisor`: the loop is an asyncio task on the App's own
+    event loop, and shutdown cancels it and closes its connection. Returns the table the sampler
+    reads, or None when the runner backend has no runners that report.
+    """
+    # WHY only the queue backend: only the queue runner's runners publish slot reports.
+    if settings.runner != "queue":
+        return None
+    from screamingface_engine.adapters.runner_slots_nats import SlotReportListener
+
+    table = SlotReportTable()
+    listener = SlotReportListener(settings.nats_url, table)
+    app.state.runner_slots_listener = listener
+
+    async def _start() -> None:
+        app.state.runner_slots_task = asyncio.get_running_loop().create_task(listener.run())
+
+    async def _stop() -> None:
+        task = app.state.runner_slots_task
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        await listener.aclose()
+
+    app.router.on_startup.append(_start)
+    app.router.on_shutdown.append(_stop)
+    return table
 
 
 def _install_max_deliveries_advisor(

@@ -41,7 +41,11 @@ from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.policy import DEFAULT_ANSWER_PROMPT, DEFAULT_SYNTHESIS_PROMPT
 from screamingface._evaluation.reducer_signals import _ProjectionReducer
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
-from screamingface._evaluation.router_topology import checked_router, router_final_binding
+from screamingface._evaluation.router_topology import (
+    checked_router,
+    router_final_binding,
+    router_vote_call,
+)
 from screamingface._evaluation.topology import (
     _SIGNAL_ROLES,
     _RecipeTopology,
@@ -57,6 +61,7 @@ from screamingface._operation_bindings import (
     OPERATION_BINDING,
     OPERATION_BINDING_PARAM,
     REFERENCE_END,
+    block_join,
     gate_join,
 )
 from screamingface._signals import JUDGE_SIGNAL
@@ -176,7 +181,7 @@ def _decode_candidate(value: str) -> _DecodedCandidate:
         if topology.kind == "router"
         else _final_binding(candidate, calls, topology)
     )
-    _validate_topology(candidate, topology, calls, final)
+    topology = _validate_topology(candidate, topology, calls, final)
     return _DecodedCandidate(root, candidate, linked, calls, topology)
 
 
@@ -352,28 +357,38 @@ def _validate_topology(
     value: _RecipeTopology,
     calls: dict[str, _Call],
     final: str,
-) -> None:
+) -> _RecipeTopology:
+    """Check the Candidate against its Recipe topology; return the topology the readers walk.
+
+    C15 (C1): a Router's is the node with the synthesizer kind its checked ``D`` names.
+    """
+
     if value.binding != final:
         raise ValueError("URL4 Candidate Recipe topology does not match its result binding")
     if value.kind in {"corrective_loop", "self_corrective"}:
         _validate_compiled_corrective(candidate, value, calls)
-        return
-    # C15 rule 4 and the select-all refusal come before rule 5 (the general check below).
-    router = checked_router(candidate, value) if value.kind == "router" else None
+        return value
+    # C15 rule 4 and the supported-mode check come before rule 5 (the general check below).
+    routes = {name: call.model for name, call in calls.items()}
+    router, value = (
+        checked_router(candidate, value, routes) if value.kind == "router" else (None, value)
+    )
     bindings = _topology_bindings(value)
     if set(bindings) != set(calls):
         raise ValueError("URL4 Candidate Recipe topology does not match its model calls")
     gated = _gated_bindings(value)
     budgeted = _candidate_budget(candidate) is not None
+    router_join = block_join(value.binding) if router is not None else None
     for name, binding in bindings.items():
         if calls[name].dependencies != binding.context_dependencies:
             raise ValueError("URL4 Candidate Recipe topology does not match its model calls")
-        _require_call_kind(binding.node, calls[name], gated=budgeted or name in gated)
+        gated_call = budgeted or name in gated
+        _require_call_kind(binding.node, calls[name], gated=gated_call, router_join=router_join)
     if router is not None:
         # C15 rule 6: a Router always proves its bytes; WHY no _with_budget: sf.WithBudget takes
         # no Router, so a budgeted Router url4 cannot recompile and is refused here.
         _require_recompiles(candidate, router, calls)
-        return
+        return value
     # INVARIANT: default-valued metadata cannot conceal executable policy.
     # WHY the signals clause (E4b part 7 unit 5): a declared source adds calls, so it must prove
     # its bytes. Hand edit: add a consistency entry to the spec of a plain Median url4; without
@@ -398,6 +413,7 @@ def _validate_topology(
         _require_recompiles(
             candidate, _with_budget(candidate, _recipe_from_topology(value, calls)), calls
         )
+    return value
 
 
 def _require_recompiles(
@@ -535,6 +551,8 @@ def _gated_bindings(value: _RecipeTopology) -> frozenset[str]:
         if node.router is not None:
             # C15: a candidate or default call runs only when DECIDE opens it.
             inside.update(node.router.opened)
+            if node.router.synthesizer is not None:
+                inside.add(node.router.synthesizer)
         for child in _leaf_holders(node):
             visit(child, gated)
         for branch in (node.then_branch, node.otherwise_branch):
@@ -561,12 +579,14 @@ def _leaf_holders(node: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
     return (*node.members, *node.stages, *others, *node.selectors, *signals, *samples)
 
 
-def _require_call_kind(node: _RecipeTopology, call: _Call, *, gated: bool = False) -> None:
+def _require_call_kind(
+    node: _RecipeTopology, call: _Call, *, gated: bool = False, router_join: str | None = None
+) -> None:
     """A reducer node is exactly a combine call (and its intent a valid spec), and only that.
 
     E4c: a Gate's JOIN is exactly one join call with the one param ``binding=gate_N``; an
     LLMClassifier selector call and every model call inside a Gate's branch carry the binding param
-    first.
+    first. C15: ``router_join`` is the root Router's ADMIT binding, which its Vote call names.
     """
 
     if node.role in ("gate", "router"):
@@ -578,7 +598,7 @@ def _require_call_kind(node: _RecipeTopology, call: _Call, *, gated: bool = Fals
     if (node.kind == "reducer") != (call.model == COMBINE_MODEL):
         raise ValueError(_MODEL_CALLS)
     if node.kind == "reducer":
-        _require_reducer_call(node, call)
+        _require_reducer_call(node, call, router_join=router_join)
     elif node.role in _SIGNAL_ROLES or node.role in ("sample", "selector") or gated:
         # INVARIANT: the binding param also keeps a signal or a sample call apart from a
         # same-route member (a sample repeats its member's route and prompt; E4b part 7 SC-I1).
@@ -589,7 +609,15 @@ def _require_call_kind(node: _RecipeTopology, call: _Call, *, gated: bool = Fals
         raise ValueError(_MODEL_CALLS)
 
 
-def _require_reducer_call(node: _RecipeTopology, call: _Call) -> None:
+def _require_reducer_call(
+    node: _RecipeTopology, call: _Call, *, router_join: str | None = None
+) -> None:
+    if node.role == "synthesis":
+        # C15 (A1): the one reducer leaf with a role is a root Router's Vote synthesis. It reads
+        # FLOOR's panel, so its own check replaces this Fusion guard (one binding param, the node
+        # named after the spec's reducer), which a Router's floor param would fail.
+        _require_router_vote_call(call, router_join)
+        return
     spec = decode_combine_spec(call.raw_intent)
     # INVARIANT: the binding param is what keeps two reducers' evidence apart, the node's name is
     # the spec's reducer, and the context's signal keys are the node's: any of them drifting means
@@ -603,6 +631,16 @@ def _require_reducer_call(node: _RecipeTopology, call: _Call) -> None:
         )
         or node.name != spec["reducer"]
         or _context_signal_keys(call.context) != tuple(signal.key for signal in node.signals)
+    ):
+        raise ValueError(_MODEL_CALLS)
+
+
+def _require_router_vote_call(call: _Call, router_join: str | None) -> None:
+    """C15 rule 5 for a root Router's Vote synthesis call; ``router_join`` is its ADMIT binding."""
+
+    signal_keys = _context_signal_keys(call.context)
+    if router_join is None or not router_vote_call(
+        call.binding, call.params, call.raw_intent, signal_keys, router_join
     ):
         raise ValueError(_MODEL_CALLS)
 

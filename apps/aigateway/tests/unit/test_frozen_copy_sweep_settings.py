@@ -33,7 +33,7 @@ def test_the_sweep_settings_have_their_defaults(monkeypatch: pytest.MonkeyPatch)
         s.frozen_copy_sweep_interval_seconds,
         s.frozen_copy_open_idle_seconds,
         s.frozen_copy_sweep_max_entries,
-    ) == (3600, 86400, 100000)
+    ) == (3600, 691200, 100000)
 
 
 @pytest.mark.parametrize(

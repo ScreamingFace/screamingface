@@ -105,6 +105,12 @@ _EXPECTED_FAMILIES: dict[str, str] = {
     "futurex_past_study": "free_text",
     # BTF-3 (binary): a local Task; the forecast is read by rule and marked by Brier.
     "btf3": "free_text",
+    # OME-1875: GDP.pdf, a local Task judged criterion by criterion by Surge's judge.
+    "gdp-pdf": "judged",
+    # OME-2123: ZebraLogic, a local Task; a JSON grid read and compared cell by cell by rule.
+    "zebralogic": "free_text",
+    # BRIGHT reranking: a local Task; the reply is a JSON list of passage numbers.
+    "bright_rerank": "free_text",
     # OME-1733: LABBench2 FigQA2 and TableQA2 image, graded by the authors' exact-match judge.
     "labbench2_figqa2_img": "judged",
     "labbench2_tableqa2_img": "judged",

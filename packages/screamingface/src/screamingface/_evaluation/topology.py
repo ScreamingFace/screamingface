@@ -81,6 +81,10 @@ class _RouterCalls:
     classifier: str | None
     default: str | None
     synthesizer: str | None
+    # WHY not on the wire: the closed C15 node names the synthesis call only. Its kind comes from
+    # the ``D`` that rule 4 checked (or the authored Router), so the walk can map a Vote's call
+    # to a combine leaf. INVARIANT: ``payload`` never writes it.
+    synthesizer_kind: Literal["model", "vote"] = "model"
 
     @property
     def opened(self) -> tuple[str, ...]:
@@ -304,9 +308,10 @@ class _TopologyWalker:
         self._model(join, (), (*operations, *dict.fromkeys(results)))
 
     def _router(self, node: _RecipeTopology) -> None:
-        """A root Router (C15): every call reads only the admitted Case input; the JOIN depends on
-        the selector and each opened call. WHY no synthesizer leaf: select all does not compile, so
-        a node that names one fails closed against its calls."""
+        """A root Router (C15): no leaf references another model call in its URL4 context.
+
+        The synthesis operation depends on the panel members through FLOOR; JOIN follows every leaf.
+        """
 
         assert node.router is not None
         leaves = [] if node.router.classifier is None else [node.router.classifier]
@@ -314,6 +319,13 @@ class _TopologyWalker:
             self._model(_router_leaf(node, leaves[0], "selector"), (), ())
         for binding in node.router.opened:
             self._model(_router_leaf(node, binding, "model"), (), ())
+            leaves.append(binding)
+        if node.router.synthesizer is not None:
+            binding = node.router.synthesizer
+            # A Vote synthesizer is one combine call over FLOOR's panel (a reducer leaf).
+            kind = "reducer" if node.router.synthesizer_kind == "vote" else "model"
+            leaf = _router_leaf(node, binding, "synthesis", kind)
+            self._model(leaf, (), node.router.candidates)
             leaves.append(binding)
         self._model(_router_leaf(node, block_join(node.binding), "router"), (), tuple(leaves))
 
@@ -390,8 +402,13 @@ class _TopologyWalker:
         self._model(signal.source, (projection,), (projection,), signal.key)
 
 
-def _router_leaf(node: _RecipeTopology, binding: str, role: _OperationRole) -> _RecipeTopology:
-    return _RecipeTopology(kind="model", name=node.name, binding=binding, role=role)
+def _router_leaf(
+    node: _RecipeTopology,
+    binding: str,
+    role: _OperationRole,
+    kind: Literal["model", "reducer"] = "model",
+) -> _RecipeTopology:
+    return _RecipeTopology(kind=kind, name=node.name, binding=binding, role=role)
 
 
 def _is_skip_gate(node: _RecipeTopology) -> bool:

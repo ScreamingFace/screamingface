@@ -10,8 +10,9 @@ This is a **local Task** (OME-1875): Surge's inspect task,
 [surge-ai/gdp-pdf](https://github.com/surge-ai/gdp-pdf/tree/7a72a514a6ab19c90babb00adc817e4ae86b9c1b)
 at `7a72a514`, with its scorer and judge prompt copied whole (`vendor/scorer.py`) and its Sample
 builder copied function by function (`vendor/dataset.py`). `gdp_pdf.py` holds only what had to
-change. The Benchmark rows are not in this package yet; they land in a later PR of the same
-ticket.
+change. Its rows are `gdp-pdf` in `benchmarks.py` and `prepare.py`: 5 Attempts per Case,
+averaged by inspect's `mean`. The Benchmark is listed on the catalogue and the leaderboard
+since 8 Dec 2026, after a run on main (owner).
 
 ## Copied code and its licence
 
@@ -30,6 +31,17 @@ The `test` split of [sleepyheeler/GDP.pdf](https://huggingface.co/datasets/sleep
 at `22254fb4`, a Hugging Face duplicate of Surge's own `surgeai/GDP.pdf`, which is private. The
 loader refuses any row count but 100, and any row whose criteria are not numbered 1 to N with no
 gap.
+
+**Licence** ([dataset card](https://huggingface.co/datasets/sleepyheeler/GDP.pdf/blob/22254fb435bb1ebad7eb555dfd613274de61b9f6/README.md#licensing)):
+the prompts and criteria are cc-by-4.0; the 100 PDFs are third-party, their rights not cleared,
+included for non-commercial research and evaluation only. The rows declare the stricter term,
+`LicenseRef-GDP-pdf-non-commercial` (owner, 8 Dec).
+
+**Sealed on linux/amd64, so prepare it there.** One PDF, `cbbbf202`, is almost all JPEG 2000
+pictures, which OpenJPEG decodes to slightly different pixels on arm64; its shrunk bytes, and so
+the Case Digest, differ by CPU. The benchmark image builds every bundle on the build machine's
+amd64 CPU and copies it into both images. A local `prepare` on an Apple Silicon Mac cannot
+rebuild GDP.pdf; run it in a linux/amd64 container or use the image's bundle.
 
 ## The prompt
 
@@ -62,3 +74,7 @@ judge.
 | D4 | Resolves the judge when the Task is built | Resolves it at the first Case graded | The importer builds the Task in a child with no provider SDK, where resolving raises |
 | D5 | Patches inspect's Google provider; takes 7 task arguments | No patch; `judge_model` only | The Engine never calls a model through inspect's Google provider, and the importer pins the data |
 | D6 | One judge call raises: the other calls of that Case keep running, their replies discarded | The other calls are cancelled before the error leaves the scorer | Up to 29 paid judge calls for a Case already failed. No score changes: the Case fails either way |
+| D7 | Sends every PDF as the dataset has it | The 8 PDFs over the per-PDF floor (15,000,000 bytes of file) have their pictures re-encoded until they fit, named in `SHRUNK_TO_THE_PDF_FLOOR`; each of those Cases records how under `pdf_shrink` in its metadata | No provider route accepts a larger PDF, so those 8 Cases could not be sent at all (team decision, 24–25 Nov). The other 92 PDFs are the dataset's own bytes |
+| D8 | An unscored criterion leaves only `mean_criteria`'s denominator; that try's other criteria still count | A try whose judge never parsed leaves the mean of both Named Scores | The adapter fails the whole try as `judge_reply_invalid`, so the fold drops it from every column; `all_pass` is the same number either way, `mean_criteria` can differ (owner, 8 Dec) |
+| D9 | An empty reply is sent to the judge, one call per criterion | An empty reply scores 0 on every criterion, with no judge call | It is a failed Candidate call, filed before grading. `mean_criteria` can be lower than Surge's, never higher; `all_pass` is unaffected (owner, 8 Dec) |
+| D10 | Each provider's own SDK receives the PDF (Gemini inline bytes, patched) | The PDF reaches every Candidate as a `file` part through our gateway | The Engine calls models only through the gateway; what a route does with the file part before the model sees it is unchecked |

@@ -1,6 +1,6 @@
-"""Compile a root ``sf.Router`` with ``select="one"`` into its Router block (C4) and node (C15).
+"""Compile a root ``sf.Router`` into its Router block (C4) and node (C15).
 
-FEATURE: sf.Router, root ``select="one"`` slice (Unit 6). The whole Router is one source,
+FEATURE: standalone sf.Router (Unit 6). The whole Router is one source,
 ``router_1_block``, whose expression runs ADMIT (the C2 envelope as its inline intent), the
 classifier evidence, DECIDE, one opened iterate per candidate (and the default), and the JOIN
 ``router_1``, the block's result. A candidate call runs only when DECIDE opens it, so it carries
@@ -12,6 +12,10 @@ its binding param first, like a call in a Gate body.
     router_1_decide = /ensemble/router/v1/decide({admit, evidence})?binding=router_1
     router_1_c{k}   = open(decide, 'c{k}') * model_N        router_1_d = open(decide, 'default')
     router_1        = /ensemble/router/v1/join({admit, decision, c0.., d})?binding=router_1
+
+A Model subset opens one panel instead. Each selected member can supply at most one answer;
+FLOOR checks the selected quorum and supplies the only panel that synthesis reads. A Vote
+synthesizer reads that panel through one combine call (``router_vote_compile``).
 """
 
 from __future__ import annotations
@@ -31,7 +35,11 @@ from screamingface._evaluation.candidate import (
 from screamingface._evaluation.combine_sources import _SourceCall
 from screamingface._evaluation.combine_spec import canonical_json
 from screamingface._evaluation.model import _compiled_operation
-from screamingface._evaluation.policy import DEFAULT_ANSWER_PROMPT, resolved_params
+from screamingface._evaluation.policy import (
+    DEFAULT_ANSWER_PROMPT,
+    DEFAULT_SYNTHESIS_PROMPT,
+    resolved_params,
+)
 from screamingface._evaluation.router_definitions import (
     MAX_DEFINITION_BYTES,
     REVISION_SCHEME,
@@ -42,10 +50,12 @@ from screamingface._evaluation.router_ir import (
     CLASSIFY_ROUTE,
     DECIDE_ROUTE,
     ENVELOPE_SCHEMA,
+    FLOOR_ROUTE,
     JOIN_ROUTE,
     OPEN_ROUTE,
     definition,
 )
+from screamingface._evaluation.router_vote_compile import supports_vote, vote_synthesis
 from screamingface._evaluation.topology import _RecipeTopology, _RouterCalls
 from screamingface._operation_bindings import OPERATION_BINDING_PARAM
 from screamingface._surface.router import ScoringClassifier
@@ -55,11 +65,12 @@ from screamingface._surface.selectors import (
     _LABEL_FORMATS,
     LLMClassifier,
 )
+from screamingface._surface.steps import Vote
+from screamingface.model import Model
 
 if TYPE_CHECKING:
     from screamingface._evaluation.candidate import _CandidateCompiler
     from screamingface._surface.router import Router
-    from screamingface.model import Model
 
 # INVARIANT (C15): this slice compiles one Router, at the root, so it is always number 1.
 _N = 1
@@ -68,7 +79,13 @@ _BLOCK = f"{_JOIN}_block"
 _ADMIT = f"{_JOIN}_admit"
 _DECIDE = f"{_JOIN}_decide"
 _INPUT = f"${_ADMIT}.input"
-SELECT_ALL = 'sf.Router select="all" does not run in this SDK yet: use select="one"'
+_PANEL = f"panel_{_N}"
+_FLOOR = f"{_JOIN}_floor"
+_SYNTHESIS = f"synthesis_{_N}"
+SELECT_ALL = (
+    'sf.Router select="all" requires Model synthesis with no params; '
+    'an authored default requires quorum="all"'
+)
 ROUTER_LABEL_TEMPLATE_ID = "router-label-template@1"
 
 
@@ -93,25 +110,45 @@ def router_label_intent(selector: LLMClassifier) -> str:
     )
 
 
+def supports_router(router: Router) -> bool:
+    """The enabled slice, shared by compile and the local inline preflight."""
+
+    synthesis = router.synthesizer
+    if isinstance(synthesis, Vote):
+        # H1 and E1: no default, a numeric quorum, and only the slice's rules.
+        return router.default is None and router.quorum != "all" and supports_vote(synthesis)
+    return router.select == "one" or (
+        isinstance(synthesis, Model)
+        and not synthesis.params
+        and (router.default is None or router.quorum == "all")
+    )
+
+
 def compile_router(compiler: _CandidateCompiler, router: Router) -> _ResolvedRecipe:
     """Append the Router block to ``compiler`` and return the Router as the candidate's root."""
 
-    if router.select != "one":
+    if not supports_router(router):
         raise ValueError(SELECT_ALL)
-    sources: list[Node] = [_admit(router)]
+    bindings = _bindings(router)
+    sources: list[Node] = [_admit(compiler, router, bindings)]
     calls: list[_SourceCall] = []
     evidence = _evidence(compiler, router, sources, calls)
-    selector = calls[0].binding if calls else None
-    leaves = [call.binding for call in calls]
     context = render(struct({"admit": f"${_ADMIT}", "evidence": f"${evidence}"}))
     sources.append(_helper(_DECIDE, DECIDE_ROUTE, context, "", bound=True))
     join = {"admit": f"${_ADMIT}", "decision": f"${_DECIDE}"}
-    for slot, word, model in _answer_slots(router):
-        body, call = _answer(compiler, router, model)
-        leaves.append(call.binding)
-        calls.append(call)
-        sources += _opened(f"{_JOIN}_{slot}", f"${_DECIDE}", word, body)
-        join[slot] = f"${_JOIN}_{slot}"
+    if router.synthesizer is not None:
+        panel, default = _subset_panel(compiler, router, router.synthesizer, calls)
+        sources.extend(panel)
+        join["panel"] = f"${_JOIN}_panel"
+        if default is not None:
+            sources += _opened(f"{_JOIN}_d", f"${_DECIDE}", "default", default)
+            join["d"] = f"${_JOIN}_d"
+    else:
+        for slot, word, model in _answer_slots(router):
+            body, call = _answer(compiler, router, model)
+            calls.append(call)
+            sources += _opened(f"{_JOIN}_{slot}", f"${_DECIDE}", word, body)
+            join[slot] = f"${_JOIN}_{slot}"
     sources.append(_helper(_JOIN, JOIN_ROUTE, render(struct(join)), "", bound=True))
     compiler._append_source(
         src(Expression(sources=tuple(sources), intent=Text(f"${_JOIN}")), name=_BLOCK, weight=0.0)
@@ -121,10 +158,129 @@ def compile_router(compiler: _CandidateCompiler, router: Router) -> _ResolvedRec
             id=f"op_{_JOIN}",
             kind="router",
             label=f"{router.name} router",
-            depends_on=tuple(f"op_{leaf}" for leaf in leaves),
+            depends_on=_join_dependencies(router, calls),
         )
     )
-    return _resolved(router, selector, calls)
+    return _resolved(router, bindings, calls)
+
+
+def _join_dependencies(router: Router, calls: list[_SourceCall]) -> tuple[str, ...]:
+    """JOIN follows every call; a Vote's combine call is not a counted call, so it is added here."""
+
+    operations = tuple(f"op_{call.binding}" for call in calls)
+    return (*operations, f"op_{_SYNTHESIS}") if isinstance(router.synthesizer, Vote) else operations
+
+
+def _subset_panel(
+    compiler: _CandidateCompiler, router: Router, synthesis: Model | Vote, calls: list[_SourceCall]
+) -> tuple[list[Node], Node | None]:
+    sources: list[Source] = []
+    members: list[Node] = []
+    candidate_ops: list[str] = []
+    for index, (_, candidate, _) in enumerate(router.candidates):
+        word = f"c{index}"
+        opener = f"{_JOIN}_open_{word}"
+        sources.append(_helper(opener, OPEN_ROUTE, f"${_DECIDE}", word))
+        body, call = _answer(compiler, router, candidate)
+        calls.append(call)
+        candidate_ops.append(f"op_{call.binding}")
+        members.append(
+            src(
+                iterate(
+                    url4_ref(opener), body=[body], intent=Text(f"${call.binding}"), on_error="fail"
+                ),
+                name=f"member_{index + 1}",
+                weight=1.0,
+                required=False,
+                expand=True,
+                at_most_one=True,
+            )
+        )
+    # INVARIANT (C15): calls and operations keep author order — candidates, default, synthesis —
+    # while the default source itself follows the panel and opens only on DECIDE's default word.
+    default: Node | None = None
+    if router.default is not None:
+        default, call = _answer(compiler, router, router.default)
+        calls.append(call)
+    # WHY optional, quorum=0: FLOOR checks the selected members and preserves their outcomes.
+    # C4: a Model reads the text panel; a Vote's combine call reads the broadcast rows.
+    panel = Expression(
+        sources=tuple(members),
+        intent=Text(""),
+        broadcast=isinstance(synthesis, Vote),
+        params=(("quorum", "0"),),
+    )
+    sources.append(Source(value=panel, name=_PANEL, weight=0.0))
+    floor = render(
+        struct({"admit": f"${_ADMIT}", "decision": f"${_DECIDE}", "panel": f"${_PANEL}"})
+    )
+    sources.append(_helper(_FLOOR, FLOOR_ROUTE, floor, "", bound=True))
+    ops = tuple(candidate_ops)
+    if isinstance(synthesis, Vote):
+        context = render(struct({"input": _INPUT, "panel": f"${_FLOOR}"}))
+        sources.append(
+            vote_synthesis(
+                compiler,
+                router,
+                synthesis,
+                binding=_SYNTHESIS,
+                join=_JOIN,
+                context=context,
+                dependencies=ops,
+            )
+        )
+    else:
+        sources.append(_synthesis(compiler, router, synthesis, calls, ops))
+    opener = f"{_JOIN}_open_p"
+    return (
+        [
+            _helper(opener, OPEN_ROUTE, f"${_DECIDE}", "panel"),
+            src(
+                iterate(
+                    url4_ref(opener),
+                    body=tuple(sources),
+                    intent=Text(f"${_SYNTHESIS}"),
+                    on_error="collect",
+                ),
+                name=f"{_JOIN}_panel",
+                weight=0.0,
+            ),
+        ],
+        default,
+    )
+
+
+def _synthesis(
+    compiler: _CandidateCompiler,
+    router: Router,
+    model: Model,
+    calls: list[_SourceCall],
+    dependencies: tuple[str, ...],
+) -> Source:
+    route = _canonical_model(model.model)
+    params = ((OPERATION_BINDING_PARAM, _SYNTHESIS), ("router_floor", _JOIN))
+    call = compiler._count_call(_SYNTHESIS, _model_route(route), params)
+    calls.append(call)
+    operation_id = f"op_{_SYNTHESIS}"
+    compiler._append_operation(
+        _compiled_operation(
+            id=operation_id,
+            kind="synthesis",
+            label=f"{router.name} synthesis",
+            depends_on=dependencies,
+        )
+    )
+    compiler._record_parameter_assignment(operation_id, route, model.params)
+    return Source(
+        value=RelExpr(
+            path=call.path,
+            context=render(struct({"input": _INPUT, "outputs": f"${_FLOOR}"})),
+            intent=Text(_url4_text(model.prompt or DEFAULT_SYNTHESIS_PROMPT)),
+            params=call.params,
+        ),
+        name=_SYNTHESIS,
+        weight=0.0,
+    )
 
 
 def _evidence(
@@ -149,11 +305,9 @@ def _evidence(
     return f"{_JOIN}_sel"
 
 
-def _resolved(router: Router, selector: str | None, calls: list[_SourceCall]) -> _ResolvedRecipe:
+def _resolved(router: Router, bindings: _RouterCalls, calls: list[_SourceCall]) -> _ResolvedRecipe:
     """The Router as the candidate's root: its block reference, JOIN operation and C15 node."""
 
-    answers = [call.binding for call in calls if call.binding != selector]
-    count = len(router.candidates)
     return _ResolvedRecipe(
         reference=f"${_BLOCK}",
         operation_id=f"op_{_JOIN}",
@@ -164,12 +318,7 @@ def _resolved(router: Router, selector: str | None, calls: list[_SourceCall]) ->
             kind="router",
             name=router.name,
             binding=_BLOCK,
-            router=_RouterCalls(
-                candidates=tuple(answers[:count]),
-                classifier=selector,
-                default=answers[count] if router.default is not None else None,
-                synthesizer=None,
-            ),
+            router=bindings,
         ),
         calls=tuple(calls),
     )
@@ -182,24 +331,27 @@ def _answer_slots(router: Router) -> list[tuple[str, str, Model]]:
     return slots if router.default is None else [*slots, ("d", "default", router.default)]
 
 
-def _admit(router: Router) -> Node:
+def _bindings(router: Router) -> _RouterCalls:
+    count = len(router.candidates)
+    return _RouterCalls(
+        candidates=tuple(f"model_{k}" for k in range(1, count + 1)),
+        classifier=f"selector_{_N}" if isinstance(router.classifier, LLMClassifier) else None,
+        default=None if router.default is None else f"model_{count + 1}",
+        synthesizer=None if router.synthesizer is None else _SYNTHESIS,
+        synthesizer_kind="vote" if isinstance(router.synthesizer, Vote) else "model",
+    )
+
+
+def _admit(compiler: _CandidateCompiler, router: Router, bindings: _RouterCalls) -> Node:
     """ADMIT, whose inline intent is the whole C2 envelope (C4: never a prepared source)."""
 
-    value = definition(router)
-    count = len(router.candidates)
+    value = definition(router, compiler._operators)
     envelope = {
         "schema": ENVELOPE_SCHEMA,
         "router": _JOIN,
         "revision": definition_revision(value),
         "revision_scheme": REVISION_SCHEME,
-        "calls": {
-            "candidates": [f"model_{k}" for k in range(1, count + 1)],
-            "classifier": f"selector_{_N}"
-            if isinstance(router.classifier, LLMClassifier)
-            else None,
-            "default": None if router.default is None else f"model_{count + 1}",
-            "synthesizer": None,
-        },
+        "calls": bindings.payload(),
         "definition": value,
     }
     text = canonical_json(envelope)
@@ -217,12 +369,12 @@ def _admit(router: Router) -> Node:
     return _helper(_ADMIT, ADMIT_ROUTE, render(struct({"input": "$input"})), text, bound=True)
 
 
-def _helper(name: str, path: str, context: str, intent: str, *, bound: bool = False) -> Node:
+def _helper(name: str, path: str, context: str, intent: str, *, bound: bool = False) -> Source:
     """One Router helper call, never an operation; ADMIT, DECIDE and JOIN name the Router."""
 
     params = ((OPERATION_BINDING_PARAM, _JOIN),) if bound else ()
-    return src(
-        RelExpr(path=path, context=context, intent=Text(intent), params=params),
+    return Source(
+        value=RelExpr(path=path, context=context, intent=Text(intent), params=params),
         name=name,
         weight=0.0,
     )
@@ -324,11 +476,13 @@ def _model_call(call: _SourceCall, intent: str) -> Node:
 
 
 def _models(router: Router) -> tuple[str, ...]:
-    """The answer models (C4): the candidates in author order, then the default; no classifier."""
+    """The answer models (C4): candidates in author order, then default or synthesis."""
 
     routes = [_canonical_model(model.model) for _, model, _ in router.candidates]
     if router.default is not None:
         routes.append(_canonical_model(router.default.model))
+    if isinstance(router.synthesizer, Model):
+        routes.append(_canonical_model(router.synthesizer.model))
     return tuple(dict.fromkeys(routes))
 
 

@@ -1,6 +1,6 @@
 """The Engine capability IDs one submission needs, from its plan and mode (C12).
 
-FEATURE: the capability gate for the first authored sf.Router (root ``select="one"``, Unit 6).
+FEATURE: the capability gate for a standalone sf.Router (Unit 6).
 Every submitting path derives its IDs here, so a Recipe evaluation, a linked url4, a replay, a
 re-grade and a chat call ask for the same IDs for the same plan. The Engine reader
 (``_engine/capabilities.py``) checks them; this module sends no request.
@@ -104,12 +104,20 @@ def _router_below_root(text: str) -> Literal["metadata", "executable"] | None:
     if root is None:
         return None
     try:
-        _topology_from_expression(root)
+        topology = _topology_from_expression(root)
+        proved_subset = topology.router is not None and topology.router.synthesizer is not None
+        if proved_subset:
+            from screamingface.url4 import _decode_candidate
+
+            # WHY: a proved root Model subset owns the panel's OPEN and FLOOR calls. Topology
+            # alone cannot tell a supported subset from a forged panel or a held Router mode.
+            _decode_candidate(text)
     except _RouterBelowRootError:
         return "metadata"
-    except (ValueError, RecursionError):
-        pass  # WHY: any other metadata refusal says nothing on placement; the calls still do.
-    return "executable" if _router_call_below_root(root) else None
+    except (PlanningError, ValueError, RecursionError):
+        # WHY: any other metadata refusal says nothing on placement; inspect the calls.
+        proved_subset = False
+    return "executable" if not proved_subset and _router_call_below_root(root) else None
 
 
 def _router_call_below_root(root: Expression) -> bool:

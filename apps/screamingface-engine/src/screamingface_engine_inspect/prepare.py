@@ -2438,6 +2438,70 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
         #  decision on OME-1938 (2026-11-17), as for worldsense (2026-10-01).
         license="cc-by-nc-4.0",
     ),
+    # gdp-pdf — imported by Task replay on 2026-12-08 from
+    #   screamingface_engine_inspect.local_tasks.gdp_pdf.gdp_pdf:gdp_pdf, sealed on linux/amd64
+    #   (the PDF shrink's bytes differ on arm64).
+    # Case Sources, as recorded at import (review them; the Case Digest pins them):
+    #   hugging-face sleepyheeler/GDP.pdf
+    #     pin revision 22254fb435bb1ebad7eb555dfd613274de61b9f6
+    #   the 100 PDFs under hugging-face sleepyheeler/GDP.pdf/pdfs/, one per Case, each at the
+    #     same pin revision; 8 are shrunk under the per-PDF floor (deviation D7), and each of
+    #     those Cases records how in its metadata.
+    "gdp-pdf": TaskReplayCasesSpec(
+        task="screamingface_engine_inspect.local_tasks.gdp_pdf.gdp_pdf:gdp_pdf",
+        case_count=100,
+        case_digest="9389a7ca155c57dc2b2b914c94a30aae55bd39f5515a36121da431c64a0f0259",
+        case_set_digest="e6c70d313e5971082da9dc51cc83b271b710cbf12a5b93bd43b8de31870441c7",
+        keep_sample_metadata=True,
+        keep_sample_input=True,
+        source_pins={
+            "sleepyheeler/GDP.pdf": "22254fb435bb1ebad7eb555dfd613274de61b9f6",
+        },
+        # License: owner decision 2026-12-08 (OME-1875): the dataset card gives the prompts and
+        #  criteria cc-by-4.0 and the 100 PDFs, third-party, non-commercial research and
+        #  evaluation only; the stricter term governs. Its 101 "configs" are the one dataset and
+        #  its 100 PDFs, one source.
+        license="non-commercial-research-only",
+    ),
+    # zebralogic — imported by Task replay on 2026-12-07 from
+    #   screamingface_engine_inspect.local_tasks.zebralogic.zebralogic:zebralogic.
+    # Case Sources, as recorded at import (review them; the Case Digest pins them):
+    #   hugging-face allenai/ZebraLogicBench-private/grid_mode
+    #     pin revision 9f39ef490ae924437376657205025f26c0bd1af3
+    "zebralogic": TaskReplayCasesSpec(
+        task="screamingface_engine_inspect.local_tasks.zebralogic.zebralogic:zebralogic",
+        case_count=1000,
+        case_digest="bbd6df9473b0f75577f5b3e58bf5c0d6cf31eea3a7380495f2af1f1c7c4334af",
+        case_set_digest="9043104ed6b29dce9303c017349346efdb11d6134b5a9b958f89ae7263d6f815",
+        keep_sample_metadata=True,
+        source_pins={
+            "allenai/ZebraLogicBench-private": "9f39ef490ae924437376657205025f26c0bd1af3",
+        },
+        needs_hf_token=True,
+        # License: none stated. Neither the allenai/ZebraLogicBench card nor the gated
+        #  allenai/ZebraLogicBench-private card at 9f39ef49 names one. The private set is gated by
+        #  a click-through and holds the same 1,000 puzzles as the public one (identical, same
+        #  order, checked 2026-12-05) plus the filled grids, which stay Grading Material. Hosted
+        #  as ZeroBench is (no licence, gated answers; owner decision on OME-1855, 2026-11-09),
+        #  with the owner's go-ahead on OME-2123 (2026-12-07).
+        license="unknown",
+    ),
+    # bright_rerank — imported by Task replay on 2026-12-02 from
+    #   screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_rerank.
+    # Case Sources, as recorded at import (review them; the Case Digest pins them):
+    #   hugging-face shubham3121/bright-bm25-top100/candidates.jsonl
+    #     pin revision 9c43d743859d706f448e87fed9ca6550eeb86da7
+    "bright_rerank": TaskReplayCasesSpec(
+        task="screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_rerank",
+        case_count=1384,
+        case_digest="e7b45d42fc126347e23f3a9cd33f8b5be80a0821157d3359a20a88ffaef38f46",
+        case_set_digest="41e60e2f816bd73a80446eb288f2e93cd0bd6006bf7014449990c539477e064b",
+        keep_sample_metadata=True,
+        source_pins={
+            "shubham3121/bright-bm25-top100": "9c43d743859d706f448e87fed9ca6550eeb86da7",
+        },
+        license="cc-by-4.0",
+    ),
     # --- importer: generated TaskReplayCasesSpec rows land above this line ---
 }
 

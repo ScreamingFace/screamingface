@@ -2249,6 +2249,8 @@ inspect_evals boards alongside ours, and opens JupyterLab against it.
 - [`examples/22_futurex_past.ipynb`](examples/22_futurex_past.ipynb): FutureX-Past, resolved
   forecasting questions scored two ways (the FutureX authors' rules with a Judge, and a study's
   exact-match rules), with the study's 100 questions as a `cases=` rerun.
+- [`examples/26_bright_rerank.ipynb`](examples/26_bright_rerank.ipynb): BRIGHT reranking, where
+  the model reorders BM25's 100 candidate documents per question and is scored by nDCG@10.
 
 All notebooks are deterministic outputs of `scripts/build_notebooks.py`.
 
@@ -2353,6 +2355,22 @@ an attached Run for 2 minutes (the notebook closed, the network dropped), the En
 it reads `interrupted`. A detached Run runs until it ends or its `deadline` (48 hours by default,
 7 days at most), whoever follows it; `run.stopped_by` says why a stopped Run ended (`"canceled"`,
 `"orphaned"` or `"deadline"`).
+
+Each Candidate of a detached Run can run until the Run's `deadline`. A Candidate of an attached Run
+ends after 16 hours. An older Engine ends every Candidate after 16 hours. A Candidate must start
+within 16 hours of the time the Engine queued it; one that does not start fails with the code
+`queue_expired`.
+
+A Candidate can lose its worker, for example when a machine fails. The Engine then starts the
+Candidate again from zero. It does not do so when it finds the loss more than 16 hours after it
+queued the Candidate, or after the Run's `deadline`: that Candidate fails with the code
+`worker_lost`. This is true for every kind of run, not only for a detached Run. An older Engine
+reports `queue_expired` for this case, so code that reads `queue_expired` must also read
+`worker_lost`.
+
+Known limit: when the Engine sends Case files (pictures, PDFs) by reference, the gateway keeps them
+for 16 hours 20 minutes after the Candidate's first upload, so a longer Candidate with such files
+can fail after that time.
 
 A `Run` is a snapshot: `refresh()`, `progress()` and `wait()` read the Engine again. An unknown
 id, or another person's, raises `KeyError`. `run.report()` builds the Report from the Engine,

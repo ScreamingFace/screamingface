@@ -210,3 +210,12 @@ def test_a_failure_keeps_the_candidates_own_error_code_over_its_records() -> Non
         candidate_outcome(RUN_ID, _candidate("failed", record, error_code="first_wins"))
 
     assert (raised.value.code, raised.value.message) == ("first_wins", "upstream überlastet (529)")
+
+
+def test_a_candidate_whose_worker_was_lost_raises_with_the_engines_code() -> None:
+    """OME-2085: the Engine ends such a Candidate `failed / worker_lost`. The Client keeps no
+    table of Engine codes, so the code must reach the owner as the Engine sent it."""
+    with pytest.raises(ExecutionError) as raised:
+        candidate_outcome(RUN_ID, _candidate("failed", None, error_code="worker_lost"))
+
+    assert raised.value.code == "worker_lost"

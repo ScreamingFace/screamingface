@@ -1,9 +1,11 @@
 """A root Router's definition ``D`` (C2), written from a ``sf.Router`` and read back into one.
 
-FEATURE: sf.Router, root ``select="one"`` slice (Unit 6, C2 and C4). The compiler writes ``D`` into
+FEATURE: standalone sf.Router (Unit 6, C2 and C4). The compiler writes ``D`` into
 the ADMIT envelope; both C15 readers rebuild the ``sf.Router`` from ``D`` and the node name and
 recompile it (rule 6), so ``definition`` and ``rebuilt_router`` are inverse on every value this
-SDK authors.
+SDK authors. A Vote synthesizer is the exception that proves the rule: ``D`` holds its pinned
+operator ids, so the rebuild carries them and the recompile is byte for byte (the contract is the
+bytes, not object equality: ``sf.Vote()`` and its pinned spelling write the same ``D``).
 """
 
 from __future__ import annotations
@@ -13,16 +15,18 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from screamingface._evaluation.policy import _scalar, resolved_params
+from screamingface.model import Model
 
 if TYPE_CHECKING:
+    from screamingface._evaluation.operators import _OperatorCatalog
     from screamingface._surface.router import Router
-    from screamingface.model import Model
 
 PREFIX = "/ensemble/router/v1"
 ADMIT_ROUTE = f"{PREFIX}/admit"
 CLASSIFY_ROUTE = f"{PREFIX}/classify"
 DECIDE_ROUTE = f"{PREFIX}/decide"
 OPEN_ROUTE = f"{PREFIX}/open"
+FLOOR_ROUTE = f"{PREFIX}/floor"
 JOIN_ROUTE = f"{PREFIX}/join"
 JOIN_MODEL = JOIN_ROUTE.removeprefix("/")
 ENVELOPE_SCHEMA = "screamingface.router-spec.v1"
@@ -31,6 +35,9 @@ POLICY_TYPE = "router-policy"
 # The C2 envelope keys and the C15 node ``calls`` keys, each in the order C2 lists them.
 ENVELOPE_KEYS = ("schema", "router", "revision", "revision_scheme", "calls", "definition")
 CALLS_KEYS = ("candidates", "classifier", "default", "synthesizer")
+# INVARIANT (E1): the one Vote synthesizer of the slice: each step's rule name (any version, no
+# args). The compiler (``supports_vote``) and rule 4 (``_check_vote``) both read it.
+VOTE_RULES = (("extract", "last_line"), ("normalize", "text"))
 _BOOLEANS = {"true": True, "false": False}
 
 
@@ -44,8 +51,11 @@ def model_ref(model: Model) -> dict[str, Any]:
     }
 
 
-def definition(router: Router) -> dict[str, Any]:
-    """The ``D`` of a ``select="one"`` Router (C2): no synthesizer and no quorum (C1)."""
+def definition(router: Router, operators: _OperatorCatalog | None = None) -> dict[str, Any]:
+    """The canonical C2 definition of a supported standalone Router.
+
+    ``operators`` is the compiler's catalog, which a Vote synthesizer's record pins.
+    """
 
     candidates = []
     for label, model, description in router.candidates:
@@ -63,9 +73,21 @@ def definition(router: Router) -> dict[str, Any]:
         },
         "candidates": candidates,
         "default": None if router.default is None else model_ref(router.default),
-        "synthesizer": None,
-        "quorum": None,
+        "synthesizer": _synthesizer(router, operators),
+        "quorum": router.quorum,
     }
+
+
+def _synthesizer(router: Router, operators: _OperatorCatalog | None) -> dict[str, Any] | None:
+    synthesis = router.synthesizer
+    if synthesis is None:
+        return None
+    if isinstance(synthesis, Model):
+        return {"kind": "model", "model": model_ref(synthesis)}
+    # WHY lazy: the Vote compiler imports this module's VOTE_RULES at load.
+    from screamingface._evaluation.router_vote_compile import vote_record
+
+    return vote_record(synthesis, operators)
 
 
 def _classifier(router: Router) -> dict[str, Any]:
@@ -95,7 +117,7 @@ def _classifier(router: Router) -> dict[str, Any]:
 
 
 def rebuilt_router(definition: Mapping[str, Any], name: str) -> Router:
-    """The ``sf.Router`` a checked ``select="one"`` ``D`` and its node name describe."""
+    """The standalone ``sf.Router`` a checked ``D`` and its node name describe."""
 
     from screamingface._surface.router import Router, RoutingPolicy
 
@@ -106,14 +128,33 @@ def rebuilt_router(definition: Mapping[str, Any], name: str) -> Router:
             record["description"] = candidate["description"]
         candidates[candidate["label"]] = record
     default = definition["default"]
+    synthesis = definition["synthesizer"]
     return Router(
         classifier=_rebuilt_classifier(definition["classifier"]),
         policy=RoutingPolicy(match=definition["policy"]["match"]),
         select=definition["policy"]["select"],
         candidates=candidates,
+        synthesizer=_rebuilt_synthesizer(synthesis),
+        quorum=definition["quorum"],
         default=None if default is None else _model(default),
         name=name,
     )
+
+
+def _rebuilt_synthesizer(value: Mapping[str, Any] | None) -> Any:
+    """A checked synthesizer record as the Router holds it.
+
+    INVARIANT (Q-E): a Vote keeps ``D``'s exact pinned ids (rule 4 admits only argless steps of
+    the slice), so the rebuilt Router pins what ``D`` pins and recompiles to the same bytes.
+    """
+
+    from screamingface._surface.steps import Vote
+
+    if value is None:
+        return None
+    if value["kind"] == "vote":
+        return Vote(over=value["extract"]["op"], normalize=value["normalize"]["op"])
+    return _model(value["model"])
 
 
 def _rebuilt_classifier(value: Mapping[str, Any]) -> Any:
@@ -145,8 +186,6 @@ def _rebuilt_classifier(value: Mapping[str, Any]) -> Any:
 
 
 def _model(value: Mapping[str, Any]) -> Model:
-    from screamingface.model import Model
-
     return Model(value["model"], prompt=value["prompt"], params=_params(value) or None)
 
 

@@ -46,6 +46,7 @@ from screamingface_engine.worker.metrics import (
     register_events_publish_conflicts_metrics,
 )
 from screamingface_engine.worker.outcome_retry import OutcomeRetries
+from screamingface_engine.worker.slot_report import SlotReportPublisher
 from screamingface_engine.worker.supervisor import (
     DEADLINE_MARGIN_S,
     HEARTBEAT_INTERVAL_S,
@@ -168,6 +169,7 @@ class Worker:
         world_digest: str | None = None,
         outcomes: CandidateOutcomeStream | None = None,
         deletion_cost: DeletionCostPublisher | None = None,
+        slot_report: SlotReportPublisher | None = None,
         claims: TopicClaims | None = None,
         topic_claim_budget_s: float = DEFAULT_CLAIM_BUDGET_S,
     ) -> None:
@@ -185,7 +187,8 @@ class Worker:
         self._metrics.slots_total.set(slots)
         # FEATURE (OME-1931): the pod-deletion-cost publisher. `None` (the default, and the
         # feature off) writes nothing; the busy-slot gauge is unchanged either way.
-        self._deletion_cost = deletion_cost
+        # FEATURE (OME-2133): the slot-report publisher. `None` (the default) publishes nothing.
+        self._deletion_cost, self._slot_report = deletion_cost, slot_report
         # The writer task; cancelled at the drain signal (spec D2), awaited and closed at exit.
         self._cost_task: asyncio.Task[None] | None = None
         # The run-control channel (OME-1090): a core NATS client subscribed to
@@ -308,6 +311,7 @@ class Worker:
         if self._pool is not None:
             self._pool.start()
         cost_task = self._start_deletion_cost()
+        slot_task = self._start_slot_report()
         try:
             # FEATURE (OME-1314, spec D2): apply the configured `max_ack_pending` to the
             # existing bucket consumers ONCE, at start. INVARIANT: never on the subscription
@@ -325,6 +329,7 @@ class Worker:
                     )
         finally:
             await self._stop_deletion_cost(cost_task)
+            await self._stop_slot_report(slot_task)
             self._supervisor.cancel_reclaims()
             if self._pool is not None:
                 await self._pool.drain()
@@ -351,6 +356,36 @@ class Worker:
                 await task
         if self._deletion_cost is not None:
             await self._deletion_cost.aclose()
+
+    def _start_slot_report(self) -> asyncio.Task[None] | None:
+        """Start the slot-report task, after one start report (OME-2133)."""
+        if self._slot_report is None:
+            return None
+        self._slot_report.notify(len(self._active))
+        # INVARIANT (spec D2): its own task, NOT in the supervisors' TaskGroup, so a publish
+        # failure can never cancel a run.
+        return asyncio.create_task(self._slot_report.run())
+
+    async def _stop_slot_report(self, task: asyncio.Task[None] | None) -> None:
+        """Cancel the report task and send the `gone` report. Never raises."""
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        if self._slot_report is not None:
+            await self._slot_report.aclose()
+
+    def _reports_at_drain(self) -> None:
+        """What the two publishers do at the drain signal. Sync, cannot raise."""
+        # OME-1931 spec D2: no write after the drain signal. Cancel the writer task NOW:
+        # Worker.run's finally runs only after the drain (up to drainGraceS), and until then a
+        # paced write or a retry of a failed write would still go out.
+        if self._cost_task is not None:
+            self._cost_task.cancel()
+        # FEATURE (OME-2133, spec D2): the slot report says `draining` from here on. Its task
+        # keeps running through the drain, so the refresh goes on.
+        if self._slot_report is not None:
+            self._slot_report.set_draining()
 
     async def _claim_loop(self, tg: asyncio.TaskGroup) -> None:
         """Claim runs from the queue and supervise them, until the drain signal.
@@ -417,11 +452,7 @@ class Worker:
             # bursty claim under-reported utilization by the just-claimed batch, biasing
             # capacity dashboards LOW at the moments of highest throughput.
             self._report_busy()
-        # Spec D2: no write after the drain signal. Cancel the writer task NOW: Worker.run's
-        # finally runs only after the drain (up to drainGraceS), and until then a paced write or a
-        # retry of a failed write would still go out.
-        if self._cost_task is not None:
-            self._cost_task.cancel()
+        self._reports_at_drain()
         await self._drain()
 
     async def _await_free_slot(self) -> None:
@@ -456,13 +487,18 @@ class Worker:
             logger.warning("could not give back buffered queue messages", exc_info=True)
 
     def _report_busy(self) -> None:
-        """Publish the busy slot count: the gauge, and the pod-deletion-cost (OME-1931)."""
+        """Publish the busy slot count: the gauge, the pod-deletion-cost (OME-1931), and the
+        slot report (OME-2133)."""
         busy = len(self._active)
         self._metrics.slots_busy.set(busy)
         # Spec D2: no write after the drain signal (the pod is in deletion; the cost has no
         # effect). Spec D3: `notify` is sync and cannot raise, so this never delays a claim.
         if self._deletion_cost is not None and not self._draining.is_set():
             self._deletion_cost.notify(busy)
+        # WHY no draining check here, unlike the deletion cost: a draining runner still reports,
+        # so operators see the runs on a Terminating pod (spec D2).
+        if self._slot_report is not None:
+            self._slot_report.notify(busy)
 
     def _on_task_done(self, task: asyncio.Task[None]) -> None:
         """Drop a finished supervisor task, refresh the busy-slot gauge and the pod-deletion-cost,
@@ -855,6 +891,14 @@ def run_worker(settings: Settings | None = None) -> None:
                 world_digest=config_file_digest(os.environ),
                 outcomes=outcomes,
                 deletion_cost=deletion_cost,
+                # FEATURE (OME-2133): the runner's slot report on core NATS. Always on, no
+                # setting (spec D2). The runner id is minted per process.
+                slot_report=SlotReportPublisher(
+                    nc.publish,
+                    runner_id=uuid.uuid4().hex,
+                    slots=settings.run_queue_worker_slots,
+                    writes=metrics.slot_report_writes,
+                ),
                 claims=claims,
                 topic_claim_budget_s=settings.topic_claim_budget_s,
             )

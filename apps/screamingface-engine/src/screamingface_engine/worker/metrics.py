@@ -62,6 +62,7 @@ class WorkerMetrics:
     drains: Counter
     terminals: Counter
     deletion_cost_writes: Counter
+    slot_report_writes: Counter
 
 
 def build_worker_metrics() -> WorkerMetrics:
@@ -181,6 +182,15 @@ def build_worker_metrics() -> WorkerMetrics:
         deletion_cost_writes=Counter(
             "screamingface_engine_worker_deletion_cost_writes_total",
             "Writes of this pod's pod-deletion-cost annotation, labeled by outcome (ok, error).",
+            ["outcome"],
+            registry=registry,
+        ),
+        # OME-2133: this runner's slot-report publishes (`worker/slot_report.py`). A rising error
+        # count means the App is not getting this runner's busy slots.
+        slot_report_writes=Counter(
+            "screamingface_engine_worker_slot_report_writes_total",
+            "Publishes of this runner's slot report, labeled by outcome (ok = handed to the NATS "
+            "client, not proof of delivery; error).",
             ["outcome"],
             registry=registry,
         ),

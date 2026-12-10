@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, overload
 
@@ -425,7 +425,8 @@ def _replayed_url4(value: str) -> _Replay:
         if topology.kind == "router"
         else _final_binding(candidate.intent.value, calls, topology)
     )
-    _validate_topology(candidate, topology, parsed_calls, final)
+    # C15 (C1): walk the topology the check returns; a Router's names its checked synthesizer kind.
+    topology = _validate_topology(candidate, topology, parsed_calls, final)
     bindings = _topology_bindings(topology)
     selectors = _gate_selectors(topology)
     calls = _with_join_edges(calls, bindings, selectors)
@@ -496,10 +497,12 @@ def _candidate_from_topology(
     )
     # Decision 2A: a Router's classifier call is an operation, not one of the Candidate's models.
     classifier = None if topology.router is None else topology.router.classifier
+    # C15: a Router's models follow its validated bindings, the compiler's author order.
+    order = None if topology.router is None else bindings
     models = (
         tuple(dict.fromkeys(calls[name][0] for name in bindings if calls[name][0] != COMBINE_MODEL))
         if corrective
-        else _models(_result_binding(topology), calls, selectors, classifier)
+        else _models(_result_binding(topology), calls, selectors, classifier, order)
     )
     return _compiled_candidate(
         name=topology.name,
@@ -654,19 +657,23 @@ def _models(
     calls: dict[str, tuple[str, tuple[str, ...]]],
     selectors: dict[str, tuple[str, ...]],
     excluded: str | None = None,
+    order: Iterable[str] | None = None,
 ) -> tuple[str, ...]:
     """The routes ``name`` reaches, in call order; ``selectors`` maps a Gate's JOIN to its own.
     ``excluded`` is a call that is not a model of the Candidate (a Router's classifier).
+    ``order`` replaces call order with a Router's bindings: candidates, default, synthesizer.
 
     WHY a selector moves to its JOIN (E4c): the url4 hoists a selector call above its Gate tree,
     but the compiler lists a Gate's models as panel, bodies, then selectors (``_Gate._resolved``),
     and a Candidate's models are ordered.
+    WHY a Router's bindings (C15): its url4 nests the synthesis call in the panel, ahead of the
+    default's source, so call order would list the synthesizer before a distinct default.
     """
 
     selected = _dependency_closure(name, calls)
     hoisted = {selector for join in selected for selector in selectors.get(join, ())}
     ordered: list[str] = []
-    for key in calls:
+    for key in calls if order is None else order:
         if key in selected and key not in hoisted and key != excluded:
             ordered.extend((key, *selectors.get(key, ())))
     # INVARIANT: the combine route is a join, never a model a Run needs available.

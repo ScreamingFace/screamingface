@@ -1,0 +1,14 @@
+{
+  "issue": "OME-1875",
+  "branch": "OME-1875-pr7-list-gdp-pdf",
+  "approver": "owner (asked for GDP.pdf to be listed, in the session of 2026-12-08)",
+  "date": "2026-12-08",
+  "scope": "test_unlisted_rows.py: gdp-pdf leaves the pinned _UNLISTED set, which is the three WMDP rows again; the module docstring and one comment are reworded to match. No test is removed and no assertion is loosened: the set test still requires the rows' marks to equal the literal exactly, and the route test still requires the listing to omit exactly those ids.",
+  "reason": "GDP.pdf shipped unlisted until it was tested on main (owner, 2026-12-07). It was run on main on 2026-12-08, so the row drops unlisted=True and the literal that pins the Unlisted set moves with it. The test's own docstring names a diff on this literal as the review act.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/inspect/test_unlisted_rows.py": {
+      "base_blob": "02d4e78dde1c26d0e6bf3d167c1438eaccf4c57a",
+      "approved_blob": "6c71df383743022b82bd3da2970519e4dde58dea"
+    }
+  }
+}

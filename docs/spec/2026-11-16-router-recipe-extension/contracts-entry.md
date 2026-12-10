@@ -129,12 +129,22 @@ Failure mapping inside the existing SDK error hierarchy:
 | Envelope `failed` | `RouterExecutionError(ExecutionError)` with `phase`, `code`, `run_id`, `may_have_billed` | envelope value |
 | Terminal run failure without an envelope, received as a structured HTTP error | `ExecutionError` with the public HTTP diagnosis; no retry after execution starts | `True`, except for a confirmed no-call refusal |
 | Terminal run failure without an envelope, read from an unconfirmed event stream | Permanent `ExecutionError` with code `execution_failed`; the event's code and message are not exposed | `True` |
-| Lost start acknowledgment or interrupted stream | Recover the existing call using the same capability. If its outcome cannot be established, raise `ExecutionError` with code `router_outcome_unknown` and `permanent=True`. Never resend the execution GET | `True` |
+| Lost start acknowledgment, an Engine `503` with `code: start_unconfirmed` (C14), or an interrupted stream | Recover the existing call using the same capability. If its outcome cannot be established, raise `ExecutionError` with code `router_outcome_unknown` and `permanent=True`. Never resend the execution GET | `True` |
 | Completed result fetch failure, or an envelope that fails strict decoding | `RouterResultError(ExecutionError)` with `run_id`, a stable fetch/decode code and `may_have_billed`; no rerun | `True` |
 
 An interrupted stream has a 90 s reconnect budget per outage. For an
 unconfirmed send, the SDK uses a separate 120 s first-run-frame deadline
 during recovery. Neither is an overall deadline for an accepted execution.
+A `503` with `code: start_unconfirmed` is an unconfirmed send. A structured `503` without that
+code raises a permanent `ExecutionError` with no recovery and no resend, and `may_have_billed`
+stays `True`: the missing code never proves that nothing started.
+
+A `409` with `code: run_canceled` is a confirmed no-call refusal only on a call that uses a
+prepared input (C14). There the Engine sends it only when the stop won before admission and before
+any publish. The error states that the call did not run, the call counts as `may_have_billed`
+`False` in the table above, and the GET is never resent. On any other call the same code can
+follow a successful queue publish, so it keeps `may_have_billed` `True`. Any other `409` keeps
+`True` too, including a refused duplicate execution GET.
 
 The direct mount's status and retry table is not reused. Approve the exact SDK exports and
 fetch/decode diagnostic code transitions with the public-surface snapshot before the SDK writer.
