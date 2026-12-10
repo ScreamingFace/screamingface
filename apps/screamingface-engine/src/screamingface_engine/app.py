@@ -56,12 +56,14 @@ from screamingface_engine.connections import build_connections
 from screamingface_engine.connections.port import Connections, Credits, HasCredits
 from screamingface_engine.cors import install_cors
 from screamingface_engine.logs import configure as configure_logging
+from screamingface_engine.lost_runs import LostRunSource, LostRunSweeper
 from screamingface_engine.metrics import (
     MetricsMiddleware,
     build_metrics,
     register_active_runs_metrics,
     register_catalog_metrics,
     register_events_metrics,
+    register_lost_run_metrics,
     register_max_deliveries_metrics,
     register_queue_metrics,
     register_reaper_metrics,
@@ -209,6 +211,8 @@ def create_app(
         settings,
         clock if clock is not None else default_clock,
     )
+    # FEATURE: find and fail a run the queue will never start (OME-2058).
+    _install_lost_run_sweeper(app, job_runner, settings)
     # FEATURE: runner pool autoscaling on claimable queue demand (spec D2).
     _install_runner_demand_sampler(
         app, job_runner, settings, clock if clock is not None else default_clock
@@ -340,6 +344,7 @@ def _register_runner_metrics(app: FastAPI) -> None:
     order."""
     register_queue_metrics(app.state.metrics, lambda: app.state.job_runner)
     register_max_deliveries_metrics(app.state.metrics, lambda: app.state.max_deliveries_advisor)
+    register_lost_run_metrics(app.state.metrics, lambda: app.state.lost_run_sweeper)
     # WHY the publisher getter reaches through `job_runner.publisher` rather than a field of
     # its own: the queue runner is the one thing on `app.state` that already holds the
     # `JetStreamPublisher` the App's own writers (the queued-cancel tombstone) use — the same
@@ -734,6 +739,52 @@ def _install_unclaimed_run_warner(
         tick_s=warner.tick_s,
         sweep=warner.sweep,
         failure_message="unclaimed-run sweep failed; retrying next interval",
+        on_start=_armed,
+    )
+
+
+def _install_lost_run_sweeper(
+    app: FastAPI, job_runner: JobRunner | None, settings: Settings
+) -> None:
+    """Wire the lost-run sweep: one process-wide task that fails, once, each accepted run past
+    `unclaimed_run_warn_s` that the queue will never start (OME-2058 spec D4).
+
+    Same shape and conditions as `_install_unclaimed_run_warner`: a queue runner whose queue can
+    answer the reads, and a grace above 0. WHY the same grace (owner decision Q2): one setting,
+    and 300 s is above the 120 s the broker needs to give up (`max_deliver x ack_wait`).
+    WHY no audience: a lost run is lost whether or not a client is attached.
+    """
+    app.state.lost_run_sweeper = None
+    app.state.lost_run_sweeper_task = None
+    if (
+        not isinstance(job_runner, LostRunSource)
+        or getattr(job_runner, "reads_lost_runs", False) is not True
+        or settings.unclaimed_run_warn_s <= 0
+    ):
+        # WHY getattr: app.py reaches runners only through structural protocols; a
+        # `QueueJobRunner` over a queue that cannot read messages (unit-test fakes) installs
+        # nothing rather than logging a TypeError every tick.
+        return
+    sweeper = LostRunSweeper(job_runner, grace_s=settings.unclaimed_run_warn_s)
+    app.state.lost_run_sweeper = sweeper
+
+    def _armed() -> None:
+        # AIDEV-NOTE: the limits are LOGGED, like the warner's: only the replica that accepted
+        # a run remembers its queue sequence, and a restart forgets every one (Q3).
+        _logger.info(
+            "lost-run sweep armed grace_s=%.0f tick_s=%.1f "
+            "(assumes a single replica; runs accepted before a restart are not checked)",
+            sweeper.grace_s,
+            sweeper.tick_s,
+        )
+
+    # INVARIANT: one failed sweep must not kill the sweep; a dead loop reads as "nothing lost".
+    _install_periodic(
+        app,
+        task_attr="lost_run_sweeper_task",
+        tick_s=sweeper.tick_s,
+        sweep=sweeper.sweep,
+        failure_message="lost-run sweep failed; retrying next interval",
         on_start=_armed,
     )
 

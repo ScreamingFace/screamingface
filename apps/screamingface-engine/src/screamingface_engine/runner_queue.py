@@ -25,7 +25,7 @@ import json
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -59,6 +59,7 @@ from nats.js.errors import (
 
 from screamingface_engine import job_env, subjects
 from screamingface_engine.client_provenance import CLIENT_VERSION_ENV, valid_version
+from screamingface_engine.ports import QueueReadError
 from url4.streaming.protocol import CachePolicy
 from url4.streaming.trace import valid_traceparent
 
@@ -191,16 +192,25 @@ class BucketReading:
     running: int  # consumer num_ack_pending: delivered to a worker, not acked yet
     queued: int  # consumer num_pending: on the bucket subject, not delivered yet
     max_ack_pending: int  # consumer config; <= 0 means no cap (JetStream -1)
+    # The consumer's `delivered.stream_seq`: every message on the bucket at or below it was
+    # delivered at least once (OME-2058 spec D2, the lost-run sweep). 0 = nothing delivered.
+    # WHY a default: existing constructions (the autoscaler, its tests) keep working unchanged.
+    # WHY `compare=False`: a reading's equality is its demand (running, queued, cap). The
+    # delivered sequence is a position the sweep reads, and it must not change what two demand
+    # readings are equal to.
+    delivered_stream_seq: int = field(default=0, compare=False)
 
 
 def _reading_of(info: ConsumerInfo) -> BucketReading:
     """The reading for one `ConsumerInfo`. A field the server leaves out reads as 0; an
     unset cap reads as JetStream's own "no cap", -1."""
     cap = info.config.max_ack_pending
+    delivered = getattr(info, "delivered", None)
     return BucketReading(
         running=info.num_ack_pending or 0,
         queued=info.num_pending or 0,
         max_ack_pending=-1 if cap is None else cap,
+        delivered_stream_seq=(delivered.stream_seq or 0) if delivered is not None else 0,
     )
 
 
@@ -1339,6 +1349,42 @@ class RunQueue:
         return [
             None if info is None else _reading_of(info) for info in await self._consumer_infos()
         ]
+
+    async def message_subject(self, seq: int) -> str | None:
+        """The bucket subject of the queue message at stream sequence `seq`; None when the
+        stream no longer holds it (OME-2058 spec D2, the lost-run sweep).
+
+        WorkQueue retention removes a message only on an ack, on `max_age` or on a purge, and
+        the broker answers all three as not-found (err 10037, measured). An exhausted message
+        STAYS, and reads found.
+
+        INVARIANT: not-found is an answer; a transport failure is not. It raises
+        `QueueReadError`, so the caller decides nothing on it.
+        """
+        try:
+            js = await self._jetstream()
+            msg = await js.get_msg(self._stream, seq)
+        except NotFoundError:
+            return None
+        except (nats.errors.Error, OSError) as exc:
+            raise QueueReadError(f"queue message {seq} unreadable: {exc!r}") from exc
+        return msg.subject
+
+    async def bucket_reading(self, subject: str) -> BucketReading | None:
+        """One bucket consumer's reading, with its delivered sequence; None when no consumer
+        is bound for that bucket yet (OME-2058 spec D2).
+
+        INVARIANT: READ ONLY, as `_consumer_infos`: the App never binds or creates a consumer.
+        A transport failure raises `QueueReadError`.
+        """
+        try:
+            js = await self._jetstream()
+            info = await js.consumer_info(self._stream, _consumer_for(subject))
+        except NotFoundError:
+            return None
+        except (nats.errors.Error, OSError) as exc:
+            raise QueueReadError(f"bucket consumer for {subject} unreadable: {exc!r}") from exc
+        return _reading_of(info)
 
     async def _read_unclaimed(self) -> tuple[int, datetime | None]:
         """(unclaimed runs, the oldest unclaimed run's publish time) — one uncached fan-out.
