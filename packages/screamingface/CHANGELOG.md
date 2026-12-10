@@ -248,6 +248,16 @@
 
 ### Fixes
 
+* `sf.agreement()` counts a member that timed out or gave an answer that cannot be read as a vote
+  against the winner (OME-2182). Before, such a member was left out of the count, so one readable
+  answer out of three gave agreement 1.0, and `sf.escalate_if(sf.agreement() < 0.8)` did not
+  escalate. Now it gives 1/3, also after a `sf.Filter` or `sf.Rank` step. In a weighted vote, a
+  failed member counts with its weight, or with the mean weight of the members that voted when it
+  has no usable weight (for example a timeout in `sf.Vote(weights=sf.signal(...))`). A member
+  that a skip-Gate did not select, or that a narrow step left out, is not counted. This needs an
+  Engine with the same change; the SDK only reads the number. A gated vote that passed before can
+  now take its fallback, so a replay of an older frozen copy can miss that call.
+
 * A provider-connection error now says which address to set when the SF Engine redirects plain HTTP to HTTPS (`OME-2090`). With `engine_url="http://fusion.staging.screamingface.ai"`, `sf.connect()` showed only `SF Engine provider connection failed with HTTP 301`. The error now has the hint `The SF Engine redirected to https://fusion.staging.screamingface.ai. Set `engine_url` to that address.`, in the Connections panel and on `ProviderConnectionError.hint`. The hint is given only for a redirect from `http` to `https` on the same host. The SDK still does not follow redirects, and the message, the code (`connection_engine_error`) and the status are unchanged.
 
 * A Fusion used as another Fusion's synthesizer now hands it the outer context as JSON text, so every synthesizer in the chain gets the Case's pictures as image parts, not base64 text (`OME-1741`). The outer context is bound once as a `context_N` source and read by reference. Every nested Fusion recipe, text-only ones included, compiles to new bytes and gets a new expression hash; single-level Fusions and every other recipe keep theirs. A recipe nesting more than 8 fanout blocks inside `sf.Synthesize` is refused at compile time, because the SF Engine reads at most 8 nested layers. Needs an SF Engine with the nested reader (#2139); an older Engine sends the nested text as written, as before.

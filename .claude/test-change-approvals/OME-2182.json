@@ -1,0 +1,54 @@
+{
+  "issue": "OME-2182",
+  "branch": "OME-2182-agreement-missing-votes",
+  "approver": "Ionesio Junior (owner), in session, 2026-12-10; a maintainer reviews them again on the PR",
+  "date": "2026-12-10",
+  "scope": "Only the pinned vote agreement that OME-2182 changes: a failed member now counts against the winner, so vote_one_failed and regex_no_match go from 1.0 to 2/3 in the Engine contract fixture and its SDK copy; the report goldens that embed vote_one_failed (report_v1_combine_report.json, report_v1_vote_median_report.json) and their sha256 pins in test_e4b_schema_pins.py; the render digests of those two cases in test_gate_display.py (L32) and test_sum_band_display.py (L37); the agreement chip in test_combine_case_pane.py; and the agreement assertions of test_combine_gate.py (GD-D4 failed label), test_combine_vote_median.py (two empty extracts: 1/3) and test_combine_weighted_vote.py (failed weight 5: 0.25). No other assertion changes.",
+  "reason": "The agreement denominator now includes the failed members (owner decision 2026-12-10, OME-2182), so every pin of the old value for a vote with a failed member changes by design.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/data/combine_contract/evidence_cases.json": {
+      "base_blob": "b29ab54d6ceae96ce6725f1b4355092c537380fb",
+      "approved_blob": "f332b25712854fbf6cd59c91e2c824c2bc0f53e5"
+    },
+    "apps/screamingface-engine/tests/unit/test_combine_gate.py": {
+      "base_blob": "40771cdee3bd8f2290817265e86118e9483e9cc7",
+      "approved_blob": "3f0572f71576cec2a95b97ad14e4379b4c1f7971"
+    },
+    "apps/screamingface-engine/tests/unit/test_combine_vote_median.py": {
+      "base_blob": "6316ac11851d7501fa18ff6e82c057984aaa41d9",
+      "approved_blob": "3d623741d6889d814ce88c23f0b58adba286deb2"
+    },
+    "apps/screamingface-engine/tests/unit/test_combine_weighted_vote.py": {
+      "base_blob": "16e266abff3ec3f1b55f952ba1b56922aa37d275",
+      "approved_blob": "5db7797014cb7c9851956de6ff2a318d296d9d6f"
+    },
+    "packages/screamingface/tests/data/combine_evidence_cases.json": {
+      "base_blob": "d09e61d5f71d1f7f4881337f88b35d59fc80d0aa",
+      "approved_blob": "556572140b18834ac503666c96e23d4c26dad567"
+    },
+    "packages/screamingface/tests/data/report_v1_combine_report.json": {
+      "base_blob": "390ca9ed5abf3ea512593a59c3ee0757e76e9e08",
+      "approved_blob": "bb538ce8a48e96d11350aaa3f1fbb7ce1bd067bd"
+    },
+    "packages/screamingface/tests/data/report_v1_vote_median_report.json": {
+      "base_blob": "cbd5d1db7c7d912b0c9b1719442da94027a35002",
+      "approved_blob": "32dc370bdca63154af00589f35207139ec803afd"
+    },
+    "packages/screamingface/tests/test_combine_case_pane.py": {
+      "base_blob": "31002ebf77280a65547f00f2e09d8730180d9999",
+      "approved_blob": "4cab07ca1cedc30a389bc2d128c33d75f4909112"
+    },
+    "packages/screamingface/tests/test_e4b_schema_pins.py": {
+      "base_blob": "e4e39af0e327d7d63f9e7d8134cb67dde359c70c",
+      "approved_blob": "b3a285bd312f6f6430316686ab13d9b678ed3bf4"
+    },
+    "packages/screamingface/tests/test_gate_display.py": {
+      "base_blob": "e53edad98892b1ad7b018ecc667aff8a50423056",
+      "approved_blob": "4a1ebd9e76cbb8c564dc78ac325b056962f2b652"
+    },
+    "packages/screamingface/tests/test_sum_band_display.py": {
+      "base_blob": "361362dd6b9a71233bd5de6e19ee2baba0a62c59",
+      "approved_blob": "20b5b6c0984d270453c83a8476aa286eaae1b2a1"
+    }
+  }
+}

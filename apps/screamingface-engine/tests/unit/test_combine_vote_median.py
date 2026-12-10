@@ -80,7 +80,8 @@ def test_empty_extracts_do_not_vote_and_are_reported() -> None:
         "status": "answered",
         "reason": None,
     }
-    assert evidence["agreement"] == 1.0
+    # OME-2182: the two failed members count against the winner.
+    assert evidence["agreement"] == 1 / 3
     assert _tally(evidence) == [("5", 1.0, ["member_2"])]
 
 

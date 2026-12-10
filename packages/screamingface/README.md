@@ -1163,7 +1163,12 @@ be a name that the `sf.Fanout` declares in `signals=` (see "Signal sources"); an
 the majority: when `observed cmp threshold` is true, the answer is the majority answer. `>=` keeps
 the majority at equality. An agreement gate takes only `>=` or `>`, and a threshold from 0 to 1.
 The agreement is the winner's share of the votes; for a weighted vote, it is the winner's share of
-the weight. When the comparison is false, the fallback gives the answer:
+the weight. A member that times out or gives an answer that cannot be read counts as a vote
+against the winner: with three members, one readable answer has agreement 1/3, not 1. In a
+weighted vote, a failed member counts with its weight, or with the mean weight of the members that
+voted when it has no usable weight (a timeout has no signal to weigh by). A member that a
+skip-Gate did not select, or that a `sf.Filter` or `sf.Rank` left out, is not counted. When the comparison is false, the fallback gives
+the answer:
 
 - `otherwise=sf.abstain()` (the default): the Case abstains with the reason `gate_not_met`. This
   is a scored decline, not a wrong answer and not a failure, and coverage counts it with the other
