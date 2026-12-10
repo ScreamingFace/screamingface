@@ -58,7 +58,8 @@ def test_the_control_plane_build_pushes_only_a_staging_tag(workflow: Path) -> No
 
 
 def test_the_dev_staging_tag_never_reaches_the_registry_the_cluster_pulls_from() -> None:
-    assert not any("azurecr.io" in t for t in _tags(_jobs(_DEV)["image"]))
+    # The staging tag goes to GHCR only: the registry host is compared whole.
+    assert {t.split("/", 1)[0] for t in _tags(_jobs(_DEV)["image"])} == {"ghcr.io"}
 
 
 @pytest.mark.parametrize("workflow", [_DEV, _RELEASE], ids=["dev", "release"])
