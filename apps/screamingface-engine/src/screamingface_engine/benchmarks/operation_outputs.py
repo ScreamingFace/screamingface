@@ -34,7 +34,8 @@ Stages, in execution order:
    panel bodies in the gated iterates ``router_N_sel``, ``router_N_cK``, ``router_N_d`` and
    ``router_N_panel``; the walk enters them as it enters a Gate's. The Router's JOIN ``router_N``
    carries its completed ``router-decision.v1`` record, and a candidate that was not selected has
-   no recorded call, so it is no operation.
+   no recorded call, so it is no operation. A subset panel nests each candidate in a member
+   iterate ``member_K``; the walk enters those only inside a parsed ``router_N_panel`` body.
 
 Worked example — members ``/alpha?temperature=0.0``, ``/beta`` and synthesis
 ``/alpha?temperature=0.5`` with calls [(alpha@0.0 → "A"), (beta → "B"),
@@ -78,6 +79,9 @@ _FINAL_BLOCK = re.compile(r"(?:gate_\d+|router_[1-9][0-9]*)_block")
 _GATED_ITERATE = re.compile(
     r"(?:gate_\d+_(?:then|else)|router_[1-9][0-9]*_(?:sel|c[0-9]+|d|panel))"
 )
+# C15: a subset Router's panel holds each candidate in the member iterate `member_K` (C4). Only a
+# Router panel body's member iterates are gated; elsewhere a `member_K` keeps its old meaning.
+_PANEL_MEMBER = re.compile(r"member_[1-9][0-9]*")
 
 # The root intent that names exactly one source (`$synthesis_1`), nothing else around it.
 _FINAL_REFERENCE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
@@ -366,16 +370,21 @@ def _gated_scopes(root: Expression) -> list[Expression]:
     """
 
     scopes = [root]
-    for scope in scopes:  # grows while it is read: a body may hold further Gates
+    panels: set[int] = set()  # C15: the positions in `scopes` of parsed `router_N_panel` bodies
+    for index, scope in enumerate(scopes):  # grows while it is read: a body may hold more Gates
         for node in walk(scope):
-            if (
+            if not (
                 isinstance(node, Source)
                 and node.name is not None
-                and _GATED_ITERATE.fullmatch(node.name)
                 and isinstance(node.value, Iteration)
             ):
+                continue
+            member = index in panels and _PANEL_MEMBER.fullmatch(node.name)
+            if member or _GATED_ITERATE.fullmatch(node.name):
                 body = parsed_iterate_body(node.value)
                 if body is not None:
+                    if node.name.endswith("_panel"):  # only `router_N_panel` ends so
+                        panels.add(len(scopes))
                     scopes.append(body)
     return scopes
 
