@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import functools
-from collections.abc import Iterator
+import logging
+from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from typing import cast, get_args
 
@@ -33,6 +34,7 @@ from screamingface_engine.model_outcomes import (
     terminal_model_outcome,
 )
 from screamingface_engine.operation_calls import (
+    OperationCall,
     capture_operation_calls,
     suspend_request_accounting,
 )
@@ -44,6 +46,8 @@ from url4.peer.server import Url4Node
 # E4c (OME-1291, budget BU-1): the one source that carries a candidate's Budget.
 BUDGET_SOURCE = "_sf_budget"
 
+logger = logging.getLogger(__name__)
+
 
 async def evaluate_candidate_recipe(
     node: Url4Node,
@@ -53,8 +57,16 @@ async def evaluate_candidate_recipe(
     isolated: bool = False,
     isolate_operation_calls: bool = False,
     input_binding: str = "input",
+    on_failed_router: Callable[[list[OperationOutput] | None], None] | None = None,
+    raised_by_router: Callable[[ResolutionError], bool] | None = None,
 ) -> str:
-    """Evaluate a Recipe while preserving its exact terminal outcome."""
+    """Evaluate a Recipe while preserving its exact terminal outcome.
+
+    ``on_failed_router`` (C11) receives a failed Router's retained operations just before the
+    Candidate's raise, which is unchanged, when ``raised_by_router`` (the world's provenance)
+    says the terminal error is the one a Router's JOIN raised; None (chat, the corrective loop)
+    keeps today's raise alone.
+    """
 
     budgets = () if isolated else candidate_budgets(expression)
     with case_budgets(budgets), capture_loop_outcomes(isolated=isolated) as executions:
@@ -67,10 +79,20 @@ async def evaluate_candidate_recipe(
                     try:
                         result = await node.evaluate(expression, env={input_binding: input_text})
                     except ResolutionError as exc:
-                        if exc.code != "provider_refusal":
-                            raise
-                        outcome = model_outcome_from_error(exc)
+                        outcome = _refusal_outcome(exc)
                         if outcome is None:
+                            # WHY both raises: a Router that failed with provider_refusal raises
+                            # no model outcome either; its JOIN error is still the Router's.
+                            _note_failed_router(
+                                exc,
+                                raised_by_router,
+                                on_failed_router,
+                                expression,
+                                calls,
+                                bool(budgets),
+                            )
+                            if exc.code != "provider_refusal":
+                                raise
                             raise ResolutionError(
                                 "provider refusal carried no terminal outcome",
                                 code="candidate_contract_error",
@@ -99,6 +121,42 @@ async def evaluate_candidate_recipe(
         operations=operations,
         abstained=abstained,
     )
+
+
+def _refusal_outcome(exc: ResolutionError) -> ModelOutcome | None:
+    """A provider refusal's terminal outcome, which only a refusal can carry."""
+    return model_outcome_from_error(exc) if exc.code == "provider_refusal" else None
+
+
+def _note_failed_router(
+    exc: ResolutionError,
+    raised_by_router: Callable[[ResolutionError], bool] | None,
+    on_failed_router: Callable[[list[OperationOutput] | None], None] | None,
+    expression: str,
+    calls: list[OperationCall],
+    charged: bool,
+) -> None:
+    """Hand a failed Router's operations to the caller before its error leaves (C11).
+
+    FEATURE (Router report evidence): JOIN records the failed Router's completed C5 record and
+    then raises its failure; with no Candidate envelope after a raise, the caller carries them.
+    INVARIANT: only when ``exc`` is the very error a Router's JOIN raised (by identity, C13), so a
+    Gate's fail_closed, or a later call ending the Candidate after an absorbed `;optional` Router
+    failure, notes nothing, whatever its code.
+    INVARIANT (O2): the terminal error wins. Attribution that fails drops the evidence, logged by
+    its type alone, and the caller raises exactly what it raised before.
+    WHY the same attribution as the refusal exit: both run on the calls made before the raise.
+    """
+
+    if on_failed_router is None or raised_by_router is None or not raised_by_router(exc):
+        return
+    try:
+        operations = attribute_operation_outputs(expression, calls, charged=charged)
+    except Exception as error:  # noqa: BLE001 - evidence never replaces the terminal error
+        # WHY the type alone: an attribution error can quote a model's output.
+        logger.warning("failed Router evidence dropped: %s", type(error).__name__)
+        return
+    on_failed_router(operations)
 
 
 # WHY cached: every Case and Attempt of one candidate parses the same expression text.

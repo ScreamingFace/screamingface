@@ -11,6 +11,10 @@ from screamingface_engine.benchmarks.case_result_store import (
     CaseResultStore,
     binding_case_results,
 )
+from screamingface_engine.benchmarks.failed_router_operations import (
+    FailedRouterOperations,
+    binding_failed_router_operations,
+)
 from screamingface_engine.benchmarks.media_parking import MediaParking, parking_media
 from screamingface_engine.grading_accounting import capture_grading_requests
 from screamingface_engine.observations import ObserverFactory, RunObservations
@@ -93,6 +97,8 @@ class OperationCapturingExecutor(Executor):
         requests: RequestAccountingRecorder = []
         registry = None
         parking, case_results, spool = self._run_resources()
+        # INVARIANT (C11): one carrier of Router-failed operations per run, like its store.
+        failed_routers: FailedRouterOperations = {}
         iterator = None
         try:
             # INVARIANT: even synchronous iterator construction failures close observers.
@@ -106,6 +112,7 @@ class OperationCapturingExecutor(Executor):
                         capture_grading_requests(registry) as registry,
                         parking_media(parking),
                         binding_case_results(case_results),
+                        binding_failed_router_operations(failed_routers),
                         binding_result_spool(spool),
                     ):
                         try:
