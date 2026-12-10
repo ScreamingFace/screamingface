@@ -25,7 +25,6 @@ rather than describing each Engine endpoint on it.
 
 from __future__ import annotations
 
-import weakref
 from collections.abc import Awaitable, Callable, Mapping
 from typing import cast
 
@@ -61,6 +60,7 @@ from screamingface_engine.world.router_definition_set import (
     DispatchKind,
     freeze_declarations,
 )
+from screamingface_engine.world.router_error_origin import note_raised_at, raised_by_router_join
 from screamingface_engine.world.router_steps import (
     ROUTER_ADMIT_ROUTE,
     ROUTER_ANSWER_ROUTE,
@@ -82,13 +82,6 @@ from url4.wire.subrequest import encode_subrequest
 
 ROUTED_CALL_FAILED_MESSAGE = "the routed answer failed after its classifier or branch call was sent"
 """The one message of a relayed classifier or branch failure (spec 3.5)."""
-
-_RAISED_AT: weakref.WeakKeyDictionary[ResolutionError, str] = weakref.WeakKeyDictionary()
-"""The Router step route whose `_converted` handler raised each live error, by identity.
-
-WHY identity and not a subclass: the error keeps its exact type and wire form, and a weak key
-lets each entry end with its error.
-"""
 
 _DECLARATION_EVALUATORS = {
     CANDIDATE_ROUTE: ("input",),
@@ -335,7 +328,7 @@ def _evaluate_port(node: Url4Node) -> router_answer.Evaluate:
     the non-control-plane `ResolutionError` the block's JOIN raised becomes `Failed`, which keeps
     the error itself.
 
-    WHY by identity (`_RAISED_AT`), never by code: once an `;optional` JOIN has failed, a later
+    WHY by identity, never by code: once an `;optional` JOIN has failed, a later
     endpoint can end the block with the same code, and that ending is not the Router's failure.
     """
 
@@ -345,7 +338,7 @@ def _evaluate_port(node: Url4Node) -> router_answer.Evaluate:
         try:
             result = await node.evaluate(expression, env=env)
         except ResolutionError as exc:
-            if exc.code in CONTROL_PLANE_TERMINAL_CODES or _RAISED_AT.get(exc) != ROUTER_JOIN_ROUTE:
+            if exc.code in CONTROL_PLANE_TERMINAL_CODES or not raised_by_router_join(exc):
                 raise
             return router_answer.Failed(str(exc.code), exc)
         return router_answer.Evaluated(result.text)
@@ -400,7 +393,7 @@ def _converted(
 ) -> Callable[[Request], Awaitable[str]]:
     """``handler`` with its `RunnerRequestError` as url4's, as `_register` converts it.
 
-    INVARIANT (C13): each converted error is recorded in `_RAISED_AT` under ``route``, the one
+    INVARIANT (C13): each converted error is recorded under ``route``, the one
     proof `_evaluate_port` accepts that JOIN raised it.
     """
 
@@ -409,7 +402,7 @@ def _converted(
             return await handler(request)
         except RunnerRequestError as exc:
             error = ResolutionError(str(exc), code=exc.code, permanent=exc.permanent)
-            _RAISED_AT[error] = route
+            note_raised_at(error, route)
             raise error from None
 
     return handle
