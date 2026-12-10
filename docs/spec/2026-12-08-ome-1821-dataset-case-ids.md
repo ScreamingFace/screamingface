@@ -268,8 +268,16 @@ Answered in the orchestrating session's quiz.
   strict build failed, and the lookup still served the old Case id. Now an id-table mismatch
   fails dev and release builds too (unconfirmed Cases stay strict-only), and any Engine that
   holds a bundle answers 409 when the bundle's table differs from the committed one; Cases
-  keep serving. This reverses D1's "dev/release log it" for the id table only. Not changed:
-  the order of image pushes in the dev and release workflows.
+  keep serving. This reverses D1's "dev/release log it" for the id table only. The order
+  of image pushes is D5.
+- **D5 — a deployable control-plane tag exists only after its benchmark image built.** Chosen:
+  "Gate it in the workflows". Trigger: PR #2327 review 2 — the hosted control plane holds no
+  bundle, so it answers from the committed table and cannot run D4's bundle check; the
+  benchmark build is the only place a stale table is caught. The dev and release workflows now
+  push the control-plane image under a staging tag (`build-…`, GHCR only), build the benchmark
+  image from it, and add `main-<sha>` / the version / `latest` in a `promote` job that needs
+  the benchmark build. Cost: the control-plane tag appears later by the length of the
+  benchmark build. Assumed, not checked: the deployment automation does not select `build-*`.
 
 ## Known limitations
 

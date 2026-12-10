@@ -132,5 +132,15 @@ PR 1 — Engine (built 2026-12-08, local commit; not pushed, no PR yet):
     Test `tests/unit/inspect/test_case_ids_nonstrict_swap.py` (red before, green after).
   - The mismatch hint no longer tells a replay with no ids to recommit (worded per cause).
   - Not done: `map_dataset_ids.py --commit` case_count check (needs a new row lookup seam).
-  - Known gap: dev/release push the control-plane image before the benchmark build, so a
-    control-plane tag can exist whose benchmark build then failed (workflows not touched).
+  - Gap closed in review 2, see below: dev/release pushed the control-plane image before the
+    benchmark build.
+- **PR #2327 review 2 (owner 2026-12-09, "Gate it in the workflows", spec D5):**
+  - Dev and release workflows: the control-plane build pushes only a GHCR staging tag
+    (`build-<sha>` / `build-<version>`), the benchmark image is built from it, and a `promote`
+    job that needs the benchmark build adds the deployable tags with `imagetools create`
+    (same digest). The release job needs `promote`.
+  - Test `tests/unit/test_engine_image_rollout_gate.py` (8 cases, red before, green after);
+    `verify_chart_wiring.py` 165/165.
+  - Not verified: the changed workflows run only on main and on a release tag, so neither ran
+    before merge. That the deployment automation ignores `build-*` tags on GHCR is assumed
+    (it lives outside this repo); the staging tag never goes to ACR.

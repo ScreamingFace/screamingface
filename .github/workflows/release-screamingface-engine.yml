@@ -71,9 +71,11 @@ jobs:
           file: apps/screamingface-engine/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
+          # WHY only a staging tag here (OME-1821): the version and `latest` tags are added by
+          # the `promote` job, after the benchmark image built. Case Preparation in that build
+          # is what catches a stale dataset-id table.
           tags: |
-            ${{ env.REPO }}:${{ needs.verify.outputs.version }}
-            ${{ env.REPO }}:latest
+            ${{ env.REPO }}:build-${{ needs.verify.outputs.version }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.verify.outputs.version }}
@@ -103,7 +105,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
-            BASE=${{ env.BASE }}:${{ needs.verify.outputs.version }}
+            BASE=${{ env.BASE }}:build-${{ needs.verify.outputs.version }}
           # Read-only Hugging Face token for gated datasets (OME-1269). Release builds do NOT
           # set the skip switch: a missing secret fails the prepare step by name.
           secrets: |
@@ -113,6 +115,27 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.verify.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
+
+  # Adds the version and `latest` tags to the control-plane image, and only after the benchmark
+  # image of the same version built (OME-1821). `imagetools create` re-tags the staged
+  # multi-arch image without rebuilding it.
+  promote:
+    needs: [verify, image, benchmark-image]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the staged control-plane image for release
+        run: |
+          docker buildx imagetools create \
+            -t ghcr.io/screamingface/screamingface-engine:${{ needs.verify.outputs.version }} \
+            -t ghcr.io/screamingface/screamingface-engine:latest \
+            ghcr.io/screamingface/screamingface-engine:build-${{ needs.verify.outputs.version }}
 
   chart:
     # NOTE: the chart is LINTED only. OCI Helm publishing is DEFERRED until the NATS dependency in
@@ -131,7 +154,7 @@ jobs:
         run: helm lint apps/screamingface-engine/deploy/helm
 
   release:
-    needs: [verify, image, benchmark-image, chart]
+    needs: [verify, image, benchmark-image, promote, chart]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
