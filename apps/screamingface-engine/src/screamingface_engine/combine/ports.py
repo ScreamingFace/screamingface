@@ -277,6 +277,11 @@ class CombineInput:
     BEFORE any narrow step, the same for every step. A narrow step makes ``answers`` smaller, but
     the judge saw every answered member, so ``scores@1`` parses the reply over ``judged``. When it
     is not given (empty), it is filled from ``present``: with no narrow step the two are the same.
+    ``skipped`` (E4c skip members): the members a skip-Gate did not select. They are "fail" Answers
+    with no output, but nobody asked them, so they are not in ``failed`` (OME-2182).
+    ``failed_members``: set by the narrow steps to the failed members of the whole call, because the
+    live set holds only the members a step kept. A member that failed was not left out by a narrow
+    step, so it still counts against the winner (OME-2182). None: read them from ``answers``.
     """
 
     answers: tuple[Answer, ...]
@@ -284,6 +289,8 @@ class CombineInput:
     signals: Mapping[str, str]
     input: str | None = None
     judged: tuple[str, ...] = ()
+    skipped: frozenset[str] = frozenset()
+    failed_members: tuple[Answer, ...] | None = None
 
     def __post_init__(self) -> None:
         if not self.judged:
@@ -296,6 +303,18 @@ class CombineInput:
     @property
     def voters(self) -> tuple[Answer, ...]:
         return tuple(answer for answer in self.answers if answer.status == "answered")
+
+    @property
+    def failed(self) -> tuple[Answer, ...]:
+        """The members that were asked and gave no usable answer (a timeout, a quorum member that
+        did not answer, an unreadable reply), in spec order. A skipped member is not one of them."""
+        if self.failed_members is not None:
+            return self.failed_members
+        return tuple(
+            answer
+            for answer in self.answers
+            if answer.status == "fail" and answer.member_id not in self.skipped
+        )
 
     @property
     def present(self) -> tuple[str, ...]:
@@ -347,6 +366,10 @@ class Reduction:
     emit (merge JSON, projection JSON, joined text). separator_collision: concat only.
     participants: the members a weighted reduce step used, in author order (None: every voter).
     nearest@1 picks only among them (E4b P9, ans:Q2).
+    failed_score: vote families, the score the failed members would add to the tally (1 each for
+    mode@1; for weighted_mode@1 the member's usable weight, else the mean weight of the members
+    that voted). A failed member is a vote against the winner,
+    so the agreement divides by the tally total plus this score (OME-2182). None: zero.
     """
 
     tally: tuple[TallyRow, ...] | None = None
@@ -357,6 +380,7 @@ class Reduction:
     text: str | None = None
     separator_collision: bool | None = None
     participants: tuple[str, ...] | None = None
+    failed_score: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)

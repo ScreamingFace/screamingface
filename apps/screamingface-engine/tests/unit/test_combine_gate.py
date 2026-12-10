@@ -299,7 +299,7 @@ def test_gate_fails_and_the_fallback_judge_picks_a_member() -> None:
     )
     failed_evidence = wire(failed)
     assert failed.output == ""
-    assert failed_evidence["agreement"] == 1.0
+    assert failed_evidence["agreement"] == T  # OME-2182: the failed member counts against
     assert failed_evidence["gate"]["passed"] is False
     assert failed_evidence["result"] == {
         "member_id": "member_3",
