@@ -14,6 +14,9 @@ evaluate port is the one url4 part of `router_answer`.
 FEATURE (Unit 7, C18): the member read `/ensemble/router/v1/member` registers with them too, under
 the same taken-route check; its recorded failure code passes through the same conversion.
 
+FEATURE (B1, C15): chat Stage 4 reads a standalone Router root here, beside the C9 scan: the block's
+form (`is_router_root`) and then its declarations, before the App writes the input.
+
 WHY its own module (OME-1822 review, C3): registering an endpoint speaks url4, the node, its
 request and its error type, which `classification.py` and `routing.py` may not import
 (`tests/unit/test_url4_executor.py` pins the importers); and `factory.py` builds the world
@@ -72,6 +75,7 @@ from screamingface_engine.world.router_steps import (
 from screamingface_engine.world.routing import ROUTE_ANSWER_ROUTE, RoutedAnswerEndpoint, not_found
 from screamingface_engine.world.routing_config import RoutingBranch, RoutingProfile
 from url4.core.errors import ErrorCode, ResolutionError
+from url4.core.nodes import Expression, Node, RelExpr, Source, Text, VarRef
 from url4.dag.execution_carriers import DynamicCall, StaticCall, inspect_execution_carriers
 from url4.peer.server import Request, Url4Node
 from url4.wire.subrequest import encode_subrequest
@@ -132,6 +136,46 @@ def inspect_router_declarations(expression: str, *, chat: bool) -> DefinitionSet
                 )
             )
     return freeze_declarations(observations, root_malformed=report.root_malformed)
+
+
+def is_router_root(root: Expression, binding: str) -> bool:
+    """Whether a chat root is exactly the C15 block of Router `binding`, read with no I/O.
+
+    The root binds `<binding>_block` once, to a block whose intent is `$<binding>`; the block binds
+    its JOIN `<binding>` and its ADMIT `<binding>_admit` once each, directly, with only the
+    `binding` param, and the ADMIT intent is literal text. `_sf_recipe` is never read: a client
+    recipe can omit or fake it.
+    """
+
+    block = _only_source(root, f"{binding}_block")
+    if not isinstance(block, Expression) or not _refers_to(block.intent, binding):
+        return False
+    params = (("binding", binding),)
+    join, admit = _only_source(block, binding), _only_source(block, f"{binding}_admit")
+    return (
+        isinstance(join, RelExpr)
+        and (join.path, join.params) == (ROUTER_JOIN_ROUTE, params)
+        and isinstance(admit, RelExpr)
+        and (admit.path, admit.params) == (ROUTER_ADMIT_ROUTE, params)
+        and isinstance(admit.intent, Text)
+        # WHY: a `$` makes the ADMIT dynamic, which C9 refuses too (`has_raw_dollar`).
+        and "$" not in admit.intent.value
+    )
+
+
+def _only_source(expr: Expression, name: str) -> Node | None:
+    """The value of the one source named `name`; None when there is none, or more than one."""
+
+    values = [n.value for n in expr.sources if isinstance(n, Source) and n.name == name]
+    return values[0] if len(values) == 1 else None
+
+
+def _refers_to(intent: Node | None, name: str) -> bool:
+    """Whether an intent names `name`: a quoted `$name` text or a plain `$name`."""
+
+    if isinstance(intent, VarRef):
+        return intent.name == name and not intent.path
+    return isinstance(intent, Text) and intent.value == f"${name}"
 
 
 def run_declarations(url4: object, shape: str) -> DefinitionSet | None:
@@ -394,4 +438,9 @@ def _register(
     node.endpoint(route)(handle)
 
 
-__all__ = ["inspect_router_declarations", "install_gateway_endpoints", "install_router_runtime"]
+__all__ = [
+    "inspect_router_declarations",
+    "install_gateway_endpoints",
+    "install_router_runtime",
+    "is_router_root",
+]
