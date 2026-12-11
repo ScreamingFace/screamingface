@@ -40,6 +40,20 @@ const evaluateSig = `Client.evaluate(
     use_cache: bool = True,
 ) -> Report`
 
+const sourceEvaluate = `import screamingface as sf
+
+sf.connect("syfthub", api_key="<your SyftHub token>")
+
+rewrite = sf.Model(
+    "anthropic/claude-haiku-4-5",
+    prompt="Write one short search query for this request. Reply with the query only.",
+)
+news = sf.DataSource("syfthub/nasa/news", query=rewrite, limit=5)
+esa = sf.DataSource("syfthub/esa/news", query=sf.REQUEST)
+answer = sf.Model("openrouter/c", context=[news, esa])
+
+report = sf.evaluate(answer, benchmark="draco", limit=1)`
+
 const replaySig = `Client.evaluate(
     *,
     pinned_cache: str | None = None,
@@ -321,6 +335,22 @@ const asyncOut = `(110, 'http://127.0.0.1:9108')`
         </tr>
       </tbody>
     </table>
+
+    <p>
+      A recipe that reads a <code>sf.DataSource</code> needs your SyftHub token. Give it to the client
+      with <code>client.connect("syfthub", api_key=...)</code> before the call, or with
+      <code>sf.connect</code> for the default client, as in the example below.
+      The token lasts for the session. The client keeps it in memory. A new client has no token.
+      No call takes the token as a keyword. With no connection, the call raises
+      <code>ValueError</code> before the run starts. The SDK
+      sends the token only in the request header <code>URL4-Auth-Token</code> of <code>POST /runs</code> of a
+      run in which a recipe has a source. See
+      <RouterLink to="/sf-client/api/recipes">SyftHub sources</RouterLink>.
+    </p>
+
+    <p>A run of a recipe that reads a SyftHub source:</p>
+
+    <CodeBlock :code="sourceEvaluate" language="python" />
 
     <h3>Replay a captured run with evaluate()</h3>
 

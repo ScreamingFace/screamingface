@@ -318,7 +318,10 @@ if reproduction is not None:
       Runs a fresh evaluation, which may spend money, or replays captured answers. Identical to
       <code>Client.evaluate()</code>, including evaluating a url4 string. Its parameters are
       documented on the <RouterLink to="/sf-client/api/clients">Clients</RouterLink> page. That
-      includes <code>answer_seed</code>, <code>capture</code> and <code>use_cache</code>.
+      includes <code>answer_seed</code>, <code>capture</code> and <code>use_cache</code>. A recipe
+      with a <code>sf.DataSource</code> needs your SyftHub token: call
+      <code>sf.connect("syfthub", api_key=...)</code> before <code>sf.evaluate</code>. The token lasts for the session.
+      No call takes the token as a keyword.
     </p>
 
     <CodeBlock :code="replay" language="python" />

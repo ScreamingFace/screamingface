@@ -34,6 +34,33 @@ client.chat.completions.create(prompt=None, *, model, messages=None, ...)
 client.chat.endpoint(model)
 sf.chat.completions.create(prompt=None, *, model, messages=None, ...)
 sf.chat.endpoint(model)`
+
+const sourceUrl4Example = `import screamingface as sf
+
+sf.connect("syfthub", api_key="<your SyftHub token>")
+
+RECIPE = (
+    "(model_1:0.0:/anthropic/claude-haiku-4-5("
+    "/syfthub(nasa/news)!'$input', /syfthub(esa/news)!'$input'"
+    ")!'Answer from the documents: $input')!'$model_1'"
+)
+
+reply = sf.chat.completions.create(
+    "What happened this week?",
+    model=RECIPE,
+)
+print(reply.text)`
+
+const sourceRecipeExample = `grounded_chat = sf.Model(
+    "openrouter/anthropic/claude-opus-4.8",
+    prompt="Answer the last question. Use the documents.",
+    context=[sf.DataSource("syfthub/nasa/news", query=sf.REQUEST)],
+)
+
+reply = grounded_chat.chat.completions.create(
+    "What happened this week?",
+)
+print(reply.text)`
 </script>
 
 <template>
@@ -391,6 +418,71 @@ sf.chat.endpoint(model)`
       <li>
         The <code>repr</code> of an <code>InferenceEndpoint</code> shows the header names and hides
         the values.
+      </li>
+    </ul>
+
+    <h2>Query a SyftHub source</h2>
+
+    <p>
+      A recipe in URL4 text can call the Engine route <code>/syfthub</code>. This route queries one
+      data source on SyftHub and gives its documents to the next step as text. The route needs your
+      SyftHub token. Give the token to the client with
+      <code>sf.connect("syfthub", api_key=...)</code>, not in the recipe text:
+    </p>
+
+    <CodeBlock :code="sourceUrl4Example" language="python" />
+
+    <p>
+      The client keeps the token in memory for the session. A new session and a new client have no
+      token. No chat call takes the token as a keyword. The SDK sends the token in the request header
+      <code>URL4-Auth-Token</code>, with each try of the call, only for a call that can read a source:
+      URL4 text that calls the route <code>/syfthub</code>, or a recipe object with a
+      <code>sf.DataSource</code>. The token is not in the request body. The SDK does not log it and
+      does not write it to disk. <code>client.chat</code>, <code>sf.chat</code> and
+      <code>recipe.chat.completions.create</code> send it. The Hub host is
+      <code>syfthub.openmined.org</code>. The environment variable <code>SCREAMINGFACE_SYFTHUB_HOST</code>
+      sets a different Hub host.
+    </p>
+
+    <p>
+      In a chat call, <code>$input</code> is not plain text. It is the conversation as a JSON
+      envelope. When the query of <code>/syfthub</code> is such an envelope, the route uses the text
+      of the last user message as the query. A conversation with no user text gets the code
+      <code>syfthub_request_invalid</code>. A picture never goes to the Hub.
+    </p>
+
+    <p>
+      A recipe object can also read a source with <code>sf.DataSource</code> (see <RouterLink to="/sf-client/api/recipes">SyftHub sources</RouterLink>). In a chat recipe, <code>sf.REQUEST</code> is the conversation in each place of the recipe, so the query is the last user message:
+    </p>
+
+    <CodeBlock :code="sourceRecipeExample" language="python" />
+
+    <ul>
+      <li>
+        A recipe object with a <code>sf.DataSource</code> needs a SyftHub connection. With no
+        connection, <code>recipe.chat</code>, <code>client.chat</code> and <code>sf.chat</code> raise
+        <code>ValueError</code> before a request. URL4 text that calls <code>/syfthub</code> also
+        needs the connection.
+      </li>
+      <li>
+        For a recipe object with a <code>sf.DataSource</code>, the Engine must advertise the
+        capability <code>syfthub-source-v1</code>. Else the call raises
+        <code>EngineCapabilityError</code> before the chat request. A call with URL4 text does not
+        ask for the capability.
+      </li>
+      <li>
+        The Engine must have the route and a configured Syft Space. When the route refuses a call,
+        the chat call raises <code>ExecutionError</code> with the code of the route. Examples:
+        <code>syfthub_credential_missing</code> (the call has no token for the Hub host of the
+        Engine) and <code>syfthub_credential_refused</code> (the Hub refused the token).
+      </li>
+      <li>
+        A blank token raises <code>ValueError</code> at connect time.
+      </li>
+      <li>
+        In a chat call whose recipe names <code>/syfthub</code>, the Engine makes each model call with
+        the request cache off, because a cached answer could show the documents to a different
+        account.
       </li>
     </ul>
 
