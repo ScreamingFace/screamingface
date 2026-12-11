@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Literal
 
 from screamingface._surface.selectors import MAX_SELECTOR_LABELS, LLMClassifier, RegexClassifier
+from screamingface._surface.source_positions import source_refused
 from screamingface._surface.steps import Vote
 from screamingface.blocks import Extract
 from screamingface.model import Model
@@ -241,6 +242,8 @@ def _role_model(value: object, role: str) -> Model:
         raise ValueError(f"sf.Router {role} takes no optional=True Model")
     if model._sample_id is not None:
         raise ValueError(f"sf.Router {role} takes no Model with an explicit name=")
+    if model.context is not None:
+        raise ValueError(source_refused(f"sf.Router {role}"))  # PD37, spec D16.3
     return model
 
 

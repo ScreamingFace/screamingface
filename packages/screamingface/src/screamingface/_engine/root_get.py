@@ -8,6 +8,9 @@ Stage 3 - the answer: a ``200`` body is the run's result; a ``202``, or an answe
     have come from the Engine (a lost connection after the send, an edge 5xx), is ``Pending`` and
     is recovered from the same capability's events; an Engine problem raises its own error.
 
+The SyftHub test call (`source_fetch.py`, PD44) sends the same one GET with its token header
+(`extra_headers`) and names itself in each text (`label`).
+
 INVARIANT: the execution GET is paid and is sent exactly once. Nothing here re-sends it: the auth
 layer re-sends only a request marked safe to replay, and an ``EngineGet`` never marks one.
 INVARIANT: "no live provider call was made" is said only for the Engine's own structured
@@ -18,7 +21,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, Final, NoReturn
 from urllib.parse import urlsplit
 
 import httpx
@@ -32,8 +35,12 @@ from screamingface.errors import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from screamingface._engine.direct_get import EngineGet
 
+# WHY one constant: each Router error text names the call with this label, so they stay equal.
+_ROUTER_LABEL: Final = "sf.Router"
 #: The Engine's limit on a root ``GET /?q=`` target (C16); one byte more answers 414.
 ROOT_TARGET_LIMIT_BYTES = 8 * 1024
 CAPABILITY_HEADER = "URL4-Capability"
@@ -78,7 +85,7 @@ class Pending:
     accepted: bool
 
 
-def root_path(engine_url: str, expression: str) -> str:
+def root_path(engine_url: str, expression: str, *, label: str = _ROUTER_LABEL) -> str:
     """``/?q=<expression>``, refused when its final encoded target passes the Engine's limit.
 
     WHY measured through httpx on the whole target: it percent-encodes the query as it is sent, and
@@ -92,12 +99,12 @@ def root_path(engine_url: str, expression: str) -> str:
     if size > ROOT_TARGET_LIMIT_BYTES:
         # INVARIANT: the refusal carries counts only, never the expression: it holds the question.
         raise PlanningError(
-            f"The sf.Router call is {size} bytes once encoded; the SF Engine takes at most "
+            f"The {label} call is {size} bytes once encoded; the SF Engine takes at most "
             f"{ROOT_TARGET_LIMIT_BYTES}",
             code="uri_too_long",
             permanent=True,
             details={"encoded_bytes": size, "limit_bytes": ROOT_TARGET_LIMIT_BYTES},
-            hint="Shorten the question or the sf.Router's text. Quotes, newlines and non-ASCII "
+            hint=f"Shorten the question or the {label}'s text. Quotes, newlines and non-ASCII "
             "text take several bytes per character once encoded.",
         )
     return path
@@ -111,10 +118,16 @@ def send(
     *,
     capture: bool = False,
     pinned_cache: str | None = None,
+    extra_headers: Mapping[str, str] | None = None,
+    label: str = _ROUTER_LABEL,
 ) -> bytes | Pending:
-    """The run's result body, or ``Pending`` when it must be read from the capability's events."""
+    """The run's result body, or ``Pending`` when it must be read from the capability's events.
 
-    headers = {CAPABILITY_HEADER: token}
+    ``extra_headers`` are sent with the GET, and ``label`` names the call in each error text.
+    """
+
+    # WHY the capability is set last: an extra header can never replace it.
+    headers = {**(extra_headers or {}), CAPABILITY_HEADER: token}
     if capture:
         headers[CAPTURE_HEADER] = "true"
     if pinned_cache is not None:
@@ -122,18 +135,18 @@ def send(
     try:
         with get(path, headers=headers, timeout=_TIMEOUT) as response:
             status, answered = response.status_code, response.headers
-            body = read_bounded(response)
+            body = read_bounded(response, label=label)
     except _NEVER_SENT as exc:
         raise EngineUnavailableError(
-            "Could not reach the SF Engine to run the sf.Router", engine_url=engine_url
+            f"Could not reach the SF Engine to run the {label}", engine_url=engine_url
         ) from exc
     except httpx.HTTPError:
         # WHY not an error: the request left the client, so the run may exist and go on.
         return Pending(accepted=False)
-    return _answer(status, answered, body, replay=pinned_cache is not None)
+    return _answer(status, answered, body, replay=pinned_cache is not None, label=label)
 
 
-def read_bounded(response: httpx.Response) -> bytes:
+def read_bounded(response: httpx.Response, *, label: str = _ROUTER_LABEL) -> bytes:
     """The answer's body, refused once it passes the read limit."""
 
     chunks: list[bytes] = []
@@ -142,7 +155,7 @@ def read_bounded(response: httpx.Response) -> bytes:
         received += len(chunk)
         if received > _READ_LIMIT_BYTES:
             raise RouterResultError(
-                f"The sf.Router answer passed the {_READ_LIMIT_BYTES} byte read limit",
+                f"The {label} answer passed the {_READ_LIMIT_BYTES} byte read limit",
                 code="result_too_large",
                 run_id=None,
                 status=response.status_code,
@@ -151,7 +164,9 @@ def read_bounded(response: httpx.Response) -> bytes:
     return b"".join(chunks)
 
 
-def _answer(status: int, headers: httpx.Headers, body: bytes, *, replay: bool) -> bytes | Pending:
+def _answer(
+    status: int, headers: httpx.Headers, body: bytes, *, replay: bool, label: str
+) -> bytes | Pending:
     if status == 200:
         return body
     if status == 202:
@@ -162,20 +177,26 @@ def _answer(status: int, headers: httpx.Headers, body: bytes, *, replay: bool) -
             # WHY followed: an edge answered for an Engine it could not reach in time; the root
             # may have received the call and started the run.
             return Pending(accepted=False)
-        _refused(status, f"HTTP {status}", None, {})
+        _refused(status, f"HTTP {status}", None, {}, label=label)
     detail = _text(problem, "detail") or f"HTTP {status}"
-    _refused(status, detail, _text(problem, "code"), problem, replay=replay)
+    _refused(status, detail, _text(problem, "code"), problem, replay=replay, label=label)
 
 
 def _refused(
-    status: int, detail: str, code: str | None, problem: dict[str, object], *, replay: bool = False
+    status: int,
+    detail: str,
+    code: str | None,
+    problem: dict[str, object],
+    *,
+    replay: bool = False,
+    label: str = _ROUTER_LABEL,
 ) -> NoReturn:
     """The root's refusal as the SDK error of its kind; the problem document is its details."""
 
     details = problem or None
     if status in (401, 403):
         raise AuthenticationError(
-            f"The SF Engine refused the sf.Router call: {detail}",
+            f"The SF Engine refused the {label} call: {detail}",
             code=code,
             status=status,
             permanent=True,
@@ -183,7 +204,7 @@ def _refused(
         )
     if status == 404 and problem.get("title") == _ARTIFACT_GONE:
         raise RouterResultError(
-            f"The sf.Router call finished, but its result could not be read: {detail}; asking "
+            f"The {label} call finished, but its result could not be read: {detail}; asking "
             "again would run it again",
             code="result_unavailable",
             run_id=None,
@@ -192,7 +213,7 @@ def _refused(
         )
     if status in _REFUSED_BEFORE_RUN:
         raise PlanningError(
-            f"The SF Engine refused the sf.Router call before it ran: {detail}",
+            f"The SF Engine refused the {label} call before it ran: {detail}",
             code=code,
             status=status,
             permanent=True,
@@ -213,7 +234,7 @@ def _refused(
     # again. Never retryable, whatever the problem says: its own permanence stays in the details.
     shown = _UNCONFIRMED if status == 503 else detail
     raise ExecutionError(
-        f"The sf.Router call failed ({shown}); it may have run and been billed, and asking "
+        f"The {label} call failed ({shown}); it may have run and been billed, and asking "
         "again would run it again",
         code=code,
         status=status,

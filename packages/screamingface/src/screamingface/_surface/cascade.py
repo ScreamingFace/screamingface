@@ -32,6 +32,7 @@ from screamingface._surface.refs import (
     answered,
     refuse_bare_signal,
 )
+from screamingface._surface.source_positions import holds_source, source_refused
 from screamingface._surface.steps import Vote
 from screamingface.combine_evidence import GateCmp
 from screamingface.model import Model
@@ -125,6 +126,10 @@ def Cascade(*parts: Tier | EscalateIf | Outcome) -> Recipe:  # noqa: N802 - like
     """
 
     tiers, lines, outcome = _parts(parts)
+    for number, tier in enumerate(tiers, start=1):
+        # PD36 (spec D16.3): a tier cannot hold a source in v1; this refusal comes first.
+        if holds_source(tier):
+            raise ValueError(source_refused(f"sf.Cascade tier {number}"))
     blocks = [_tier(tiers[index], lines[index].condition) for index in range(len(lines))]
     _warn_repeated_seeds([_members(tier) for tier in tiers])
     rest: Tier | Outcome = outcome if outcome is not None else tiers[-1]
@@ -253,6 +258,8 @@ def _optional(member: Recipe) -> Recipe:
             prompt=member.prompt,
             params=member.params,
             optional=True,
+            # PD37: no rebuild drops the sources of a model.
+            context=member.context,
         )
     if isinstance(member, Pipeline):
         return Pipeline(

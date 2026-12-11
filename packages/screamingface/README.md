@@ -1578,6 +1578,219 @@ Not in this toolkit:
 - Early exit inside the token loop of one answer.
 - Training a router. Each recipe reads labels and numbers; it does not learn them.
 
+### Give a model the documents of a data source
+
+A data source gives documents to a recipe. This version has one provider of data sources,
+SyftHub. `sf.DataSource(source, *, query, limit=5, name=None, optional=False)` is a recipe step
+that gets documents from one source. The step makes no model call. A model reads the documents
+and writes the answer.
+
+The main way to give documents to a model is `context=` of `sf.Model`. The model gets its input
+and the documents together, and it keeps its own prompt:
+
+```python
+import screamingface as sf
+
+sf.connect("syfthub", api_key="<your SyftHub token>")
+
+rewrite = sf.Model(
+    "anthropic/claude-haiku-4-5",
+    prompt="Write one short search query for this request. Reply with the query only.",
+)
+news = sf.DataSource("syfthub/nasa/news", query=rewrite, limit=5)
+esa = sf.DataSource("syfthub/esa/news", query=sf.REQUEST)
+answer = sf.Model("openrouter/c", context=[news, esa])
+
+report = sf.evaluate(answer, benchmark="draco", limit=1)
+```
+
+In this example:
+
+- `sf.connect("syfthub", api_key=...)` gives your SyftHub token to the client. The calls that
+  read a source use this connection. No call takes the token as a keyword.
+- `rewrite` is a query model. It reads the request and writes the query of `news`.
+- `esa` uses the request of the run as its query.
+- `answer` gets the request, the documents of `news` and the documents of `esa`.
+
+The arguments of `sf.DataSource`:
+
+- `source` is the source id: the provider, then the id of the provider. The id of a SyftHub
+  source is `syfthub/owner/slug`. Each part of `owner/slug` has only letters, digits, `.`, `_`
+  and `-`. A part cannot be `.` or `..`. An id with an unknown provider raises `ValueError`.
+- `query` has no default. It is one of three values:
+  - Text: the text to search for. A text query must not be blank. A text query stays text: a `$`
+    in it is not a URL4 reference. A text value is always the query text, never a model route.
+  - `sf.REQUEST`: the request of the run, in each place of a recipe. In a benchmark, it is the
+    Case input. In a chat call, it is the conversation. After a `sf.Pipeline` stage, it is also
+    the request. It is not the output of that stage.
+  - A `sf.Model`: a query model. The query model writes the query. It gets the input of the step
+    of the source: at the start of a recipe, the request; after a `sf.Pipeline` stage, the output
+    of that stage; as a `sf.Fanout` member, the input of the block; in `context=`, the input of
+    that model. A query model with no prompt gets this prompt: "Write one short search query for
+    the request. Reply with the query only." A query model cannot have `context=` or
+    `optional=True`. A query model is one more model call each time that the recipe runs, with
+    its cost.
+- `limit` is the maximum number of documents, from 1 to 20.
+- `name` is the name of the step in the results. The default is the last part of the id.
+- `optional=True` is for a `sf.Fanout` member, as for a model.
+- The value holds no token and no Hub address.
+
+A source can also be a `sf.Fanout` member or a `sf.Pipeline` stage. Run these recipes as
+`answer` above: call `sf.connect` first, then `sf.evaluate`.
+
+```python
+import screamingface as sf
+
+strong = "openrouter/anthropic/claude-opus-4.8"
+fast = "openrouter/openai/gpt-5.5"
+nasa = sf.DataSource("syfthub/nasa/news", query=sf.REQUEST)
+
+# A block member: the writer gets the documents and the answer of the model member.
+answer_with_sources = sf.Fanout([nasa, fast]) >> sf.Synthesize(
+    strong, prompt="Answer the request. Use the documents and the answer of the model."
+)
+# sf.Concat joins the documents of two sources. The writer gets only the joined text.
+two_sources = (
+    sf.Fanout([nasa, sf.DataSource("syfthub/esa/news", query=sf.REQUEST)], name="two-sources")
+    >> sf.Concat()
+    >> sf.Synthesize(strong, prompt="List the facts in these documents.")
+)
+# A pipeline stage: the next model gets only the documents. It does not get the request.
+search_then_answer = sf.DataSource("syfthub/nasa/news", query=sf.REQUEST, limit=10) >> sf.Model(
+    strong, prompt="List the facts in these documents."
+)
+# Two members read one source value: the Engine makes one Hub call for the two.
+two_readers = sf.Fanout(
+    [sf.Model(fast, context=[nasa]), sf.Model(strong, context=[nasa])]
+) >> sf.Synthesize(strong)
+```
+
+A source can be in these places:
+
+- `context=[...]` of `sf.Model`: a list of one or more sources. A model with `context=` can be
+  the full recipe, a `sf.Pipeline` stage or a `sf.Fanout` member. A block with such a member can
+  close with each step. A source in `context=` cannot have `optional=True`.
+- A member of `sf.Fanout`. The block closes with `sf.Synthesize`, or with `sf.Concat` and then
+  `sf.Synthesize`. The writer gets the documents in the place of that member.
+  `sf.Fusion([nasa, fast], synthesizer=strong)` is the short form of the same block.
+- A stage of a `sf.Pipeline` that has more than one stage. A model stage after a source stage
+  gets only the documents. It does not get the request. To give a model the request and the
+  documents, use `context=`. A source after another stage must have a query model: the query
+  model reads the output of the stage before the source.
+- `sf.WithBudget` can wrap a recipe with a source.
+
+The SDK refuses these recipes with an error before the run starts:
+
+- A source alone as a Candidate, and a recipe that ends with a source. A source gives
+  documents, not an answer.
+- A source after another stage of a `sf.Pipeline` when its query is text or `sf.REQUEST`.
+  Nothing reads the output of the stage before the source. Put the source in `context=` of the
+  next model, or give the source a query model.
+- A source, or a model with `context=`, as a writer, a judge or a selector, and inside a
+  `sf.Gate`, a `sf.Cascade`, a `sf.Router` or a corrective loop.
+- A block with a source member that closes with a step that is not `sf.Concat` or
+  `sf.Synthesize`, for example `sf.Vote`, `sf.Rank` or `sf.Judge`. These steps compare or
+  score model answers.
+- `signals=` on a `sf.Fanout` with a source member. A source has no log probabilities and no
+  cost.
+- The same source value two times as a direct member of one `sf.Fanout`.
+- A source member in `sf.Fanout(prompt=...)`. That block takes model members only.
+
+Equal source values make one Hub call each time that the recipe runs (for each Case of a
+benchmark), in each place of the recipe. In `two_readers`, the two members read the documents of
+one call. Two values are not equal when the source id, the query, the limit, the name or
+`optional` is different, or when only one of them gives `name`. Two equal values with a query
+model make one Hub call when they get the same input. Two sources with equal query models that
+get the same input share one call of the query model.
+
+This rule has one exception. In a `sf.Fanout` with a number as `quorum`, with an optional member
+or with a `sf.Gate` member, each member makes its own Hub calls. Thus the same source value in two
+members of such a block makes two Hub calls.
+
+The token:
+
+- `sf.connect("syfthub", api_key=...)` gives your SyftHub token to the default client. On a
+  client, call `client.connect("syfthub", api_key=...)` (of `sf.Client`) or
+  `await client.connect("syfthub", api_key=...)` (of `sf.AsyncClient`). A blank token raises
+  `ValueError`. `sf.disconnect("syfthub")` removes the token.
+- The client sends no request at connect time, and it does not check the token then. A wrong
+  token shows at the first run (`syfthub_credential_refused`) or at `fetch()`.
+- The token lasts for the session. The client keeps it in memory. A new session, a new client
+  object and the client of `sf.configure` have no token: connect again. `sf.close()` also removes
+  the token of the default client. A model key is different: the AI gateway keeps a model key.
+- The Hub host is `syfthub.openmined.org`. The environment variable `SCREAMINGFACE_SYFTHUB_HOST`
+  sets a different Hub host. The client reads it at connect time. When the Engine uses a
+  different Hub, set this variable before `sf.connect`. Else the run fails with
+  `syfthub_credential_missing`.
+- No call takes the token as a keyword. `sf.evaluate`, `client.evaluate`, `recipe.chat`,
+  `client.chat`, `sf.chat` and `fetch()` use the connection.
+- For a run, the SDK sends the token only in the request header `URL4-Auth-Token` of
+  `POST /runs`, with each try of that request. It sends the header only on a run in which a
+  recipe has a source. The later reads of the run send no token. The token is not in the recipe
+  text, in a request body, in a log line or in a file that the SDK saves.
+- A detached run (`detach=True`) also works: the Engine keeps the token for the run. Thus the
+  token must stay valid until the run ends.
+
+These calls raise an error before the run starts:
+
+- A recipe with a source and no SyftHub connection raises `ValueError`. The text names
+  `sf.connect("syfthub", api_key=...)`. `sf.evaluate` reads the benchmark document first, and
+  then refuses. It starts no run and calls no model. `recipe.chat` refuses before a request.
+- `capture=True` with a source raises `ValueError`. The Engine keeps no frozen copy of a source
+  call.
+- A replay (`pinned_cache=` or `score_id=`) sends no token. A replay of a run whose recipe has a
+  source raises `ValueError`.
+
+A recipe with a source needs an Engine that advertises the capability `syfthub-source-v1`. When
+the Engine does not advertise it, these calls raise `EngineCapabilityError` before the run:
+
+- `sf.evaluate` and `client.evaluate`.
+- `recipe.chat`.
+- `fetch()`.
+- `client.chat` or `sf.chat` with a recipe object.
+
+The operator of the Engine advertises the id with the Engine setting
+`URL4_CLOUD_ADVERTISED_CAPABILITIES`, a JSON array such as `["syfthub-source-v1"]`, together
+with the SyftHub Space setting `URL4_CLOUD_SYFTHUB_SPACE_URL`. A chat call with URL4 text does not
+ask for the capability (see "Query a SyftHub source").
+
+When the run has no token for the Hub host of the Engine (for example, the token is for a
+different host), or the Hub refuses the token, the Engine stops the run at the first Case that
+fails this way. The error has the code of the route: `syfthub_credential_missing` or
+`syfthub_credential_refused`. A model call that reads the documents, directly or through an
+earlier step, does not use the request cache. The judge call that grades such an answer also does
+not use the request cache. In a benchmark run, a query model that reads only the request keeps
+the request cache. In a chat call, each model call has the request cache off (see
+"Query a SyftHub source").
+
+The results:
+
+- In `CandidateResult.operations`, a source has the kind `source`, no models and no usage. The
+  route records no cost. The model list of the Candidate has only the model routes.
+- The Case view does not show the text of the documents. The answers that the models made from
+  the documents are in the results of the run.
+- You can submit the run to the leaderboard. The entry has the Candidate URL4 text, which shows
+  the source id and the query. The entry has no token, no documents and no frozen copy.
+- The compiled text of `answer` has the source call
+  `source_1:0.0:/syfthub?limit=5&q=(nasa/news)!'$model_1'`. `$model_1` is the answer of the
+  query model `rewrite`. This is the canonical URL4 spelling of
+  `/syfthub(nasa/news)!'$model_1';limit=5`. The two texts are the same call.
+
+`fetch()` is for tests only. Use it to check a source id, a query and a token before a paid run.
+It is not a way to use a source alone.
+
+```python
+documents = sf.DataSource("syfthub/nasa/news", query="Mars rover").fetch()
+print(documents)
+```
+
+`fetch()` uses the default client and its SyftHub connection. It reads the capabilities of the
+Engine, gets a run token, and then sends one search request. It calls no model. It does not send
+the search request again. It gives the documents as text. `fetch()` takes a text query only. A
+source with `query=sf.REQUEST` or with a query model raises `ValueError`, because this call has no
+request. When the route refuses the call, `fetch()` raises `ExecutionError` with the code of the
+route.
+
 ## Install
 
 ```bash
@@ -1823,6 +2036,51 @@ Set `max_retries=0` on the OpenAI client. After a lost connection, the OpenAI cl
 
 `endpoint.model` is the Candidate URL4 text of the recipe. On an https Engine, `endpoint()` signs in first. With no usable token, it opens the browser sign-in and can wait up to 300 seconds. In a script with no browser, set `SCREAMINGFACE_ACCESS_TOKEN` or call `client.login()` first. The `headers` hold the access token. The token expires: call `endpoint()` again to get new headers. The text form of an endpoint does not show the header values. The SDK does not need the `openai` package.
 
+### Query a SyftHub source
+
+A recipe in URL4 text can call the Engine route `/syfthub`. This route queries one data source on SyftHub and gives its documents to the next step as text. The route needs your SyftHub token. Give the token to the client with `sf.connect("syfthub", api_key=...)`, not in the recipe text:
+
+```python
+import screamingface as sf
+
+sf.connect("syfthub", api_key="<your SyftHub token>")
+
+RECIPE = (
+    "(model_1:0.0:/anthropic/claude-haiku-4-5("
+    "/syfthub(nasa/news)!'$input', /syfthub(esa/news)!'$input'"
+    ")!'Answer from the documents: $input')!'$model_1'"
+)
+
+reply = sf.chat.completions.create(
+    "What happened this week?",
+    model=RECIPE,
+)
+print(reply.text)
+```
+
+The client keeps the token in memory for the session. A new session and a new client have no token. No chat call takes the token as a keyword. The SDK sends the token in the request header `URL4-Auth-Token`, with each try of the call, only for a call that can read a source: URL4 text that calls the route `/syfthub`, or a recipe object with a `sf.DataSource`. The token is not in the request body. The SDK does not log it and does not write it to disk. `client.chat`, `sf.chat` and `recipe.chat.completions.create` send it. The Hub host is `syfthub.openmined.org`. The environment variable `SCREAMINGFACE_SYFTHUB_HOST` sets a different Hub host.
+
+In a chat call, `$input` is not plain text. It is the conversation as a JSON envelope. When the query of `/syfthub` is such an envelope, the route uses the text of the last user message as the query. A conversation with no user text gets the code `syfthub_request_invalid`. A picture never goes to the Hub.
+
+A recipe object can also read a source with `sf.DataSource` (see "Give a model the documents of a data source"). In a chat recipe, `sf.REQUEST` is the conversation in each place of the recipe, so the query is the last user message:
+
+```python
+grounded_chat = sf.Model(
+    "openrouter/anthropic/claude-opus-4.8",
+    prompt="Answer the last question. Use the documents.",
+    context=[sf.DataSource("syfthub/nasa/news", query=sf.REQUEST)],
+)
+
+reply = grounded_chat.chat.completions.create(
+    "What happened this week?",
+)
+print(reply.text)
+```
+
+A recipe object with a `sf.DataSource` needs a SyftHub connection. With no connection, `recipe.chat`, `client.chat` and `sf.chat` raise `ValueError` before a request. URL4 text that calls `/syfthub` also needs the connection. The Engine must advertise the capability `syfthub-source-v1`. Else the call raises `EngineCapabilityError` before the chat request. A call with URL4 text does not ask for the capability.
+
+The Engine must have the route and a configured Syft Space. When the route refuses a call, the chat call raises `ExecutionError` with the code of the route. Examples: `syfthub_credential_missing` (the call has no token for the Hub host of the Engine) and `syfthub_credential_refused` (the Hub refused the token). A blank token raises `ValueError` at connect time. In a chat call whose recipe names `/syfthub`, the Engine makes each model call with the request cache off, because a cached answer could show the documents to a different account.
+
 ### Rules of the call
 
 - `n` above 1, `logprobs=True`, an `audio` value that is not `None`, and `modalities` that include `"audio"` raise `PlanningError` with the code `unsupported_parameter`.
@@ -1831,6 +2089,7 @@ Set `max_retries=0` on the OpenAI client. After a lost connection, the OpenAI cl
 - The SDK does not send a call again by default. With `max_retries=N`, it sends the call again only when the Engine says that this is safe.
 - `timeout=`: The limit in seconds for the full call, all tries included. The time to read the model catalogue and to compile the recipe is part of the limit. When the limit ends before the request, the call raises the `client_timeout` error and sends no request. For a stream, the limit stops when the first chunk comes. The SDK checks the limit at each line from the Engine, so the error can come up to one keep-alive interval (15 s by default) late.
 - `use_cache=False` sends `Cache-Control: no-store`.
+- After `sf.connect("syfthub", api_key=...)`, a call whose recipe calls `/syfthub` sends the header `URL4-Auth-Token`. See "Query a SyftHub source" above.
 - The SDK sends no analytics event for an inference call and writes no reply to disk.
 
 See https://docs.screamingface.ai/sf-client/api/chat for each parameter, each reply field and each error.

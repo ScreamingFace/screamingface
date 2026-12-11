@@ -74,6 +74,7 @@ from screamingface_engine.request_scope import (
 from screamingface_engine.rest.mounts import register_mounts
 from screamingface_engine.runner.fair_share import FairShareGate
 from screamingface_engine.runs.wiring import install_runs
+from screamingface_engine.source_credentials import SourceCredentialError
 from screamingface_engine.world.config import config_file_digest, load_config
 from screamingface_engine.world.factory import SharedWorld
 from screamingface_engine.world.models.registry import LOCAL_MODEL_PROVIDERS
@@ -322,10 +323,12 @@ class _LocalNodeMount:
                 # `bind_sync_request` binds the request scope, the trace (FX-64) and the
                 # run-context log identity (FX-6) together.
                 bound = stack.enter_context(bind_sync_request(raw_headers))
-            except AnswerSeedError as exc:
+            except (AnswerSeedError, SourceCredentialError) as exc:
                 # A declared sitting must not silently run without its seed (OME-1038). This
                 # maps it to 400 before dispatch with the shared code ``MALFORMED_HEADER``
                 # (item 3, B6 review) rather than letting a malformed seed escape as a 500.
+                # A malformed ``URL4-Auth-Token`` (SyftHub route, PD11) gets the same 400
+                # ``malformed_header``; the parser's text holds no part of the value.
                 # Narrowed to the binding itself (R4): only entering the scope may raise this, so
                 # a later `AnswerSeedError` reaching the node's own dispatch is never mistaken
                 # for it.

@@ -26,28 +26,40 @@ from url4 import (
 
 from screamingface._evaluation.router_ir import PREFIX
 from screamingface._evaluation.router_topology import _block
-from screamingface._evaluation.topology import _RouterBelowRootError, _topology_from_expression
+from screamingface._evaluation.topology import (
+    _RecipeTopology,
+    _RouterBelowRootError,
+    _topology_from_expression,
+)
 from screamingface._operation_bindings import ROUTER_BLOCK
 from screamingface.errors import PlanningError
 
 ROUTER = "router-v1"
 CLASSIFY_FROZEN_COPY = "classify-frozen-copy-v1"
+# FEATURE (SyftHub route, PD42): a plan that reads a SyftHub source needs the Engine to run the
+# route for a benchmark Candidate (spec D16.6).
+SYFTHUB_SOURCE = "syfthub-source-v1"
 _ROUTER_ROUTE = PREFIX + "/"
 
 
-def capabilities_for(kinds: Iterable[str], *, frozen_copy: bool) -> frozenset[str]:
+def capabilities_for(
+    kinds: Iterable[str], *, frozen_copy: bool, source: bool = False
+) -> frozenset[str]:
     """The IDs a plan of these root Candidate kinds needs; ``frozen_copy`` for capture or replay.
 
-    INVARIANT (C12): only a Router needs an ID today, so every other plan is empty and asks the
-    Engine nothing. ``classify-frozen-copy-v1`` is never required without ``router-v1``, the ID it
-    depends on.
+    INVARIANT (C12): only a Router and a SyftHub source need an ID today; every other plan is empty
+    and asks the Engine nothing. ``classify-frozen-copy-v1`` is never required without
+    ``router-v1``, the ID it depends on.
     """
 
-    if "router" not in set(kinds):
-        return frozenset()
-    if frozen_copy:
-        return frozenset({ROUTER, CLASSIFY_FROZEN_COPY})
-    return frozenset({ROUTER})
+    ids: set[str] = set()
+    if "router" in set(kinds):
+        ids.add(ROUTER)
+        if frozen_copy:
+            ids.add(CLASSIFY_FROZEN_COPY)
+    if source:
+        ids.add(SYFTHUB_SOURCE)
+    return frozenset(ids)
 
 
 def chat_capabilities(text: str) -> frozenset[str]:
@@ -56,20 +68,28 @@ def chat_capabilities(text: str) -> frozenset[str]:
     WHY the Recipe metadata, not the routes the text calls: an authored Router is recognized by
     the same topology reader the evaluation paths use, so the two cannot disagree. Text with no
     readable metadata is not an authored Router; the Engine stays its authority, as for text that
-    does not parse. A chat call is never a frozen-copy replay.
+    does not parse. A chat call is never a frozen-copy replay. A source node anywhere in the
+    metadata (a member, a stage or the context of a model) asks for ``syfthub-source-v1`` (PD42);
+    hand-written URL4 text has no metadata, so it asks nothing (D15).
     """
 
-    return capabilities_for(_root_kinds(text), frozen_copy=False)
+    topology = _root_topology(text)
+    if topology is None:
+        return frozenset()
+    # WHY lazy: that module imports the evaluation readers, which import this one (see _carried).
+    from screamingface.url4 import _has_source
+
+    return capabilities_for((topology.kind,), frozen_copy=False, source=_has_source(topology))
 
 
-def _root_kinds(text: str) -> tuple[str, ...]:
+def _root_topology(text: str) -> _RecipeTopology | None:
     root = _parsed(text)
     if root is None:
-        return ()
+        return None
     try:
-        return (_topology_from_expression(root).kind,)
+        return _topology_from_expression(root)
     except (ValueError, RecursionError):
-        return ()
+        return None
 
 
 def check_chat_placement(text: str) -> None:

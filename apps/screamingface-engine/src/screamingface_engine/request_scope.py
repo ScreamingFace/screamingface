@@ -42,6 +42,7 @@ from typing import Literal
 from screamingface_engine import job_env
 from screamingface_engine.cache_intent import parse_cache_control
 from screamingface_engine.logs import run_scope
+from screamingface_engine.source_credentials import source_credentials_from_headers
 from screamingface_engine.trace_scope import run_trace_scope
 from url4.streaming.interfaces import TraceContext
 from url4.streaming.protocol import CachePolicy
@@ -107,6 +108,9 @@ class RequestScope:
 
     ``local_runtime`` is True for a run that executes on the local runtime (Q23): its capture is
     `partial` with reason `local`, because its copy never leaves the local gateway.
+
+    ``source_credentials`` maps a source host to the caller's token for it (SyftHub route, spec D6).
+    It is read-only and hidden from ``repr``.
     """
 
     identity_headers: Mapping[str, str] = field(default_factory=dict)
@@ -122,6 +126,12 @@ class RequestScope:
     capture: bool = False
     replay_frozen_copy: str | None = None
     local_runtime: bool = False
+    # FEATURE (SyftHub route, spec D6.5): the caller's source credentials, host (lower case, with
+    # the port when the header has one) -> token, read from the `URL4-Auth-Token` header. Only the
+    # `/syfthub` route reads it, and only for the configured Hub host.
+    # INVARIANT (spec D6.4, owner decision N5): plain text, never logged. `repr=False` keeps a
+    # logged or printed scope free of the token.
+    source_credentials: Mapping[str, str] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         # INVARIANT (FX-65): the scope OWNS what it holds. `frozen` stops a write to the scope's
@@ -130,6 +140,11 @@ class RequestScope:
         # mid-request. A read-only copy of the identity and a copy of the policy close that.
         # WHY `object.__setattr__`: the dataclass is frozen, so this is its one sanctioned write.
         object.__setattr__(self, "identity_headers", MappingProxyType(dict(self.identity_headers)))
+        # WHY the same copy as the identity (FX-65): a later edit of the caller's dict must not
+        # reach a handler, so the source credentials are copied and frozen like the identity.
+        object.__setattr__(
+            self, "source_credentials", MappingProxyType(dict(self.source_credentials))
+        )
         object.__setattr__(self, "cache", self.cache.model_copy())
         # AIDEV-NOTE (item 6, B6 review): `cache` is a COPY, but still a MUTABLE pydantic model —
         # `model_copy()` is shallow, not frozen. It is shared by every model call the run's
@@ -183,6 +198,8 @@ def request_scope_from_headers(
     Raises:
         AnswerSeedError: ``X-Answer-Seed`` is present but not an integer. The same refusal the
             child boot makes, for the same reason (OME-1038).
+        SourceCredentialError: the ``URL4-Auth-Token`` header is malformed (SyftHub route, plan
+            PD11). The same reader as every REST entry point.
 
     INVARIANT (OME-1307): this producer never carries a frozen-copy mode. Only the run route
     honours `X-Capture` and `X-Replay-Frozen-Copy`; the sync surfaces refuse them
@@ -194,6 +211,7 @@ def request_scope_from_headers(
         answer_seed=_optional_int(headers.get(ANSWER_SEED_HEADER)),
         cache=parse_cache_control(headers.get(CACHE_CONTROL_HEADER)) or CachePolicy(),
         origin="sync",
+        source_credentials=source_credentials_from_headers(headers),
     )
 
 
@@ -334,6 +352,7 @@ def bind_sync_request(headers: Mapping[str, str]) -> Iterator[RequestScope]:
     Raises:
         AnswerSeedError: before anything binds (see `request_scope_from_headers`), so a caller
             maps it to its own 400 response outside this context manager.
+        SourceCredentialError: before anything binds, under the same rule as AnswerSeedError.
     """
     bound = request_scope_from_headers(headers)
     trace = trace_from_headers(headers)

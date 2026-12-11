@@ -80,10 +80,12 @@ WHY plain env and not a Secret: this is identity, not a credential — it author
 own, and a Secret would imply a confidentiality it does not have. The accepted cost
 is that ``get jobs`` RBAC reveals the caller's email.
 
-INVARIANT: this is now the ONLY thing screamingface-engine forwards about a caller.
-aigateway runs either ``cloudflare_headers`` (deployed — reads this header) or
-``disabled`` (local — anonymous). Neither reads ``Authorization``, so no bearer
-token is carried anywhere in this app.
+INVARIANT: this is now the ONLY thing screamingface-engine forwards about a caller. aigateway runs
+either ``cloudflare_headers`` (deployed — reads this header) or ``disabled`` (local — anonymous).
+Neither reads ``Authorization``, so the Engine sends no bearer token to aigateway. The one token the
+Engine carries is a caller's source credential (:data:`SOURCE_CREDENTIALS`, from the
+`URL4-Auth-Token` header, owner decision A2, 2026-12-05). It is plain text (owner decision N5), only
+the `/syfthub` route reads it, and the Engine never forwards it to aigateway.
 """
 
 
@@ -145,6 +147,20 @@ def upstream_headers(identity: Mapping[str, str], traceparent: str | None) -> di
         headers["traceparent"] = traceparent
     return headers
 
+
+SOURCE_CREDENTIALS = "URL4_CLOUD_SOURCE_CREDENTIALS"
+"""The caller's source credentials, host -> token, as compact JSON with sorted keys (SyftHub
+route, spec D6.5, plan PD8).
+
+The App reads them from the `URL4-Auth-Token` request header and writes this key. The run reads it
+back into `RequestScope.source_credentials`, and only the `/syfthub` route uses it. The JSON form
+lives in `source_credentials.py`: one encoder for this key and for the Run row. The key is absent
+when the request has no credential.
+
+INVARIANT (owner decision N5): plain text, here as in the queue message and the Run row; no seal
+and no Secret. It is in WRITTEN_BY_APP, so a warm child's base environment never keeps one
+(`worker.warm_pool.deploy_env`). It is never logged and never forwarded to aigateway.
+"""
 
 CACHE_PARTICIPATE = "URL4_CLOUD_CACHE_PARTICIPATE"
 """Whether this run may participate in the gateway's response cache — `"true"` / `"false"`.
@@ -802,6 +818,14 @@ per-run bound. `InProcessJobRunner._env` pops any ambient copy for exactly that 
 
 Not a secret: a concurrency hint, readable by design like every other per-run knob."""
 
+SYFTHUB_URL = "URL4_CLOUD_SYFTHUB_URL"
+"""The SyftHub Hub origin of the `/syfthub` route (plan PD2). Absent: the public Hub. The chart
+renders it only when `config.syfthubUrl` is set (plan PD18)."""
+
+SYFTHUB_SPACE_URL = "URL4_CLOUD_SYFTHUB_SPACE_URL"
+"""The ONE Syft Space origin the `/syfthub` route may query (spec D7). Absent: the route refuses
+with `syfthub_unconfigured`. The chart renders it only when `config.syfthubSpaceUrl` is set."""
+
 # --- the sets the adapters and their tests are keyed off -------------------------------------
 SECRET: frozenset[str] = frozenset()
 """Values that must NEVER appear literally in a Job spec.
@@ -812,8 +836,11 @@ must travel by reference (``valueFrom.secretKeyRef``); `test_job_env_contract.py
 off this set.
 
 Currently EMPTY, and that is the point: the caller's bearer token was the only member, and no run
-carries one any more (see :data:`IDENTITY_HEADER_ENV`). The set stays so the contract test keeps
-holding — re-adding a per-run secret must go through it rather than around it.
+carries one any more (see :data:`IDENTITY_HEADER_ENV`). The caller's source credential
+(:data:`SOURCE_CREDENTIALS`) is deliberately NOT a member: owner decision N5 (2026-12-05) accepts it
+as plain text in the run env and the queue message, so it travels as a literal, as the identity
+does. The set stays so the contract test keeps holding — re-adding a per-run secret must go through
+it rather than around it.
 """
 
 REQUIRED = frozenset({TOPIC, EXPRESSION})
@@ -842,6 +869,7 @@ WRITTEN_BY_APP = frozenset(
         WORLD_DIGEST,
         RESULT_PREFIX,
         EXCLUSIVE,
+        SOURCE_CREDENTIALS,
         *IDENTITY_HEADER_ENV.values(),
     }
 )
@@ -891,6 +919,8 @@ DEPLOY_TIME = frozenset(
         RUN_RESULTS_S3_ACCESS_KEY,
         RUN_RESULTS_S3_SECRET_KEY,
         RUN_RESULT_WRITE_BUDGET_S,
+        SYFTHUB_URL,
+        SYFTHUB_SPACE_URL,
     }
 )
 """Helm owns these end-to-end. The App writing one would make it two sources of truth again."""
@@ -952,6 +982,9 @@ __all__ = [
     "RUNNER_CONFIG",
     "STREAM_GRACE_S",
     "SECRET",
+    "SOURCE_CREDENTIALS",
+    "SYFTHUB_SPACE_URL",
+    "SYFTHUB_URL",
     "TAVILY_API_KEY",
     "TOPIC",
     "TRACEPARENT",

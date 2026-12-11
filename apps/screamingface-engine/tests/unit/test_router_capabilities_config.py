@@ -28,7 +28,11 @@ from pydantic import ValidationError
 
 from screamingface_engine.app import create_app
 from screamingface_engine.auth.jwt import JwtCodec
-from screamingface_engine.config import Settings
+from screamingface_engine.config import (
+    RECOGNIZED_CAPABILITY_IDS,
+    SYFTHUB_SOURCE_CAPABILITY_ID,
+    Settings,
+)
 from screamingface_engine.local import create_local_app
 from screamingface_engine.testing import InMemoryEventStream
 
@@ -413,3 +417,74 @@ def test_non_array_and_non_string_code_seam_values_refuse(raw: Any) -> None:
     with pytest.raises(ValidationError) as refused:
         Settings(advertised_capabilities=raw)
     assert "advertised_capabilities" in str(refused.value)
+
+
+# --- syfthub-source-v1 (SyftHub route, plan U8, PD30, CAP-1 and CAP-2; spec D16.6) ----------------
+# WHY an operator advertises it: an id is a claim of the deployment. The Engine does not advertise
+# it by itself; the default `[]` is pinned by the dormant tests above.
+
+_SYFTHUB_ONLY_BODY = (
+    b'{"object":"engine_capabilities","contract":"engine-capabilities-v1",'
+    b'"capabilities":["syfthub-source-v1"]}'
+)
+_ROUTER_AND_SYFTHUB_BODY = (
+    b'{"object":"engine_capabilities","contract":"engine-capabilities-v1",'
+    b'"capabilities":["router-v1","syfthub-source-v1"]}'
+)
+
+
+def test_the_syfthub_id_is_recognized_with_no_dependency() -> None:
+    """CAP-1: the settings accept syfthub-source-v1 alone, with no dependency."""
+    assert SYFTHUB_SOURCE_CAPABILITY_ID == "syfthub-source-v1"
+    assert SYFTHUB_SOURCE_CAPABILITY_ID in RECOGNIZED_CAPABILITY_IDS
+    assert Settings(advertised_capabilities=["syfthub-source-v1"]).advertised_capabilities == [
+        "syfthub-source-v1"
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("configured", "expected_body"),
+    [
+        pytest.param('["syfthub-source-v1"]', _SYFTHUB_ONLY_BODY, id="syfthub-only"),
+        pytest.param(
+            '["syfthub-source-v1", "router-v1"]',
+            _ROUTER_AND_SYFTHUB_BODY,
+            id="syfthub-then-router-emitted-lexically",
+        ),
+    ],
+)
+async def test_env_configuration_admits_the_syfthub_id(
+    isolated_env: pytest.MonkeyPatch, configured: str, expected_body: bytes
+) -> None:
+    """CAP-1 and CAP-2: the env admits the id, and discovery lists it."""
+    isolated_env.setenv(_VAR, configured)
+    app = create_app(stream=InMemoryEventStream())
+    _assert_capabilities_response(await _get(app), expected_body)
+
+
+@pytest.mark.asyncio
+async def test_the_local_app_lists_the_syfthub_id_when_advertised(
+    isolated_env: pytest.MonkeyPatch,
+) -> None:
+    """CAP-2: the local app lists the id when it is advertised."""
+    app = create_local_app(settings=Settings(advertised_capabilities=["syfthub-source-v1"]), env={})
+    _assert_capabilities_response(await _get(app), _SYFTHUB_ONLY_BODY)
+
+
+@pytest.mark.parametrize(
+    "unknown",
+    ["syfthub-source-v2", "syfthub-v1", "SYFTHUB-SOURCE-V1", " syfthub-source-v1"],
+)
+def test_near_variants_of_the_syfthub_id_are_refused(
+    isolated_env: pytest.MonkeyPatch, unknown: str
+) -> None:
+    """CAP-1: an unknown id is refused as before."""
+    isolated_env.setenv(_VAR, json.dumps([unknown]))
+    with pytest.raises(ValidationError) as env_refused:
+        create_app(stream=InMemoryEventStream())
+    assert "unrecognized" in str(env_refused.value)
+
+    with pytest.raises(ValidationError) as code_refused:
+        Settings(advertised_capabilities=[unknown])
+    assert "unrecognized" in str(code_refused.value)

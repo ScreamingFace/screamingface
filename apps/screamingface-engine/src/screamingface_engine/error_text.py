@@ -110,6 +110,19 @@ ENGINE_ERROR_CODES: frozenset[str] = frozenset(
         "chat_input_unavailable",
         "chat_input_invalid",
         "final_step_ambiguous",
+        # world/syfthub_source.py (the /syfthub route) — each raise site uses a fixed message plus
+        # the caller's own source id (checked against the owner/slug pattern) or an SDK reason
+        # word. Every SDK error is replaced, so no Hub text, Space text or token is in a message.
+        # tests/unit/test_syfthub_route.py pins this set to the route's own constants.
+        # world/refused_key_stop.py also ends a run with syfthub_credential_missing or
+        # syfthub_credential_refused and a fixed message (plan PD29).
+        "syfthub_request_invalid",
+        "syfthub_frozen_copy_unsupported",
+        "syfthub_unconfigured",
+        "syfthub_credential_missing",
+        "syfthub_credential_refused",
+        "syfthub_source_unavailable",
+        "syfthub_unavailable",
     }
 )
 

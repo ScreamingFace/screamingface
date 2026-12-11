@@ -146,6 +146,7 @@ class _Block:
         object.__setattr__(self, "terminal", terminal)
         _check_block(judge, narrow, terminal)
         _check_skip_members(fanout, judge, terminal)
+        _check_source_members(fanout, judge, narrow, terminal)
         # WHY lazy: lowering.py imports this module
         from screamingface._surface.lowering import block_node
 
@@ -182,6 +183,39 @@ def _check_skip_members(fanout: Fanout, judge: Step | None, terminal: Step) -> N
 
     if any(isinstance(source, Consistency) for source in (fanout.signals or {}).values()):
         raise ValueError("sf.Consistency is not supported with skip-Gate members in this version")
+
+
+def _check_source_members(
+    fanout: Fanout, judge: Step | None, narrow: tuple[Step, ...], terminal: Step
+) -> None:
+    """PD36 (spec D16.3, N17 closed by A22): a block with a source member is closed only by
+    ``sf.Concat`` and ``sf.Synthesize``; each other step compares or scores model answers."""
+
+    # WHY lazy: source_positions, steps and synthesize build on this module.
+    from screamingface._surface.source_positions import is_source_member
+    from screamingface._surface.steps import Concat
+    from screamingface._surface.synthesize import Synthesize
+
+    position = next(
+        (index for index, member in enumerate(fanout.members, 1) if is_source_member(member)),
+        None,
+    )
+    if position is None:
+        return
+    step = next(
+        (
+            item
+            for item in (judge, *narrow, terminal)
+            if item is not None and not isinstance(item, Concat | Synthesize)
+        ),
+        None,
+    )
+    if step is not None:
+        raise ValueError(
+            f"a sf.Fanout block with a sf.DataSource member (member {position}) is closed "
+            f"only by sf.Concat and sf.Synthesize, not sf.{type(step).__name__}: that step "
+            "compares or scores model answers"
+        )
 
 
 def _check_block(judge: Step | None, narrow: tuple[Step, ...], terminal: Step) -> None:
@@ -311,7 +345,8 @@ class _Chain:
             self.steps.append(item)
             self._add_step(item)
         else:
-            recipe = _recipe(item, "Pipeline stage")
+            # PD36: a stage is one of the two places that can hold a source.
+            recipe = _recipe(item, "Pipeline stage", allow_source=True)
             self.steps.append(recipe)
             self._add_stage(recipe)
 
@@ -336,8 +371,14 @@ class _Chain:
         return "->".join(names)
 
     def _add_stage(self, stage: Recipe | _Block) -> None:
+        # WHY lazy: source_positions builds on this module.
+        from screamingface._surface.source_positions import refuse_unread_stage
+
         if self.open:
             _check_next(self.open, "recipe")
+        # PD53 (owner decision A28): each stage, also of a flattened unnamed Pipeline, comes
+        # here, so a source after a stage is refused when the chain is built.
+        refuse_unread_stage(stage, after_stage=bool(self.stages))
         self.stages.append(stage)
 
     def _add_step(self, step: Step) -> None:

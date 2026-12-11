@@ -230,7 +230,7 @@ def _first_chunk(
     deadline = _deadline(call.timeout)
     attempt = 0
     while True:
-        headers, trace_id = chat_headers(use_cache=call.use_cache)
+        headers, trace_id = chat_headers(use_cache=call.use_cache, source_auth=call.source_auth)
         state = _Try(trace_id, deadline)
         chunks = _try_chunks(post, engine_url, call, headers, state)
         try:
@@ -257,7 +257,7 @@ async def _afirst_chunk(
     deadline = _deadline(call.timeout)
     attempt = 0
     while True:
-        headers, trace_id = chat_headers(use_cache=call.use_cache)
+        headers, trace_id = chat_headers(use_cache=call.use_cache, source_auth=call.source_auth)
         state = _Try(trace_id, deadline)
         chunks = _atry_chunks(post, engine_url, call, headers, state)
         try:

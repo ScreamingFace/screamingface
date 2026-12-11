@@ -578,11 +578,18 @@ def _members_html(candidate: CandidateResult) -> str:
     # render — with the provider — instead of failing a run that was already paid for.
     names = [member.name for member in candidate.members]
     duplicated = {name for name in names if names.count(name) > 1}
+    # PD39: a source member has no model route; its column shows the source id. The text is read
+    # only when a source member exists, so a report with no source keeps its bytes.
+    sources = (
+        _source_ids(candidate.url4)
+        if any(member.kind == "source" for member in candidate.members)
+        else {}
+    )
     rows = "".join(
         "<div class='sf-member'>"
         f"<span class='sf-member__n'>{escape(_member_display_name(member, duplicated))}</span>"
         f"<span class='sf-member__k'>{escape(_KIND_LABELS.get(member.kind, member.kind))}</span>"
-        f"<span class='sf-member__m'>{escape(', '.join(member.models))}</span>"
+        f"<span class='sf-member__m'>{escape(_member_routes(member, sources))}</span>"
         f"<span class='sf-member__d'>"
         f"{'—' if member.duration_ms is None else _duration(member.duration_ms)}</span>"
         f"<span class='sf-member__u'>"
@@ -590,6 +597,45 @@ def _members_html(candidate: CandidateResult) -> str:
         for member in candidate.members
     )
     return f"<div class='sf-detail__k'>members</div><div class='sf-members'>{rows}</div>"
+
+
+def _member_routes(member: MemberResult, sources: Mapping[str, str]) -> str:
+    if member.kind == "source":
+        return sources.get(member.operation_id, "")
+    return ", ".join(member.models)
+
+
+def _source_ids(url4_text: str) -> dict[str, str]:
+    """``op_source_N`` -> the full id of that call, at each depth of the Candidate text (PD34).
+
+    The call is ``source_N:0.0:/syfthub?limit=L&q=(<owner/slug>)!'<query>'``: its route gives the
+    provider and its context is the id of the provider, so the column shows the full id
+    ``syfthub/owner/slug`` (PD49, PD50). A call whose route is no provider is skipped.
+    """
+
+    # WHY lazy: the url4 decode imports the compiler, which imports the report views.
+    from url4 import RelExpr, Source, Url4Error, build
+
+    from screamingface._operation_bindings import SOURCE_BINDING
+    from screamingface.source import id_of_call
+    from screamingface.url4 import _candidate_expression, _executable_nodes
+
+    try:
+        candidate, _linked = _candidate_expression(build(url4_text))
+        nodes = tuple(_executable_nodes(candidate))
+    except (ValueError, TypeError, Url4Error):
+        # INVARIANT: a view never fails a run that was already paid for; the column stays empty.
+        return {}
+    return {
+        f"op_{node.name}": source_id
+        for node in nodes
+        if isinstance(node, Source)
+        and node.name is not None
+        and SOURCE_BINDING.fullmatch(node.name) is not None
+        and isinstance(node.value, RelExpr)
+        and isinstance(node.value.context, str)
+        and (source_id := id_of_call(node.value.path, node.value.context)) is not None
+    }
 
 
 def _member_display_name(member: MemberResult, duplicated: set[str]) -> str:

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Final
 
@@ -27,6 +27,7 @@ from screamingface._evaluation.candidate import (
 from screamingface._evaluation.capability_requirements import check_chat_placement
 from screamingface._evaluation.operators import _OperatorCatalog
 from screamingface._inference.parameters import KNOWN_PARAMETERS, check_other, refuse_tool_use
+from screamingface._inference.source_auth import SOURCE_AUTH_HEADER
 from screamingface._inference.trace import new_trace_context
 from screamingface.chat_completion import ChatMessage
 from screamingface.client import _use_cache_value
@@ -54,6 +55,8 @@ class ChatCall:
     use_cache: bool
     max_retries: int
     timeout: float | None
+    # INVARIANT: the value holds the caller's source token, so it stays out of the repr.
+    source_auth: str | None = field(default=None, repr=False)
 
 
 def model_source(model: object) -> ModelSource:
@@ -316,6 +319,7 @@ def chat_call(
     use_cache: bool,
     max_retries: int,
     timeout: float | None,
+    source_auth: str | None = None,
 ) -> ChatCall:
     """The chat call of one model text for the transport (C2.1).
 
@@ -327,19 +331,30 @@ def chat_call(
 
     options = stream_options if stream else INCLUDE_USAGE
     body = chat_body(model, messages, tools, stream_options=options)
-    return ChatCall(body=body, use_cache=use_cache, max_retries=max_retries, timeout=timeout)
+    return ChatCall(
+        body=body,
+        use_cache=use_cache,
+        max_retries=max_retries,
+        timeout=timeout,
+        source_auth=source_auth,
+    )
 
 
-def chat_headers(*, use_cache: bool) -> tuple[dict[str, str], str]:
+def chat_headers(*, use_cache: bool, source_auth: str | None) -> tuple[dict[str, str], str]:
     """The headers of one try and its trace id (C2.1, P8).
 
     The client adds the auth and User-Agent headers. httpx adds Content-Type for json=.
+    ``source_auth`` is the URL4-Auth-Token value of the call (_inference/source_auth.py). Each try
+    sends it again, because each try is a new request. WHY no default: a send path that does not
+    pass it would drop the token of the caller with no error.
     """
 
     trace = new_trace_context()
     headers = {"Accept": "text/event-stream", **trace.headers()}
     if not use_cache:
         headers["Cache-Control"] = "no-store"
+    if source_auth is not None:
+        headers[SOURCE_AUTH_HEADER] = source_auth
     return headers, trace.trace_id
 
 

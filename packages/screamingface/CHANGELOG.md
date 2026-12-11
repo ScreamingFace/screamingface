@@ -4,6 +4,39 @@
 
 ### Added
 
+* A recipe can read a SyftHub source. `sf.DataSource(source, *, query, limit=5, name=None,
+  optional=False)` is a recipe step that gets documents from one data source. It calls no model.
+  The id is the provider, then the id of the provider: `syfthub/owner/slug`. `query` has no
+  default. It is text, `sf.REQUEST` (the request of the run, in each place of a recipe), or a
+  `sf.Model` that writes the query from the input of the step of the source, for example
+  `query=sf.Model("anthropic/claude-haiku-4-5")`. A query model with no prompt gets a default
+  prompt. `limit` is from 1 to 20. The main form is `context=[source, ...]` on `sf.Model`: the
+  model gets the documents together with its input. A source can also be a member of a
+  `sf.Fanout` block that closes with `sf.Synthesize` (with or without `sf.Concat` before it), a
+  member of `sf.Fusion`, or a stage of a `sf.Pipeline`. A model stage after a source stage gets
+  only the documents. A source after another stage raises `ValueError` when its query is text or
+  `sf.REQUEST`. The client refuses a source in each other position before the run starts. Equal
+  sources make one Hub call in each run of the recipe, except in a `sf.Fanout` with a number as
+  `quorum`, with an optional member or with a `sf.Gate` member. Give your SyftHub token with
+  `sf.connect("syfthub", api_key=...)`. No call takes the token as a keyword. The client keeps
+  the token in memory for the session and sends no request at connect time. `Client.evaluate`,
+  `AsyncClient.evaluate`, `sf.evaluate` and `recipe.chat.completions.create` send the token only
+  in the `URL4-Auth-Token` request header of a request that can read a source, never in the
+  recipe text or a request body. `SCREAMINGFACE_SYFTHUB_HOST` sets a different Hub host. A recipe
+  with a source and no SyftHub connection raises `ValueError`. `capture=True` with a source
+  raises `ValueError`. A replay (`pinned_cache=` or `score_id=`) sends no token. A recipe with a
+  source needs an Engine that advertises the capability `syfthub-source-v1`; else the call
+  raises `EngineCapabilityError`. A source member has the kind `source`, no models and no usage.
+  `DataSource.fetch()` gets the documents of one source one time, as text, for a text query
+  only. It uses the connection of the default client. It is for tests only. New public names:
+  `DataSource` and `REQUEST`. New keyword: `context` on `sf.Model`.
+
+* `client.chat.completions.create` and `sf.chat.completions.create` send the SyftHub token of
+  `sf.connect("syfthub", api_key=...)` in the `URL4-Auth-Token` request header. They send it when
+  the URL4 text calls the Engine route `/syfthub` (one data source on SyftHub), or when the recipe
+  object has a `sf.DataSource`. The token is never in the recipe text or the request body. This
+  needs an Engine that has the `/syfthub` route. The client keeps the token for the session.
+
 * `Client.route_answer(profile, input)` accepts an authored `sf.Router` and returns a typed
   `RouterAnswer`. Set `capture=True` to get frozen-copy metadata, or pass `pinned_cache` to
   replay that copy without making a live provider call. Inline Router calls do not register

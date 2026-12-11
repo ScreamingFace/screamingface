@@ -98,6 +98,7 @@ class ScriptedRun:
         *,
         detach: bool = False,
         deadline_s: int | None = None,
+        source_auth: str | None = None,
     ) -> str:
         self.registered.append(tuple(candidate.name for candidate in candidates))
         return RUN_ID
@@ -209,6 +210,7 @@ class AsyncScriptedRun:
         *,
         detach: bool = False,
         deadline_s: int | None = None,
+        source_auth: str | None = None,
     ) -> str:
         self.registered.append(tuple(candidate.name for candidate in candidates))
         return RUN_ID
@@ -309,6 +311,7 @@ class AsyncPlaying(AsyncScriptedRun):
         *,
         detach: bool = False,
         deadline_s: int | None = None,
+        source_auth: str | None = None,
     ) -> str:
         return self.scripted.register_run(
             evaluation, candidates, detach=detach, deadline_s=deadline_s

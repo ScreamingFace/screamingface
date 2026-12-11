@@ -73,6 +73,7 @@ class _RecordingJobRunner(IdentityAwareJobRunner):
         result_prefix: str | None = None,
         exclusive: bool = False,
         deadline_at: Any = None,
+        source_credentials: Mapping[str, str] | None = None,
     ) -> str:
         del url4, deadline_s, traceparent, credential, identity, cache
         del answer_seed, client_version, shape

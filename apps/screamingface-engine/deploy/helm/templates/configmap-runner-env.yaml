@@ -46,6 +46,14 @@ data:
   # set it; now it does.
   AIGATEWAY_MODEL: {{ . | quote }}
   {{- end }}
+  {{- with .Values.config.syfthubUrl }}
+  # The SyftHub Hub origin of the `/syfthub` route (plan PD18). Absent => the public Hub.
+  URL4_CLOUD_SYFTHUB_URL: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.syfthubSpaceUrl }}
+  # The ONE Syft Space origin the route may query (spec D7). Absent => `syfthub_unconfigured`.
+  URL4_CLOUD_SYFTHUB_SPACE_URL: {{ . | quote }}
+  {{- end }}
   # OME-1970: Case files by blob reference (`world/case_file_refs.py`); "false" keeps today's
   # inline requests. Always rendered, so the Runner never decides it from its own fallback.
   AIGATEWAY_BLOB_REFS: {{ .Values.config.aigatewayBlobRefs | quote }}

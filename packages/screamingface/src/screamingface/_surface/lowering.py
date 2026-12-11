@@ -149,6 +149,8 @@ def with_prompt(model: Model, prompt: str) -> Model:
         prompt=prompt,
         params=model.params,
         optional=model.optional,
+        # PD37: the prompt of a block or a writer never drops the sources of the model.
+        context=model.context,
     )
 
 

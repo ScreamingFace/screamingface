@@ -13,6 +13,7 @@ from url4 import Expression, Node, Source, Text, src
 
 from screamingface._operation_bindings import (
     GATE_BLOCK,
+    SOURCE_BINDING,
     SYNTHESIS_BINDING,
     TOPOLOGY_BINDING,
     block_join,
@@ -20,6 +21,7 @@ from screamingface._operation_bindings import (
 )
 from screamingface.fusion import _quorum
 from screamingface.reducer import _FALLBACK_JUDGE_KEY, _FALLBACK_WRITER_KEY
+from screamingface.source import MAX_LIMIT, is_source_id
 
 _REDUCER_INVALID = "URL4 Candidate has invalid Reducer topology metadata"
 _SCHEMA = "screamingface.recipe.v1"
@@ -29,14 +31,24 @@ _SOURCE_NAME = "_sf_recipe"
 # (model_N, synthesis_N, judge_N, writer_N).
 _BINDING = TOPOLOGY_BINDING
 type _TopologyKind = Literal[
-    "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "reducer", "gate", "router"
+    "model",
+    "fusion",
+    "pipeline",
+    "corrective_loop",
+    "self_corrective",
+    "reducer",
+    "gate",
+    "router",
+    "source",
 ]
 # `sample`: one consistency sample call of a member (E4b part 7). It is never a Recipe node;
 # it is only in a reducer node's `samples`.
 # `gate`: a Gate's JOIN (E4c), the operation that carries the gate-decision record; `selector`: a
 # LLMClassifier call (E4c); `router`: a Router's JOIN (C15). None is ever a Recipe node of its own.
+# `query`: the query model of a source (PD56). It is only the `query` of a source node, never a
+# Recipe node of its own.
 type _OperationRole = Literal[
-    "model", "synthesis", "judge", "writer", "sample", "gate", "selector", "router"
+    "model", "synthesis", "judge", "writer", "sample", "gate", "selector", "router", "query"
 ]
 # A Gate branch that is not a recipe (E4c, gate-spec.v1): the panel's own reducer, or a word.
 type _BranchWord = Literal["step", "abstain", "fail_closed", "skip"]
@@ -136,6 +148,14 @@ class _RecipeTopology:
     selectors: tuple[_RecipeTopology, ...] = ()
     # C15 Router (kind "router", root only): its call bindings.
     router: _RouterCalls | None = None
+    # PD38 source (kind "source"): its full id (PD50), its query and its limit. The query is a
+    # text, the request mark sf.REQUEST (None: the call reads '$input', PD51), or the model node of
+    # a query model (role "query", PD56: the call reads '$model_N').
+    source: str | None = None
+    query: str | _RecipeTopology | None = None
+    limit: int | None = None
+    # PD37: the source nodes a model node lists in context= (empty for every other node).
+    context: tuple[_RecipeTopology, ...] = ()
 
     @property
     def join_binding(self) -> str:
@@ -166,13 +186,18 @@ def _signal_field(signal: str | None) -> str:
     return field
 
 
-def _operation_shape(node: _RecipeTopology, signal: str | None = None) -> tuple[str, str]:
+def _operation_shape(  # noqa: PLR0912
+    node: _RecipeTopology, signal: str | None = None
+) -> tuple[str, str]:
     """(operation kind, label suffix): the ONE rule the compiler and the url4 replay share.
 
     ``signal`` is the signal key a node serves (a projection or a writer call), else None.
     """
 
-    if node.kind == "reducer":
+    if node.kind == "source":
+        # PD34: a source call is its own operation kind, never a model call.
+        shape = ("source", "source")
+    elif node.kind == "reducer":
         shape = ("combine", "combine" if signal is None else f"project {_signal_field(signal)}")
     elif node.role == "writer":
         suffix = "fallback write" if signal == _FALLBACK_WRITER_KEY else None
@@ -184,6 +209,9 @@ def _operation_shape(node: _RecipeTopology, signal: str | None = None) -> tuple[
     elif node.role in ("sample", "gate", "selector", "router"):
         # E4b part 7 sample calls; E4c Gate JOINs and LLMClassifier selectors; C15 Router JOINs.
         shape = (node.role, node.role)
+    elif node.role == "query":
+        # PD55, PD56: the query model of a source is a model call that writes the query.
+        shape = ("model", "query")
     else:
         shape = ("model", "answer")
     return shape
@@ -244,8 +272,8 @@ class _TopologyWalker:
         context: tuple[str, ...],
         operations: tuple[str, ...],
     ) -> None:
-        if node.kind in {"model", "reducer"}:
-            self._model(node, context, operations)
+        if node.kind in {"model", "reducer", "source"}:
+            self._leaf(node, context, operations)
         elif node.kind == "pipeline":
             self._pipeline(node, context, operations)
         elif node.kind == "self_corrective":
@@ -270,6 +298,62 @@ class _TopologyWalker:
         previous = self._selected.setdefault(node.binding, entry)
         if previous != entry:
             raise ValueError("Evaluation URL4 has conflicting Recipe topology metadata")
+
+    def _leaf(
+        self,
+        node: _RecipeTopology,
+        context: tuple[str, ...],
+        operations: tuple[str, ...],
+    ) -> None:
+        """One call node: a source (PD38), a model with context= (PD37), or a model or reducer."""
+
+        if node.kind == "source":
+            self._source(node, context, operations)
+        elif node.context:
+            self._context_model(node, context, operations)
+        else:
+            self._model(node, context, operations)
+
+    def _source(
+        self,
+        node: _RecipeTopology,
+        context: tuple[str, ...],
+        operations: tuple[str, ...],
+    ) -> None:
+        """A source call (PD38), and the call of its query model first when it has one.
+
+        WHY: a source call with a text query or sf.REQUEST (``'$input'``) reads no binding and
+        depends on no operation, in each position (PD51, PD52). A query model reads the input of
+        the step (``context`` and ``operations``), and the source call then reads only its
+        answer (PD55). One equal value is one call that can be listed more than one time;
+        ``_model`` accepts a repeated binding only when the entries are equal.
+        """
+
+        if isinstance(node.query, _RecipeTopology):
+            query = node.query.binding
+            self._model(node.query, context, operations)
+            self._model(node, (query,), (query,))
+        else:
+            self._model(node, (), ())
+
+    def _context_model(
+        self,
+        node: _RecipeTopology,
+        context: tuple[str, ...],
+        operations: tuple[str, ...],
+    ) -> None:
+        """A model with context= (PD37): its sources first, then the model reads its input and each
+        source, in that order. A source with a text query or sf.REQUEST reads no binding (PD52); a
+        query model of a source reads the input of this model (PD55)."""
+
+        for source in node.context:
+            self._source(source, context, operations)
+        sources = tuple(source.binding for source in node.context)
+        self._model(
+            node,
+            tuple(dict.fromkeys((*context, *sources))),
+            tuple(dict.fromkeys((*operations, *sources))),
+        )
 
     def _pipeline(
         self,
@@ -476,14 +560,33 @@ def _encode_node(value: _RecipeTopology) -> dict[str, object]:
 def _encode_model(value: _RecipeTopology) -> dict[str, object]:
     if value.kind == "model":
         assert value.role is not None
-        return {
+        encoded: dict[str, object] = {
             "binding": value.binding,
             "kind": value.kind,
             "name": value.name,
             "named": value.named,
             "role": value.role,
         }
+        if value.context:  # written only when present, so a model with no context keeps its bytes
+            encoded["context"] = [_encode_node(source) for source in value.context]
+        return encoded
     raise AssertionError("model encoder received a non-model node")
+
+
+def _encode_source(value: _RecipeTopology) -> dict[str, object]:
+    # INVARIANT: the request mark (sf.REQUEST, which reads '$input') is JSON null. A query text is
+    # a non-blank string, so the mark can never be read as a text, and a text can never be read
+    # as the mark. A query model is an object (the model node with the role "query", PD56).
+    query = value.query
+    return {
+        "binding": value.binding,
+        "kind": value.kind,
+        "limit": value.limit,
+        "name": value.name,
+        "named": value.named,
+        "query": _encode_model(query) if isinstance(query, _RecipeTopology) else query,
+        "source": value.source,
+    }
 
 
 def _encode_pipeline(value: _RecipeTopology) -> dict[str, object]:
@@ -596,6 +699,7 @@ _ENCODERS: dict[str, Callable[[_RecipeTopology], dict[str, object]]] = {
     "corrective_loop": _encode_corrective_loop,
     "self_corrective": _encode_self_corrective,
     "gate": _encode_gate,
+    "source": _encode_source,
     "router": lambda value: {
         "binding": value.binding,
         "calls": _router_calls(value),
@@ -627,6 +731,7 @@ def _decode_node(value: object) -> _RecipeTopology:
         "corrective_loop": _decode_corrective_loop,
         "self_corrective": _decode_self_corrective,
         "gate": _decode_gate,
+        "source": _decode_source,
     }.get(kind if isinstance(kind, str) else "")
     if decoder is None:
         raise ValueError("URL4 Candidate has invalid Recipe topology metadata")
@@ -638,7 +743,8 @@ def _decode_model(
     name: str,
     binding: str,
 ) -> _RecipeTopology:
-    if set(value) != {"binding", "kind", "name", "named", "role"}:
+    expected = {"binding", "kind", "name", "named", "role"}
+    if set(value) not in (expected, expected | {"context"}):
         raise ValueError("URL4 Candidate has invalid Model topology metadata")
     named = value["named"]
     role = value["role"]
@@ -650,7 +756,85 @@ def _decode_model(
         binding=binding,
         named=named,
         role=cast(_OperationRole, role),
+        context=_decode_context(value["context"]) if "context" in value else (),
     )
+
+
+_SOURCE_INVALID = "URL4 Candidate has invalid source topology metadata"
+
+
+def _decode_context(value: object) -> tuple[_RecipeTopology, ...]:
+    """The context= of a model node (PD37): one or more source nodes, none of them optional."""
+
+    if not isinstance(value, list) or not value:
+        raise ValueError(_SOURCE_INVALID)
+    sources = tuple(_decode_node(item) for item in value)
+    if any(source.kind != "source" or source.optional for source in sources):
+        raise ValueError(_SOURCE_INVALID)
+    return sources
+
+
+def _decode_source(
+    value: dict[object, object],
+    name: str,
+    binding: str,
+) -> _RecipeTopology:
+    """A source node (PD38): exactly its seven keys, a ``source_N`` binding, a well-formed id, a
+    query text, the request mark sf.REQUEST (null) or a query model node (PD56), and a limit from
+    1 to 20."""
+
+    if set(value) != {"binding", "kind", "limit", "name", "named", "query", "source"}:
+        raise ValueError(_SOURCE_INVALID)
+    named, query, limit, source = value["named"], value["query"], value["limit"], value["source"]
+    if isinstance(query, dict):
+        query = _decode_query_model(cast("dict[object, object]", query))
+    if (
+        SOURCE_BINDING.fullmatch(binding) is None
+        or not isinstance(named, bool)
+        or not (
+            query is None
+            or isinstance(query, _RecipeTopology)
+            or (isinstance(query, str) and query.strip())
+        )
+        or isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= MAX_LIMIT
+        or not is_source_id(source)
+    ):
+        raise ValueError(_SOURCE_INVALID)
+    return _RecipeTopology(
+        kind="source",
+        name=name,
+        binding=binding,
+        named=named,
+        source=cast(str, source),
+        query=cast("str | _RecipeTopology | None", query),
+        limit=limit,
+    )
+
+
+def _decode_query_model(value: dict[object, object]) -> _RecipeTopology:
+    """The query model node of a source (PD56): exactly the five keys of a model leaf, the kind
+    ``model``, the role ``query`` and a ``model_N`` binding.
+
+    WHY its own reader: the role ``query`` is valid only here. ``_decode_model`` refuses it, so
+    a query model is never a Recipe node of its own. The node is never optional and never has
+    context= (a query model cannot have them).
+    """
+
+    if set(value) != {"binding", "kind", "name", "named", "role"}:
+        raise ValueError(_SOURCE_INVALID)
+    named = value["named"]
+    if value["kind"] != "model" or value["role"] != "query" or not isinstance(named, bool):
+        raise ValueError(_SOURCE_INVALID)
+    try:
+        name = _text(value["name"])
+        binding = _binding(value["binding"])
+    except ValueError as exc:
+        raise ValueError(_SOURCE_INVALID) from exc
+    if re.fullmatch(r"model_\d+", binding) is None:
+        raise ValueError(_SOURCE_INVALID)
+    return _RecipeTopology(kind="model", name=name, binding=binding, named=named, role="query")
 
 
 def _decode_pipeline(

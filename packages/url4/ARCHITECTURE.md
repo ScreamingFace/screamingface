@@ -169,6 +169,18 @@ extra (`url4[streaming]`) because it is pydantic models.
   any attachment-capable source before any I/O (`dag/_graph_admission.py`, fail closed).
 - **The engine names no transport at module scope.** `HttpIOLayer` is imported
   lazily in `dag/_run.py`.
+- **Each call knows the routes that its input can derive from.** A node result is
+  plain text, so the text cannot say where it came from. The graph can: the
+  executor keeps, for each node, the set of endpoint paths behind its `deps`,
+  plus the paths called while it resolved, and binds the set of the node that is
+  resolving (`dag/upstream.py`). A handler reads it with
+  `current_upstream_routes()`. A run that a step starts reads the label of that
+  step one time, at its start, so a row or a branch never gets the routes of a
+  sibling. The set can be too wide and is never too narrow for text that stays
+  in one process. No label goes to a remote node. A node records a path
+  immediately before it calls the handler, in `peer/_inprocess.py` and
+  `peer/_dispatch.py`; keep the two the same. A new way to move text between
+  steps (a kept fetch, for example) must carry the label too.
 
 ## Gates
 

@@ -32,6 +32,11 @@ from screamingface_engine.runs.records import (
 from screamingface_engine.runs.registry import (
     RunRegistry,
 )
+from screamingface_engine.source_credentials import (
+    SourceCredentialError,
+    source_credentials_from_headers,
+)
+from screamingface_engine.world.wire import MALFORMED_HEADER
 
 _logger = logging.getLogger(__name__)
 
@@ -255,6 +260,23 @@ def request_owner(request: Request) -> OwnerKey:
     return owner
 
 
+def request_source_credentials(connection: HTTPConnection) -> dict[str, str]:
+    """The caller's source credentials from `URL4-Auth-Token` (SyftHub route, spec D6.5), read by
+    `source_credentials_from_headers` and refused in the problem+json form. `GET /?q=` and
+    `POST /runs` use it. The mount and chat paths map the same error to their own error forms.
+
+    Raises:
+        ProblemException: 400 `malformed_header`, with the private cache headers. INVARIANT: the
+            detail is the parser's fixed text, never a part of the header value.
+    """
+    try:
+        return source_credentials_from_headers(connection.headers)
+    except SourceCredentialError as exc:
+        raise problem(
+            status=400, title="Bad Request", detail=str(exc), code=MALFORMED_HEADER
+        ) from None
+
+
 def run_not_found(run_id: str) -> ProblemException:
     # WHY only a well-formed id is named: anything else is the caller's raw value, of any length.
     detail = f"no run {run_id}" if RUN_ID_PATTERN.fullmatch(run_id) else "no run with that id"
@@ -319,5 +341,6 @@ __all__ = [
     "PRIVATE_HEADERS",
     "PRIVATE_HEADERS_DOC",
     "RunsRoute",
+    "request_source_credentials",
     "requires_identity",
 ]

@@ -246,6 +246,7 @@ class _CacheRecordingRunner(RecordingJobRunner):
         result_prefix: str | None = None,
         exclusive: bool = False,
         deadline_at: Any = None,
+        source_credentials: Mapping[str, str] | None = None,
     ) -> str:
         self.cache_policies.append(cache)
         return await super().schedule(
@@ -255,6 +256,7 @@ class _CacheRecordingRunner(RecordingJobRunner):
             traceparent=traceparent,
             credential=credential,
             identity=identity,
+            source_credentials=source_credentials,
         )
 
 

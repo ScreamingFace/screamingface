@@ -394,7 +394,9 @@ def test_ctrl_c_while_post_runs_waits_says_the_run_may_exist(detach: bool, said:
 
 @pytest.mark.asyncio
 async def test_a_cancelled_post_runs_says_the_run_may_exist() -> None:
-    async def cancelled(method: str, path: str, json: object = None) -> httpx.Response:
+    async def cancelled(
+        method: str, path: str, json: object = None, headers: object = None
+    ) -> httpx.Response:
         raise asyncio.CancelledError
 
     with pytest.raises(asyncio.CancelledError) as raised:

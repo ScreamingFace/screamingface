@@ -432,12 +432,15 @@ class QueueJobRunner(IdentityAwareJobRunner):
         result_prefix: str | None = None,
         exclusive: bool = False,
         deadline_at: datetime | None = None,
+        source_credentials: Mapping[str, str] | None = None,
     ) -> str:
         """Publish the run to the queue and return its job name.
 
         `credential` is accepted for port compatibility and DELIBERATELY DROPPED, exactly
         as the inprocess adapter drops it: the queue message carries the caller's verified
-        identity, never a bearer token.
+        identity and never a bearer token for aigateway. The one token it carries is the caller's
+        source credential (`source_credentials`, SyftHub route, owner decision A2), as plain text
+        (owner decision N5). The run gives it only to the `/syfthub` route.
 
         The broker deduplicates a retried submission of the same topic within
         `duplicate_window` (`Nats-Msg-Id` is the topic), which is the queue's
@@ -492,6 +495,7 @@ class QueueJobRunner(IdentityAwareJobRunner):
                     result_prefix=result_prefix,
                     exclusive=exclusive,
                     deadline_at=deadline_at,
+                    source_credentials=source_credentials,
                 )
                 queue_seq = await self._queue.publish(
                     message, identity=identity, enqueued_at=enqueued_at

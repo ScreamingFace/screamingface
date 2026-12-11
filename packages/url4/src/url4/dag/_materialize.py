@@ -56,15 +56,16 @@ from url4.dag._caps import gather_charged  # isort: skip
 from url4.dag.attachment_sources import AttachmentIdentity, classify, guard_policy, not_static  # isort: skip
 from url4.dag._collection_shape import BLOB, FETCH, INLINE, MODEL, TEXT, CollectionShape  # isort: skip
 from url4.dag._collection_shape import resolve_collection  # isort: skip
-from url4.dag.attachments import CachedBlob, CollectionGuard, Occurrence, prefetch_key  # isort: skip
+from url4.dag.attachments import CachedBlob, CollectionGuard, Kept, Occurrence, prefetch_key  # isort: skip
 from url4.dag.node import RDS_STRICT, DagNode, ExecutionContext, Payload, SourceFailure  # isort: skip
 from url4.dag.nodes import GuardNode  # isort: skip
 from url4.dag.nodes.blob import collection_text  # isort: skip
 from url4.dag.semantics.collection import parse_collection  # isort: skip
 from url4.dag.semantics.ensemble import resolve_field_path  # isort: skip
+from url4.dag.upstream import Enclosing, enclosing, resolving  # isort: skip
 
 Outcomes = dict[AttachmentIdentity, Attachment | ResolutionError]
-Prefetched = dict[tuple, list[FetchResult | Exception]]
+Prefetched = dict[tuple, list[Kept]]
 
 
 @dataclass(frozen=True)
@@ -250,23 +251,31 @@ async def _fetched_rows(
     pending = prefetched.setdefault(prefetch_key(request), [])
     leaf = _CollectionFetchNode(request)
     policy = None if descriptor is None else guard_policy(ann, descriptor)
-    try:
-        if policy is None:
-            await leaf.resolve({}, ctx)
-        else:
-            optional, timeout, retries = policy
-            guarded = GuardNode(leaf, optional=optional, timeout=timeout, retries=retries)
-            outcome = await guarded.resolve({}, ctx)
-            if isinstance(outcome, SourceFailure):  # an omitted ;optional collection
-                pending.append(ResolutionError(outcome.message, code=outcome.code, permanent=True))
-                return None
-    except Exception as exc:  # replayed by execution, which fails exactly as it does today
-        pending.append(_final(exc))
-        return None
+    # WHY a flow of its own: no step resolves yet, and the step that later takes this outcome
+    # must get the routes that were called for it (`RunFiles.take_prefetched`).
+    # WHY the starter's label, and no link back to the starter: a handler that runs for this
+    # fetch can hold text of the code that started the run, so it reads that label. The text of
+    # the fetch enters the run only at the replay, so its routes are recorded there, on the step
+    # that takes it, and not on the starter now.
+    with resolving((), Enclosing(None, enclosing().routes)) as flow:
+        try:
+            if policy is None:
+                await leaf.resolve({}, ctx)
+            else:
+                optional, timeout, retries = policy
+                guarded = GuardNode(leaf, optional=optional, timeout=timeout, retries=retries)
+                outcome = await guarded.resolve({}, ctx)
+                if isinstance(outcome, SourceFailure):  # an omitted ;optional collection
+                    omitted = ResolutionError(outcome.message, code=outcome.code, permanent=True)
+                    pending.append(Kept(omitted, flow.own()))
+                    return None
+        except Exception as exc:  # replayed by execution, which fails exactly as it does today
+            pending.append(Kept(_final(exc), flow.own()))
+            return None
     if leaf.result is None:  # resolve returns only after it stored the result
         shown = display_url(request.target)
         raise RuntimeError(f"collection admission for {shown!r} stored nothing")
-    pending.append(leaf.result)
+    pending.append(Kept(leaf.result, flow.own()))
     return leaf.result.body, leaf.result.media_type
 
 
