@@ -391,5 +391,22 @@ owner on 2026-12-05). Plan: `docs/plan/2026-12-05-syfthub-search-route.md`. Work
     answer for the older points from U8 to U11. Spec N13, N20 and part (a) of N22 are closed;
     U8 findings F5 and F12, U10 finding F9 and U11 finding F10 keep what the build does. No
     code changed for this decision.
+  - Commit (2026-12-11, on the owner's word "commit and open the PR"): five commits (url4,
+    Engine, client, public docs, records), then a rebase on `origin/main` `4169f44c7` (119
+    commits after the first base). The rebase had conflicts in 15 files. In 12 Engine files
+    main added the keyword `deadline_at` (`OME-2085`) in the places where this unit adds
+    `source_credentials`: both stay. In 3 client files main changed the Router checks and one
+    docstring: `_require_node_call` now passes `router_join`, and both texts stay. The branch
+    is now `OME-2135-syfthub-route`. The Engine README names the epic `OME-2134`.
+    - Gates after the rebase, with `run_gates.py --skip-append-only` for each stack (`url4`,
+      `screamingface`, `screamingface-engine`, `repo`): all green. The `screamingface` stack
+      also ran the two Node tests, the notebook check, the build and the distribution check,
+      which the earlier runs of this unit did not include.
+    - Not pushed, and no PR yet. The append-only check of the push hook lists 22 existing test
+      files that this unit changed. Each change is a new optional keyword on a test double, or
+      a new entry or count in a pinned list. The check needs an approval record
+      (`.claude/test-change-approvals/OME-2135.json`) with the owner as approver. The owner
+      did not approve these changes file by file, so the agent asked and did not write the
+      record.
   - Not done: the kind walkthrough and one live call (owner's word needed); hosted egress
     (owner roadmap item).
