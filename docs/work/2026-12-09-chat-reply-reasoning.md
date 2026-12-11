@@ -68,6 +68,16 @@ cannot read. Design: the OME-2160 ticket.
   in total, 1 MiB kept …]`, because the conclusion is at the end and a partial text beats none.
   Cuts land on whole UTF-8 characters. Two tests pin it (both ends plus marker; a cut inside a
   2-byte character), and both fail on the drop-to-null code.
+- **Review round 3 (PR reviewer, 9 Dec; owner decisions 11 Dec):** (1) the chat turn now fits
+  its result to the 8 MiB limit the App reads it back with: when answer plus reasoning are over
+  it, the reasoning keeps both ends sized to the room left (binary search on the JSON size,
+  because escapes make JSON longer than text), or is dropped when not even the marker fits; the
+  answer is never cut. A lone UTF-16 surrogate in reasoning becomes "?" instead of failing the
+  turn. Five tests pin it (7.5 MiB answer plus 1 MiB reasoning, escaped text, no room, a whole
+  turn over a lowered limit, a lone surrogate); all five fail on the code before the fix.
+  (2) Pushed back: a spilled chat result is readable by any valid token, not only its caller,
+  but the answer text already takes that path; binding stored chat results to the caller is its
+  own change. (3) The two edited Engine tests are added to the owner-approved manifest.
 - **Deviations:** the tools path keeps its reasoning on `FinalCall` rather than the collector
   (that collector already exists per turn). The SDK `to_dict` writes `reasoning` only when set,
   so existing dicts keep their keys. Cache hits checked live (below).
