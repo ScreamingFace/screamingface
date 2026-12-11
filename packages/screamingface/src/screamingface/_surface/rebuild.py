@@ -71,6 +71,7 @@ from screamingface.reducer import (
     _narrow_steps,
 )
 from screamingface.selection import ConcatNode, FilterNode, RankNode
+from screamingface.source import DataSource
 
 if TYPE_CHECKING:
     from screamingface.url4 import _DecodedCandidate
@@ -141,6 +142,12 @@ def surface_value(value: Recipe) -> Recipe:
 
 def _model(model: Model) -> Model:
     return model
+
+
+def _source(source: DataSource) -> DataSource:
+    """A source is the same value in the new surface (PD38)."""
+
+    return source
 
 
 def _fusion(fusion: FusionNode) -> Pipeline:
@@ -290,6 +297,7 @@ def _input_condition(reader: Any, cmp: str, value: object) -> Any:
 _RECIPES: tuple[tuple[type, Callable[[Any], Recipe]], ...] = (
     (BranchNode, _gate),
     (Model, _model),
+    (DataSource, _source),
     (FusionNode, _fusion),
     (Pipeline, _chain),
     (CorrectiveLoop, _loop),

@@ -38,6 +38,7 @@
       "CorrectiveLoop",
       "CreditAmount",
       "CreditStatus",
+      "DataSource",
       "DuplicateMembersWarning",
       "EngineCapabilityError",
       "EngineUnavailableError",
@@ -93,6 +94,7 @@
       "Pipeline",
       "PlanningError",
       "ProviderConnectionError",
+      "REQUEST",
       "Rank",
       "Recipe",
       "RegexClassifier",
@@ -670,6 +672,19 @@
           "management_key_configured": "attribute"
         }
       },
+      "DataSource": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self, source: 'str', *, query: 'str | _Request | Model', limit: 'int' = 5, name: 'str | None' = None, optional: 'bool' = False) -> 'None'",
+          "chat": "property",
+          "fetch": "method (self) -> 'str'",
+          "limit": "field",
+          "name": "field",
+          "optional": "field",
+          "query": "field",
+          "source": "field"
+        }
+      },
       "DuplicateMembersWarning": {
         "catches_as": [
           "EvaluationWarning",
@@ -1147,8 +1162,9 @@
       "Model": {
         "kind": "class",
         "members": {
-          "__init__": "method (self, model: 'str', *, name: 'str | None' = None, prompt: 'str | None' = None, params: 'Mapping[str, str | int | float | bool] | None' = None, optional: 'bool' = False) -> 'None'",
+          "__init__": "method (self, model: 'str', *, name: 'str | None' = None, prompt: 'str | None' = None, params: 'Mapping[str, str | int | float | bool] | None' = None, optional: 'bool' = False, context: 'Sequence[DataSource] | None' = None) -> 'None'",
           "chat": "property",
+          "context": "field",
           "model": "field",
           "name": "field",
           "optional": "field",
@@ -1311,6 +1327,10 @@
           "retryable": "property",
           "user_message": "property"
         }
+      },
+      "REQUEST": {
+        "kind": "value",
+        "type": "_Request"
       },
       "Rank": {
         "kind": "class",

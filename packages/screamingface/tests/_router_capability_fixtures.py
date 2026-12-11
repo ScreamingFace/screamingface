@@ -148,6 +148,7 @@ class Port(ScriptedRun):
         *,
         detach: bool = False,
         deadline_s: int | None = None,
+        source_auth: str | None = None,
     ) -> str:
         self.log.append("register detached" if detach else "register")
         raise Reached

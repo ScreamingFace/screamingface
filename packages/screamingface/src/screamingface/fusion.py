@@ -424,7 +424,11 @@ def _members(values: object, kind: str = "Fanout") -> tuple[Recipe, ...]:
     """The checked members of a ``Fanout`` (and of the FusionNode it lowers to)."""
     if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
         raise TypeError(f"sf.{kind} members must be an ordered sequence of model routes or Recipes")
-    selected = tuple(_recipe(value, f"sf.{kind} member", allow_optional=True) for value in values)
+    # PD36: a member is one of the two places that can hold a source.
+    selected = tuple(
+        _recipe(value, f"sf.{kind} member", allow_optional=True, allow_source=True)
+        for value in values
+    )
     # WHY lazy: the surface Gate builds on this module's recipes.
     from screamingface._surface.gate import Gate
 

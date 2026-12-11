@@ -308,6 +308,11 @@ def _recipe_branch(value: Recipe, name: str) -> Recipe:
         # INVARIANT (C15 rule 2, C18): only the root may be a sf.Router, and a branch is below it.
         # Only the Router is refused here; every other recipe keeps its current checks and timing.
         raise TypeError(_ROUTER_BRANCH.format(name=name))
+    # WHY lazy: as above. PD36 (spec D16.3): a Gate branch cannot hold a source in v1.
+    from screamingface._surface.source_positions import holds_source, source_refused
+
+    if holds_source(value):
+        raise ValueError(source_refused(f"sf.Gate {name}="))
     return value
 
 

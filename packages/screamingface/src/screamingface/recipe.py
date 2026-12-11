@@ -99,7 +99,9 @@ OPTIONAL_MEMBERS_ONLY = "optional=True is only supported on sf.Fanout members"
 _BU11 = "sf.WithBudget wraps the whole candidate: use it once, at the root"
 
 
-def _recipe(value: object, label: str, *, allow_optional: bool = False) -> Recipe:
+def _recipe(
+    value: object, label: str, *, allow_optional: bool = False, allow_source: bool = False
+) -> Recipe:
     """Normalize the one intentional shorthand at every Recipe-valued position."""
 
     if isinstance(value, str):
@@ -121,14 +123,23 @@ def _recipe(value: object, label: str, *, allow_optional: bool = False) -> Recip
     if not _is_supported_recipe(value):
         raise TypeError(f"{label} must be a model route, a sf.Model or a sf.Pipeline")
     assert isinstance(value, Recipe)
+    # WHY one switch (PD36): only a sf.Fanout member and a sf.Pipeline stage pass True, so each
+    # other place that takes a recipe refuses a source with no code of its own (spec D16.3).
+    from screamingface._surface.source_positions import holds_source, source_refused
+
+    if not allow_source and holds_source(value):
+        raise ValueError(source_refused(label))
     if value.optional and not allow_optional:
         raise ValueError(OPTIONAL_MEMBERS_ONLY)
     return value
 
 
-def _recipe_kind(
-    value: Recipe,
-) -> Literal["model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate"]:
+type _RecipeKind = Literal[
+    "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate", "source"
+]
+
+
+def _recipe_kind(value: Recipe) -> _RecipeKind:
     """The single authority mapping a Recipe value to its kind.
 
     WHY: kinds are the Recipe's type, never its Python class name — a renamed
@@ -141,15 +152,12 @@ def _recipe_kind(
     from screamingface.corrective import CorrectiveLoop, SelfCorrective
     from screamingface.fusion import FusionNode
     from screamingface.model import Model
+    from screamingface.source import DataSource
 
-    kinds: tuple[
-        tuple[
-            type,
-            Literal["model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate"],
-        ],
-        ...,
-    ] = (
+    kinds: tuple[tuple[type, _RecipeKind], ...] = (
         (Model, "model"),
+        # PD33: a source is a node kind and a member kind, never a Candidate kind.
+        (DataSource, "source"),
         (FusionNode, "fusion"),
         (Pipeline, "pipeline"),
         (CorrectiveLoop, "corrective_loop"),
@@ -171,12 +179,13 @@ def _is_supported_recipe(value: object) -> bool:
     from screamingface.branch import BranchNode
     from screamingface.fusion import FusionNode
     from screamingface.model import Model
+    from screamingface.source import DataSource
 
     # A closed chain is a recipe; lower() turns its blocks into internal nodes before the compile
     # reads it (E4b surface lowering §2.4). E4c: an input sf.Gate and its internal node are too.
     if isinstance(value, Step):
         return value._is_recipe()
-    return isinstance(value, Model | FusionNode | Pipeline | BranchNode)
+    return isinstance(value, Model | DataSource | FusionNode | Pipeline | BranchNode)
 
 
 def _text(value: object, label: str) -> str:

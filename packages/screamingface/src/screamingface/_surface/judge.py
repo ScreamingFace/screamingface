@@ -17,6 +17,7 @@ from typing import Any, ClassVar, Literal
 from screamingface._candidate_policy import GenerationParams
 from screamingface._surface.chain import Step, _Category
 from screamingface.judge import JudgeNode
+from screamingface.source import DataSource
 
 
 @dataclass(frozen=True, slots=True, init=False, repr=False)
@@ -37,6 +38,11 @@ class _JudgeStep(Step):
         rubric: str,
         params: Mapping[str, str | int | float | bool] | None = None,
     ) -> None:
+        if isinstance(model, DataSource):  # PD36, spec D16.3: a judge needs a model
+            raise TypeError(
+                f"sf.{type(self).__name__} model must be a model route: a sf.DataSource "
+                "cannot be a judge"
+            )
         node = JudgeNode(model, returns=self._returns, rubric=rubric, params=params)
         object.__setattr__(self, "model", node.model)
         object.__setattr__(self, "rubric", node.rubric)

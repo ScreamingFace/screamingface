@@ -126,10 +126,15 @@ class Completions:
         not in the OpenAI SDK, which takes ``messages`` only. With stream=True the call returns
         a ChatStream that is open at its first chunk.
         max_retries and timeout default to the values of the client.
+        A recipe with a ``sf.DataSource``, or URL4 text that calls the route ``/syfthub``, needs the
+        SyftHub token of the client: call ``sf.connect("syfthub", api_key=...)`` (or
+        ``client.connect``) first. The SDK sends it in the URL4-Auth-Token header of each try, and
+        never in the body.
 
         Raises:
             TypeError: an argument has the wrong type, or a keyword is unknown.
-            ValueError: an argument has a wrong value.
+            ValueError: an argument has a wrong value, or the recipe reads a SyftHub source and the
+                client has no SyftHub connection.
             PlanningError: the model or a parameter is refused.
             AuthenticationError: the Engine rejects the caller.
             EngineCapabilityError: the Engine lacks the chat route.
@@ -228,7 +233,8 @@ class AsyncCompletions:
 
         Raises:
             TypeError: an argument has the wrong type, or a keyword is unknown.
-            ValueError: an argument has a wrong value.
+            ValueError: an argument has a wrong value, or the recipe reads a SyftHub source and the
+                client has no SyftHub connection.
             PlanningError: the model or a parameter is refused.
             AuthenticationError: the Engine rejects the caller.
             EngineCapabilityError: the Engine lacks the chat route.
@@ -374,10 +380,15 @@ class RecipeCompletions:
         keyword raises TypeError. A recipe with a corrective loop raises PlanningError
         (recipe_not_supported) here, before a request.
         max_retries and timeout default to the values of the client.
+        A recipe with a ``sf.DataSource``, or URL4 text that calls the route ``/syfthub``, needs the
+        SyftHub token of the client: call ``sf.connect("syfthub", api_key=...)`` (or
+        ``client.connect``) first. The SDK sends it in the URL4-Auth-Token header of each try, and
+        never in the body.
 
         Raises:
             TypeError: an argument has the wrong type, or a keyword is unknown.
-            ValueError: an argument has a wrong value.
+            ValueError: an argument has a wrong value, or the recipe reads a SyftHub source and the
+                client has no SyftHub connection.
             PlanningError: the model or a parameter is refused.
             AuthenticationError: the Engine rejects the caller.
             EngineCapabilityError: the Engine lacks the chat route.

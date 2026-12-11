@@ -19,6 +19,8 @@ from screamingface.reducer import Reducer
 type CandidateKind = Literal[
     "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate", "router"
 ]
+# PD33: a member can be a SyftHub source, which is never a Candidate kind.
+type MemberKind = CandidateKind | Literal["source"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,7 +29,7 @@ class _MemberProjection:
 
     operation_id: str
     name: str
-    kind: CandidateKind
+    kind: MemberKind
     models: tuple[str, ...]
 
 
@@ -275,14 +277,20 @@ def _member_projection(
     *,
     operation_id: str,
     name: str,
-    kind: CandidateKind,
+    kind: MemberKind,
     models: Sequence[str],
 ) -> _MemberProjection:
+    selected_kind = _member_kind(kind)
+    # PD33: a source member calls no model, so it has no model route; each other kind has one.
+    source = selected_kind == "source"
+    selected_models = _unique_texts(models, "Member models", allow_empty=source)
+    if source and selected_models:
+        raise ValueError("a source member has no model routes")
     return _MemberProjection(
         operation_id=_nonblank(operation_id, "Member operation_id"),
         name=_nonblank(name, "Member name"),
-        kind=_candidate_kind(kind),
-        models=_unique_texts(models, "Member models"),
+        kind=selected_kind,
+        models=selected_models,
     )
 
 
@@ -398,6 +406,12 @@ _CANDIDATE_KINDS: dict[str, CandidateKind] = {
     "gate": "gate",
     "router": "router",
 }
+
+
+def _member_kind(value: object) -> MemberKind:
+    """The kind of a member: a Candidate kind, or ``source`` (PD33)."""
+
+    return "source" if value == "source" else _candidate_kind(value)
 
 
 def _candidate_kind(value: object) -> CandidateKind:

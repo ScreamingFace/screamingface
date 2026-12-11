@@ -32,6 +32,7 @@ from screamingface._evaluation.policy import (
     DEFAULT_ANSWER_PROMPT,
     DEFAULT_SYNTHESIS_PROMPT,
     resolved_params,
+    role_default_prompt,
 )
 from screamingface._evaluation.topology import (
     _operation_shape,
@@ -40,10 +41,11 @@ from screamingface._evaluation.topology import (
     _SignalTopology,
     _topology_source,
 )
-from screamingface._operation_bindings import OPERATION_BINDING_PARAM
+from screamingface._operation_bindings import OPERATION_BINDING_PARAM, SOURCE_BINDING
 from screamingface._surface.budget import WithBudget
 from screamingface._surface.lowering import lower
 from screamingface._surface.selectors import LLMClassifier
+from screamingface._surface.source_positions import source_refused
 from screamingface.branch import GATE_IN_LOOP, BranchNode, LazyDecision, _is_skip_member
 from screamingface.corrective import CorrectiveLoop, SelfCorrective
 from screamingface.errors import PlanningError
@@ -59,6 +61,7 @@ from screamingface.signal_sources import (
     consistency_source,
     injected_member_params,
 )
+from screamingface.source import DataSource, _Request, call_parts
 from screamingface.warnings import DuplicateMembersWarning, JudgeWriterWarning
 
 if TYPE_CHECKING:
@@ -70,6 +73,14 @@ if TYPE_CHECKING:
 type _CandidateKind = Literal[
     "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate", "router"
 ]
+# PD33: a source is a node kind and a member kind, never a Candidate kind.
+type _ResolvedKind = _CandidateKind | Literal["source"]
+# PD33 (owner decisions A17, A22): the answer of a recipe comes from a model step or a block.
+SOURCE_NOT_AN_ANSWER = (
+    "a sf.DataSource is not an answer: a recipe must end with a model step or a block"
+)
+# PD51, spec F37: $input is the request of the run at each depth.
+REQUEST_REFERENCE = "$input"
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +98,7 @@ class _ResolvedRecipe:
     reference: str
     operation_id: str
     name: str
-    kind: _CandidateKind
+    kind: _ResolvedKind
     models: tuple[str, ...]
     topology: _RecipeTopology
     members: tuple[_ResolvedRecipe, ...] = ()
@@ -288,6 +299,12 @@ class _CandidateCompiler:
         self._budget: WithBudget | None = None
         # OME-1741: the Fusion contexts that reach a nested Fusion, bound as `context_N` sources.
         self._layers = FusionLayers()
+        # PD34/PD52 sf.DataSource values: their own counter (`source_N`), and the memo that gives
+        # one call to equal values in each position. One dict for each nested scope
+        # (`_capture_recipe`): an entry is read in its own scope and in each scope inside it, never
+        # outside.
+        self._source_count = 0
+        self._source_memo: list[dict[tuple[object, ...], _ResolvedRecipe]] = [{}]
 
     @property
     def claims(self) -> Mapping[CallFingerprint, int]:
@@ -335,13 +352,21 @@ class _CandidateCompiler:
                     f"a sf.{root.selection} must be followed by sf.Synthesize: {recipe.name!r} "
                     "ends the candidate with a selection"
                 )
+        kind = root.kind
+        # PD33: a source alone, and a recipe whose result is a source call (the last stage of a
+        # Pipeline, a writer), are refused here, at compile time and before any request. WHY not
+        # in `>>`: a chain is built step by step and can end with a source for a moment.
+        if kind == "source" or SOURCE_BINDING.fullmatch(root.reference.removeprefix("$")):
+            raise ValueError(SOURCE_NOT_AN_ANSWER)
         members = (
             tuple(
                 _member_projection(
                     operation_id=resolved.operation_id,
                     name=member.name,
                     kind=resolved.kind,
-                    models=resolved.models,
+                    # PD33: a source member has no model routes. The route of its query model is
+                    # in the models of the Candidate, through the step that reads the source.
+                    models=() if resolved.kind == "source" else resolved.models,
                 )
                 for member, resolved in zip(recipe.members, root.members, strict=True)
             )
@@ -350,7 +375,7 @@ class _CandidateCompiler:
         )
         sources = [*self._sources, *self._budget_source(), _topology_source(root.topology)]
         return _CompiledCandidate(
-            kind=root.kind,
+            kind=kind,
             url4=render(expr(*sources, intent=Text(root.reference))),
             models=root.models,
             operations=tuple(self._operations),
@@ -441,13 +466,19 @@ class _CandidateCompiler:
         """Compile a nested Recipe and detach its sources for isolated placement."""
 
         start = len(self._sources)
-        resolved = self._recipe(
-            recipe,
-            input_context=input_context,
-            input_dependencies=input_dependencies,
-            synthesis=synthesis,
-            member_params=member_params,
-        )
+        # PD35: the captured sources go in a nested expression, so a source call made here is not
+        # visible outside it or in a sibling slot; a call of an outer scope is visible here.
+        self._source_memo.append({})
+        try:
+            resolved = self._recipe(
+                recipe,
+                input_context=input_context,
+                input_dependencies=input_dependencies,
+                synthesis=synthesis,
+                member_params=member_params,
+            )
+        finally:
+            self._source_memo.pop()
         if resolved.selection is not None:
             raise ValueError(
                 f"a sf.{resolved.selection} block cannot feed a corrective loop: its selection "
@@ -471,6 +502,10 @@ class _CandidateCompiler:
             raise ValueError(f"Candidate graph contains a cycle at {recipe.name!r}")
         self._active.add(identity)
         try:
+            if isinstance(recipe, DataSource):
+                return self._source(
+                    recipe, input_context=input_context, input_dependencies=input_dependencies
+                )
             if isinstance(recipe, Model):
                 return self._model(
                     recipe,
@@ -598,9 +633,16 @@ class _CandidateCompiler:
         input_dependencies: tuple[str, ...],
         synthesis: bool,
         member_params: Mapping[str, bool | int] | None = None,
+        query: bool = False,
     ) -> _ResolvedRecipe:
-        default_prompt = DEFAULT_SYNTHESIS_PROMPT if synthesis else DEFAULT_ANSWER_PROMPT
-        prompt = model.prompt or default_prompt
+        """One model call. ``query=True`` is the query model of a source (PD55, PD56): the role
+        and the label are ``query``, and a model with no prompt gets the prompt of A27."""
+
+        if synthesis and query:
+            raise ValueError("a model call is a synthesis call or a query model, not the two")
+        role = "synthesis" if synthesis else ("query" if query else "model")
+        # A27: a query model with no prompt gets the query prompt, never the answer prompt.
+        prompt = model.prompt or role_default_prompt(role)
         # WHY after the author params (U4-D5, P12): a Fusion that declares sf.Logprob or
         # sf.Entropy adds `logprobs` (and `top_logprobs`) to each member call, and the preflight
         # reads them from the parameter assignment like any author param.
@@ -608,6 +650,11 @@ class _CandidateCompiler:
             {**model.params, **member_params} if member_params else model.params
         )
         route = _canonical_model(model.model)
+        # PD37: each context source is a call before the model call; it reads the model's input.
+        sources = tuple(
+            self._source(source, input_context=input_context, input_dependencies=input_dependencies)
+            for source in model.context or ()
+        )
         self._model_count += 1
         binding = f"model_{self._model_count}"
         params = self._attributed(binding, resolved_params(selected))
@@ -617,7 +664,7 @@ class _CandidateCompiler:
             src(
                 RelExpr(
                     path=call.path,
-                    context=input_context,
+                    context=_model_context(input_context, sources),
                     intent=Text(_url4_text(prompt)),
                     params=params,
                 ),
@@ -629,8 +676,12 @@ class _CandidateCompiler:
             _compiled_operation(
                 id=operation_id,
                 kind="synthesis" if synthesis else "model",
-                label=f"{model.name} {'synthesis' if synthesis else 'answer'}",
-                depends_on=input_dependencies,
+                label=f"{model.name} {role if role != 'model' else 'answer'}",
+                depends_on=tuple(
+                    dict.fromkeys(
+                        (*input_dependencies, *(source.operation_id for source in sources))
+                    )
+                ),
             )
         )
         self._record_parameter_assignment(operation_id, route, selected)
@@ -639,17 +690,158 @@ class _CandidateCompiler:
             operation_id=operation_id,
             name=model.name,
             kind="model",
-            models=(route,),
+            # A source with a query model gives the route of that model (PD55); a source with a
+            # text query or sf.REQUEST gives none, so these models do not change.
+            models=_ordered_unique((*(r for s in sources for r in s.models), route)),
             topology=_RecipeTopology(
                 kind="model",
                 optional=model.optional,
                 name=model.name,
                 binding=binding,
                 named=model._sample_id is not None,
-                role="synthesis" if synthesis else "model",
+                role=role,
+                context=tuple(source.topology for source in sources),
             ),
             calls=(call,),
         )
+
+    def _source(
+        self,
+        source: DataSource,
+        *,
+        input_context: str,
+        input_dependencies: tuple[str, ...],
+    ) -> _ResolvedRecipe:
+        """One source call (PD34), or the call of an equal value that has the same query (PD52).
+
+        The call is not a model call: it is not counted as a claimant and has no parameter
+        record. A text query and ``sf.REQUEST`` (``'$input'``, PD51) read no binding, so the
+        operation depends on no operation and one value is one call in each position. A query
+        model (PD55) reads the input of the step: the source call then reads ``'$model_N'``, its
+        operation depends on the operation of the query model, and ``models`` has that route.
+        """
+
+        query = source.query
+        writer: _ResolvedRecipe | None = None
+        query_node: str | _RecipeTopology | None
+        if isinstance(query, Model):
+            writer = self._query_model(
+                query, input_context=input_context, input_dependencies=input_dependencies
+            )
+            # WHY no _url4_text: the query is the raw reference '$model_N', which the call reads.
+            query_text, query_node = writer.reference, writer.topology
+        elif isinstance(query, _Request):
+            query_text, query_node = REQUEST_REFERENCE, None
+        else:
+            query_text, query_node = _url4_text(query), query
+        # INVARIANT (PD52): the key holds each field that the call or its node writes. For a text
+        # query and sf.REQUEST it has no input part. For a query model the reference '$model_N'
+        # stands for the model and its input (see _query_model); a text query cannot be equal to
+        # it, because _url4_text writes each '$' of a text two times. Two values that share a
+        # call thus always have equal nodes and equal edges.
+        key: tuple[object, ...] = (
+            "source",
+            source.source,
+            query_text,
+            source.limit,
+            source.name,
+            source._explicit_name is not None,
+            source.optional,
+        )
+        found = self._remembered(key)
+        if found is not None:
+            return found
+        self._source_count += 1
+        binding = f"source_{self._source_count}"
+        self._sources.append(source_call(source, binding=binding, query_text=query_text))
+        node = _RecipeTopology(
+            kind="source",
+            name=source.name,
+            binding=binding,
+            named=source._explicit_name is not None,
+            optional=source.optional,
+            source=source.source,
+            query=query_node,
+            limit=source.limit,
+        )
+        kind, suffix = _operation_shape(node)
+        operation_id = f"op_{binding}"
+        self._operations.append(
+            _compiled_operation(
+                id=operation_id,
+                kind=kind,
+                label=f"{source.name} {suffix}",
+                # WHY no edge without a query model: the call reads only text or '$input'
+                # (PD51), so one shared call has the same edges in each position (PD52).
+                depends_on=() if writer is None else (writer.operation_id,),
+            )
+        )
+        resolved = _ResolvedRecipe(
+            reference=f"${binding}",
+            operation_id=operation_id,
+            name=source.name,
+            kind="source",
+            models=() if writer is None else writer.models,
+            topology=node,
+        )
+        self._source_memo[-1][key] = resolved
+        return resolved
+
+    def _query_model(
+        self,
+        query: Model,
+        *,
+        input_context: str,
+        input_dependencies: tuple[str, ...],
+    ) -> _ResolvedRecipe:
+        """The call of a query model (PD55), or the call of an equal model with the same input.
+
+        The query model is a model leaf: it has its counter ``model_N``, its parameter record
+        and its route in ``models``. With no prompt it gets the prompt of A27 (``_model``, by
+        its role).
+
+        WHY a memo of its own: two sources that have equal query models and get the same input
+        ask the same question, so they share one call of the model (the request is paid one
+        time for each Case). The scopes are the scopes of the source memo (PD35).
+        """
+
+        # INVARIANT: the key holds each field of the model that the call or its node writes, in
+        # the form that the call writes it. WHY the canonical route, the prompt after A27 and
+        # the params as the call encodes them: two spellings of one route, a model with no
+        # prompt and one with the A27 text, and the params ``{"seed": 1}`` and ``{"seed": "1"}``
+        # write the same call, and the reader builds one value from them. With two calls here,
+        # the URL4 text does not compile again to the same bytes.
+        key: tuple[object, ...] = (
+            "query-model",
+            _canonical_model(query.model),
+            query.name,
+            query._sample_id is not None,
+            query.prompt or role_default_prompt("query"),
+            tuple(sorted(resolved_params(query.params))),
+            input_context,
+            input_dependencies,
+        )
+        found = self._remembered(key)
+        if found is not None:
+            return found
+        writer = self._model(
+            query,
+            input_context=input_context,
+            input_dependencies=input_dependencies,
+            synthesis=False,
+            query=True,
+        )
+        self._source_memo[-1][key] = writer
+        return writer
+
+    def _remembered(self, key: tuple[object, ...]) -> _ResolvedRecipe | None:
+        """The entry of ``key`` in this scope or in a scope around it (PD35)."""
+
+        for scope in reversed(self._source_memo):
+            found = scope.get(key)
+            if found is not None:
+                return found
+        return None
 
     def _count_call(
         self, binding: str, path: str, params: tuple[tuple[str, str], ...]
@@ -719,6 +911,10 @@ class _CandidateCompiler:
         context: str,
         dependencies: tuple[str, ...],
     ) -> _ResolvedRecipe:
+        # PD37: sf.Synthesize refuses a writer with context= when it is built; this guard keeps
+        # the rule under python -O, so a writer's sources are never dropped.
+        if model.context is not None:
+            raise ValueError(source_refused("sf.Synthesize model"))
         synthesizer = _canonical_model(model.model)
         prompt = model.prompt or DEFAULT_SYNTHESIS_PROMPT
         call = self._count_call(
@@ -1163,6 +1359,39 @@ class _CandidateCompiler:
         )
 
 
+def source_call(source: DataSource, *, binding: str, query_text: str) -> Node:
+    """The one call of a source (PD34): ``source_N:0.0:/syfthub(owner/slug)!'<query>';limit=L``.
+
+    PD49, PD50: the provider table gives the route and the id of the provider (the full id
+    ``syfthub/owner/slug`` gives ``/syfthub`` and ``owner/slug``), so the bytes of the call do
+    not change. ``query_text`` is the compiled query: a text through ``_url4_text`` (the escape
+    of a prompt), or ``'$input'`` for sf.REQUEST (PD51). ``limit`` is always written. WHY a
+    module function: the compile and the call of a source alone (PD44) make the same call.
+    """
+
+    route, provider_id = call_parts(source.source)
+    return src(
+        RelExpr(
+            path=route,
+            context=provider_id,
+            intent=Text(query_text),
+            params=(("limit", str(source.limit)),),
+        ),
+        name=binding,
+        weight=0.0,
+    )
+
+
+def _model_context(input_context: str, sources: tuple[_ResolvedRecipe, ...]) -> str:
+    """The context of a model call: its input, or with context= the object of PD37,
+    ``{input: <input>, outputs: {member_1: '$source_1', ...}}`` (the form a writer reads)."""
+
+    if not sources:
+        return input_context
+    outputs = {f"member_{index}": source.reference for index, source in enumerate(sources, 1)}
+    return render(struct({"input": input_context, "outputs": outputs}))
+
+
 def _fusion_context(
     input_context: str,
     members: tuple[_ResolvedRecipe, ...],
@@ -1217,18 +1446,26 @@ def _warn_duplicate_members(fusion: FusionNode) -> None:
     actually sends (canonical route, effective prompt, encoded params), so names never count
     and a spelling that renders the same request is the same member. Recipe members are
     skipped: their inner requests are compiled elsewhere.
+
+    The key also has the context of the member (PD37): a model with context= sends its source
+    documents, so it is not the same request as the model without them.
     """
 
-    groups: dict[tuple[str, str, tuple[tuple[str, str], ...]], list[int]] = {}
+    groups: dict[
+        tuple[str, str, tuple[tuple[str, str], ...], tuple[str, ...] | None], list[int]
+    ] = {}
     for position, member in enumerate(fusion.members, start=1):
         if isinstance(member, Model):
             key = (
                 _canonical_model(member.model),
                 member.prompt or DEFAULT_ANSWER_PROMPT,
                 tuple(sorted(resolved_params(member.params))),
+                # WHY repr: sf.DataSource is not hashable (__hash__ = None), and its repr shows each
+                # field that its source call and binding depend on.
+                None if member.context is None else tuple(repr(item) for item in member.context),
             )
             groups.setdefault(key, []).append(position)
-    for (route, _prompt, _params), positions in groups.items():
+    for (route, _prompt, _params, _context), positions in groups.items():
         if len(positions) >= 2:
             warnings.warn(
                 f"sf.Fanout {fusion.name!r}: members {_positions(positions)} send the same request "

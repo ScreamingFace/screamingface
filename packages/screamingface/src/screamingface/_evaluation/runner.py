@@ -48,6 +48,7 @@ from screamingface._evaluation.outcome import (
     raise_candidates_failed,
     settle,
 )
+from screamingface._evaluation.source_run import check_source_run
 from screamingface.discovery import ModelDetails, ModelInfo
 from screamingface.events import Event
 from screamingface.recipe import Recipe
@@ -99,6 +100,7 @@ def evaluate_sync(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _SyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report: ...
 
 
@@ -122,6 +124,7 @@ def evaluate_sync(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _SyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> str: ...
 
 
@@ -145,6 +148,7 @@ def evaluate_sync(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _SyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report | str: ...
 
 
@@ -167,6 +171,7 @@ def evaluate_sync(  # noqa: PLR0915 - the Evaluation's phases, in order
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _SyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report | str:
     """Run the complete synchronous Evaluation workflow behind the Client interface; with
     ``detach``, register the Run and return its id instead (E5 P2 spec D11, D14)."""
@@ -189,10 +194,15 @@ def evaluate_sync(  # noqa: PLR0915 - the Evaluation's phases, in order
         operators=_operators_sync(values, load_operators),
         warn_judge_writers=False,
     )
+    # FEATURE (SyftHub route, PD41): steps 3 and 4 (a source needs a token and refuses capture)
+    # run after the compile, before the capability read, so a run that cannot work spends nothing.
+    source = check_source_run(evaluation.candidates, source_auth=source_auth, capture=capture)
+    # FEATURE (SyftHub route, PD59): the header goes only on a run that can read a source.
+    source_auth = source_auth if source else None
     # FEATURE (C12): a plan that needs Engine capabilities reads them once, fresh, now that it
     # compiled: before the Model listing, the mint, registration and the follow.
     _require_capabilities_sync(
-        required_capabilities | _plan_capabilities(evaluation.candidates, capture),
+        required_capabilities | _plan_capabilities(evaluation.candidates, capture, source=source),
         require_capabilities,
     )
     # FEATURE (OME-1193, OME-1307): stamp the declared sitting (`answer_seed`) and the capture
@@ -218,12 +228,16 @@ def evaluate_sync(  # noqa: PLR0915 - the Evaluation's phases, in order
     )
     if detach:
         return transport.register_run(
-            evaluation, selected_candidates, detach=True, deadline_s=deadline_s
+            evaluation,
+            selected_candidates,
+            detach=True,
+            deadline_s=deadline_s,
+            source_auth=source_auth,
         )
     from screamingface._evaluation.following import canceled_if_left_sync
 
     # E5 P2 spec D1: the Run is registered with every start, and the Engine drives it.
-    run_id = transport.register_run(evaluation, selected_candidates)
+    run_id = transport.register_run(evaluation, selected_candidates, source_auth=source_auth)
     with ExitStack() as results:
         with canceled_if_left_sync(transport, run_id):
             results.enter_context(_prepared_results(transport, evaluation, selected_candidates))
@@ -267,6 +281,7 @@ async def evaluate_async(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report: ...
 
 
@@ -290,6 +305,7 @@ async def evaluate_async(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> str: ...
 
 
@@ -313,6 +329,7 @@ async def evaluate_async(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report | str: ...
 
 
@@ -335,6 +352,7 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report | str:
     """Run the complete asynchronous Evaluation workflow behind the Client interface; with
     ``detach``, register the Run and return its id instead."""
@@ -357,9 +375,13 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
         operators=await _operators_async(values, load_operators),
         warn_judge_writers=False,
     )
+    # FEATURE (SyftHub route, PD41): see the sync twin.
+    source = check_source_run(evaluation.candidates, source_auth=source_auth, capture=capture)
+    # FEATURE (SyftHub route, PD59): the header goes only on a run that can read a source.
+    source_auth = source_auth if source else None
     # FEATURE (C12): see the sync twin.
     await _require_capabilities_async(
-        required_capabilities | _plan_capabilities(evaluation.candidates, capture),
+        required_capabilities | _plan_capabilities(evaluation.candidates, capture, source=source),
         require_capabilities,
     )
     # FEATURE (OME-1193, OME-1307): see the sync twin — one stamped tuple (seed and capture) for
@@ -384,11 +406,15 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
     )
     if detach:
         return await transport.register_run(
-            evaluation, selected_candidates, detach=True, deadline_s=deadline_s
+            evaluation,
+            selected_candidates,
+            detach=True,
+            deadline_s=deadline_s,
+            source_auth=source_auth,
         )
     from screamingface._evaluation.following import canceled_if_left_async
 
-    run_id = await transport.register_run(evaluation, selected_candidates)
+    run_id = await transport.register_run(evaluation, selected_candidates, source_auth=source_auth)
     with ExitStack() as results:
         async with canceled_if_left_async(transport, run_id):
             results.enter_context(_prepared_results(transport, evaluation, selected_candidates))
@@ -436,10 +462,15 @@ async def _operators_async(
     return await load_operators()
 
 
-def _plan_capabilities(candidates: Sequence[Candidate], capture: bool) -> frozenset[str]:
-    """The IDs the compiled plan needs: a Router root, and its capture (C12)."""
+def _plan_capabilities(
+    candidates: Sequence[Candidate], capture: bool, *, source: bool = False
+) -> frozenset[str]:
+    """The IDs the compiled plan needs: a Router root, its capture (C12), and a SyftHub source
+    (PD42)."""
 
-    return capabilities_for((candidate.kind for candidate in candidates), frozen_copy=capture)
+    return capabilities_for(
+        (candidate.kind for candidate in candidates), frozen_copy=capture, source=source
+    )
 
 
 def _require_capabilities_sync(

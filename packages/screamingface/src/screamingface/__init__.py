@@ -138,6 +138,7 @@ from screamingface.routing import (
 )
 from screamingface.runs import CandidateRun, Run, RunProgress
 from screamingface.signal_sources import Consistency, Entropy, Logprob, Sum, Verbalized
+from screamingface.source import REQUEST, DataSource
 from screamingface.url4 import Url4
 from screamingface.warnings import (
     CascadeSeedWarning,
@@ -274,6 +275,8 @@ __all__ = [
     "ScreamingFaceError",
     "SelfCorrective",
     "Sum",
+    "DataSource",
+    "REQUEST",
     "Synthesize",
     "signal",
     "OperationAccounting",

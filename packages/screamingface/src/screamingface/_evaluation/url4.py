@@ -17,6 +17,7 @@ from screamingface._evaluation.model import (
     _canonical_url4,
     _compiled_candidate,
     _compiled_operation,
+    _member_kind,
     _member_projection,
     _with_answer_seed,
     _with_capture,
@@ -28,6 +29,7 @@ from screamingface._evaluation.outcome import with_run_id
 from screamingface._evaluation.results import report_from_url4_outcome
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
 from screamingface._evaluation.router_topology import router_final_binding
+from screamingface._evaluation.source_run import check_source_run
 from screamingface._evaluation.topology import (
     _operation_shape,
     _RecipeTopology,
@@ -36,7 +38,13 @@ from screamingface._evaluation.topology import (
     _topology_from_expression,
     _TopologyBinding,
 )
-from screamingface._operation_bindings import FINAL_BINDING, GATE_BLOCK, block_join, gate_join
+from screamingface._operation_bindings import (
+    FINAL_BINDING,
+    GATE_BLOCK,
+    SOURCE_BINDING,
+    block_join,
+    gate_join,
+)
 from screamingface._results.run_context import URL4_RUN_LABEL
 from screamingface.errors import ExecutionError
 from screamingface.events import Event
@@ -76,6 +84,7 @@ def evaluate_url4_sync(
     detach: Literal[False] = False,
     deadline_s: int | None = None,
     require_capabilities: _SyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report: ...
 
 
@@ -93,6 +102,7 @@ def evaluate_url4_sync(
     detach: Literal[True] = ...,
     deadline_s: int | None = None,
     require_capabilities: _SyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> str: ...
 
 
@@ -110,10 +120,11 @@ def evaluate_url4_sync(
     detach: bool = False,
     deadline_s: int | None = None,
     require_capabilities: _SyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report | str: ...
 
 
-def evaluate_url4_sync(
+def evaluate_url4_sync(  # noqa: PLR0915 - the phases of the run, in order
     transport: SyncRunTransport,
     url4: str,
     on_event: Callable[[Event], None] | None,
@@ -126,6 +137,7 @@ def evaluate_url4_sync(
     detach: bool = False,
     deadline_s: int | None = None,
     require_capabilities: _SyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report | str:
     """Execute one already-linked evaluation expression unchanged; with ``detach``, register its
     Run and return the Run's id instead."""
@@ -141,10 +153,21 @@ def evaluate_url4_sync(
     _evaluation_options(on_event, progress)
     replay = _replayed_url4(url4)
     candidate = replay.candidate
+    # FEATURE (SyftHub route, PD41 steps 3 and 4): refuse a source run that cannot work, before
+    # the capability read (SE-9).
+    source = check_source_run(
+        (replay.candidate,),
+        source_auth=source_auth,
+        capture=capture,
+        replay=replay_frozen_copy is not None,
+    )
+    # FEATURE (SyftHub route, PD59): the header goes only on a run that can read a source.
+    source_auth = source_auth if source else None
     # FEATURE (C12): the decoded plan reads the Engine capabilities once, fresh, before the
     # operator catalog, the mint and registration; a replay from a frozen copy counts as capture.
     _require_capabilities_sync(
-        _replay_capabilities(replay, capture, replay_frozen_copy), require_capabilities
+        _replay_capabilities(replay, capture, replay_frozen_copy, source=source),
+        require_capabilities,
     )
     if replay.pinned and load_operators is not None:
         _require_known_operators(load_operators(), replay.pinned)
@@ -158,7 +181,9 @@ def evaluate_url4_sync(
         candidate = _with_replay_frozen_copy(candidate, replay_frozen_copy)
     candidate = _cache_intent(candidate, use_cache)
     if detach:
-        return transport.register_run(None, (candidate,), detach=True, deadline_s=deadline_s)
+        return transport.register_run(
+            None, (candidate,), detach=True, deadline_s=deadline_s, source_auth=source_auth
+        )
     observer = _sync_event_observer(
         on_event,
         progress,
@@ -167,7 +192,7 @@ def evaluate_url4_sync(
         URL4_RUN_LABEL,
     )
     try:
-        run_id, outcome = _ran_sync(transport, candidate, observer)
+        run_id, outcome = _ran_sync(transport, candidate, observer, source_auth)
         report = with_run_id(report_from_url4_outcome(candidate, outcome), run_id)
         _require_replay_statement(replay_frozen_copy, outcome, report)
     except BaseException as exc:
@@ -178,7 +203,10 @@ def evaluate_url4_sync(
 
 
 def _ran_sync(
-    transport: SyncRunTransport, candidate: Candidate, observer: _SyncEventObserver | None
+    transport: SyncRunTransport,
+    candidate: Candidate,
+    observer: _SyncEventObserver | None,
+    source_auth: str | None,
 ) -> tuple[str, _RunOutcome]:
     """The Run's id and its one Candidate's outcome; raises the Candidate's own error.
 
@@ -187,19 +215,22 @@ def _ran_sync(
     from screamingface._evaluation.following import followed_sync
     from screamingface._evaluation.reattach import settled_from_records
 
-    run_id = transport.register_run(None, (candidate,))
+    run_id = transport.register_run(None, (candidate,), source_auth=source_auth)
     recorded, kept = followed_sync(transport, run_id, (candidate,), observer, None)
     return run_id, _lone(settled_from_records(transport, (candidate,), recorded, kept))
 
 
 async def _ran_async(
-    transport: AsyncRunTransport, candidate: Candidate, observer: _AsyncEventObserver | None
+    transport: AsyncRunTransport,
+    candidate: Candidate,
+    observer: _AsyncEventObserver | None,
+    source_auth: str | None,
 ) -> tuple[str, _RunOutcome]:
     """The async twin of ``_ran_sync``."""
     from screamingface._evaluation.following import followed_async
     from screamingface._evaluation.reattach import refetched_async, settled_from_records
 
-    run_id = await transport.register_run(None, (candidate,))
+    run_id = await transport.register_run(None, (candidate,), source_auth=source_auth)
     recorded, kept = await followed_async(transport, run_id, (candidate,), observer, None)
     recorded, kept = await refetched_async(transport, (candidate,), recorded, kept)
     return run_id, _lone(settled_from_records(transport, (candidate,), recorded, kept))
@@ -213,12 +244,16 @@ def _lone(settled: _Settled) -> _RunOutcome:
 
 
 def _replay_capabilities(
-    replay: _Replay, capture: bool, replay_frozen_copy: str | None
+    replay: _Replay, capture: bool, replay_frozen_copy: str | None, *, source: bool
 ) -> frozenset[str]:
-    """The IDs the decoded Candidate needs, in this mode (C12)."""
+    """The IDs the decoded Candidate needs, in this mode (C12, PD42).
+
+    ``source`` says that the Candidate reads a SyftHub source (the result of
+    ``check_source_run``, which the caller runs first).
+    """
 
     frozen_copy = capture or replay_frozen_copy is not None
-    return capabilities_for((replay.candidate.kind,), frozen_copy=frozen_copy)
+    return capabilities_for((replay.candidate.kind,), frozen_copy=frozen_copy, source=source)
 
 
 def _cache_intent(candidate: Candidate, use_cache: bool) -> Candidate:
@@ -240,6 +275,7 @@ async def evaluate_url4_async(
     detach: Literal[False] = False,
     deadline_s: int | None = None,
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report: ...
 
 
@@ -257,6 +293,7 @@ async def evaluate_url4_async(
     detach: Literal[True] = ...,
     deadline_s: int | None = None,
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> str: ...
 
 
@@ -274,10 +311,11 @@ async def evaluate_url4_async(
     detach: bool = False,
     deadline_s: int | None = None,
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report | str: ...
 
 
-async def evaluate_url4_async(
+async def evaluate_url4_async(  # noqa: PLR0915 - see evaluate_url4_sync
     transport: AsyncRunTransport,
     url4: str,
     on_event: Callable[[Event], None | Awaitable[None]] | None,
@@ -290,6 +328,7 @@ async def evaluate_url4_async(
     detach: bool = False,
     deadline_s: int | None = None,
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    source_auth: str | None = None,
 ) -> Report | str:
     """Asynchronously execute one already-linked evaluation expression unchanged."""
 
@@ -304,9 +343,20 @@ async def evaluate_url4_async(
     _evaluation_options(on_event, progress)
     replay = _replayed_url4(url4)
     candidate = replay.candidate
+    # FEATURE (SyftHub route, PD41 steps 3 and 4): refuse a source run that cannot work, before
+    # the capability read (SE-9).
+    source = check_source_run(
+        (replay.candidate,),
+        source_auth=source_auth,
+        capture=capture,
+        replay=replay_frozen_copy is not None,
+    )
+    # FEATURE (SyftHub route, PD59): the header goes only on a run that can read a source.
+    source_auth = source_auth if source else None
     # FEATURE (C12): see the sync twin.
     await _require_capabilities_async(
-        _replay_capabilities(replay, capture, replay_frozen_copy), require_capabilities
+        _replay_capabilities(replay, capture, replay_frozen_copy, source=source),
+        require_capabilities,
     )
     if replay.pinned and load_operators is not None:
         _require_known_operators(await load_operators(), replay.pinned)
@@ -319,7 +369,9 @@ async def evaluate_url4_async(
         candidate = _with_replay_frozen_copy(candidate, replay_frozen_copy)
     candidate = _cache_intent(candidate, use_cache)
     if detach:
-        return await transport.register_run(None, (candidate,), detach=True, deadline_s=deadline_s)
+        return await transport.register_run(
+            None, (candidate,), detach=True, deadline_s=deadline_s, source_auth=source_auth
+        )
     observer = _async_event_observer(
         on_event,
         progress,
@@ -328,7 +380,7 @@ async def evaluate_url4_async(
         URL4_RUN_LABEL,
     )
     try:
-        run_id, outcome = await _ran_async(transport, candidate, observer)
+        run_id, outcome = await _ran_async(transport, candidate, observer, source_auth)
         report = with_run_id(report_from_url4_outcome(candidate, outcome), run_id)
         _require_replay_statement(replay_frozen_copy, outcome, report)
     except BaseException as exc:
@@ -487,8 +539,11 @@ def _candidate_from_topology(
             _member_projection(
                 operation_id=f"op_{_result_binding(member)}",
                 name=member.name,
-                kind=_candidate_kind(member.kind),
-                models=_models(_result_binding(member), calls, selectors),
+                kind=_member_kind(member.kind),
+                # PD33: a source member calls no model (PD52: its call reads no model's answer).
+                models=()
+                if member.kind == "source"
+                else _models(_result_binding(member), calls, selectors),
             )
             for member in topology.members
         )
@@ -674,6 +729,9 @@ def _models(
     hoisted = {selector for join in selected for selector in selectors.get(join, ())}
     ordered: list[str] = []
     for key in calls if order is None else order:
+        # PD33: a source call is not a model of the Candidate.
+        if SOURCE_BINDING.fullmatch(key) is not None:
+            continue
         if key in selected and key not in hoisted and key != excluded:
             ordered.extend((key, *selectors.get(key, ())))
     # INVARIANT: the combine route is a join, never a model a Run needs available.

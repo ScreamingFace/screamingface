@@ -17,10 +17,16 @@ OPERATION_BINDING = re.compile(OPERATION_BINDING_PATTERN)
 OPERATION_REFERENCE = re.compile(rf"\$({_BODY}){REFERENCE_END}")
 # E4c: a Gate block name as a pattern part; no group, so a larger pattern's findall is unchanged.
 GATE_BLOCK_NAME = r"gate_\d+_block"
+# PD38 (SyftHub route, unit U9): a source call is named source_N. CLIENT-ONLY: it is not an
+# operation binding of the Engine's combine contract (OPERATION_BINDING stays byte-identical to
+# the Engine and to binding_names.json), so it joins only the topology and reference readers.
+# INVARIANT: one-based ASCII, as the compiler counts it (the Router rule of C15).
+SOURCE_BINDING_NAME = r"source_[1-9][0-9]*"
+SOURCE_BINDING = re.compile(SOURCE_BINDING_NAME, re.ASCII)
 # A corrective loop nests its whole gated chain as one inner expression bound under
-# loop_candidate (OME-796), and a Gate its DECIDE/OPEN/JOIN chain under gate_N_block (E4c);
-# everything else stays an operation binding.
-TOPOLOGY_BINDING = re.compile(rf"{_BODY}|loop_candidate|{GATE_BLOCK_NAME}")
+# loop_candidate (OME-796), a Gate its DECIDE/OPEN/JOIN chain under gate_N_block (E4c), and a
+# source call is source_N (PD38); everything else stays an operation binding.
+TOPOLOGY_BINDING = re.compile(rf"{_BODY}|loop_candidate|{GATE_BLOCK_NAME}|{SOURCE_BINDING_NAME}")
 # The candidate's result: one model call, a combine call, a corrective loop or a Gate block.
 FINAL_BINDING = re.compile(rf"\$(model_\d+|synthesis_\d+|loop_candidate|{GATE_BLOCK_NAME})")
 # A reducer node is a combine call, and every combine call takes the next synthesis_N.

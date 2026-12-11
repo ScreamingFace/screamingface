@@ -388,7 +388,14 @@ def _label_members(
     closures = [_closure(graph, producer) for producer in producers]
     counts = Counter(operation_id for closure in closures for operation_id in closure)
     for index, (producer, closure) in enumerate(zip(producers, closures, strict=True), start=1):
-        own = {producer} if len(producers) == 1 else {item for item in closure if counts[item] == 1}
+        # D-c: a member always owns its own producer operation; the count rule stays for each
+        # other operation. A direct source member that a sibling model also reads in context=
+        # owns op_source_N (it is in two closures); setdefault keeps the first label.
+        own = (
+            {producer}
+            if len(producers) == 1
+            else {producer} | {item for item in closure if counts[item] == 1}
+        )
         for operation_id in sorted(own):
             # the first combine in operation order wins: an inner combine beats an outer one
             member_of.setdefault(operation_id, f"member_{index}")

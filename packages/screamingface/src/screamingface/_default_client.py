@@ -336,6 +336,9 @@ def evaluate(
 
     `detach=True` returns the evaluation's `sf.runs.Run` at once; the Engine runs it until
     `deadline` whether or not this notebook stays (see `Client.evaluate`).
+
+    A Recipe that reads a `sf.DataSource` needs `sf.connect("syfthub", api_key=...)` first; see
+    `Client.evaluate`.
     """
 
     client = default_client()
@@ -429,7 +432,11 @@ def connect(
     api_key: str | None = None,
     method: Literal["api_key", "oauth"] | None = None,
 ) -> Connection | ConnectionPanel | OAuthFlow:
-    """Open the provider panel or connect through the lazy default Client."""
+    """Open the provider panel or connect through the lazy default Client.
+
+    `connect("syfthub", api_key=...)` keeps your SyftHub token in the default client, in memory,
+    and sends no request. A new client has no token.
+    """
 
     if provider is None:
         if api_key is not None or method is not None:

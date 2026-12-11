@@ -157,11 +157,11 @@ async def test_run_registration_checks_credits_once_before_registration(monkeypa
     class _Registered:
         id = "run_" + "a" * 32
 
-    def create(*args):
+    def create(*args, source_auth=None):
         seen.append("register")
         return _Registered()
 
-    async def create_async(*args):
+    async def create_async(*args, source_auth=None):
         return create(*args)
 
     for module, name, function in (

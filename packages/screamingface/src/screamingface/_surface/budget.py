@@ -75,7 +75,10 @@ class WithBudget(Recipe):
     ) -> None:
         if isinstance(recipe, WithBudget):
             raise ValueError(_BU11)
-        object.__setattr__(self, "recipe", _recipe(recipe, "sf.WithBudget recipe"))
+        # WHY allow_source: spec D16.3 does not refuse a budget. It wraps the whole candidate, and
+        # the compile checks of the candidate still apply.
+        recipe_value = _recipe(recipe, "sf.WithBudget recipe", allow_source=True)
+        object.__setattr__(self, "recipe", recipe_value)
         usd_cap = _cap(budget_usd, "usd", "sf.WithBudget", CAP_KEYWORDS["usd"])
         tokens_cap = _cap(max_tokens, "tokens", "sf.WithBudget", CAP_KEYWORDS["tokens"])
         if usd_cap is None and tokens_cap is None:

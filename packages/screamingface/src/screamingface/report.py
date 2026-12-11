@@ -58,9 +58,12 @@ from screamingface.operation_accounting import OperationAccounting, OperationCac
 from screamingface.report_trace import TRACE_SCHEMA, TraceEntry
 from screamingface.url4 import Url4
 
-type RecipeKind = Literal[
+# PD33: ``source`` is a member kind and never the kind of a whole Candidate (spec A17), so a
+# CandidateResult holds only the Candidate kinds.
+type _CandidateResultKind = Literal[
     "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate", "router"
 ]
+type RecipeKind = _CandidateResultKind | Literal["source"]
 # FEATURE: OME-1252 / OME-1251 D4 — whether this run's reported cost can be believed as a
 # number. A RUN-level vocabulary, deliberately not the gateway's per-call `DirectCostStatus`:
 # a run is many calls, and no member of that one can say "forty priced, three not".
@@ -108,7 +111,7 @@ class MemberResult:
         )
         object.__setattr__(self, "name", _nonblank(name, "Member name"))
         object.__setattr__(self, "kind", _kind(kind, "Member"))
-        object.__setattr__(self, "models", _models(models, "Member"))
+        object.__setattr__(self, "models", _member_models(models, self.kind))
         object.__setattr__(
             self,
             "failures",
@@ -340,7 +343,7 @@ class CandidateResult:
     started_at: datetime
     completed_at: datetime
     name: str
-    kind: RecipeKind
+    kind: _CandidateResultKind
     url4: Url4
     models: tuple[str, ...]
     operations: tuple[OperationInfo, ...]
@@ -892,6 +895,7 @@ _RECIPE_KINDS: dict[str, RecipeKind] = {
     "self_corrective": "self_corrective",
     "gate": "gate",
     "router": "router",
+    "source": "source",
 }
 
 
@@ -900,8 +904,20 @@ def _kind(value: object, label: str) -> RecipeKind:
         return _RECIPE_KINDS[value]
     raise ValueError(
         f"{label} kind must be 'model', 'fusion', 'pipeline', 'corrective_loop', "
-        "'self_corrective', 'gate' or 'router'"
+        "'self_corrective', 'gate', 'router' or 'source'"
     )
+
+
+def _member_models(values: Sequence[str], kind: RecipeKind) -> tuple[str, ...]:
+    # PD39: a source member calls no model (spec D11: the route records no cost), so it has no
+    # model route; each other kind keeps the rule of _models.
+    if kind != "source":
+        return _models(values, "Member")
+    if isinstance(values, str | bytes) or not isinstance(values, Sequence):
+        raise TypeError("Member models must be an ordered sequence")
+    if values:
+        raise ValueError("a source Member has no model routes")
+    return ()
 
 
 def _models(values: Sequence[str], label: str) -> tuple[str, ...]:
@@ -951,12 +967,12 @@ def _candidate_shape(
     members: Sequence[MemberResult],
     failures: Sequence[Failure],
 ) -> tuple[
-    RecipeKind,
+    _CandidateResultKind,
     tuple[str, ...],
     tuple[MemberResult, ...],
     tuple[Failure, ...],
 ]:
-    selected_kind = _kind(kind, "Candidate")
+    selected_kind = _candidate_result_kind(kind)
     selected_models = _models(models, "Candidate")
     selected_members = _members(members)
     selected_failures = _failures(failures, "Candidate")
@@ -965,8 +981,18 @@ def _candidate_shape(
     return selected_kind, selected_models, selected_members, selected_failures
 
 
+def _candidate_result_kind(value: object) -> _CandidateResultKind:
+    selected = _kind(value, "Candidate")
+    if selected == "source":
+        # PD33 and spec A17: a source gives documents, not an answer.
+        raise ValueError(
+            "a sf.DataSource is never a Candidate: a recipe must end with a model step or a block"
+        )
+    return selected
+
+
 def _validate_candidate_structure(
-    kind: RecipeKind,
+    kind: _CandidateResultKind,
     models: Sequence[str],
     members: Sequence[MemberResult],
 ) -> None:
@@ -1015,7 +1041,9 @@ def _validate_router_candidate(models: Sequence[str], members: Sequence[MemberRe
         raise ValueError("a Router Candidate cannot contain direct fanout members")
 
 
-_STRUCTURE_RULES: dict[RecipeKind, Callable[[Sequence[str], Sequence[MemberResult]], None]] = {
+_STRUCTURE_RULES: dict[
+    _CandidateResultKind, Callable[[Sequence[str], Sequence[MemberResult]], None]
+] = {
     "model": _validate_model_candidate,
     "fusion": _validate_fusion_candidate,
     "pipeline": _validate_pipeline_candidate,
