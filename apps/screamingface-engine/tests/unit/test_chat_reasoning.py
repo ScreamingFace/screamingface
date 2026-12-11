@@ -37,10 +37,16 @@ from _chat_world import (
 from _gate_world import fixture
 from pydantic import ValidationError
 
+import screamingface_engine.chat.result as chat_result_module
 import screamingface_engine.world.chat_turn
 from screamingface_engine.benchmarks.operation_outputs import final_operation_fingerprint
 from screamingface_engine.chat.recipe import one_model_recipe
-from screamingface_engine.chat.result import ChatResult, decode_chat_result, encode_chat_result
+from screamingface_engine.chat.result import (
+    CHAT_RESULT_MAX_BYTES,
+    ChatResult,
+    decode_chat_result,
+    encode_chat_result,
+)
 from screamingface_engine.chat.views import RETURNED_REASONING_KEY
 from screamingface_engine.chat.wire import ResponseMessage
 from screamingface_engine.world.chat_reasoning import (
@@ -48,6 +54,7 @@ from screamingface_engine.world.chat_reasoning import (
     StepReasonings,
     capped_reasoning,
     current_step_reasonings,
+    fit_reasoning_to_result_limit,
     record_step_reasoning,
 )
 from screamingface_engine.world.model_response import parse_choice
@@ -259,6 +266,101 @@ async def test_reasoning_at_the_cap_is_kept() -> None:
     result = await _turn(one_model_recipe(MODEL), {MODEL: "4"}, {MODEL: exact})
 
     assert result.reasoning == exact
+
+
+def test_an_answer_that_fits_alone_keeps_it_when_its_reasoning_does_not() -> None:
+    """Review blocker 1: a 7.5 MiB answer fits the 8 MiB chat result limit alone; with 1 MiB of
+    reasoning the record would be refused (502 result_too_large). The reasoning gives way, both
+    ends kept, and the answer comes back whole."""
+    answer = "A" * 7_864_320
+    reasoning = "S" * 524_288 + "E" * 524_288
+    result = chat_result(content=answer, reasoning=reasoning)
+    assert len(encode_chat_result(result)) > CHAT_RESULT_MAX_BYTES  # the reviewer's failure
+
+    fitted = fit_reasoning_to_result_limit(result)
+
+    assert len(encode_chat_result(fitted)) <= CHAT_RESULT_MAX_BYTES
+    assert fitted.content == answer
+    assert fitted.reasoning is not None
+    assert fitted.reasoning.startswith("SSSS")
+    assert fitted.reasoning.endswith("EEEE")
+    assert "bytes of reasoning cut here: 1,048,576 bytes in total" in fitted.reasoning
+
+
+def test_a_result_that_fits_keeps_its_reasoning_untouched() -> None:
+    result = chat_result(reasoning=THINKING)
+
+    assert fit_reasoning_to_result_limit(result) is result
+
+
+def test_escaped_reasoning_still_fits_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A newline is 1 byte of text but 2 in JSON, so the first cut can still be over; the fit
+    cuts again until the record fits."""
+    monkeypatch.setattr(chat_result_module, "CHAT_RESULT_MAX_BYTES", 5_000)
+    result = chat_result(content="4", reasoning="\n" * 20_000)
+
+    fitted = fit_reasoning_to_result_limit(result)
+
+    assert len(encode_chat_result(fitted)) <= 5_000
+    assert fitted.reasoning is not None and "cut here" in fitted.reasoning
+
+
+def test_reasoning_with_no_room_left_is_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An answer that leaves no room for even the marker goes alone, still answered."""
+    answer = "A" * 4_900
+    monkeypatch.setattr(
+        chat_result_module,
+        "CHAT_RESULT_MAX_BYTES",
+        len(encode_chat_result(chat_result(content=answer))),
+    )
+
+    fitted = fit_reasoning_to_result_limit(chat_result(content=answer, reasoning=THINKING))
+
+    assert fitted.status == "answered"
+    assert fitted.content == answer
+    assert fitted.reasoning is None
+
+
+@pytest.mark.asyncio
+async def test_a_chat_turn_over_the_result_limit_still_returns_the_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The turn fits its result before it returns it, so the App never reads back a record over
+    the limit because of reasoning."""
+    monkeypatch.setattr(chat_result_module, "CHAT_RESULT_MAX_BYTES", 2_000)
+
+    result = await _turn(one_model_recipe(MODEL), {MODEL: "4"}, {MODEL: THINKING * 100})
+
+    assert result.content == "4"
+    assert len(encode_chat_result(result)) <= 2_000
+    assert result.reasoning is not None and "cut here" in result.reasoning
+
+
+class SurrogateGateway(ThinkingGateway):
+    """A stub gateway whose reasoning holds a lone UTF-16 surrogate, written as the JSON escape
+    `\\ud800`: valid JSON, but not encodable as UTF-8."""
+
+    async def handle(self, request: httpx.Request) -> httpx.Response:
+        response = await super().handle(request)
+        raw = response.content.replace(b"SURROGATE", b"\\ud800")
+        cache = {"X-AIGW-Cache": response.headers.get("X-AIGW-Cache", "miss")}
+        return httpx.Response(
+            200, headers={**cache, "Content-Type": "application/json"}, content=raw
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_lone_surrogate_in_reasoning_does_not_fail_the_reply() -> None:
+    """Review blocker 1: a strict UTF-8 encode of the reasoning raised and failed the whole turn.
+    The bad character becomes "?" and the answer comes back."""
+    gateway = SurrogateGateway(Gateway({MODEL: "4"}), {MODEL: "before SURROGATE after"})
+    store, _ = chat_store()
+    ref, reader = ingest_chat_input(store, MESSAGES)
+    async with chat_world(gateway) as node:  # type: ignore[arg-type]
+        result = await run_turn(node, one_model_recipe(MODEL), ref, reader)
+
+    assert result.content == "4"
+    assert result.reasoning == "before ? after"
 
 
 @pytest.mark.asyncio

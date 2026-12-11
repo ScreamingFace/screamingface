@@ -54,7 +54,11 @@ from screamingface_engine.operation_accounting import OperationAccounting
 from screamingface_engine.world.attachment_parts import BlobReader
 from screamingface_engine.world.chat_final import FinalCall, FinalTurn, final_turn_scope
 from screamingface_engine.world.chat_marker import chat_run_reader, chat_run_scope
-from screamingface_engine.world.chat_reasoning import StepReasonings, step_reasoning_scope
+from screamingface_engine.world.chat_reasoning import (
+    StepReasonings,
+    fit_reasoning_to_result_limit,
+    step_reasoning_scope,
+)
 from url4.core.errors import ErrorCode, ResolutionError
 from url4.observe import Observer
 from url4.peer import dispatch_direct
@@ -336,7 +340,9 @@ class ChatTurnRoute:
             final_call=call,
             reasoning=_final_reasoning(final, reasonings),
         )
-        return encode_chat_result(result).decode("utf-8")
+        # WHY: the App refuses a result over 8 MiB, and reasoning must never cost the caller
+        # the answer (OME-2160 review).
+        return encode_chat_result(fit_reasoning_to_result_limit(result)).decode("utf-8")
 
 
 def install_chat_turn(node: Url4Node) -> None:

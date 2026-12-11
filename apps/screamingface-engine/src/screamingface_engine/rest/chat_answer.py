@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from screamingface_engine.artifacts.ports import ArtifactContent, ArtifactReader, LocalFile
 from screamingface_engine.artifacts.s3 import S3StorageError
 from screamingface_engine.chat.result import (
+    CHAT_RESULT_MAX_BYTES,
     CHAT_RESULT_MEDIA_TYPE,
     ChatResult,
     ChatResultError,
@@ -57,11 +58,6 @@ __all__ = [
 _logger = logging.getLogger(__name__)
 
 _SCRUBBED = "internal_error"
-
-# WHY: 8 MiB is the same order as the request body limit, a model answer is far below it, and the
-# Runner limit of 1 GiB is for benchmark results.
-# INVARIANT: the App holds at most this limit plus one read unit of a result.
-CHAT_RESULT_MAX_BYTES = 8_388_608
 
 type _Row = tuple[int, str, bool]
 

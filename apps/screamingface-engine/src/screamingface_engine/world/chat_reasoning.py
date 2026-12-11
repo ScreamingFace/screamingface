@@ -15,10 +15,14 @@ Stages, in execution order:
 2. Each model step's terminal round calls `record_step_reasoning` with the reply's reasoning.
    A step with another identity is ignored, so the turn holds at most ONE text however many
    steps the recipe runs. A text over `MAX_REASONING_BYTES` keeps its first and last 512 KiB
-   with a marker between them that names how much was cut (`capped_reasoning`).
+   with a marker between them that names how much was cut (`capped_reasoning`). A lone UTF-16
+   surrogate (valid in JSON, not in UTF-8) becomes "?", so a bad character never fails the reply.
 3. When the Final Step answers more than once in a turn, the LAST answer wins, as attribution
    takes the last call of a one-claimant binding: the reasoning goes with the answer the caller
    gets.
+4. After the turn builds its result, `fit_reasoning_to_result_limit` shortens the reasoning
+   (same middle cut) when answer and reasoning together are over `CHAT_RESULT_MAX_BYTES`, or
+   drops it when nothing is left for it. The answer is never cut.
 
 Worked example: a Fusion of three members and a synthesizer on `/prov/synth` runs four steps,
 each with reasoning. The collector is bound for `("/prov/synth", ())`, ignores the three member
@@ -37,6 +41,9 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from screamingface_engine.chat import result as chat_result
+from screamingface_engine.chat.result import ChatResult, encode_chat_result
+from screamingface_engine.chat.wire import canonical_json
 from screamingface_engine.operation_calls import current_call_fingerprint
 
 __all__ = [
@@ -44,6 +51,7 @@ __all__ = [
     "StepReasonings",
     "capped_reasoning",
     "current_step_reasonings",
+    "fit_reasoning_to_result_limit",
     "record_step_reasoning",
     "step_reasoning_scope",
 ]
@@ -59,8 +67,11 @@ _KEPT_END_BYTES = MAX_REASONING_BYTES // 2
 """How much of each end a text over the cap keeps: 512 KiB of its start, 512 KiB of its end."""
 
 _CUT_MARKER = (
-    "\n\n[… {cut:,} bytes of reasoning cut here: {total:,} bytes in total, 1 MiB kept …]\n\n"
+    "\n\n[… {cut:,} bytes of reasoning cut here: {total:,} bytes in total, {kept} kept …]\n\n"
 )
+_CAP_KEPT_LABEL = "1 MiB"
+"""What the marker of a text cut at `MAX_REASONING_BYTES` says was kept."""
+
 
 type _Fingerprint = tuple[str, tuple[tuple[str, str], ...]]
 
@@ -88,18 +99,92 @@ def capped_reasoning(text: str | None) -> str | None:
     """
     if text is None:
         return None
-    raw: bytes = text.encode("utf-8")
+    # WHY `errors="replace"`: JSON allows a lone surrogate ("\\ud800") that UTF-8 cannot
+    # encode; a strict encode would raise and fail the whole reply. It becomes "?".
+    raw: bytes = text.encode("utf-8", errors="replace")
     size: int = len(raw)
     if size <= MAX_REASONING_BYTES:
-        return text
+        return raw.decode("utf-8")
     # INVARIANT: the size only, never the text.
     _logger.warning(
         "chat reasoning cut: %d bytes is over the %d-byte cap", size, MAX_REASONING_BYTES
     )
-    start: str = raw[:_KEPT_END_BYTES].decode("utf-8", errors="ignore")
-    end: str = raw[-_KEPT_END_BYTES:].decode("utf-8", errors="ignore")
+    return _cut_middle(raw, _KEPT_END_BYTES, _CAP_KEPT_LABEL)
+
+
+def _cut_middle(raw: bytes, end_bytes: int, kept_label: str) -> str:
+    """Keep the first and last `end_bytes` of `raw`, joined by a marker naming the cut.
+
+    A half character at either cut is dropped, so the text stays valid UTF-8; the cut count is
+    the total minus the bytes really kept.
+    """
+    size: int = len(raw)
+    start: str = raw[:end_bytes].decode("utf-8", errors="ignore")
+    end: str = raw[size - end_bytes :].decode("utf-8", errors="ignore")
     kept: int = len(start.encode("utf-8")) + len(end.encode("utf-8"))
-    return start + _CUT_MARKER.format(cut=size - kept, total=size) + end
+    return start + _CUT_MARKER.format(cut=size - kept, total=size, kept=kept_label) + end
+
+
+def fit_reasoning_to_result_limit(result: ChatResult) -> ChatResult:
+    """The result, with its reasoning shortened so the encoded record fits the chat result limit.
+
+    The App refuses a result over `CHAT_RESULT_MAX_BYTES` (8 MiB) with `502 result_too_large`
+    when it reads it back. The answer must reach the caller, so only the reasoning gives way.
+
+    Stages, in execution order:
+
+    1. A result with no reasoning, or one that already fits, comes back unchanged.
+    2. Otherwise the record's size is split in two: the **fixed part** (everything but the
+       reasoning's JSON string) and the reasoning's JSON string. The room for the reasoning is
+       the limit minus the fixed part.
+    3. A binary search finds the largest middle cut (both ends kept, as `capped_reasoning`)
+       whose JSON string fits that room. WHY a search and not one subtraction: JSON escapes
+       make the string longer than its text (a newline is 1 byte of text, 2 in JSON; a control
+       character 6), so "bytes over" does not say how many text bytes to cut.
+    4. When not even the marker fits, the reasoning is dropped and the answer goes alone. An
+       answer that is itself over the limit is refused as before; reasoning never causes it.
+
+    Worked example: a 7,864,320-byte (7.5 MiB) answer with 1,048,576 bytes (1 MiB) of plain
+    reasoning is about 524,000 bytes over the 8,388,608 limit. The room left for the reasoning
+    is about 524,000 bytes, so it keeps about 262,000 bytes of each end around the marker, and
+    the record lands at or just under 8 MiB.
+
+    WHY the limit is read at call time, not bound as a default argument: a test lowers it to
+    drive a whole chat turn over it without building an 8 MiB answer.
+    """
+    text: str | None = result.reasoning
+    if text is None:
+        return result
+    limit: int = chat_result.CHAT_RESULT_MAX_BYTES
+    size: int = len(encode_chat_result(result))
+    if size <= limit:
+        return result
+    # INVARIANT: the sizes only, never the text.
+    _logger.warning(
+        "chat reasoning shortened: the result is %d bytes over the %d-byte limit",
+        size - limit,
+        limit,
+    )
+    room: int = limit - (size - _json_size(text))
+    raw: bytes = text.encode("utf-8")
+    best: str | None = None
+    low: int = 0
+    high: int = min(len(raw), max(room, 0))
+    # Largest `kept` (text bytes kept, both ends together) whose cut fits the room.
+    while low <= high:
+        kept: int = (low + high) // 2
+        cut: str = _cut_middle(raw, kept // 2, f"{kept:,} bytes")
+        if _json_size(cut) <= room:
+            best = cut
+            low = kept + 1
+        else:
+            high = kept - 1
+    return result.model_copy(update={"reasoning": best})
+
+
+def _json_size(text: str) -> int:
+    """The bytes `text` takes as a JSON string in a chat record (quotes included)."""
+    return len(canonical_json(text))
 
 
 class StepReasonings:

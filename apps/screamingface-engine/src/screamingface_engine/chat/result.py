@@ -16,6 +16,7 @@ from screamingface_engine.chat._codec import json_object, shown
 from screamingface_engine.chat.wire import ChatStatus, ToolCall, canonical_json
 
 __all__ = [
+    "CHAT_RESULT_MAX_BYTES",
     "CHAT_RESULT_MEDIA_TYPE",
     "CHAT_RESULT_SCHEMA",
     "ChatResult",
@@ -28,6 +29,13 @@ __all__ = [
 
 CHAT_RESULT_SCHEMA = "screamingface.chat-result.v1"
 CHAT_RESULT_MEDIA_TYPE = "application/vnd.screamingface.chat-result+json"
+
+# WHY: 8 MiB is the same order as the request body limit, a model answer is far below it, and the
+# Runner limit of 1 GiB is for benchmark results.
+# INVARIANT: the App holds at most this limit plus one read unit of a result. The App refuses a
+# larger result when it reads it back (rest/chat_answer.py), and the chat turn shortens the
+# reasoning so that reasoning alone never pushes a result over it (OME-2160).
+CHAT_RESULT_MAX_BYTES = 8_388_608
 
 
 class ChatResultError(ValueError):
