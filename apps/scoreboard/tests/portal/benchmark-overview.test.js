@@ -225,8 +225,8 @@ function withClass(root, className) {
 
 // Loads the real main.js and benchmark.js. The document says it is still loading, so neither
 // page's start-up runs and no fetch is needed.
-function loadPage() {
-  const window = { SFLeaderboardLogic: L, SFRunMenu: { close() {} }, addEventListener() {} };
+function loadPage(logic = L) {
+  const window = { SFLeaderboardLogic: logic, SFRunMenu: { close() {} }, addEventListener() {} };
   const document = {
     readyState: "loading",
     createElement: makeNode,
@@ -356,4 +356,18 @@ test("overview summaries remain fully visible when they exceed three lines", () 
   sync(!page.overview.hidden);
   assert.equal(page.fold.classes.has("is-clamped"), false);
   assert.equal(button.hidden, true);
+});
+
+test("mixed portal versions fall back to the full description and can clear it on switch", () => {
+  const page = makePage();
+  const benchmark = enigmaEval();
+  for (const [logic, node] of [[{ ...L, overviewModel: undefined }, page.overview], [L, null]]) {
+    const { showBenchmarkText } = loadPage(logic);
+    showBenchmarkText(benchmark, page.desc, page.fold, node);
+    assert.equal(page.desc.textContent, benchmark.description);
+    assert.equal(page.fold.classes.has("has-overview"), false);
+    assert.equal(page.overview.hidden, true);
+    showBenchmarkText(null, page.desc, page.fold, node);
+    assert.equal(page.fold.hidden, true);
+  }
 });

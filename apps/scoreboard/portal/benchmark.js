@@ -555,7 +555,10 @@
   // the description was and the overview is drawn under it. Without one: the description, as
   // before. A reader without scripts keeps the description the server wrote.
   function showBenchmarkText(benchmark, descNode, foldNode, overviewNode) {
-    var model = L.overviewModel(benchmark, P.httpUrlOrNull);
+    // The shell and scripts can come from different releases during a rolling update.
+    var model = overviewNode && typeof L.overviewModel === "function"
+      ? L.overviewModel(benchmark, P.httpUrlOrNull)
+      : null;
     descNode.textContent = model ? model.summary : (benchmark && benchmark.description) || "";
     if (foldNode) {
       foldNode.hidden = !descNode.textContent;
