@@ -30,6 +30,7 @@ import asyncio
 from url4.core.context import Context
 from url4.core.errors import CycleError
 from url4.dag._memo import ExecutorReuseError, RunMemo
+from url4.dag.upstream import DETACHED, enclosing, resolving
 from url4.observe import (
     NodeFinished,
     NodeStarted,
@@ -83,6 +84,18 @@ class Executor:
         # executor is single-root (ExecutorReuseError otherwise) — WHY/INVARIANT: _memo.py.
         self._memo = RunMemo(release=release_finished)
         self._tg: asyncio.TaskGroup | None = None
+        # id -> the endpoint paths that the node's result can derive from (`url4.dag.upstream`).
+        # INVARIANT: an entry is written before the node's task returns, so a consumer that has
+        # the value also has the label. A node is alive while a consumer can ask for it (the
+        # root and the ``deps`` of its consumers pin it), so its id is not reused before then.
+        # WHY an entry stays when the memo releases the node: the last consumer reads the label
+        # after the release. An entry is one reference to a set that most nodes share.
+        self._routes: dict[int, frozenset[str]] = {}
+        # What started this run, read when it starts (`execute_payload`).
+        # INVARIANT: one starter for each Executor. The label of a memoised node holds no
+        # inherited routes, so a second root under a different starter would read labels that
+        # are too narrow. `run()` and the spawn hooks build a new Executor for each run.
+        self._outer = DETACHED
         # Debug-only guard for the resolve-once invariant documented in ``_run``:
         # id -> how many times that node's evaluation task ran. Not allocated, and
         # never incremented or asserted, under ``python -O`` (``__debug__`` is
@@ -116,6 +129,7 @@ class Executor:
         # the redundant O(V+E) DFS N times — which would otherwise dwarf the
         # compile it took to get here for large collections.
         self._memo.bind(root)  # before any work: a releasing executor refuses a second root
+        self._outer = enclosing()  # one read: see the WHY in `url4.dag.upstream`
         if not _prevalidated:
             check_acyclic(root)
             # WHY only here: counting is another O(V+E) walk, exactly what `_prevalidated`
@@ -174,7 +188,7 @@ class Executor:
         roles = list(node.deps)  # insertion order → deterministic scheduling
         if obs is None:
             values = await asyncio.gather(*(self._run(dep, None) for dep in node.deps.values()))
-            return await node.resolve(dict(zip(roles, values, strict=True)), self._ctx)
+            return await self._resolve(node, dict(zip(roles, values, strict=True)), self._ctx)
         span_id = obs.new_span_id()
         obs.emit(NodeStarted(span_id, parent_span_id, type(node).__name__, _detail(node)))
         node_ctx = self._ctx.with_span(span_id)
@@ -190,7 +204,7 @@ class Executor:
             raise
         try:
             with _bind_node_sinks(node_ctx.report_usage, node_ctx.report_response, node_ctx.log):
-                result = await node.resolve(dict(zip(roles, values, strict=True)), node_ctx)
+                result = await self._resolve(node, dict(zip(roles, values, strict=True)), node_ctx)
         except BaseException as exc:
             status = "cancelled" if isinstance(exc, asyncio.CancelledError) else "error"
             code = getattr(exc, "code", None)
@@ -206,6 +220,19 @@ class Executor:
             )
             raise
         obs.emit(NodeFinished(span_id, "ok", obs.next_seq()))
+        return result
+
+    async def _resolve(
+        self, node: DagNode, inputs: dict[str, Payload], ctx: ExecutionContext
+    ) -> Payload:
+        """Resolve ``node`` with its upstream routes bound, and keep the label of its result.
+
+        Each dep has resolved before this call, so each dep has a label.
+        """
+        received = (self._routes[id(dep)] for dep in node.deps.values())
+        with resolving(received, self._outer) as flow:
+            result = await node.resolve(inputs, ctx)
+        self._routes[id(node)] = flow.own()
         return result
 
 

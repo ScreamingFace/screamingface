@@ -22,10 +22,12 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from types import MappingProxyType
+from typing import NamedTuple
 
 from url4.core.errors import ResolutionError
 from url4.dag.attachment import Attachment
 from url4.dag.attachment_sources import AttachmentIdentity
+from url4.dag.upstream import note_route
 from url4.io.layer import FetchRequest, FetchResult
 
 # WHY: the AST scan lives in :mod:`url4.dag.source_scan` (size, reason to change); the
@@ -54,6 +56,14 @@ class CachedBlob:
     media_type: str | None
 
 
+class Kept(NamedTuple):
+    """One collection fetch that admission made: its final outcome, and the endpoint paths that
+    were called to make it (``url4.dag.upstream``)."""
+
+    outcome: FetchResult | Exception
+    routes: frozenset[str]
+
+
 @dataclass(frozen=True, eq=False)
 class RunFiles:
     """One run's attachment slots plus its file cache — frozen when the run starts.
@@ -77,7 +87,7 @@ class RunFiles:
     manifest: Mapping[AttachmentIdentity, Attachment | ResolutionError] = field(
         default_factory=lambda: MappingProxyType({})
     )
-    prefetched: dict[tuple, list[FetchResult | Exception]] = field(default_factory=dict)
+    prefetched: dict[tuple, list[Kept]] = field(default_factory=dict)
 
     @property
     def attachments(self) -> tuple[Attachment, ...]:
@@ -114,7 +124,11 @@ class RunFiles:
         pending = self.prefetched.get(prefetch_key(request))
         if not pending:
             return None
-        outcome = pending.pop(0)
+        outcome, routes = pending.pop(0)
+        # INVARIANT: no handler runs for a replay, so the step that takes the kept text gets
+        # the routes that made it here. Without this its label would be too narrow.
+        for path in routes:
+            note_route(path)
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
@@ -145,7 +159,7 @@ def bind_run_files(
     cache: Mapping[str, CachedBlob | str] | None = None,
     *,
     manifest: Mapping[AttachmentIdentity, Attachment | ResolutionError] | None = None,
-    prefetched: Mapping[tuple, list[FetchResult | Exception]] | None = None,
+    prefetched: Mapping[tuple, list[Kept]] | None = None,
 ) -> Iterator[RunFiles]:
     """Bind ``attachments`` (and the run's cache) for one top-level run; reset on exit.
 
