@@ -20,7 +20,7 @@ import json
 import re
 import string
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
@@ -40,6 +40,7 @@ from screamingface_engine.benchmarks.nltk_data import (
     NltkDataMissingError,
     configure_nltk,
 )
+from screamingface_engine.benchmarks.overview import BenchmarkOverview, OverviewAnswerFormat
 from screamingface_engine.benchmarks.provenance import (
     PROVENANCE_FIELD_NAMES,
     FrontierScore,
@@ -53,12 +54,20 @@ from screamingface_engine.benchmarks.shared_grading.attempt_fold import (
     PASS_AT_1_ATTEMPT_FOLD,
     AttemptFold,
 )
-from screamingface_engine_inspect.answer_formats import with_answer_format
+from screamingface_engine_inspect.answer_formats import (
+    AnswerFormat,
+    answer_format_for,
+    with_answer_format,
+)
 from screamingface_engine_inspect.function_references import function_reference_problem
 from screamingface_engine_inspect.local_tasks import (
     scorer_source_pins,
     source_digest,
     task_source_pin,
+)
+from screamingface_engine_inspect.overviews import (
+    ENIGMAEVAL_OVERVIEW,
+    HEALTHBENCH_PROFESSIONAL_OVERVIEW,
 )
 from screamingface_engine_inspect.prepare import (
     INSPECT_SCORER_PREFIX,
@@ -292,6 +301,11 @@ class BenchmarkSpec:
     #: 2026-12-02), and ``Benchmark`` refuses that missing note too; optional otherwise. Served
     #: in the catalogue. NOT part of the revision.
     revision_notes: tuple[tuple[str, str], ...] = ()
+    #: The description's facts as a summary sentence, a few facts and titled sections, for the
+    #: leaderboard page (OME-2159); the values live in ``overviews.py``. Leave ``answer_format``
+    #: unset: assembly fills it from this row's answer format. Served in the catalogue only
+    #: when set, beside an unchanged ``description``. NOT part of the revision.
+    overview: BenchmarkOverview | None = None
 
 
 #: Revision notes shared by every row one change moved (OME-2001): one copy per change, so the
@@ -5563,6 +5577,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
     ),
     BenchmarkSpec(
         key="healthbench-professional",
+        overview=HEALTHBENCH_PROFESSIONAL_OVERVIEW,
         title="HealthBench Professional",
         description=(
             "The complete 525-conversation HealthBench Professional exam. An AI judge grades "
@@ -8402,6 +8417,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
     ),
     BenchmarkSpec(
         key="enigmaeval",
+        overview=ENIGMAEVAL_OVERVIEW,
         # OME-1978: was 863b8c98762520a2 (1,158 Cases); all 1,161 served, re-sealed on linux/amd64.
         published_revision="d2772452f1a9076a",
         # WHY no regradable_from: the Cases changed (3 added), so an old score's pinned cache
@@ -9327,7 +9343,43 @@ def _assemble(spec: BenchmarkSpec) -> ImportedBenchmark:
         regradable_from=tuple(revision for revision, _digest in spec.regradable_from),
         previous_revisions=spec.previous_revisions,
         revision_notes=spec.revision_notes,
+        overview=_overview_of(spec),
         **_provenance_of(spec),
+    )
+
+
+def _overview_of(spec: BenchmarkSpec) -> BenchmarkOverview | None:
+    """Return the row's overview with its answer format filled in, or None when it has none.
+
+    The row writes the summary, facts and sections by hand. The answer format is copied here
+    from the same ``AnswerFormat`` whose sentence ``with_answer_format`` appends to the
+    description, so the page's example replies cannot differ from the ones the grader test
+    runs. Worked example, ``enigmaeval``: the row's overview has no answer format; the
+    returned one carries the sentence, 2 accepted replies and 3 rejected ones. A row whose
+    scorer has no answer format keeps its overview as written.
+
+    WHY refuse a hand-written answer format: a second copy on the row could drift from the
+    one the description quotes, and no test would compare them.
+    """
+
+    overview: BenchmarkOverview | None = spec.overview
+    if overview is None:
+        return None
+    if overview.answer_format is not None:
+        raise ValueError(
+            f"{spec.key}: leave the overview's answer_format unset; assembly fills it from "
+            "the row's answer format"
+        )
+    answer_format: AnswerFormat | None = answer_format_for(spec.key, spec.scorer)
+    if answer_format is None:
+        return overview
+    return replace(
+        overview,
+        answer_format=OverviewAnswerFormat(
+            sentence=answer_format.sentence,
+            accepted=tuple(answer_format.accepted),
+            rejected=tuple(answer_format.rejected),
+        ),
     )
 
 

@@ -4,6 +4,9 @@
 
 ### Added
 
+* The local leaderboard seed carries a Benchmark's `overview` (its description as a summary
+  sentence, facts and titled sections) when the Engine catalogue serves one, so a local
+  leaderboard page shows the same overview as the hosted one (OME-2159). No public API changes.
 * `Client.route_answer(profile, input)` accepts an authored `sf.Router` and returns a typed
   `RouterAnswer`. Set `capture=True` to get frozen-copy metadata, or pass `pinned_cache` to
   replay that copy without making a live provider call. Inline Router calls do not register

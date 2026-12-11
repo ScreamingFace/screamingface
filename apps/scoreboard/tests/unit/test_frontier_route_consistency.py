@@ -89,3 +89,47 @@ async def test_the_table_filters_with_the_revision_read_inside_the_snapshot(
 
     assert page == ["r2"]
     assert marks == ["r2"]
+
+
+@pytest.mark.parametrize("historical", [False, True])
+async def test_overview_follows_the_registration_in_the_scores_snapshot(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, historical: bool
+) -> None:
+    store = ScoreStore()
+
+    async def register(revision: str, count: int) -> None:
+        await store.register_benchmark(
+            BOARD,
+            "Draco",
+            revision=revision,
+            case_count=count,
+            description=f"Description {revision}",
+            overview={
+                "summary": f"Summary {revision}",
+                "sections": [{"title": "Grading", "points": [revision]}],
+            },
+        )
+
+    await register("r1", 1)
+    original_snapshot = ScoreStore.read_snapshot
+
+    @asynccontextmanager
+    async def reseed_then_open(self: ScoreStore) -> AsyncIterator[Any]:
+        await register("r2", 2)
+        async with original_snapshot(self) as snapshot:
+            yield snapshot
+
+    monkeypatch.setattr(ScoreStore, "read_snapshot", reseed_then_open)
+    response = await client.get(
+        f"/v1/leaderboard/{BOARD}", params={"revision": "r1"} if historical else {}
+    )
+    assert response.status_code == 200
+    board = response.json()["benchmark"]
+    if historical:
+        assert (board["revision"], board["case_count"]) == ("r1", 1)
+        assert board["overview"] is None
+        assert board["description"] is None
+    else:
+        assert (board["revision"], board["case_count"]) == ("r2", 2)
+        assert board["overview"]["summary"] == "Summary r2"
+        assert board["description"] == "Description r2"

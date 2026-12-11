@@ -262,7 +262,7 @@ REVISION_NOT_FOUND_DETAIL = "Revision not found for this benchmark"
 
 
 async def _selected_scope(
-    store: ScoreStore,
+    registered: tuple[str | None, int | None],
     benchmark_id: str,
     requested: str | None,
     connection: BaseDBAsyncClient,
@@ -274,7 +274,6 @@ async def _selected_scope(
     WHY the registered pair is returned untouched when requested equals it: the default read must
     stay byte-identical to the pre-OME-1708 response.
     """
-    registered = await store.benchmark_scope(benchmark_id, connection=connection)
     if requested is None or requested == registered[0]:
         return *registered, registered[0] is not None
     if registered[0] is None:
@@ -297,8 +296,10 @@ def _baseline_store(request: Request) -> BaselineStore:
 FRONTIER_NOT_AVAILABLE_DETAIL = "Frontier is not available for a private benchmark"
 
 
-async def _get_benchmark_or_404(benchmark_id: str) -> BenchmarkSchema:
-    benchmark = await Benchmark.get_or_none(id=benchmark_id)
+async def _get_benchmark_or_404(
+    benchmark_id: str, *, connection: BaseDBAsyncClient | None = None
+) -> BenchmarkSchema:
+    benchmark = await Benchmark.get_or_none(id=benchmark_id, using_db=connection)
     if benchmark is None:
         raise HTTPException(status_code=404, detail="Benchmark not found")
 
@@ -467,8 +468,9 @@ async def get_leaderboard(
         # snapshot. The pre-snapshot read decides visibility only; filtering with it let a
         # re-registration in between serve new-revision rows under the old revision's filter.
         # OME-1708: a requested past revision is scoped to its own Case count, from this snapshot.
+        benchmark = await _get_benchmark_or_404(benchmark_id, connection=snapshot)
         revision, case_count, pinned = await _selected_scope(
-            store, benchmark_id, revision, snapshot
+            (benchmark.revision, benchmark.case_count), benchmark_id, revision, snapshot
         )
         # The same read decides `pinned` and builds the query's revision filter, so the gate and
         # the filter can never disagree within one request.
@@ -504,6 +506,10 @@ async def get_leaderboard(
             [row.source_id for row in rows], connection=snapshot
         )
     # The response describes the revision its rows were filtered by.
+    if benchmark.overview is not None and revision != benchmark.revision:
+        # The overview and its fallback paragraph describe the registered grader.
+        # Neither is a historical record of how this cohort was scored.
+        benchmark = benchmark.model_copy(update={"overview": None, "description": None})
     benchmark = benchmark.model_copy(update={"revision": revision, "case_count": case_count})
     if await turned_private(benchmark_id):
         # The board went private while the ranking query ran. Answer it correctly rather than
@@ -664,8 +670,9 @@ async def get_frontier(
     async with store.read_snapshot() as snapshot:
         # INVARIANT (review round 3): the revision and case count come from this snapshot too, so
         # the filter and the rows it filters never straddle a re-registration.
+        registered = await store.benchmark_scope(benchmark_id, connection=snapshot)
         revision, case_count, pinned = await _selected_scope(
-            store, benchmark_id, revision, snapshot
+            registered, benchmark_id, revision, snapshot
         )
         # INVARIANT (D12): a board with no registered revision makes no frontier claim, here or in
         # the table. The same read decides the gate and builds the revision filter.

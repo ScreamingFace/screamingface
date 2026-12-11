@@ -120,7 +120,7 @@ def scoreboard_seed_json(benchmarks: Iterable[BenchmarkDefinition]) -> str:
 
 
 def _catalog_seed_fields(benchmark: BenchmarkDefinition) -> dict[str, object]:
-    """Project provenance, saturation and revision notes from the Engine catalogue entry.
+    """Project provenance, saturation, revision notes and the overview from the catalogue entry.
 
     The SDK's catalogue decoder defines the provenance keys. Older definitions may omit the
     catalogue entry or any of these fields.
@@ -143,6 +143,11 @@ def _catalog_seed_fields(benchmark: BenchmarkDefinition) -> dict[str, object]:
     notes = served.get("revision_notes")
     if isinstance(notes, dict) and notes:
         fields["revision_notes"] = notes
+    # OME-2159: the Benchmark Overview is served nested under one key and copied unchanged;
+    # the scoreboard's seed parser forbids unknown keys, so it must arrive as this one key.
+    overview = served.get("overview")
+    if isinstance(overview, dict) and overview:
+        fields["overview"] = overview
     return fields
 
 

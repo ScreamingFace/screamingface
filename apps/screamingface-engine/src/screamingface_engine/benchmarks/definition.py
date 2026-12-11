@@ -10,6 +10,7 @@ from typing import Literal
 
 from screamingface_engine.benchmarks.case_request import CONTEXT_FORMAT
 from screamingface_engine.benchmarks.contract import CANDIDATE_BINDING, CANDIDATE_ROUTE
+from screamingface_engine.benchmarks.overview import BenchmarkOverview
 from screamingface_engine.benchmarks.provenance import (
     FrontierScore,
     HumanBaseline,
@@ -359,6 +360,13 @@ class Benchmark:
     # re-gradable ids the board never listed (owner decision, 2026-12-02).
     previous_revisions: tuple[str, ...] = ()
     revision_notes: tuple[tuple[str, str], ...] = ()
+    # FEATURE: Benchmark Overview (OME-2159). The description's facts as separate values: one
+    # summary sentence, a few labelled facts and titled sections, so the leaderboard page can
+    # show a reader the part they came for. Shapes and limits live in `benchmarks/overview.py`.
+    # INVARIANT: like `description`, never enters `revision`, and `description` itself is not
+    # changed by declaring one. WHY a default: only the Benchmarks whose text has been split
+    # declare it; every other one is served exactly as before.
+    overview: BenchmarkOverview | None = None
 
     def __post_init__(self) -> None:
         for name in ("title", "description", "revision"):
@@ -367,6 +375,8 @@ class Benchmark:
                 raise ValueError(f"Benchmark {name} must be non-empty text")
         self._validate_display_metadata()
         validate_provenance(self)
+        if self.overview is not None and not isinstance(self.overview, BenchmarkOverview):
+            raise ValueError("Benchmark overview must be a BenchmarkOverview")
         if not isinstance(self.id, str) or _BENCHMARK_ID.fullmatch(self.id) is None:
             raise ValueError("Benchmark id must be one lowercase identifier")
         if (
@@ -515,6 +525,10 @@ class Benchmark:
         metadata.update(provenance_metadata(self))
         if self.answer_rule is not None:
             metadata["answer_rule"] = self.answer_rule.as_block()
+        # Present-only like `focus`: a Benchmark with no overview keeps its entry byte-identical,
+        # and the leaderboard page falls back to the plain description (OME-2159).
+        if self.overview is not None:
+            metadata["overview"] = self.overview.as_block()
         return metadata
 
     def protocol(self, selected_case_count: int | CaseSelection) -> Node:
