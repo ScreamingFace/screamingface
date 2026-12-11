@@ -44,8 +44,10 @@ import json
 import tomllib
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from ipaddress import ip_address
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from screamingface_engine import job_env
 from screamingface_engine.world.models.builtins import BUILTIN_MODEL_WORLD
@@ -83,6 +85,14 @@ DEFAULT_CONFIG_PATH = "/etc/url4/url4.toml"
 wiring: the App never writes that variable — the file is baked into the image."""
 
 DEFAULT_WEB_TOOL_MAX_ITERATIONS = 5
+
+# WHY Engine names, not the SDK's SYFTHUB_URL/SYFTHUB_TOKEN: an ambient SDK variable must never
+# configure the `/syfthub` route (spec D5). The Hub token is never read from the environment here.
+# The names live in `job_env.DEPLOY_TIME` (the chart renders them, plan PD18).
+DEFAULT_SYFTHUB_URL = "https://syfthub.openmined.org"
+# WHY (F4): httpx drops a scheme's default port from a request URL, so an origin compared
+# with a request origin must drop it too.
+_DEFAULT_PORT_SUFFIX = {"http": ":80", "https": ":443"}
 
 _AIGATEWAY_KEYS = frozenset(
     {
@@ -196,6 +206,97 @@ class ModelSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class SyftHubSettings:
+    """The `/syfthub` route's two settings: the Hub origin and the one permitted Space origin."""
+
+    hub_url: str = DEFAULT_SYFTHUB_URL
+    space_url: str | None = None
+
+    @property
+    def credential_key(self) -> str:
+        """The `source_credentials` key of the Hub: its host in lower case, with a port that is not
+        the scheme's default (PD7)."""
+        parts = urlsplit(self.hub_url)
+        return _origin_netloc(parts.scheme.lower(), parts.netloc)
+
+
+def url_origin(url: str) -> str:
+    """``scheme://host[:port]`` in lower case, without the scheme's default port: the one origin
+    form the route compares."""
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    return f"{scheme}://{_origin_netloc(scheme, parts.netloc)}"
+
+
+def _origin_netloc(scheme: str, netloc: str) -> str:
+    """The lower-case ``host[:port]``, without the scheme's default port.
+
+    WHY a suffix test and not ``urlsplit(...).port``: ``.port`` raises ValueError on a bad port,
+    and this also reads a ``space_url`` that the Hub sends.
+    """
+    lowered = netloc.lower()
+    suffix = _DEFAULT_PORT_SUFFIX.get(scheme)
+    return lowered.removesuffix(suffix) if suffix else lowered
+
+
+def syfthub_settings(env: Mapping[str, str]) -> SyftHubSettings:
+    """Read the two settings from ``env``. A blank value is absence.
+
+    Raises:
+        WorldConfigError: a value that is not an origin, or an http origin that is neither a
+            loopback host nor a local-runtime run (spec D7).
+    """
+    hub = _syfthub_origin(env, job_env.SYFTHUB_URL)
+    space = _syfthub_origin(env, job_env.SYFTHUB_SPACE_URL)
+    if hub is None:
+        return SyftHubSettings(space_url=space)
+    return SyftHubSettings(hub_url=hub, space_url=space)
+
+
+def _syfthub_origin(env: Mapping[str, str], name: str) -> str | None:
+    raw = (env.get(name) or "").strip()
+    if not raw:
+        return None
+    parts = urlsplit(raw)
+    is_origin = (
+        parts.scheme in ("http", "https")
+        and bool(parts.hostname)
+        and parts.username is None
+        and parts.password is None
+        and parts.path in ("", "/")
+        and not parts.query
+        and not parts.fragment
+    )
+    if not is_origin:
+        raise WorldConfigError(f"{name} must be an origin such as https://host, got {raw!r}")
+    # WHY https: the token goes to the Hub, so plain http is allowed only where nothing crosses a
+    # network (spec D7).
+    # INVARIANT (WRM-4): the local-runtime marker is a per-run key, and the hosted warm phase
+    # loads this world before its run is known. So the marker is read LAST, only for a plain-http
+    # origin that is not loopback. A valid hosted world never reads it; a hosted App never writes
+    # it, so for such an origin the result is the same configuration error either way.
+    if (
+        parts.scheme == "http"
+        and not _is_loopback_host(parts.hostname or "")
+        and not job_env.local_runtime_from_env(env)
+    ):
+        raise WorldConfigError(
+            f"{name} must use https; http is accepted only for a loopback host or a local run, "
+            f"got {raw!r}"
+        )
+    return raw.rstrip("/")
+
+
+def _is_loopback_host(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+@dataclass(frozen=True, slots=True)
 class AigatewaySection:
     """One declared aigateway world: which routes exist, and how to reach them."""
 
@@ -216,6 +317,9 @@ class AigatewaySection:
     # decision 2), so no cached answer or pinned copy is lost. `blob_refs = false` (or
     # `AIGATEWAY_BLOB_REFS=false`) still sends today's inline bytes.
     blob_refs: bool = True
+    # FEATURE (SyftHub route, plan PD2): the `/syfthub` settings. They come only from the
+    # environment (no url4.toml key, spec D12), read in `_apply_env`.
+    syfthub: SyftHubSettings = field(default_factory=SyftHubSettings)
 
 
 @dataclass(frozen=True, slots=True)
@@ -664,6 +768,9 @@ def _apply_env(section: AigatewaySection, env: Mapping[str, str]) -> AigatewaySe
     # config error (`_env_flag`) rather than silently the new default, on.
     if job_env.AIGATEWAY_BLOB_REFS in env:
         section = replace(section, blob_refs=_env_flag(env, job_env.AIGATEWAY_BLOB_REFS))
+    # WHY always: the defaults are a valid setting (the public Hub, no Space), so a world without
+    # the two variables still gets explicit settings, and a bad value fails at load (spec D7).
+    section = replace(section, syfthub=syfthub_settings(env))
     return section
 
 
@@ -864,7 +971,9 @@ __all__ = [
     "ALLOWED_PROVIDER_KINDS",
     "DEFAULT_CONFIG_PATH",
     "DEFAULT_EVAL_PATH",
+    "DEFAULT_SYFTHUB_URL",
     "AigatewaySection",
+    "SyftHubSettings",
     "WorldConfig",
     "WorldConfigError",
     "WorldFile",
@@ -878,4 +987,6 @@ __all__ = [
     "real_model_ids",
     "routes_for",
     "shelf_label",
+    "syfthub_settings",
+    "url_origin",
 ]

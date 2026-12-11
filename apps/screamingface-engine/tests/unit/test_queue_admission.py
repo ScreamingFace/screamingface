@@ -243,6 +243,7 @@ class _AtCapacityRunner(IdentityAwareJobRunner):
         result_prefix: str | None = None,
         exclusive: bool = False,
         deadline_at: Any = None,
+        source_credentials: Mapping[str, str] | None = None,
     ) -> str:
         raise JobRunnerAtCapacity(active=100, limit=10, retry_after_s=42)
 

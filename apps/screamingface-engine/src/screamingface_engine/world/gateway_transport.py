@@ -103,6 +103,7 @@ from screamingface_engine.world.model_response import (
 )
 from screamingface_engine.world.reply_logprobs import reply_logprobs
 from screamingface_engine.world.reply_origin import record_reply_origin, round_trip_origin
+from screamingface_engine.world.source_flow import follows_private_source
 from screamingface_engine.world.streamed_json import streamed_json_body
 from url4.core.errors import ResolutionError
 from url4.observe import current_log_sink, current_response_sink, current_usage_sink
@@ -565,6 +566,12 @@ async def _post_completion(
     FEATURE (C8): an ``observer`` counts each attempt this loop initiates and the upstream sends
     behind it. It only watches: the return, the retries and the raised errors stay the same.
     """
+    # INVARIANT (spec D14): a call that can hold text from a private source never uses the shared
+    # request cache, whatever the run's policy says. WHY here: this is the one function that
+    # every chat call of the Engine goes through, so no caller can forget the rule. WHY only the
+    # live path: a replay call asks a frozen copy, never the cache, and its body must not change.
+    if path == _COMPLETIONS_PATH and follows_private_source():
+        body = with_cache_policy(body, CachePolicy(participate=False))
     deadline = _current_deadline()
     configured = _transport_budget(http_client, headers)
     last: httpx.TransportError | None = None
@@ -1660,7 +1667,11 @@ def _headers(scope: RequestScope) -> dict[str, str]:
 
     WHY no `Authorization`: aigateway runs `cloudflare_headers` when deployed and `disabled`
     locally. Neither mode reads a bearer token, and a deployed caller cannot obtain one, so the
-    run carries none at all.
+    run sends none to aigateway.
+
+    INVARIANT (SyftHub route, owner decision A2): the caller's source credential
+    (`RequestScope.source_credentials`) is for the `/syfthub` route only. It is never a header of
+    an aigateway request.
 
     FEATURE (OME-1119): `traceparent` is gateway-owned: the run's own trace must win over anything
     that arrived in the identity mapping. Absent (no bound run) the key is OMITTED rather than sent

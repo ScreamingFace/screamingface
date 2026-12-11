@@ -8,7 +8,8 @@ send my evaluation once and leave, then open it from another notebook and see ea
 state and cost, or cancel one still running.
 
 INVARIANT (spec D5, §4.1): a foreign id reads exactly like an unknown one, 404 `run_not_found`,
-and no answer carries the owner or the owner's email.
+and no answer carries the owner or the owner's email, nor the caller's source credentials
+(SyftHub route).
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import dataclasses
 import hashlib
 import logging
 import re
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
@@ -42,6 +44,7 @@ from screamingface_engine.rest.runs_boundary import (
     request_email,
     request_owner,
     request_registry,
+    request_source_credentials,
     result_store_unavailable,
     run_not_found,
     stop_candidate,
@@ -96,7 +99,7 @@ def _unprocessable(detail: str, code: str) -> ProblemException:
     return problem(status=422, title="Unprocessable Content", detail=detail, code=code)
 
 
-def _spec(request: Request, body: RunCreate) -> RunSpec:
+def _spec(request: Request, body: RunCreate, source_credentials: Mapping[str, str]) -> RunSpec:
     """The Run to register, its id minted here so its context can be stored under it first."""
     settings = request.app.state.settings
     if body.deadline_s is not None:
@@ -119,6 +122,7 @@ def _spec(request: Request, body: RunCreate) -> RunSpec:
         deadline=None if body.deadline_s is None else timedelta(seconds=body.deadline_s),
         run_id=new_run_id(),
         owner_email=request_email(request),
+        source_credentials=source_credentials,
     )
 
 
@@ -214,7 +218,8 @@ async def _stop_owed(request: Request, registry: RunRegistry, owner: OwnerKey, r
         },
         **private_problems(
             {
-                400: "A stated `X-Profile` (`x_profile_unsupported`); no Run was registered.",
+                400: "A stated `X-Profile` (`x_profile_unsupported`), or a malformed "
+                "`URL4-Auth-Token` header (`malformed_header`); no Run was registered.",
                 409: "That `client_key` names another evaluation (`client_key_conflict`).",
                 413: "The body is over `run_request_max_bytes` (`request_too_large`).",
                 422: "An invalid Run (`invalid_request`), a deadline past the cap "
@@ -237,8 +242,9 @@ async def create_run(
     `client_key_conflict` when that Run names another evaluation."""
     registry = request_registry(request)
     owner = request_owner(request)
+    credentials = request_source_credentials(request)
     try:
-        spec = _spec(request, body)
+        spec = _spec(request, body, credentials)
     except ValueError as exc:
         raise invalid_value(exc) from exc
     try:

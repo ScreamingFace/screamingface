@@ -43,7 +43,9 @@ class Credential:
 
     The caller is described by the verified ``identity`` headers Envoy injects (deployed), or by
     nothing at all (local, where aigateway runs ``disabled`` and every caller is anonymous). No
-    bearer token is carried: neither aigateway mode this app targets reads ``Authorization``.
+    bearer token is sent to aigateway: neither aigateway mode this app targets reads
+    ``Authorization``. The one token the Engine carries, a caller's SyftHub source credential
+    (owner decision A2), never reaches aigateway.
 
     INVARIANT: an empty identity is a legitimate value, and it gets its OWN cache key — anonymous
     responses must never be served to an identified caller, or vice versa.

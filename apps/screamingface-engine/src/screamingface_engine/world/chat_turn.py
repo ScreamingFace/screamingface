@@ -53,6 +53,7 @@ from screamingface_engine.operation_accounting import OperationAccounting
 from screamingface_engine.world.attachment_parts import BlobReader
 from screamingface_engine.world.chat_final import FinalCall, FinalTurn, final_turn_scope
 from screamingface_engine.world.chat_marker import chat_run_reader, chat_run_scope
+from screamingface_engine.world.source_flow import private_source_turn
 from url4.core.errors import ErrorCode, ResolutionError
 from url4.observe import Observer
 from url4.peer import dispatch_direct
@@ -289,7 +290,14 @@ class ChatTurnRoute:
         expression = request.intent if turn is None else tools_expression(request.intent)
         # INVARIANT: an error of the evaluation propagates unchanged, so the terminal frame
         # carries its Engine code (CR-S5).
-        with candidate_invocation_scope(), final_turn_scope(turn):
+        # INVARIANT (spec D14, the chat rule): `view` holds the history, and an earlier answer in
+        # it can repeat the documents of a private source. That text has no label, so the recipe
+        # of the caller decides for each call of the turn.
+        with (
+            private_source_turn(request.intent),
+            candidate_invocation_scope(),
+            final_turn_scope(turn),
+        ):
             envelope = await evaluate_candidate_recipe(
                 self._node, expression, view, isolate_operation_calls=True
             )

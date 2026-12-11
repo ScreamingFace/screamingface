@@ -59,6 +59,11 @@ class BaseRun(Model):
     # E5 P2 spec D9b: the Client's context lives in the run-results store; these name it.
     context_sha256 = fields.CharField(max_length=SHA256_LENGTH, null=True)
     context_bytes = fields.IntField(null=True)
+    # FEATURE (SyftHub route, spec D6.5, plan PD10): the caller's source credentials, the JSON
+    # text of `source_credentials.source_credentials_to_json`. Written once, when the Run is made;
+    # a repeat of `POST /runs` with the same `client_key` does not change it. INVARIANT (owner
+    # decision N5): plain text, no seal. Returned by no route and never logged.
+    source_credentials = fields.TextField(null=True)
 
 
 class Run(BaseRun):

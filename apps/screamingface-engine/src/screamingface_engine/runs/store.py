@@ -51,6 +51,7 @@ from screamingface_engine.runs.store_core import (
     touch,
 )
 from screamingface_engine.runs.store_driver import DriverStore
+from screamingface_engine.source_credentials import source_credentials_to_json
 
 # How many Runs one state-filtered `list` reads per query.
 _SCAN_BATCH = 200
@@ -108,6 +109,7 @@ class TortoiseRunStore(DriverStore):
                     ),
                     context_sha256=None if spec.context is None else spec.context.sha256,
                     context_bytes=None if spec.context is None else spec.context.size_bytes,
+                    source_credentials=source_credentials_to_json(spec.source_credentials),
                 )
                 starts = spec.starts or (None,) * len(spec.candidates)
                 await Candidate.bulk_create(

@@ -64,6 +64,7 @@ dependencies = [
     # author writes can freeze a worker. The only third-party module a combine plugin may import
     # (.claude/scripts/check_layering.py COMBINE_PLUGIN_THIRD_PARTY).
     "google-re2>=1.1.20240702,<2",
+    "syfthub-sdk==2.0.0rc1",
 ]
 
 [project.scripts]

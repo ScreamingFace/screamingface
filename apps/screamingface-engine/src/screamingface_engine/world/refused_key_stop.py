@@ -16,6 +16,9 @@ around each Case's Candidate invocation; the connector records into it what each
 (``note_refusal``, ``note_answer``); the Case is settled when the invocation ends:
 
 1. Before the Case starts: a run that has already stopped refuses it, with no gateway call.
+1b. The Case failed and a source call of it met a SyftHub credential refusal
+   (``note_source_refusal``): the run stops at once with the route code, because the same
+   token fails every Case (plan PD29).
 2. The Case answered, and its last round trip was LIVE: the key works, so every count restarts.
    A Case answered only from the gateway's cache or a frozen copy proves nothing about the key,
    so it neither counts nor restarts the counts.
@@ -64,6 +67,10 @@ Case's error (``on_error="collect"``), so nothing raised inside one Case can sto
 Refusing each later Case here costs no gateway call, and ``refused_key_scope`` then raises the
 run-level error when the walk ends, so the stop is never folded into a finished Report.
 
+FEATURE (SyftHub route, plan PD29, spec D16.6): rule 1b. The stop keeps the route code
+(``syfthub_credential_missing`` or ``syfthub_credential_refused``) and a fixed message. Each other
+route failure stays an error row of its Case.
+
 INVARIANT: the state lives in a holder bound once per run (``refused_key_scope``), never on the
 connector's handler, which one process may share between runs.
 INVARIANT: the stop message is engine-authored fixed text plus the model id and a count. It
@@ -75,13 +82,18 @@ does for ``classification`` and ``attachment_parts``.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Final
 
 from screamingface_engine.benchmarks.case_context import CaseId
+from screamingface_engine.source_credentials import (
+    SYFTHUB_CREDENTIAL_MISSING,
+    SYFTHUB_CREDENTIAL_REFUSED,
+    SyftHubCredentialCode,
+)
 from screamingface_engine.world.reply_origin import watch_reply_origin
 
 #: The run-level code of a run stopped by this rule. Engine-authored (``ENGINE_ERROR_CODES``).
@@ -100,17 +112,34 @@ _OUT_OF_CREDITS: Final[str] = "insufficient_credits"
 _KEY_STATUSES: Final[frozenset[int]] = frozenset({_UNAUTHORIZED, _PAYMENT_REQUIRED, _FORBIDDEN})
 _KEY_CODES: Final[frozenset[str]] = frozenset({_KEY_REJECTED, _OUT_OF_CREDITS})
 
+# WHY the codes come from source_credentials: this module may not import the route module (it
+# imports url4); both modules read the same constants (PD29).
+_SOURCE_STOP_MESSAGES: Final[Mapping[SyftHubCredentialCode, str]] = {
+    SYFTHUB_CREDENTIAL_MISSING: (
+        "The run has no SyftHub credential for the Hub, so each Case would fail the same way. "
+        "The run was stopped at the first Case."
+    ),
+    SYFTHUB_CREDENTIAL_REFUSED: (
+        "The SyftHub Hub refused the credential of the run, so each Case would fail the same way. "
+        "The run was stopped at the first Case."
+    ),
+}
+SOURCE_STOP_CODES: Final[frozenset[str]] = frozenset(_SOURCE_STOP_MESSAGES)
+
 
 class KeyRefused(Exception):
     """The run stopped because the provider refuses its key; ``message`` is the stop message.
 
-    The connector raises it to url4 as a permanent ``ResolutionError`` with ``STOP_CODE``
+    The connector raises it to url4 as a permanent ``ResolutionError`` with ``code``
     (``key_refusal_as_url4_error``): permanent, because the same key is refused again.
     """
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, code: str = STOP_CODE) -> None:
+        """``code`` is the run-level code: ``STOP_CODE`` for a provider key, the route code for a
+        SyftHub credential (PD29)."""
         super().__init__(message)
         self.message: str = message
+        self.code: str = code
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +157,8 @@ class _CaseCalls:
 
     refusals: list[_Refusal] = field(default_factory=list)
     answered: bool = False
+    # The SyftHub credential code a source call of this Case met (PD29), else None.
+    source_refusal: SyftHubCredentialCode | None = None
 
 
 @dataclass
@@ -150,6 +181,7 @@ class _RunRefusals:
     """One run's refusal state: each model's streak, and the stop message once it stopped."""
 
     stop_message: str | None = None
+    stop_code: str = STOP_CODE
     streaks: dict[str, _Streak] = field(default_factory=dict)
 
 
@@ -173,11 +205,11 @@ def refused_key_scope() -> Iterator[None]:
         yield
     except Exception as exc:
         if refusals.stop_message is not None:
-            raise KeyRefused(refusals.stop_message) from exc
+            raise KeyRefused(refusals.stop_message, refusals.stop_code) from exc
         raise
     else:
         if refusals.stop_message is not None:
-            raise KeyRefused(refusals.stop_message)
+            raise KeyRefused(refusals.stop_message, refusals.stop_code)
     finally:
         _RUN_REFUSALS.reset(token)
 
@@ -196,7 +228,7 @@ def watch_case_refusals(case_id: CaseId | None) -> Iterator[None]:
         return
     # Rule 1 — the run already stopped: refuse the Case before anything is sent.
     if refusals.stop_message is not None:
-        raise KeyRefused(refusals.stop_message)
+        raise KeyRefused(refusals.stop_message, refusals.stop_code)
     calls: _CaseCalls = _CaseCalls()
     token = _CASE_CALLS.set(calls)
     try:
@@ -237,6 +269,17 @@ def note_refusal(model: str, *, status: int, code: str) -> None:
         calls.refusals.append(_Refusal(model, status, code))
 
 
+def note_source_refusal(code: SyftHubCredentialCode) -> None:
+    """Record that a SyftHub source call of the current Case met a credential refusal (PD29).
+
+    ``code`` is the route code; its type allows only the two credential codes. Outside a Case it
+    does nothing. The caller raises its own error either way.
+    """
+    calls: _CaseCalls | None = _CASE_CALLS.get()
+    if calls is not None and calls.source_refusal is None:
+        calls.source_refusal = code
+
+
 def _settle_case(
     refusals: _RunRefusals,
     calls: _CaseCalls,
@@ -245,12 +288,18 @@ def _settle_case(
     failure_code: object,
     live: bool = False,
 ) -> None:
-    """Rules 2 to 4: settle one ended Case into the run's counts.
+    """Rules 1b to 4: settle one ended Case into the run's counts.
 
     ``failure_code`` is the code the Case failed with (None when it answered); ``live`` says the
     answered Case's last round trip reached the provider.
     """
     if refusals.stop_message is not None:
+        return
+    # Rule 1b (PD29) — the Case failed and a source call of it met a credential refusal: the same
+    # token fails every Case, so stop at once with the route's own code.
+    if failure_code is not None and calls.source_refusal is not None:
+        refusals.stop_code = calls.source_refusal
+        refusals.stop_message = _SOURCE_STOP_MESSAGES[calls.source_refusal]
         return
     # Rule 2 — answered, and the last round trip was live: the key works.
     if failure_code is None and calls.answered and live:
@@ -327,10 +376,12 @@ def _add_case(streak: _Streak, case_id: CaseId | None) -> None:
 
 __all__ = [
     "REFUSALS_BEFORE_STOP",
+    "SOURCE_STOP_CODES",
     "STOP_CODE",
     "KeyRefused",
     "note_answer",
     "note_refusal",
+    "note_source_refusal",
     "refused_key_scope",
     "watch_case_refusals",
 ]

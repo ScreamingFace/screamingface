@@ -163,6 +163,13 @@ config:
   # Overrides the default model route declared in the Runner image's url4.toml. Empty => the
   # image's own default. Must be one of the models that url4.toml declares.
   aigatewayModel: ""
+  # The SyftHub Hub origin of the `/syfthub` route (SyftHub route, plan PD18). Empty => the
+  # public Hub, https://syfthub.openmined.org. Rendered only into the runner pool's env.
+  syfthubUrl: ""
+  # The ONE Syft Space origin the `/syfthub` route may query (spec D7). Empty => the route
+  # refuses with `syfthub_unconfigured`. https only. Runner pods also need egress to the Hub
+  # and to this Space (a NetworkPolicy change outside this chart).
+  syfthubSpaceUrl: ""
   # Where the worker's children reach aigateway. Empty = forward nothing, and the Runner falls
   # back to loopback (127.0.0.1:9105) — which inside a worker pod is that pod itself, so any
   # deployment doing real inference MUST set this to the aigateway Service URL.

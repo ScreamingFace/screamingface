@@ -36,6 +36,7 @@ from screamingface_engine.runs.store_core import (
     start_from_json,
     touch,
 )
+from screamingface_engine.source_credentials import source_credentials_from_json
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,17 @@ _ID_BATCH = 500
 
 # The states of a Candidate whose start was sent: it holds one of the Run's slots (R1).
 _IN_FLIGHT = ("scheduled", "running")
+
+
+def _source_credentials(run: Run) -> dict[str, str]:
+    """The Run's source credentials (SyftHub route, PD10). A value that cannot be read starts the
+    Candidates without one; the `/syfthub` route then reports `syfthub_credential_missing`."""
+    try:
+        return source_credentials_from_json(run.source_credentials)
+    except ValueError:
+        # WHY the Run id alone: the stored value holds a token.
+        logger.warning("the source credentials of %s cannot be read", run.id)
+        return {}
 
 
 class DriverStore(StoreCore):
@@ -167,6 +179,7 @@ class DriverStore(StoreCore):
             owner_unreadable=unreadable,
             client_version=run.client_version,
             stopped=run.canceled,
+            source_credentials=_source_credentials(run),
             in_flight=in_flight,
             pending=tuple(
                 PendingStart(

@@ -83,6 +83,7 @@ async def schedule_run(
     result_prefix: str | None = None,
     exclusive: bool = False,
     deadline_at: datetime | None = None,
+    source_credentials: Mapping[str, str] | None = None,
 ) -> None:
     """Admit the models ``url4`` names, then schedule the run.
 
@@ -108,6 +109,7 @@ async def schedule_run(
         result_prefix=result_prefix,
         exclusive=exclusive,
         deadline_at=deadline_at,
+        source_credentials=source_credentials,
     )
 
 

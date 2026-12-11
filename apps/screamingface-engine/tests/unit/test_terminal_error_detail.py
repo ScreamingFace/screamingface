@@ -349,6 +349,13 @@ ALLOWLISTED_CODES = (
     "chat_input_unavailable",
     "chat_input_invalid",
     "final_step_ambiguous",
+    "syfthub_request_invalid",
+    "syfthub_frozen_copy_unsupported",
+    "syfthub_unconfigured",
+    "syfthub_credential_missing",
+    "syfthub_credential_refused",
+    "syfthub_source_unavailable",
+    "syfthub_unavailable",
 )
 
 

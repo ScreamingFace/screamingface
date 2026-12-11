@@ -60,6 +60,7 @@ from nats.js.errors import (
 from screamingface_engine import job_env, subjects
 from screamingface_engine.client_provenance import CLIENT_VERSION_ENV, valid_version
 from screamingface_engine.ports import QueueReadError
+from screamingface_engine.source_credentials import source_credentials_to_env
 from url4.streaming.protocol import CachePolicy
 from url4.streaming.trace import valid_traceparent
 
@@ -261,6 +262,7 @@ def _env_mapping(
     result_prefix: str | None = None,
     exclusive: bool = False,
     deadline_at: datetime | None = None,
+    source_credentials: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """The per-run env mapping a queue message carries, keyed by env name.
 
@@ -278,6 +280,8 @@ def _env_mapping(
     if forwarded is not None:
         env[job_env.TRACEPARENT] = forwarded
     env.update(job_env.identity_to_env(identity or {}))
+    # FEATURE (SyftHub route, plan PD8): the caller's source credential, absent when there is none.
+    env.update(source_credentials_to_env(source_credentials))
     env.update(job_env.cache_policy_to_env(cache))
     env.update(job_env.answer_seed_to_env(answer_seed))
     env.update(job_env.capture_env(capture))
@@ -329,6 +333,7 @@ def encode_message(
     result_prefix: str | None = None,
     exclusive: bool = False,
     deadline_at: datetime | None = None,
+    source_credentials: Mapping[str, str] | None = None,
 ) -> bytes:
     """Encode a run submission as the queue message body: the per-run env mapping, JSON."""
     return json.dumps(
@@ -351,6 +356,7 @@ def encode_message(
             result_prefix=result_prefix,
             exclusive=exclusive,
             deadline_at=deadline_at,
+            source_credentials=source_credentials,
         ),
         sort_keys=True,
     ).encode("utf-8")

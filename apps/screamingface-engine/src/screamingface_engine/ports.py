@@ -93,6 +93,12 @@ class IdentityAwareJobRunner(JobRunner):
     keeps ``deadline_s`` as its start window, and a worker gives the run the time that is left
     to ``deadline_at``. It is None for every other run, and the message then has no new key, so
     an old worker reads today's message.
+
+    ``source_credentials`` (SyftHub route, spec D6.5, plan PD9) is the caller's `URL4-Auth-Token`
+    credential, host -> token, or None. It goes on the same path as ``identity``: an adapter writes
+    it with `source_credentials.source_credentials_to_env`, and the run reads it back into
+    `RequestScope.source_credentials`. INVARIANT (owner decision N5): plain text, per RUN; never
+    logged, never forwarded to aigateway.
     """
 
     @abstractmethod
@@ -116,6 +122,7 @@ class IdentityAwareJobRunner(JobRunner):
         result_prefix: str | None = None,
         exclusive: bool = False,
         deadline_at: datetime | None = None,
+        source_credentials: Mapping[str, str] | None = None,
     ) -> str:
         """`chat_input` is the CHAT_INPUT blob ref of a `chat` run (chat-run erd §2.2); other
         shapes pass None."""
