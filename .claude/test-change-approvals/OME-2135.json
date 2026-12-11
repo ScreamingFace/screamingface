@@ -1,0 +1,98 @@
+{
+  "issue": "OME-2135",
+  "branch": "OME-2135-syfthub-route",
+  "approver": "Ionesio Junior (owner), in session, 2026-12-11 (\"yeah, test changes approved\", after the list of the 22 files and their changes); a maintainer reviews them again on the PR",
+  "date": "2026-12-11",
+  "scope": "Only additions that a new field or a new name makes necessary; no assertion of an existing test gets weaker. (1) Test doubles with a fixed signature get one new optional keyword: `source_credentials` on the fake `schedule` of the Engine (_fakes.py, test_queue_admission.py, test_answer_seed_threading.py and test_cache_policy_threading.py, which also pass it on, integration/test_run_control_resilience.py, integration/test_e2e_compose_flow.py); `source_auth` on the fake run registration of the client (_run_transport.py, _router_capability_fixtures.py, test_evaluation_capabilities.py, test_run_transport.py, test_run_follow_runner.py, test_credit_notice.py); `headers` on the fake request function of test_runs_wire_p2.py. (2) test_model_inference_params.py: the three calls of `chat_headers` give the new keyword `source_auth=None`; the assertions are the same. (3) Pinned lists and counts get the new entries: two deploy-time names in test_deploy_time_chart_contract.py (`SYFTHUB_URL`, `SYFTHUB_SPACE_URL`); the seven `syfthub_*` codes in ALLOWLISTED_CODES of test_terminal_error_detail.py; two modules in _ALLOWED_RUNNER_IMPORTERS of test_url4_executor.py (`world/source_flow.py`, `world/syfthub_source.py`); the export count of `url4` from 61 to 62 in test_hygiene_ratchets.py; the README heading lists of test_routers_cascades_docs.py and test_sum_band_docs.py (the new part 'Give a model the documents of a data source'); the code-block count (7 to 9) and eight more phrases in test_model_inference_readme.py; the new public names in public_surface_snapshot.json.",
+  "reason": "The SyftHub route (epic OME-2134) adds one credential field to the run path of the Engine, one header value to the run registration of the client, new public names, new error codes, new deploy-time settings and a new README part. Each existing test in this list pins a signature, a list or a count that the new field or name changes by design. The blobs have the merge-base with origin/main of 2026-12-11 as their base.",
+  "files": {
+    "packages/url4/tests/unit/test_hygiene_ratchets.py": {
+      "base_blob": "c970cf7528edb9757feffeeaafdfcb96c13a8c8e",
+      "approved_blob": "20aa9144f9f0b9cb2d015071fb896cd86c2d2a15"
+    },
+    "packages/screamingface/tests/_router_capability_fixtures.py": {
+      "base_blob": "dc1f290c01b0bac1b93840fd70972a7817e23e7d",
+      "approved_blob": "4ae8e9d14566bd7a5c57864836495382840e9e72"
+    },
+    "packages/screamingface/tests/_run_transport.py": {
+      "base_blob": "92817c0b6ac981b8c4c5e97a870e6b283fe468ec",
+      "approved_blob": "25adccc64da8e19f4a718f44e999ee0adb87add1"
+    },
+    "packages/screamingface/tests/public_surface_snapshot.json": {
+      "base_blob": "5ed77874f1e703bec20b674bf7b1d41d0029f4cf",
+      "approved_blob": "f440f1b5ff2d79d0d5eb7aef257c51a8f49b613b"
+    },
+    "packages/screamingface/tests/test_credit_notice.py": {
+      "base_blob": "7c8f5c28c24f37ffc58710c80c53ee74f01ef853",
+      "approved_blob": "7faf728c58b23823fe31a40ad2c22446755aa63c"
+    },
+    "packages/screamingface/tests/test_evaluation_capabilities.py": {
+      "base_blob": "99ef33e63fc3e7e3b9a0dc6027b7cddfc04b447b",
+      "approved_blob": "315097e0224edc54ce590ccda80c955d38ce9ca9"
+    },
+    "packages/screamingface/tests/test_model_inference_params.py": {
+      "base_blob": "3b5ae1b086e03eed4ecace9cf58d9d7e4e9f6a43",
+      "approved_blob": "c41bfc715e8c0878c67003d29612b0a129b1b6ce"
+    },
+    "packages/screamingface/tests/test_model_inference_readme.py": {
+      "base_blob": "8b1945912c37a7c9588eab8a7f9dd216d6a0a071",
+      "approved_blob": "56bf6e1e871ef679c1871c3a1c7d8124d009d125"
+    },
+    "packages/screamingface/tests/test_routers_cascades_docs.py": {
+      "base_blob": "1048949010283fa1f6ac200f727d08d63afb85b0",
+      "approved_blob": "6b166cfb9d573ea48e953aa1424872a3b8de1784"
+    },
+    "packages/screamingface/tests/test_run_follow_runner.py": {
+      "base_blob": "5e7d82f1e94931fbf14ad52ff8e46b032f355f1b",
+      "approved_blob": "593357f85374bcf5c44f751acd63c5dfad504a1d"
+    },
+    "packages/screamingface/tests/test_run_transport.py": {
+      "base_blob": "b333867008610d06f39c3ea64d153e83353e5987",
+      "approved_blob": "24ea9aecce8c8a35e07b517fd9c099bdde37da43"
+    },
+    "packages/screamingface/tests/test_runs_wire_p2.py": {
+      "base_blob": "0dd0884fdf5f49a9f8852243fbae57b5773f317e",
+      "approved_blob": "0e2e16284fca66efe555bd65d4cd70ba10a7265b"
+    },
+    "packages/screamingface/tests/test_sum_band_docs.py": {
+      "base_blob": "f04b3dcb12742757b2d224eb2b76e17e7dcfbd1b",
+      "approved_blob": "3a08ede8b7f142a6b778c365ea9656b2b3bec127"
+    },
+    "apps/screamingface-engine/tests/integration/test_e2e_compose_flow.py": {
+      "base_blob": "bf64afa65d3422f56eda614a99118740a52353de",
+      "approved_blob": "fb2a77875c1a03292a420fa703e5d121a6fba666"
+    },
+    "apps/screamingface-engine/tests/integration/test_run_control_resilience.py": {
+      "base_blob": "f32df7e899bff1b2bfe1bd750cd26c4fae3e80e2",
+      "approved_blob": "8d4e60f59eb37b75ce9f6fe9d0569734318e34f7"
+    },
+    "apps/screamingface-engine/tests/unit/_fakes.py": {
+      "base_blob": "91a2acfe7f543c05c83800aed985c20f278b0a3c",
+      "approved_blob": "b83dc9780b96308fceeea9475f41076d145f60ab"
+    },
+    "apps/screamingface-engine/tests/unit/test_answer_seed_threading.py": {
+      "base_blob": "f5c8b807fc60aa679f24f5ed901827a7accf2511",
+      "approved_blob": "4b721333f88780cad3416a84657ccdabe5e643b6"
+    },
+    "apps/screamingface-engine/tests/unit/test_cache_policy_threading.py": {
+      "base_blob": "0a57968d6808b31fb49fb5ffeea9aef3bcd7e5ac",
+      "approved_blob": "469ea20b25ae64d2d9f82544d84ee745b87fb192"
+    },
+    "apps/screamingface-engine/tests/unit/test_deploy_time_chart_contract.py": {
+      "base_blob": "698c3b147c900ead992c0543320bc1039b77a7d2",
+      "approved_blob": "2a1a89f1d3b283ee055ef236fe7b2d33745d8006"
+    },
+    "apps/screamingface-engine/tests/unit/test_queue_admission.py": {
+      "base_blob": "c7ea0566392cd152641c6e41fc527036d4bfd3be",
+      "approved_blob": "4cf8643c3e0afdcf2b014f7e7ebdb87726cd0da4"
+    },
+    "apps/screamingface-engine/tests/unit/test_terminal_error_detail.py": {
+      "base_blob": "dba447d76ec6040b081f1eccb94a2f5940a8b402",
+      "approved_blob": "98b1ff4ad8a53965667323312840a638954f9c14"
+    },
+    "apps/screamingface-engine/tests/unit/test_url4_executor.py": {
+      "base_blob": "783457f17d0dff3501960fd96b327eb4ec8db674",
+      "approved_blob": "08b29300e1debdecec5d7b52cba15f63b0efce93"
+    }
+  }
+}

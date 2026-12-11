@@ -408,5 +408,8 @@ owner on 2026-12-05). Plan: `docs/plan/2026-12-05-syfthub-search-route.md`. Work
       (`.claude/test-change-approvals/OME-2135.json`) with the owner as approver. The owner
       did not approve these changes file by file, so the agent asked and did not write the
       record.
+    - Approval (2026-12-11, "yeah, test changes approved", after the list of the 22 files and
+      their changes): the record `.claude/test-change-approvals/OME-2135.json` pins the blobs.
+      The append-only check then passes for the three stacks.
   - Not done: the kind walkthrough and one live call (owner's word needed); hosted egress
     (owner roadmap item).
