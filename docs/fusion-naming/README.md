@@ -1,96 +1,121 @@
 # Fusion naming guide
 
-Every fusion entry on the leaderboard gets one display name, built from its recipe. The name
-says which models run and how their answers are combined. Everything else about the entry
-(exact model IDs, tiers, sizes, snapshots, prompts, effort, temperature, gate settings and the
-name the submitter used) is kept in the entry's metadata and shown in its details.
+Every fusion entry on the leaderboard gets one display name, built from its recipe. This
+applies to every submitter's entries, not only the OpenMined team's. The name says which models
+run and how their answers are combined. Everything else about the entry (exact model IDs,
+tiers, sizes, snapshots, prompts, effort, temperature, rounds, gate settings and the name the
+submitter used) is kept with the entry and shown in its details. Where it is stored is decided
+in `OME-2145`.
 
-Author: Kevin McDonough (guide of 2026-12-07, approved in #scream-sota by Irina). Kevin's
-answers of 2026-12-07 and the engineering supplement for pipelines and loops are folded in
-below. Tracked in `OME-2144`.
+The display name is only a label. It never replaces the entry's `spec_id`, which stays its
+identity: ranking, history and links do not change.
+
+Author: Kevin McDonough (guide of 2026-12-07, discussed in #scream-sota). Kevin's answers of
+2026-12-07 and the engineering supplement for pipelines, routes and loops are folded in below.
+Tracked in `OME-2144`.
 
 | File | What it holds |
 | --- | --- |
 | `README.md` | These rules |
 | `abbreviation-table.csv` | One row per model ID: its code, version, tier, size, snapshot and release date. The naming code reads this file. |
-| `name-registry.csv` | The approved names, one row per exact lineup. It seeds the scoreboard's name registry (`OME-2145`). |
+| `name-registry.csv` | One row per exact lineup on prod, with its name. It seeds the scoreboard's name registry (`OME-2145`). Columns are described under "The registry". |
 
-**How it changes.** This directory is the source of truth. A change to a rule, a new model
-code, a new method word or a tier label lands through a GitHub PR, with Irina and Kevin as
-reviewers. Codes never change once merged.
+**How it changes.** This directory is the source of truth. Each of these lands through a
+GitHub PR, with Irina and Kevin as reviewers: a rule change, a new model code, a new method
+word, a descriptor, and a new registry name. Codes never change once merged. An approved name is
+never renumbered.
+
+## Words used here
+
+| Word | Meaning |
+| --- | --- |
+| Recipe | How the entry is built: which models run, in which role, and how their answers are combined. Stored with every score. |
+| Slot | A place for a model in the recipe: a panelist, the synthesizer, a route branch or a pipeline stage. |
+| Panel | The models that each answer the question. |
+| Aggregator | What turns the panel's answers into one: a synthesizer model, `Vote` or `Pick`. |
+| Sub-fusion | A panel with its own aggregator, used inside a bigger recipe. Written in parentheses. |
+| Prefix | Everything in a name before ` V`, e.g. `PanelSynth FaArAs-Op`. |
 
 ## Name structure
 
-`<Method> <Panel>-<Synth> V<N> (<label>)`
+`<Method> <Panel>-<Synth> V<N> (<descriptor>)`
 
 | Part | Holds | Example |
 | --- | --- | --- |
 | Method | How the answers are combined | `PanelSynth` |
 | Panel | Panelist codes in provider order, no separator | `FaArAs` |
-| Synth | Synthesizer code (PanelSynth only) | `Op` |
+| Synth | The aggregator: a synthesizer code, or the judge code in a `Loop` | `Op` |
 | Version | Rises when a member moves to a newer model version | `V2` |
-| Label | Optional and rare; see "Tier labels" | `(Flash)` |
+| Descriptor | Optional and rare; see "Descriptors" | `(Flash)` |
 
 `PanelSynth FaArAs-Op V2` is Fable 5.2, Gemini 4 Argon and GPT-6 Astra as panelists, with
 Opus 5.5 as the synthesizer.
 
 ## What changes the name
 
-Only model identity changes the name: which model families run (the codes) and which version
-of each (the V). Nothing else does.
+Two things change the name: the recipe's shape (the method, which slot each model sits in,
+and the nesting) and the models' identity (which model families run, as codes, and which
+version of each, as the V). Nothing else does.
 
 | Difference between two entries | Same name? | Where it is recorded |
 | --- | --- | --- |
+| A different method or structure, e.g. a vote instead of a synthesizer | No | Name |
 | A different model in any slot | No, different codes | Name |
 | A newer version of a model, e.g. Fable 5.1 → 5.2 | No, next V | Name |
-| A different tier, e.g. GPT-6 Astra → GPT-6 Astra Pro | Yes | Metadata |
-| A different size, e.g. Qwen3.8 27B → 2.4T-A95B | Yes | Metadata |
-| A different snapshot, e.g. DeepSeek V4 Pro 0423 → 0813 | Yes | Metadata |
-| Different prompts (panel or synthesizer) | Yes | Metadata |
-| Different effort, temperature, rounds or gate settings | Yes | Metadata |
+| A different tier, e.g. GPT-6 Astra → GPT-6 Astra Pro | Yes | Details |
+| A different size, e.g. Qwen3.8 27B → 2.4T-A95B | Yes | Details |
+| A different snapshot, e.g. DeepSeek V4 Pro 0423 → 0813 | Yes | Details |
+| Different prompts (panel or synthesizer) | Yes | Details |
+| Different effort, temperature, rounds or gate settings | Yes | Details |
 
 So several entries on one board can share a name. Each stays its own row, ranked on its own
-score, and its details show what differs.
+score. Readers tell them apart by opening the entry's details.
 
-### Tier labels
+### Descriptors
 
-A label such as `(Pro)` or `(Flash)` is added only case by case, when two entries would
-otherwise share a name and the tier difference matters for what the entry is for. Example:
-three Gemini 3.5 Pro panelists with a Pro synthesizer, next to the same lineup on Flash, would
-be `PanelSynth 3xGe-Ge V1 (Pro)` and `PanelSynth 3xGe-Ge V1 (Flash)`. The naming code never
-adds a label on its own. It marks the entry "name pending", and the label is decided in a PR.
+A descriptor such as `(Flash)` or `(Budget)` is rare. It is added only when the whole entry is
+built for one purpose, for example every model in it is a Flash model, or it is a budget
+lineup. The naming code never adds one. A person proposes it in a PR, and Irina and Kevin decide
+case by case. Example (hypothetical): a panel of three Gemini Flash models with a Flash
+synthesizer, built as the cheap lineup, could be `PanelSynth 3xGe-Ge V1 (Flash)`.
 
 ## Abbreviations
 
 - **Name part.** Use the model name where one exists (Argon `Ar`, Astra `As`, Opus `Op`, Sol
   `Sl`), otherwise the family name (Gemini `Ge`, GPT `Gp`, Qwen `Qw`). Take its first two
-  letters.
-- **Not in the code:** tiers (Pro, Flash, Lite, Mini, Max, Prime, Lightning), sizes (27B,
-  2.4T-A95B), snapshot dates (0813, 2512) and preview status. They are columns of
-  `abbreviation-table.csv` and go to the entry's metadata.
-- **Clashes.** A new name part whose two letters are taken uses its first letter plus its next
-  unused consonant. Ministral is `Mn` because Mistral holds `Mi`; Sol is `Sl` because Sonnet
-  holds `So`; Neon is `Nn` because Nemotron holds `Ne`. "New" means first seen in the table
-  later (`code_first_seen`). Existing codes never change.
-- **Order.** Panelists sort by OpenRouter provider slug, then code, then version.
-- **Repeats.** A model used twice is written twice (`OpOp`). Three or more identical models
-  use `<N>x`, e.g. `5xGe`. Different versions of one family are different models: `FaFa` is
-  Fable 5.1 + 5.2.
+  letters. Which word is the name part is a judgment call, so it is decided in the PR that adds
+  the code. `abbreviation-table.csv` is the authority.
+- **Not in the code:** tiers (e.g. Pro, Flash, Lite, Mini, Max, Prime, Lightning, Plus, Tiny,
+  Instruct, Large, including preview status such as `Flash Preview`), sizes (27B, 2.4T-A95B)
+  and snapshot dates (0813, 2512). They are the `tier`, `size` and `snapshot` columns of
+  `abbreviation-table.csv` and go to the entry's details.
+- **Clashes.** A code that is already approved keeps its letters. A newly added name part
+  whose two letters are taken uses its first letter plus its next unused consonant. Ministral
+  is `Mn` because Mistral holds `Mi`; Sol is `Sl` because Sonnet holds `So`; Neon is `Nn`
+  because Nemotron holds `Ne`.
+- **Order.** Panelists sort by the provider's name as OpenRouter spells it (`anthropic`,
+  `google`, `microsoft`, `nvidia`, `openai` and so on), then by code, then by version.
+- **Repeats.** The same model ID used twice is written twice (`OpOp`). The same model ID used
+  three or more times is written `<N>x`, e.g. `5xGe`. Different model IDs are written one by
+  one, even with the same code: Ministral 3B + 14B is `MnMn`, and Fable 5.1 + 5.2 is `FaFa`.
 
 The codes in use are in `abbreviation-table.csv`. Rows with `code_status = proposed` are new
 in the PR that adds them and become `approved` when it merges.
 
 ## Versions
 
-- V counts version sets within one prefix (method plus codes), across all boards. V1 is the
-  oldest set of model versions.
-- A set takes the next V when at least one member is newer and none is older. Versions compare
-  by the `version` column of the table, as numbers part by part (`5.10` is newer than `5.9`).
-  The `release_date` column breaks ties and orders models that share a version string.
-- **Known gap.** An entry whose models are older than an existing V of the same prefix has no
-  rule yet, and neither does a set that is newer in one slot and older in another. No such
-  entry exists on prod (checked 2026-12-07). The naming code marks it "name pending" and we
-  decide when the first one appears.
+- V counts version sets within one prefix, across all boards. Models are ordered by model
+  release, never by submission date. V1 is the first set of model versions seen.
+- A new set is compared with the highest existing V of its prefix, slot by slot, by the
+  `version` column of the table: as numbers, part by part (`5.10` is newer than `5.9`). The
+  set takes the next V when at least one member is newer and none is older.
+- Equal versions are the same version. Two models with the same `version` that differ in tier,
+  size or snapshot do not change the V; the difference goes to the details. The
+  `release_date` column is information only.
+- **Known gap.** An entry whose models are older than the highest V of its prefix has no rule
+  yet, and neither does a set that is newer in one slot and older in another. The naming code
+  marks it "name pending" and we decide when the first one appears. None exists on prod
+  (checked 2026-12-11).
 
 ## Methods
 
@@ -99,72 +124,104 @@ in the PR that adds them and become `approved` when it merges.
 | `PanelSynth` | A synthesizer model writes the final answer | `PanelSynth OpArAs-Ar V1` |
 | `PanelVote` | Majority vote, no model; the synth slot is dropped | `PanelVote 3xGe V1` |
 | `PanelPick` | A rule picks one answer, no model | `PanelPick SoGeGp V1` |
-| `Route` | A gate sends each question down one branch; branches are separated by `\|` | `Route Gl\|(NePh-Gl) V1` |
 
 ### Nesting
 
 The method names the outermost layer. Any panelist or synthesizer slot can hold a sub-fusion in
-parentheses, written `<panel>-<aggregator>`; the aggregator is a code, `Vote`, `Pick` or `Rank`.
-Single models come first, then sub-fusions in alphabetical order. One V covers every model at
-every level: `PanelSynth Ge-(So-Gp) V1`, `PanelSynth (3xGe-Ge)(SoGeGp-Ge)(SoGeGp-Vote)-Ge V1`.
+parentheses, written `<panel>-<aggregator>`; the aggregator is a code, `Vote` or `Pick`.
+Single models come first, then sub-fusions sorted by their written text, character by
+character (`(3x…` before `(So…`). One V covers every model at every level:
+`PanelSynth Ge-(So-Gp) V1`, `PanelSynth (3xGe-Ge)(SoGeGp-Ge)(SoGeGp-Vote)-Ge V1`.
 
-### Supplement: pipelines, cascades and loops (proposed, 2026-12-08)
+### Supplement: pipelines, routes and loops (proposed, 2026-12-08)
 
 These shapes are on the leaderboard but were not in the 2026-12-07 guide. Counts are entries
-on prod on 2026-12-07; all but one come from outside submitters.
+on prod on 2026-12-11; nearly all come from outside submitters.
 
 | Shape | Entries | Name | Reads as |
 | --- | --- | --- | --- |
-| A pipeline with one stage | 40 | Name the stage, e.g. `PanelSynth AsFaAr-Op V1` | The wrapper adds nothing |
-| Panel, then a model | 7 | `Pipeline (GeHa-Rank)>Ge V1` | Stages joined by `>`; `Rank` is an aggregator like `Vote` and `Pick` |
-| Cascade: a panel votes, a model answers when it disagrees | 17 | `Route (DeGp-Vote)\|Op V1` | A Route whose first branch is a voting panel |
-| Rule-based routing | 6 | `Route (AsHy-Ca)\|Abstain V1` | As `Route` above; `Abstain` names a branch that gives no answer |
-| Corrective loop | 3 | `Loop DeMn-Gp V1` | Members, then the judge in the synthesizer slot |
-| Self-corrective | 5 | `Loop Op V1` | One model revising its own answer |
-| Judge reducer | 2 | To decide | Depends on what the judge recipe holds |
+| A pipeline with one stage | 53 | Name the stage, e.g. `PanelSynth FaHyAs-Ca V1` | The wrapper adds nothing |
+| Panel, then a model | 8 | `Pipeline (HaGe-Rank)>Ge V1` | Stages joined by `>`. `Rank` orders the panel's answers for the next stage; like `Vote` and `Pick` it is an aggregator, used only inside a pipeline. |
+| Route (provisional) | 25 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one branch. Branches are separated by `\|`, in the order the gate tries them. A voting panel first means "use the panel when it agrees". `Abstain` names a branch that gives no answer. |
+| Corrective loop | 4 | `Loop DeMn-Gp V1` | Members, then the judge in the synth slot |
+| Self-corrective loop | 5 | `Loop Mn V1` | One model revising its own answer |
+| Judge aggregator | 17 | To decide | "Name pending" until a rule is added |
 
-A shape nested deeper than these names read well (for example a gate inside a gate inside a
-gate) gets "name pending".
+A shape nested deeper than these names read well (a gate inside a gate, or a gate inside a
+panel) gets "name pending". On 2026-12-11 that is 2 entries.
 
 ## Naming process
 
 The same steps name a new entry and translate an existing one. Work from the recipe, never from
 the submitted name, which can be wrong.
 
-1. Set the method from the outermost layer.
+1. Set the method from the outermost layer. A pipeline with one stage is not a layer: name its
+   stage.
 2. Look up each model in `abbreviation-table.csv`. A model with no row makes the entry "name
    pending" until a PR adds it.
 3. Order the panel, apply repeats and the multiplier, and nest sub-fusions.
-4. Look up the prefix in the registry. Identical model IDs reuse the name; a newer version set
-   takes the next V; a tier, size, snapshot or prompt difference keeps the name; a new prefix
+4. Look up the prefix in the registry. A set with the same versions reuses the name, whatever
+   the tiers, sizes, snapshots or prompts. A newer version set takes the next V. A new prefix
    starts at V1.
-5. Record the entry's metadata: exact model IDs, tiers, sizes, snapshots, prompts, effort,
-   gate settings and the submitted name.
-6. Add the registry row.
+5. Record the entry's details: exact model IDs, tiers, sizes, snapshots, prompts, effort,
+   temperature, rounds, gate settings and the submitted name.
+6. Open a PR adding the registry row.
 
 "Name pending" never blocks a score. The entry shows under its submitted name until the name is
 settled.
+
+## The registry
+
+`name-registry.csv` is built from a prod pull of every submitter's entries (2026-12-11). Single
+model entries, and one-stage pipelines around a single model, are not composed and are left out.
+
+| Column | Holds |
+| --- | --- |
+| `display_name` | The name. Empty when the status is `pending`. |
+| `method` | The method word |
+| `recipe` | The lineup with exact model IDs, in name order (format below). This is the row's key: one row per recipe. |
+| `first_submitted` | First submission date of this lineup on prod |
+| `entries`, `boards` | How many prod entries, and on how many boards, use the lineup, counted on 2026-12-11. A snapshot for review; the seeder ignores them. |
+| `submitters` | `team`, `external` or `both` |
+| `status` | `approved` (Kevin's registry of 2026-12-07), `proposed` (new in this PR, or using a proposed code or the supplement) or `pending` (no name yet) |
+| `note` | For a renamed lineup, its earlier name. For a `pending` row, the reason and the entry (`board/spec_id`). |
+
+Several rows can share a `display_name`: lineups that differ only in tier, size or snapshot.
+A `pending` row is never served as a name.
+
+**Recipe format.** `fusion[<panel> -> <aggregator>]`, where the panel is model IDs and
+sub-fusions joined by ` + `, and the aggregator is a model ID, a sub-fusion, `vote`, `pick` or
+`rank`. `pipeline[<stage> > <stage>]`, `route[<branch> | <branch>]` with `abstain` for an
+empty branch, `loop[<members> -> <judge>]` and `loop[<model>]`. Models and sub-fusions are in
+the same order as in the name, so two entries with the same models in a different order have
+the same recipe.
 
 ## Examples
 
 | Submitted name (board) | Display name | Recipe |
 | --- | --- | --- |
 | `fable_plus_gpt` (DRACO 3-Pass) | `PanelSynth FaGp-Op V1` | Fable 5 + GPT-5.5 → Opus 4.8 |
-| `trio_argon_synth` (46 boards) | `PanelSynth OpArAs-Ar V1` | Opus 5.5 + Argon + Astra → Argon |
+| `trio_argon_synth` (48 boards) | `PanelSynth OpArAs-Ar V1` | Opus 5.5 + Argon + Astra → Argon |
 | `astra6+fable52+argon4_opus55-synth` (MMMU MC) | `PanelSynth FaArAs-Op V2` | Fable 5.2 + Argon + Astra → Opus 5.5; V1 used Fable 5.1 |
-| `astra6pro+fable52+argon4_argon4-synth` (MMMU MC) | `PanelSynth FaArAs-Ar V2` | Fable 5.2 + Argon + Astra Pro → Argon; the tier is metadata |
+| `astra6pro+fable52+argon4_argon4-synth` (MMMU MC) | `PanelSynth FaArAs-Ar V2` | Fable 5.2 + Argon + Astra Pro → Argon; the tier is a detail |
 | `aug_2026_trio` (HealthBench) | `PanelSynth OpKiSl-Op V1` | Opus 5 + Kimi K3 + GPT-5.6 Sol → Opus 5 |
 | `gemini-3-flash-preview+…` (LSAT-AR) | `PanelSynth 5xGe-Ge V1` | 5× Gemini 3 Flash → Gemini 3 Flash |
 | `phi-4+ministral-3b-2512+ministral-14b-2512` (LSAT-AR) | `PanelSynth PhMnMn-(MnMn-Mn) V1` | Phi-4 + Ministral 3B + 14B → a Ministral 3B + 14B sub-fusion |
 | `panel_2026q3_opus55_synth` (FrontierScience) | `PanelSynth FaAsGr-As V1` | Fable 5.1 + Astra + Grok 4.7 → Astra; the submitted name says Opus |
+| `agreement_cascade_deepseek_gemini` (BBH) | `Route (DeGe-Vote)\|Op V1` | DeepSeek V4 Flash + Gemini 3 Flash vote; Opus 5.5 answers when they disagree |
 
 ## Open points for this PR's review
 
 - **Proposed codes:** `Ha` Haiku, `Os` gpt-oss, `Ca` Carbon, `Hy` Hydrogen, `Lu` Luna, `Nn`
   Neon, `Li` Ling. `Os` treats "oss" as a model name, like Sol and Luna; with `Gp` it would join
-  the GPT version order, which an open-weights model does not belong to.
-- **The supplement:** the method words `Pipeline` and `Loop`, the aggregator `Rank`, the stage
-  separator `>` and the branch name `Abstain`.
+  the GPT version order, which an open-weights model does not belong to. gpt-oss has no version
+  in its name, so its version is `1`.
+- **The supplement:** the method words `Pipeline`, `Route` and `Loop`, the aggregator `Rank`,
+  the stage separator `>` and the branch name `Abstain`.
+- **Judge aggregator:** 17 entries, all from outside submitters, wait for a rule.
+- **Kevin's Route example** `Route Gl|(NePh-Gl) V1` broke the order rule (Phi is `microsoft`,
+  before `nvidia`). Its entry (`inspect-pubmedqa/cure_pubmedqa_glm_primary`) nests gates three
+  deep, so it is now "name pending".
 - **Glossary:** `CONTEXT.md` defines a Fusion as members followed by one synthesizer, while
   `PanelVote`, `PanelPick`, `Route` and `Loop` names cover shapes without one. This PR adds
   "Fusion Display Name" there and says it names every composed Candidate shown as a fusion on
@@ -172,4 +229,6 @@ settled.
 - **Lacey's naming conventions:** Kevin plans to merge this guide with Lacey's marketing model
   naming document; that merge lands as a later PR to this file.
 - **Release dates** are OpenRouter's listing dates (`created` in its public models API, read on
-  2026-12-08). Ling 3.0 Tiny is not on OpenRouter and has none.
+  2026-12-11). Ling 3.0 Tiny (`inclusionai/ling-3.0-tiny`) is used on prod through an
+  OpenRouter route but is not in OpenRouter's public model list, so it has no date and its
+  `model_name` comes from the model ID.

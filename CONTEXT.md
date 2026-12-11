@@ -210,8 +210,8 @@ _Avoid_: Score Submission
 The standard name a Leaderboard Entry shows for a composed Candidate (a Fusion, a Pipeline, a
 Corrective Loop or a routed Recipe), such as `PanelSynth OpArAs-Ar V1`. It is built from the
 Recipe's models and structure by the rules in `docs/fusion-naming/README.md`. It never replaces
-the entry's identity: ranking, history and links stay keyed on the submitted spec id, and several
-entries on one Leaderboard can share a display name.
+the entry's identity: ranking stays keyed on the spec id and benchmark revision, history and links on
+the spec id, and several entries on one Leaderboard can share a display name.
 _Avoid_: spec id, entry name, when referring to the shown standard name
 
 **Pinned Cache**:

@@ -1,5 +1,5 @@
 ---
-description: Fusion display names on the ScreamingFace leaderboard — how a fusion, pipeline, cascade or loop entry is named (`PanelSynth OpArAs-Ar V1`), the model code table, versions, and when a name is pending. Use whenever naming, renaming, backfilling or reviewing the name of a composed leaderboard entry; adding a model code; submitting fusions (e.g. SOTA runs); or touching the scoreboard's display-name or name-registry code.
+description: Fusion display names on the ScreamingFace leaderboard — how a fusion entry is named (`PanelSynth OpArAs-Ar V1`), with a proposed supplement for pipelines, routes and loops, the model code table, versions, and when a name is pending. Use whenever naming, renaming, backfilling or reviewing the name of a composed leaderboard entry; adding a model code; submitting fusions (e.g. SOTA runs); or touching the scoreboard's display-name or name-registry code.
 user_invocable: true
 ---
 
@@ -12,20 +12,26 @@ only points there and lists the mistakes that are easy to make.
 | --- | --- |
 | `docs/fusion-naming/README.md` | The rules: structure, codes, versions, methods, supplement, open points |
 | `docs/fusion-naming/abbreviation-table.csv` | Model ID → code, version, tier, size, snapshot, release date |
-| `docs/fusion-naming/name-registry.csv` | Approved names, one row per exact lineup |
+| `docs/fusion-naming/name-registry.csv` | Every lineup on prod with its name and status (`approved`, `proposed`, `pending`) |
 
 ## Rules that are easy to get wrong
 
 - **Name from the recipe, never from the submitted name.** Submitted names are often wrong
   (one says Opus where the recipe synthesizes with Astra).
-- **Only model identity changes the name.** Tier, size, snapshot, prompts, effort and
-  temperature go to metadata. Two entries on one board can share a name; they stay two rows.
-- **The display name never replaces `spec_id`.** `spec_id` is the ranking key and part of every
-  history URL.
-- **Never invent a code or a tier label.** A model missing from the table, a tier clash, a model
-  set older than an existing V, or a shape the guide does not cover makes the entry "name
-  pending". The fix is a GitHub PR to `docs/fusion-naming/`, reviewed by Irina and Kevin.
-- **Codes never change once merged.** A new code follows the clash rule in the README.
+- **Only the recipe's shape and the models' identity change the name.** Shape is the method,
+  the slots and the nesting; identity is the codes and the V. Tier, size, snapshot, prompts,
+  effort and temperature go to the entry's details. Two entries on one board can share a name;
+  they stay two rows.
+- **The display name never replaces `spec_id`.** Ranking is keyed on `(spec_id,
+  benchmark_revision)`, and `spec_id` is part of every history URL.
+- **Versions compare by the `version` column only.** Same version, different tier, size or
+  snapshot: same V. `release_date` is information only.
+- **Never invent a code or a descriptor.** A model missing from the table, a model set older
+  than the highest V or newer in one slot and older in another, a `judge` aggregator, or a
+  shape the guide does not cover makes the entry "name pending". The code never adds a
+  descriptor such as `(Flash)`; a person proposes it. The fix is a GitHub PR to `docs/fusion-naming/`, reviewed by Irina and Kevin.
+- **Codes never change once merged, and approved names are never renumbered.** A new code
+  follows the clash rule in the README: an approved code keeps its letters.
 
 ## Where the code lives
 
