@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING
 from url4.core.errors import ErrorCode, ResolutionError
 from url4.dag.attachment import Attachment
 from url4.dag.attachments import current_attachments
+from url4.dag.upstream import calling
 from url4.io.layer import FetchRequest, FetchResult, fetch_result, resolve_shelf
 from url4.wire.subrequest import (
     decode_subrequest_http,
@@ -199,7 +200,10 @@ async def call_endpoint(node: Url4Node, path: str, q: str, params: Mapping[str, 
         params=params,
         attachments=current_attachments(),
     )
-    return await _text(node._endpoints[path](request))
+    # The label of the calling step gets this endpoint (`url4.dag.upstream`), before the handler
+    # runs, so the handler and each later call under the same step can read it.
+    with calling(path):
+        return await _text(node._endpoints[path](request))
 
 
 # --- helpers ------------------------------------------------------------------------------

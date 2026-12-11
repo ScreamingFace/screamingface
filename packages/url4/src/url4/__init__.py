@@ -106,6 +106,7 @@ from url4.core.parser import build, walk
 from url4.core.render import render
 from url4.dag.attachment import Attachment
 from url4.dag.attachments import current_attachments
+from url4.dag.upstream import current_upstream_routes
 from url4.io.layer import (
     FetchRequest,
     FetchResult,
@@ -189,6 +190,7 @@ __all__ = [
     "broadcast",
     "build",
     "current_attachments",
+    "current_upstream_routes",
     "evaluate_sync",
     "expand",
     "expr",
