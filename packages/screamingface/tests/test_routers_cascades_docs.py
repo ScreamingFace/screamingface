@@ -33,6 +33,7 @@ _NOTEBOOKS = _PACKAGE / "examples"
 _HEADING = "### Choose whether a model runs"
 _CONSISTENCY = "### Consistency samples"
 _INSTALL = "## Install"
+_SYFTHUB = "### Give a model the documents of a data source"
 _NEXT_HEADING = re.compile(r"^#{2,3} ", re.MULTILINE)
 _CODE = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
 _E4C = "(E4c, `OME-1291`)"
@@ -137,7 +138,8 @@ def test_readme_recipe_set_equals_the_table() -> None:
 
 def test_section_sits_after_consistency_samples_before_install() -> None:
     headings = _headings_between(_CONSISTENCY, _INSTALL)
-    assert headings == [_CONSISTENCY, _HEADING]
+    # SyftHub source docs (owner-approved edit): the recipe source part follows this section.
+    assert headings == [_CONSISTENCY, _HEADING, _SYFTHUB]
 
 
 def test_section_defines_routing_cascade_orchestration() -> None:

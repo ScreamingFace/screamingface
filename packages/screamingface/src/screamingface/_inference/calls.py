@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 from screamingface import _default_client
 from screamingface._evaluation.capability_requirements import chat_capabilities
+from screamingface._evaluation.source_run import SOURCE_TOKEN_NEEDED
 from screamingface._inference import transport
 from screamingface._inference.error_map import client_timeout
 from screamingface._inference.request import (
@@ -33,6 +34,7 @@ from screamingface._inference.request import (
     refuse_tool_use,
     timeout_seconds,
 )
+from screamingface._inference.source_route import calls_source_route
 from screamingface._inference.trace import new_trace_context
 from screamingface._inference.transport import (
     open_chat_stream,
@@ -65,7 +67,7 @@ def _checked(
     max_retries: int | None,
     timeout: float | httpx.Timeout | None,
     other: Mapping[str, Any],
-) -> tuple[ModelSource, Callable[[str, int, float | None], ChatCall]]:
+) -> tuple[ModelSource, Callable[[str, int, float | None, str | None], ChatCall]]:
     """Check the arguments of one chat call; give its model source and its call builder (C1.2).
 
     It sends no request and takes no client, so an argument error makes no default client.
@@ -85,8 +87,9 @@ def _checked(
     refuse_tool_use(messages_list, tools_list)
     check_other(other, stacklevel=_CALLER_STACKLEVEL)
 
-    def build(text: str, max_retries: int, timeout: float | None) -> ChatCall:
-        # WHY at the send: the limits can come from the client (D21).
+    def build(text: str, max_retries: int, timeout: float | None, auth: str | None) -> ChatCall:
+        # WHY at the send: the limits can come from the client (D21); the token from the text
+        # (PD59).
         return chat_call(
             text,
             messages=messages_list,
@@ -96,6 +99,7 @@ def _checked(
             use_cache=use_cache,
             max_retries=max_retries,
             timeout=timeout,
+            source_auth=auth,
         )
 
     return source, build
@@ -173,8 +177,9 @@ def create_sync(
     max_tries, limit = _limits(client, max_retries, timeout)
     started = transport._clock()
     text = model_text(source, client._operator_catalog.load)
-    _require_sync(client, text)
-    call = build(text, max_tries, _time_left(limit, started))
+    auth = _source_auth(client, text)
+    _require_sync(client, chat_capabilities(text))
+    call = build(text, max_tries, _time_left(limit, started), auth)
     if stream:
         return open_chat_stream(client._engine_post_stream, client.engine_url, call)
     return send_chat(client._engine_post_stream, client.engine_url, call)
@@ -216,14 +221,19 @@ def create_async(
     )
     client._require_open()
     return _create_async(
-        client, source, build, stream=stream, max_retries=max_retries, timeout=timeout
+        client,
+        source,
+        build,
+        stream=stream,
+        max_retries=max_retries,
+        timeout=timeout,
     )
 
 
 async def _create_async(
     client: AsyncClient,
     source: ModelSource,
-    build: Callable[[str, int, float | None], ChatCall],
+    build: Callable[[str, int, float | None, str | None], ChatCall],
     *,
     stream: bool,
     max_retries: int | None,
@@ -233,23 +243,26 @@ async def _create_async(
 
     max_tries, limit = _limits(client, max_retries, timeout)
     started = transport._clock()
-    text = await _resolve_async(client, source, limit)
-    call = build(text, max_tries, _time_left(limit, started))
+    text, auth = await _resolve_async(client, source, limit)
+    call = build(text, max_tries, _time_left(limit, started), auth)
     if stream:
         return await open_chat_stream_async(client._engine_post_stream, client.engine_url, call)
     return await send_chat_async(client._engine_post_stream, client.engine_url, call)
 
 
-async def _resolve_async(client: AsyncClient, source: ModelSource, limit: float | None) -> str:
-    """The model text of an async call, checked against the Engine capabilities and stopped at
-    the call limit (RR-S18, C12)."""
+async def _resolve_async(
+    client: AsyncClient, source: ModelSource, limit: float | None
+) -> tuple[str, str | None]:
+    """The model text of an async call and its URL4-Auth-Token value, checked against the Engine
+    capabilities and stopped at the call limit (RR-S18, C12)."""
 
     scope = asyncio.timeout(limit)
     try:
         async with scope:
             text = await model_text_async(source, client._operator_catalog.load)
-            await _require_async(client, text)
-            return text
+            auth = _source_auth(client, text)
+            await _require_async(client, chat_capabilities(text))
+            return text, auth
     except TimeoutError:
         if not scope.expired():
             raise
@@ -273,7 +286,7 @@ def endpoint_sync(client: Client | None, model: object) -> InferenceEndpoint:
         # load and the headers below carry the token.
         client.login()
     text = model_text(source, client._operator_catalog.load)
-    _require_sync(client, text)
+    _require_sync(client, chat_capabilities(text))
     headers = client._engine_auth.websocket_headers() if hosted else {}
     return _endpoint(client.engine_url, text, headers)
 
@@ -296,29 +309,47 @@ async def _endpoint_async(client: AsyncClient, source: ModelSource) -> Inference
     if hosted:
         await client.login()
     model = await model_text_async(source, client._operator_catalog.load)
-    await _require_async(client, model)
+    await _require_async(client, chat_capabilities(model))
     headers = await client._engine_auth.websocket_headers_async() if hosted else {}
     return _endpoint(client.engine_url, model, headers)
 
 
-def _require_sync(client: Client, text: str) -> None:
-    """Refuse a model the Engine fleet cannot run, before the call is sent or handed out (C12).
+def _require_sync(client: Client, required: frozenset[str]) -> None:
+    """Refuse a call the Engine fleet cannot run, before the call is sent or handed out (C12).
 
-    INVARIANT (C12): only an authored Router reads ``GET /v1/capabilities``, once per call and
-    fresh; a Model, a Gate, a gateway id and other url4 text send no extra request.
+    INVARIANT (C12): only an authored Router or a recipe with a sf.DataSource reads
+    ``GET /v1/capabilities``, once per call and fresh; other text sends no extra request.
     """
 
-    required = chat_capabilities(text)
     if required:
         client._capabilities.require(required)
 
 
-async def _require_async(client: AsyncClient, text: str) -> None:
+async def _require_async(client: AsyncClient, required: frozenset[str]) -> None:
     """The async twin of ``_require_sync``."""
 
-    required = chat_capabilities(text)
     if required:
         await client._capabilities.require(required)
+
+
+def _source_auth(client: Client | AsyncClient, text: str) -> str | None:
+    """The URL4-Auth-Token value of one chat call (spec D17.1; PD59, PD60).
+
+    The value is the SyftHub token of the client, and only for URL4 text that calls the route
+    `/syfthub`. Each other call has no header. WHY before the capability read: with no
+    connection, the call fails at the Engine with `syfthub_credential_missing`, so the SDK refuses
+    it before a request.
+
+    Raises:
+        ValueError: the text calls the route and the client has no SyftHub connection.
+    """
+
+    if not calls_source_route(text):
+        return None
+    auth = client._source_connection.header()
+    if auth is None:
+        raise ValueError(SOURCE_TOKEN_NEEDED)
+    return auth
 
 
 def _hosted(engine_url: str) -> bool:

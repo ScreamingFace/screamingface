@@ -32,6 +32,7 @@ import httpx
 from screamingface._core.ports import StartRequest
 from screamingface._core.wire import _NO_LOGIN, _REPLAY_SAFE
 from screamingface._engine.wire_checks import WireChecks
+from screamingface._inference.source_auth import SOURCE_AUTH_HEADER
 from screamingface.errors import (
     AuthenticationError,
     EngineCapabilityError,
@@ -65,8 +66,9 @@ _logger = logging.getLogger(__name__)
 _UNKNOWN_STOP_REASONS: set[str] = set()
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
-#: One Engine call: ``(method, path, json=None) -> response``, marked safe to replay. Every
-#: `/runs` call is: `POST` carries `client_key`, `DELETE` is idempotent, and reads change nothing.
+#: One Engine call: ``(method, path, json=None, headers=None) -> response``, marked safe to
+#: replay. Every `/runs` call is: `POST` carries `client_key`, `DELETE` is idempotent, and reads
+#: change nothing.
 Request = Callable[..., httpx.Response]
 AsyncRequest = Callable[..., Awaitable[httpx.Response]]
 
@@ -147,8 +149,12 @@ def marked_request(
     bound = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
     marks = _marks(login)
 
-    def request(method: str, path: str, json: object = None) -> httpx.Response:
-        return http.request(method, path, json=json, timeout=bound, extensions=marks)
+    def request(
+        method: str, path: str, json: object = None, headers: Mapping[str, str] | None = None
+    ) -> httpx.Response:
+        return http.request(
+            method, path, json=json, headers=headers, timeout=bound, extensions=marks
+        )
 
     return request
 
@@ -160,8 +166,12 @@ def marked_async_request(
     bound = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
     marks = _marks(login)
 
-    async def request(method: str, path: str, json: object = None) -> httpx.Response:
-        return await http.request(method, path, json=json, timeout=bound, extensions=marks)
+    async def request(
+        method: str, path: str, json: object = None, headers: Mapping[str, str] | None = None
+    ) -> httpx.Response:
+        return await http.request(
+            method, path, json=json, headers=headers, timeout=bound, extensions=marks
+        )
 
     return request
 
@@ -170,13 +180,27 @@ def _marks(login: bool) -> dict[str, bool]:
     return {_REPLAY_SAFE: True} if login else {_REPLAY_SAFE: True, _NO_LOGIN: True}
 
 
+def _auth_headers(source_auth: str | None) -> dict[str, str] | None:
+    """The header of the caller's source token, on `POST /runs` only (SyftHub route, spec D16.5).
+
+    WHY a header and not the body: the Engine keeps the body in its Run row and its records; it
+    reads the header one time at its boundary. A second try sends the same request, so the header
+    goes with each try (F29).
+    """
+    return None if source_auth is None else {SOURCE_AUTH_HEADER: source_auth}
+
+
 # --- sync ---------------------------------------------------------------------------------
 
 
-def create_sync(request: Request, run: RunRequest) -> RunRecord:
-    """Register the Run, which the Engine then starts and drives (P2 spec D1)."""
+def create_sync(request: Request, run: RunRequest, *, source_auth: str | None = None) -> RunRecord:
+    """Register the Run, which the Engine then starts and drives (P2 spec D1).
+
+    ``source_auth`` is the URL4-Auth-Token value of the caller's source token (D16.5); it goes in
+    the header of this request only.
+    """
     try:
-        response = request("POST", RUNS_PATH, json=run.body())
+        response = request("POST", RUNS_PATH, json=run.body(), headers=_auth_headers(source_auth))
     except httpx.HTTPError as exc:
         raise _answer_lost(exc, run) from exc
     except KeyboardInterrupt as exc:
@@ -229,9 +253,13 @@ def _send_sync(request: Request, method: str, path: str) -> httpx.Response:
 # --- async --------------------------------------------------------------------------------
 
 
-async def create_async(request: AsyncRequest, run: RunRequest) -> RunRecord:
+async def create_async(
+    request: AsyncRequest, run: RunRequest, *, source_auth: str | None = None
+) -> RunRecord:
     try:
-        response = await request("POST", RUNS_PATH, json=run.body())
+        response = await request(
+            "POST", RUNS_PATH, json=run.body(), headers=_auth_headers(source_auth)
+        )
     except httpx.HTTPError as exc:
         raise _answer_lost(exc, run) from exc
     except (KeyboardInterrupt, asyncio.CancelledError) as exc:

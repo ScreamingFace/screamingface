@@ -207,14 +207,16 @@ def test_body_has_the_c2_1_shape() -> None:
 
 
 def test_headers_have_accept_trace_and_cache_rule() -> None:
-    headers, trace_id = chat_headers(use_cache=True)
+    headers, trace_id = chat_headers(use_cache=True, source_auth=None)
     assert headers["Accept"] == "text/event-stream"
     match = re.fullmatch(r"00-([0-9a-f]{32})-[0-9a-f]{16}-01", headers["traceparent"])
     assert match is not None
     assert match.group(1) == trace_id
     assert "Cache-Control" not in headers
-    assert chat_headers(use_cache=False)[0]["Cache-Control"] == "no-store"
-    assert chat_headers(use_cache=True)[0]["traceparent"] != headers["traceparent"]
+    assert chat_headers(use_cache=False, source_auth=None)[0]["Cache-Control"] == "no-store"
+    assert (
+        chat_headers(use_cache=True, source_auth=None)[0]["traceparent"] != headers["traceparent"]
+    )
 
 
 def test_use_cache_has_the_message_of_sf_evaluate() -> None:

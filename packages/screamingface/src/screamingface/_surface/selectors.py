@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Literal
 
 from screamingface._regex_rule import check_regex
+from screamingface._surface.source_positions import source_refused
 from screamingface.model import Model
 
 KEYWORDS_SCHEMA = "screamingface.keywords.v1"
@@ -213,6 +214,8 @@ def _label_model(
     if isinstance(model, str):
         route, base = model, {}
     elif isinstance(model, Model):
+        if model.context is not None:
+            raise ValueError(source_refused("sf.LLMClassifier model"))  # PD37, spec D16.3
         # The E4b fallback model rule (S/gate.py): one call, so no name= and never optional.
         if model._sample_id is not None or model.optional or model.prompt is not None:
             raise ValueError(

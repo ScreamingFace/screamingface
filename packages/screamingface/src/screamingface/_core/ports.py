@@ -198,7 +198,11 @@ class _AsyncRunSink(Protocol):
 
 class SyncRunTransport(Protocol):
     """Run an Evaluation on an SF Engine: register it as a Run, with every Candidate's start, and
-    follow it (E5 P2 spec D1, D13). The Engine drives the Run; the Client starts no Candidate."""
+    follow it (E5 P2 spec D1, D13). The Engine drives the Run; the Client starts no Candidate.
+
+    ``source_auth`` is the URL4-Auth-Token value of the caller's source token (SyftHub route, spec
+    D16.5): the transport sends it in the header of `POST /runs` only, on each try, and keeps it
+    nowhere."""
 
     def register_run(
         self,
@@ -207,6 +211,7 @@ class SyncRunTransport(Protocol):
         *,
         detach: bool = False,
         deadline_s: int | None = None,
+        source_auth: str | None = None,
     ) -> str: ...
 
     def follow_run(
@@ -228,6 +233,7 @@ class AsyncRunTransport(Protocol):
         *,
         detach: bool = False,
         deadline_s: int | None = None,
+        source_auth: str | None = None,
     ) -> str: ...
 
     async def follow_run(

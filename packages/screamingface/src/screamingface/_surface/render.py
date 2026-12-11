@@ -41,10 +41,11 @@ from screamingface._surface.synthesize import Synthesize
 from screamingface.blocks import Extract
 from screamingface.branch import WORDS, Word
 from screamingface.corrective import CorrectiveLoop, SelfCorrective
-from screamingface.model import Model
+from screamingface.model import Model, model_text
 from screamingface.recipe import Recipe, _inferred_name, _inferred_self_name
 from screamingface.reducer import _DEFAULT_NORMALIZE
 from screamingface.signal_sources import SignalSource
+from screamingface.source import DataSource, source_text
 
 
 def dispatch[F](table: tuple[tuple[type, F], ...], value: object) -> F | None:
@@ -58,13 +59,14 @@ def dispatch[F](table: tuple[tuple[type, F], ...], value: object) -> F | None:
 
 def model_options(model: Model) -> frozenset[str]:
     """The options a Model holds besides its route: ``name``, ``prompt``, ``params``,
-    ``optional``. A Model with none shows as its route string."""
+    ``optional``, ``context``. A Model with none shows as its route string."""
 
     held = {
         "name": model._sample_id is not None,
         "prompt": model.prompt is not None,
         "params": bool(model.params),
         "optional": model.optional,
+        "context": model.context is not None,
     }
     return frozenset(name for name, is_set in held.items() if is_set)
 
@@ -149,7 +151,8 @@ def _stage(value: Recipe | Step, prefix: str) -> str:
     """A chain stage: a Model always shows as ``Model(...)``, since ``'a' >> 'b'`` is no chain."""
 
     if isinstance(value, Model):
-        return prefix + repr(value)
+        # PD37: a context source names sf.DataSource with the prefix of its model.
+        return model_text(value, prefix)
     return render(value, prefix)
 
 
@@ -180,7 +183,12 @@ def _recipe(value: Recipe, prefix: str) -> str:  # noqa: PLR0911
     rendered = getattr(value, "_render", None)
     if rendered is not None:
         return str(rendered(prefix))  # E4c sf.WithBudget: the wrapper and its recipe, prefixed
-    # A Model, or an internal node in a chain (only built by hand): its own repr.
+    if isinstance(value, Model):
+        return model_text(value, prefix)
+    if isinstance(value, DataSource):
+        # PD54: a query model names sf.Model with the prefix of its source.
+        return source_text(value, prefix)
+    # An internal node in a chain (only built by hand): its own repr.
     return prefix + repr(value)
 
 

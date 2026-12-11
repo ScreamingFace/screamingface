@@ -20,6 +20,7 @@ from screamingface._client_connections import (
 )
 from screamingface._core.wire import _REPLAY_SAFE
 from screamingface._engine.identity import engine_headers
+from screamingface._inference.source_auth import SYFTHUB_PROVIDER, SourceConnection
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
     from screamingface._engine.catalog import AsyncBenchmarks, AsyncModels, Benchmarks, Models
     from screamingface._engine.connections import AsyncConnections, Connections
     from screamingface._engine.runs import RunRecord
+    from screamingface._engine.source_fetch import SourceEngine
     from screamingface._scoreboard.leaderboards import AsyncLeaderboards, Leaderboards
     from screamingface._surface.router import Router
     from screamingface._ui.connections import ConnectionPanel
@@ -108,6 +110,8 @@ class Client:
         self._chat_timeout = options.chat_timeout
         self._chat_max_retries = options.chat_max_retries
         self._closed = False
+        # FEATURE (PD57): the SyftHub token of this Client, in memory only; no request.
+        self._source_connection = SourceConnection()
         self._auth_listeners = _AuthListeners()
         self._access_tokens = _AccessTokenStore()
         _seed_access_tokens(
@@ -472,6 +476,13 @@ class Client:
         the Engine runs it whether or not this notebook stays, until `deadline` (48 h by default,
         7 days at most). Each Candidate can run until that deadline (an older Engine ends each
         Candidate after 16 h). `run.wait()` gives the Report, from this machine or any other.
+
+        A Recipe that reads a `sf.DataSource` needs your SyftHub token: call
+        `client.connect("syfthub", api_key=...)` (or `sf.connect` for the default client) first. The
+        client sends the token only in the `URL4-Auth-Token` header of `POST /runs`, and only for a
+        run in which a Candidate reads a source. It is in no body, no log line and no saved file.
+        `capture=True` refuses a Recipe that reads a source: the SF Engine keeps no frozen copy of a
+        source call. A replay (`pinned_cache=` or `score_id=`) sends no token.
         """
 
         from screamingface._evaluation.runner import evaluate_sync
@@ -497,6 +508,9 @@ class Client:
                 on_event=on_event,
                 progress=progress,
             )
+        # FEATURE (SyftHub route, PD59): the token of connect("syfthub", ...); the runner sends it
+        # only for a run in which a Candidate reads a source.
+        auth = self._source_connection.header()
         candidates = _evaluation_candidates(candidates, url4, record_reproduction)
         capture = bool(capture)
         # FEATURE (OME-1193): validate the declared sitting at the door — a bad seed must
@@ -517,6 +531,7 @@ class Client:
                 detach=detach,
                 deadline_s=deadline_s,
                 require_capabilities=self._capabilities.require,
+                source_auth=auth,
             )
             return self._evaluated(evaluated)
         if benchmark is None:
@@ -541,6 +556,7 @@ class Client:
             # WHY no requirement here: the runner derives it from the compiled plan (C12), so a
             # Router reads the capabilities and every other plan reads nothing.
             require_capabilities=self._capabilities.require,
+            source_auth=auth,
         )
         return self._evaluated(evaluated)
 
@@ -697,7 +713,11 @@ class Client:
         api_key: str | None = None,
         method: Literal["api_key", "oauth"] | None = None,
     ) -> Connection | ConnectionPanel | OAuthFlow:
-        """Open the panel or connect one provider using API-key or OAuth auth."""
+        """Open the panel or connect one provider using API-key or OAuth auth.
+
+        `connect("syfthub", api_key=...)` keeps your SyftHub token in this client, in memory, and
+        sends no request. A new client has no token.
+        """
 
         self._require_open()
         if provider is None:
@@ -708,6 +728,9 @@ class Client:
 
             offer_and_settle()
             return ConnectionPanel(self)
+        # WHY before the origin check (PD57): the token stays in memory and no request goes out.
+        if provider == SYFTHUB_PROVIDER:
+            return self._source_connection.connect(api_key, method)
         _require_secure_connection_origin(self._engine_url)
         return _connect_sync(self.connections, provider, api_key, method)
 
@@ -715,6 +738,8 @@ class Client:
         """Disconnect one provider; repeated calls remain harmless."""
 
         self._require_open()
+        if provider == SYFTHUB_PROVIDER:
+            return self._source_connection.disconnect()
         return self.connections.disconnect(provider)
 
     def __enter__(self) -> Client:
@@ -861,6 +886,20 @@ class Client:
         )
         return route_inline(engine, router, question, capture=capture, pinned_cache=pinned_cache)
 
+    def _source_engine(self) -> SourceEngine:
+        """The port of ``sf.DataSource.fetch()`` (_engine/source_fetch.py); refused when closed."""
+
+        from screamingface._engine.source_fetch import SourceEngine
+
+        self._require_open()
+        return SourceEngine(
+            get=self._engine_get,
+            http=self._http,
+            require=self._capabilities.require,
+            engine_url=self._engine_url,
+            source_auth=self._source_connection.header(),
+        )
+
     def _require_open(self) -> None:
         if self._closed:
             raise RuntimeError("ScreamingFace Client is closed")
@@ -989,6 +1028,8 @@ class AsyncClient:
         self._chat_timeout = options.chat_timeout
         self._chat_max_retries = options.chat_max_retries
         self._closed = False
+        # FEATURE (PD57): the SyftHub token of this Client, in memory only; no request.
+        self._source_connection = SourceConnection()
         self._auth_listeners = _AuthListeners()
         self._access_tokens = _AccessTokenStore()
         _seed_access_tokens(
@@ -1317,6 +1358,13 @@ class AsyncClient:
         the Engine runs it whether or not this notebook stays, until `deadline` (48 h by default,
         7 days at most). Each Candidate can run until that deadline (an older Engine ends each
         Candidate after 16 h). `run.wait()` gives the Report, from this machine or any other.
+
+        A Recipe that reads a `sf.DataSource` needs your SyftHub token: call
+        `client.connect("syfthub", api_key=...)` (or `sf.connect` for the default client) first. The
+        client sends the token only in the `URL4-Auth-Token` header of `POST /runs`, and only for a
+        run in which a Candidate reads a source. It is in no body, no log line and no saved file.
+        `capture=True` refuses a Recipe that reads a source: the SF Engine keeps no frozen copy of a
+        source call. A replay (`pinned_cache=` or `score_id=`) sends no token.
         """
 
         from screamingface._evaluation.runner import evaluate_async
@@ -1342,6 +1390,9 @@ class AsyncClient:
                 on_event=on_event,
                 progress=progress,
             )
+        # FEATURE (SyftHub route, PD59): the token of connect("syfthub", ...); the runner sends it
+        # only for a run in which a Candidate reads a source.
+        auth = self._source_connection.header()
         candidates = _evaluation_candidates(candidates, url4, record_reproduction)
         capture = bool(capture)
         # FEATURE (OME-1193): see the sync twin — validate at the door.
@@ -1361,6 +1412,7 @@ class AsyncClient:
                 detach=detach,
                 deadline_s=deadline_s,
                 require_capabilities=self._capabilities.require,
+                source_auth=auth,
             )
             return await self._evaluated(evaluated)
         if benchmark is None:
@@ -1383,6 +1435,7 @@ class AsyncClient:
             detach=detach,
             deadline_s=deadline_s,
             require_capabilities=self._capabilities.require,
+            source_auth=auth,
         )
         return await self._evaluated(evaluated)
 
@@ -1480,9 +1533,16 @@ class AsyncClient:
         api_key: str | None = None,
         method: Literal["api_key", "oauth"] | None = None,
     ) -> Connection | AsyncOAuthFlow:
-        """Connect one provider using API-key or OAuth authentication."""
+        """Connect one provider using API-key or OAuth authentication.
+
+        `connect("syfthub", api_key=...)` keeps your SyftHub token in this client, in memory, and
+        sends no request. A new client has no token.
+        """
 
         self._require_open()
+        # WHY before the origin check (PD57): the token stays in memory and no request goes out.
+        if provider == SYFTHUB_PROVIDER:
+            return self._source_connection.connect(api_key, method)
         _require_secure_connection_origin(self._engine_url)
         return await _connect_async(self.connections, provider, api_key, method)
 
@@ -1490,6 +1550,8 @@ class AsyncClient:
         """Disconnect one provider through this AsyncClient."""
 
         self._require_open()
+        if provider == SYFTHUB_PROVIDER:
+            return self._source_connection.disconnect()
         return await self.connections.disconnect(provider)
 
     async def __aenter__(self) -> AsyncClient:

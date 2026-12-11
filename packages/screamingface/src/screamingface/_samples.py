@@ -46,6 +46,8 @@ def samples(
             base.model,
             prompt=base.prompt if selected_prompts is None else selected_prompts[index],
             params={**shared, "seed": selected_seeds[index]},
+            # PD37: a sample keeps the sources of its model.
+            context=base.context,
         )
         for index in range(count)
     )

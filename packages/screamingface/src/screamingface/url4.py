@@ -38,7 +38,7 @@ from screamingface._evaluation.combine_spec import (
 )
 from screamingface._evaluation.fusion_layers import context_references
 from screamingface._evaluation.operators import Stage, _OperatorCatalog
-from screamingface._evaluation.policy import DEFAULT_ANSWER_PROMPT, DEFAULT_SYNTHESIS_PROMPT
+from screamingface._evaluation.policy import role_default_prompt
 from screamingface._evaluation.reducer_signals import _ProjectionReducer
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
 from screamingface._evaluation.router_topology import (
@@ -61,6 +61,8 @@ from screamingface._operation_bindings import (
     OPERATION_BINDING,
     OPERATION_BINDING_PARAM,
     REFERENCE_END,
+    SOURCE_BINDING,
+    SOURCE_BINDING_NAME,
     block_join,
     gate_join,
 )
@@ -85,7 +87,9 @@ from screamingface.warnings import DuplicateMembersWarning, JudgeWriterWarning
 if TYPE_CHECKING:
     from screamingface._evaluation.benchmark import _CheckSurface
     from screamingface.combine_evidence import GateCmp
+    from screamingface.model import Model
     from screamingface.recipe import Recipe
+    from screamingface.source import DataSource, _Request
 
 _BINDING = OPERATION_BINDING
 # A quorum panel (OME-1557) gathers member results; it is a reference, never an operation. So is
@@ -93,10 +97,11 @@ _BINDING = OPERATION_BINDING
 # INVARIANT (C15): url4's scanner reads `$$` as one literal dollar, left to right, before any
 # reference, so the escape comes first here too and `$$router_7` names nothing. It reads a name
 # as an ASCII identifier, so the scan is ASCII (`\d` is 0-9) while `_BINDING` keeps its grammar.
+# PD38: a source call (`source_N`) is a dependency too; it is not an operation binding.
 _REFERENCE = re.compile(
     r"\$\$|"
-    rf"\$({OPERATION_BINDING.pattern.strip('^$')}|panel_\d+|context_\d+|{GATE_BLOCK_NAME})"
-    rf"{REFERENCE_END}",
+    rf"\$({OPERATION_BINDING.pattern.strip('^$')}|panel_\d+|context_\d+|{GATE_BLOCK_NAME}"
+    rf"|{SOURCE_BINDING_NAME}){REFERENCE_END}",
     re.ASCII,
 )
 _BENCHMARK_ROUTE = re.compile(
@@ -224,16 +229,19 @@ def _calls(candidate: Expression) -> dict[str, _Call]:
         if (
             not isinstance(node, Source)
             or node.name is None
-            or _BINDING.fullmatch(node.name) is None
+            or (_BINDING.fullmatch(node.name) is None and not _is_source(node.name))
             or not isinstance(node.value, RelExpr)
             or not isinstance(node.value.intent, Text)
         ):
             continue
         context = node.value.context or ""
+        # PD38: a source call reads a binding only through its query (its context is the id of
+        # the provider, PD50), so its dependencies come from its intent.
+        read = node.value.intent.value if _is_source(node.name) else context
         dependencies = tuple(
             dict.fromkeys(
                 dependency
-                for reference in _references(context)
+                for reference in _references(read)
                 for name in contexts.get(reference, (reference,))
                 for dependency in panels.get(name, (gate_join(name),))
             )
@@ -250,6 +258,12 @@ def _calls(candidate: Expression) -> dict[str, _Call]:
     if not calls:
         raise ValueError("URL4 contains no compiled ScreamingFace model calls")
     return calls
+
+
+def _is_source(name: str) -> bool:
+    """Whether a binding names a source call (PD38)."""
+
+    return SOURCE_BINDING.fullmatch(name) is not None
 
 
 def _panel_dependencies(candidate: Expression) -> dict[str, tuple[str, ...]]:
@@ -346,12 +360,6 @@ def _has_binding(value: Expression, name: str) -> bool:
     return any(isinstance(node, Source) and node.name == name for node in value.sources)
 
 
-def _role_default_prompt(role: str | None) -> str:
-    """The prompt the compiler gives a model call of this topology role when it has none."""
-
-    return DEFAULT_SYNTHESIS_PROMPT if role == "synthesis" else DEFAULT_ANSWER_PROMPT
-
-
 def _validate_topology(
     candidate: Expression,
     value: _RecipeTopology,
@@ -383,7 +391,7 @@ def _validate_topology(
         if calls[name].dependencies != binding.context_dependencies:
             raise ValueError("URL4 Candidate Recipe topology does not match its model calls")
         gated_call = budgeted or name in gated
-        _require_call_kind(binding.node, calls[name], gated=gated_call, router_join=router_join)
+        _require_node_call(binding.node, calls[name], gated=gated_call, router_join=router_join)
     if router is not None:
         # C15 rule 6: a Router always proves its bytes; WHY no _with_budget: sf.WithBudget takes
         # no Router, so a budgeted Router url4 cannot recompile and is refused here.
@@ -398,9 +406,13 @@ def _validate_topology(
     # WHY the narrow clause (E4b narrow): a narrow item changes which members the reduce reads, so
     # a spec with ``narrow`` proves its bytes too. The cost: an unpinned or wrong-stage operator
     # in a narrow spec shows as this recompile's metadata error, not as its operator error.
+    # WHY the source clause (PD38): the reader checks each source call against its node, but a
+    # source can be shared by more than one position (PD52), so a url4 with a source proves its
+    # bytes, as a Gate does.
     if (
         budgeted
         or _has_gate(value)
+        or _has_source(value)
         or _has_fusion_policy(value)
         or _has_executable_fusion_policy(candidate)
         or any(
@@ -520,6 +532,12 @@ def _with_budget(candidate: Expression, recipe: Recipe) -> Recipe:
     return WithBudget(recipe, budget_usd=caps[0], max_tokens=caps[1])
 
 
+def _has_source(value: _RecipeTopology) -> bool:
+    """Whether the topology holds a source node (PD38), as a member, a stage or context."""
+
+    return value.kind == "source" or any(_has_source(child) for child in _topology_children(value))
+
+
 def _has_gate(value: _RecipeTopology) -> bool:
     """Whether the topology holds an E4c Gate: its url4 must then recompile byte for byte."""
 
@@ -527,7 +545,7 @@ def _has_gate(value: _RecipeTopology) -> bool:
 
 
 def _topology_children(value: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
-    children = (*value.members, *value.stages)
+    children = (*value.members, *value.stages, *value.context)
     for child in (value.synthesizer, value.judge, value.panel):
         if child is not None:
             children += (child,)
@@ -607,6 +625,63 @@ def _require_call_kind(
     elif any(name == OPERATION_BINDING_PARAM for name, _ in call.params):
         # A member or synthesis call never carries it (a user param cannot name it either).
         raise ValueError(_MODEL_CALLS)
+
+
+def _require_node_call(
+    node: _RecipeTopology, call: _Call, *, gated: bool, router_join: str | None = None
+) -> None:
+    """The call of one topology node: a source call (PD38), or a model, reducer or JOIN call.
+
+    WHY a source never reads ``gated``: its call never has the binding param, even in a budget
+    or a Gate branch, because the route refuses an unknown param.
+    """
+
+    if node.kind == "source":
+        _require_source_call(node, call)
+    else:
+        _require_call_kind(node, call, gated=gated, router_join=router_join)
+
+
+def _require_source_call(node: _RecipeTopology, call: _Call) -> None:
+    """A source call is exactly the call of its node (PD38, PD50): the route of the provider of
+    the full id (``/syfthub``), the id of the provider as its context (``owner/slug``), the one
+    param ``limit`` of the node, and the query of the node as its intent. Any other call is a
+    hand edit."""
+
+    from screamingface.source import call_parts
+
+    assert node.source is not None
+    route, provider_id = call_parts(node.source)
+    if (
+        call.model != route.removeprefix("/")
+        or call.context != provider_id
+        or call.params != (("limit", str(node.limit)),)
+        or not _is_source_query(node, call.raw_intent)
+    ):
+        raise ValueError(_MODEL_CALLS)
+
+
+def _is_source_query(node: _RecipeTopology, intent: str) -> bool:
+    """Whether a source call's raw intent is the query of its node.
+
+    A text query is the text with the escape of a prompt (``_url4_text``, each ``$`` doubled).
+    The request mark sf.REQUEST is exactly ``'$input'`` in each position (PD51). A query model
+    is exactly the reference to the binding of its node (PD56).
+    """
+
+    from screamingface._evaluation.candidate import REQUEST_REFERENCE, _url4_text
+
+    query = node.query
+    if isinstance(query, _RecipeTopology):
+        expected = f"${query.binding}"
+    elif query is None:
+        expected = REQUEST_REFERENCE
+    else:
+        try:
+            expected = _url4_text(query)
+        except ValueError:
+            return False
+    return intent == expected
 
 
 def _require_reducer_call(
@@ -880,22 +955,10 @@ def _recipe_from_topology(
     """
 
     from screamingface.corrective import CorrectiveLoop, SelfCorrective
-    from screamingface.model import Model
     from screamingface.pipeline import Pipeline
 
-    if value.kind == "model":
-        call = calls.get(value.binding)
-        if call is None:
-            raise ValueError("URL4 Candidate Recipe topology does not match its model calls")
-        default = editable and call.prompt == _role_default_prompt(value.role)
-        selected = Model(
-            call.model,
-            name=value.name if value.named else None,
-            prompt=None if default else call.prompt,
-            # E4c: a call inside a Gate branch carries the binding param; the compile adds it.
-            params=_editable_params(call, drop_params | {OPERATION_BINDING_PARAM}),
-            optional=value.optional,
-        )
+    if value.kind in ("model", "source"):
+        selected = _leaf_from_topology(value, calls, drop_params=drop_params, editable=editable)
     elif value.kind == "pipeline":
         selected = Pipeline(
             [_recipe_from_topology(stage, calls, editable=editable) for stage in value.stages],
@@ -925,6 +988,62 @@ def _recipe_from_topology(
             max_rounds=value.max_rounds,
         )
     return selected
+
+
+def _leaf_from_topology(
+    value: _RecipeTopology,
+    calls: dict[str, _Call],
+    *,
+    drop_params: frozenset[str],
+    editable: bool,
+) -> Recipe:
+    """One call node: a source (PD38), or a model with its context sources (PD37)."""
+
+    from screamingface.model import Model
+
+    if value.kind == "source":
+        return _source_from_topology(value, calls, editable=editable)
+    call = calls.get(value.binding)
+    if call is None:
+        raise ValueError("URL4 Candidate Recipe topology does not match its model calls")
+    default = editable and call.prompt == role_default_prompt(value.role)
+    return Model(
+        call.model,
+        name=value.name if value.named else None,
+        prompt=None if default else call.prompt,
+        # E4c: a call inside a Gate branch carries the binding param; the compile adds it.
+        params=_editable_params(call, drop_params | {OPERATION_BINDING_PARAM}),
+        optional=value.optional,
+        context=[
+            _source_from_topology(source, calls, editable=editable) for source in value.context
+        ]
+        or None,
+    )
+
+
+def _source_from_topology(
+    value: _RecipeTopology, calls: dict[str, _Call], *, editable: bool
+) -> DataSource:
+    """One source from its node (PD38); the reader has checked its call against it. A query
+    model comes back as a model leaf (PD56); with ``editable`` the A27 prompt gives no prompt."""
+
+    from screamingface.source import REQUEST, DataSource
+
+    assert value.source is not None and value.limit is not None
+    if isinstance(value.query, _RecipeTopology):
+        query: str | Model | _Request = cast(
+            "Model",
+            _leaf_from_topology(value.query, calls, drop_params=frozenset(), editable=editable),
+        )
+    else:
+        query = REQUEST if value.query is None else value.query
+    return DataSource(
+        value.source,
+        query=query,
+        limit=value.limit,
+        name=value.name if value.named else None,
+        optional=value.optional,
+    )
 
 
 def _branch_from_topology(

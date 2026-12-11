@@ -303,6 +303,7 @@ async def test_async_playing_registers_cancels_and_closes_through_the_sync_fake(
             *,
             detach: bool = False,
             deadline_s: int | None = None,
+            source_auth: str | None = None,
         ) -> str:
             self.detached.append(detach)
             return super().register_run(evaluation, candidates, detach=detach)
