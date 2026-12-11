@@ -15,7 +15,8 @@ The answers match the removed node tier's (MNT-C2, MNT-9): url4's error envelope
   slash variant of its path, to every caller
 - a stated `X-Profile` → 400 `x_profile_unsupported`, after identity and before every other
   answer below (OME-1381); a blank one is absence
-- endpoint without `q` → 400 `missing_intent`; a bad `X-Answer-Seed` → 400 `malformed_header`
+- endpoint without `q` → 400 `missing_intent`; a bad `X-Answer-Seed` → 400 `malformed_header`;
+  so is a bad `URL4-Auth-Token`
 - target over 8 KiB → 414; admission refused → 503 `overloaded` + `Retry-After`
 - bound (`min(Prefer wait, 30 s)`) passes → the run is STOPPED, then 504 (ans:Q9)
 - the caller disconnects → the run is stopped (nobody can attach to a mount run)
@@ -26,6 +27,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from typing import Annotated, Any
 
 from fastapi import FastAPI, Header, Query, Request
@@ -61,6 +63,10 @@ from screamingface_engine.rest.routes import (
 )
 from screamingface_engine.rest.selector import X_PROFILE_PARAMETER
 from screamingface_engine.runner_queue import RunQueueUnavailable
+from screamingface_engine.source_credentials import (
+    SourceCredentialError,
+    source_credentials_from_headers,
+)
 from screamingface_engine.world.classification import (
     CLASSIFY_ROUTE,
     MALFORMED_MESSAGE,
@@ -69,7 +75,7 @@ from screamingface_engine.world.classification import (
 )
 from screamingface_engine.world.routing import ROUTE_ANSWER_ROUTE, ROUTED_MALFORMED_MESSAGE
 from screamingface_engine.world.serving import MountDescriptor, MountTable, mount_http_status
-from screamingface_engine.world.wire import url4_error_body
+from screamingface_engine.world.wire import MALFORMED_HEADER, url4_error_body
 from url4.streaming.protocol import ResultEvent, TerminatedEvent
 
 logger = logging.getLogger(__name__)
@@ -296,16 +302,41 @@ def _problem_code(status: int) -> str:
     return {404: "result_unavailable", 409: "conflict"}.get(status, "upstream_error")
 
 
+def _source_credentials(request: Request) -> dict[str, str] | None:
+    """The caller's source credentials (SyftHub route, spec D6.5), or `_Refused` 400
+    `malformed_header`."""
+    try:
+        return source_credentials_from_headers(request.headers) or None
+    except SourceCredentialError as exc:
+        raise _Refused(_envelope(400, MALFORMED_HEADER, str(exc))) from None
+
+
+@dataclass(frozen=True, slots=True)
+class _Validated:
+    """What `_validated` read off a mount call.
+
+    WHY named fields, not a tuple: `identity` and `credentials` have one type, so a swap by
+    position would type-check and send a token as an identity.
+    """
+
+    identity: dict[str, str] | None
+    seed: int | None
+    target: str
+    credentials: dict[str, str] | None = field(repr=False)
+
+
 def _validated(
     request: Request,
     mount: MountDescriptor,
     q: str | None,
     answer_seed: str | None,
     require_identity: bool,
-) -> tuple[dict[str, str] | None, int | None, str]:
-    """(verified identity, answer seed, direct target) — or `_Refused` before anything queues."""
+) -> _Validated:
+    """The verified identity, answer seed, direct target and source credentials, or `_Refused`
+    before anything queues."""
     # INVARIANT (MC-D3): identity comes ONLY from the verified header, through the same reader
-    # `GET /?q=` uses. No other inbound header reaches the run message.
+    # `GET /?q=` uses. No other inbound header reaches the run message, except `URL4-Auth-Token`:
+    # the caller's source credential (SyftHub route, owner decision A2), read by its one reader.
     identity = job_env.identity_from_headers(request.headers)
     if not identity and require_identity:
         raise _Refused(
@@ -330,6 +361,7 @@ def _validated(
         raise _Refused(
             _envelope(400, "malformed_header", "the X-Answer-Seed header must be an integer")
         ) from None
+    credentials = _source_credentials(request)
     raw = request.scope.get("query_string", b"")
     # Measured on the RAW bytes: a decoded-then-re-encoded query counts a byte >= 0x80 twice.
     if len(mount.path.encode()) + 1 + len(raw) > job_env.MAX_DIRECT_TARGET_BYTES:
@@ -339,7 +371,12 @@ def _validated(
         raise _Refused(_envelope(400, MALFORMED_SOURCE, message))
     query = raw.decode("latin-1")
     target = f"{mount.path}?{query}" if query else mount.path
-    return (dict(identity) if identity else None), seed, target
+    return _Validated(
+        identity=dict(identity) if identity else None,
+        seed=seed,
+        target=target,
+        credentials=credentials,
+    )
 
 
 async def _respond(
@@ -354,7 +391,7 @@ async def _respond(
     cache_control: str | None,
 ) -> Response:
     deps = _deps(request)
-    identity, seed, target = _validated(request, mount, q, answer_seed, require_identity)
+    checked = _validated(request, mount, q, answer_seed, require_identity)
     # A mount call has no capability token: the App names its run itself.
     topic = new_topic()
     cap = deps.settings.sync_max_wait_s
@@ -369,14 +406,15 @@ async def _respond(
         await _schedule(
             deps,
             topic,
-            target,
+            checked.target,
             traceparent=traceparent,
-            identity=identity,
+            identity=checked.identity,
             cache=_converge_cache(deps, topic, cache_control, clock),
-            answer_seed=seed,
+            answer_seed=checked.seed,
             shape="direct",
             # A direct run never outlives its caller (erd.md §2 invariant).
             deadline_s=int(cap) + 5,
+            source_credentials=checked.credentials,
         )
     except ProblemException as exc:
         if exc.problem.status != 503:

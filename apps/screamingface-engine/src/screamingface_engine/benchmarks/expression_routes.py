@@ -63,24 +63,31 @@ def relative_route_paths(root: Node, *, as_executed: bool) -> set[str]:
     ``RemoteExpr`` is another node's route, resolved in that node's world, and its context
     executes there too.
     """
-    found: set[str] = set()
+    return {
+        path
+        for reference in relative_references(root, as_executed=as_executed)
+        if (path := literal_route_path(reference)) is not None
+    }
+
+
+def relative_references(root: Node, *, as_executed: bool) -> Iterator[str]:
+    """Each relative reference in ``root`` as written, including those inside its templates.
+
+    A reference is not yet a route: `/judge/$item` names one only after substitution
+    (``literal_route_path``). A caller that must know each route a url4 CAN call reads the
+    references, so that it also sees the ones this module cannot name.
+    """
     pending = [root]
     while pending:
         selected = pending.pop()
         for child in walk(selected):
             # A `/path!intent` call and a bare `(/path)` data reference both resolve against the
             # routes installed on this node, so both count.
-            reference = (
-                child.path
-                if isinstance(child, RelExpr)
-                else child.value
-                if isinstance(child, RelUrl)
-                else None
-            )
-            if reference is not None and (path := literal_route_path(reference)) is not None:
-                found.add(path)
+            if isinstance(child, RelExpr):
+                yield child.path
+            elif isinstance(child, RelUrl):
+                yield child.value
             pending.extend(embedded_expressions(child, as_executed=as_executed))
-    return found
 
 
 def literal_route_path(reference: str) -> str | None:
@@ -141,5 +148,6 @@ __all__ = [
     "embedded_expressions",
     "literal_route_path",
     "local_route_paths",
+    "relative_references",
     "relative_route_paths",
 ]

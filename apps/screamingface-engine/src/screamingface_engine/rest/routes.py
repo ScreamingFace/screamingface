@@ -56,6 +56,7 @@ from screamingface_engine.rest.runs_boundary import (
     RUN_CANCELED,
     problem,
     request_caller,
+    request_source_credentials,
 )
 from screamingface_engine.rest.selector import X_PROFILE_PARAMETER, refuse_selector
 from screamingface_engine.rest.sessions import RunSessions
@@ -370,6 +371,7 @@ async def _schedule(
     capture: bool = False,
     replay_frozen_copy: str | None = None,
     owner: str = "anonymous",
+    source_credentials: Mapping[str, str] | None = None,
 ) -> None:
     """Schedule the run on the job runner; raise 409 if the runner reports it already exists.
 
@@ -401,6 +403,7 @@ async def _schedule(
             chat_input=chat_input,
             capture=capture,
             replay_frozen_copy=replay_frozen_copy,
+            source_credentials=source_credentials,
         )
         # The expression itself is the caller's, and may carry prompts — its LENGTH is
         # enough to tell a large Evaluation from a smoke run when reading back a failure.
@@ -709,7 +712,8 @@ _START_RESPONSES: dict[int | str, dict[str, Any]] = {
     400: {
         **_problem(
             "The url4 expression query parameter `q` is required, or the request states the "
-            "unsupported `X-Profile` header (`code: x_profile_unsupported`)."
+            "unsupported `X-Profile` header (`code: x_profile_unsupported`). "
+            "A malformed `URL4-Auth-Token` header is refused with `code: malformed_header`."
         ),
     },
     409: {
@@ -783,7 +787,7 @@ _START_DESC = (
     responses=_START_RESPONSES,
     description=_START_DESC,
 )
-async def start_run(
+async def start_run(  # noqa: PLR0915 - one ordered accept path; each read refuses before the claim
     request: Request,
     claims: VerifiedClaims,
     q: str | None = None,
@@ -868,6 +872,9 @@ async def start_run(
         # forward" every other optional forwarded value uses — one representation rather than
         # an empty mapping meaning it.
         identity = job_env.identity_from_headers(request.headers) or None
+        # The caller's source credential (SyftHub route, spec D6.5). The shared problem+json reader
+        # refuses a malformed header with 400 `malformed_header` before anything is claimed.
+        source_credentials = request_source_credentials(request) or None
         answer_seed = _parse_answer_seed(x_answer_seed)
         capture, replay_frozen_copy = _parse_frozen_copy_mode(x_capture, x_replay_frozen_copy)
         clock = getattr(request.app.state, "clock", default_clock)
@@ -893,6 +900,7 @@ async def start_run(
                     capture=capture,
                     replay_frozen_copy=replay_frozen_copy,
                     owner=request_caller(request) or "anonymous",
+                    source_credentials=source_credentials,
                 )
                 # INVARIANT (OME-1218 D2): the accept ends at ENQUEUE, before any sync hold — the
                 # hold is not accept latency, and counting it would hide the queue-wait gap.

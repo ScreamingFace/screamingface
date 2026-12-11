@@ -1297,6 +1297,8 @@ class Url4Executor(Executor):
         # `x.remote_node_unsupported` (permanent) before any DNS lookup or request.
         # FEATURE (OME-1989): a run the provider's refusals stopped ends here with one run-level
         # `provider_key_refused`, raised as the scope closes, never a Report of failed Cases.
+        # FEATURE (SyftHub route, plan PD29): a SyftHub credential refusal ends the run the same
+        # way, with the route code (`syfthub_credential_missing` or `syfthub_credential_refused`).
         with run_expression_scope(url4), key_refusal_as_url4_error(), refused_key_scope():
             if trace is not None:
                 body = await refuse_remote_nodes(

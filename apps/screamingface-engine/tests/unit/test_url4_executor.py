@@ -666,6 +666,9 @@ _ALLOWED_RUNNER_IMPORTERS = frozenset(
         # copy of its final model steps (owner-approved edit, 2026-11-17).
         Path("screamingface_engine/chat/recipe.py"),
         Path("screamingface_engine/world/factory.py"),
+        # SyftHub route (spec D14): the one reader of url4's upstream-route label, which says if
+        # a call can hold text of a private source. The transport and the web tools ask it.
+        Path("screamingface_engine/world/source_flow.py"),
         Path("screamingface_engine/world/candidate_adapter.py"),
         # FX-56 (04-review-fixes.md B3): the F4 collision guard now checks `isinstance(io,
         # Url4Node)` rather than duck-typing an `Any` — a non-node layer (StaticIOLayer) has no
@@ -691,6 +694,9 @@ _ALLOWED_RUNNER_IMPORTERS = frozenset(
         # declared model and sends the one final request through the shared round trip
         # (owner-approved edit, 2026-11-17).
         Path("screamingface_engine/world/chat_final.py"),
+        # The SyftHub route adapter registers /syfthub on the node and raises url4 errors, the
+        # same way as the chat turn adapter (plan PD16, owner-approved 2026-12-05).
+        Path("screamingface_engine/world/syfthub_source.py"),
     }
 )
 

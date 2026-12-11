@@ -375,7 +375,9 @@ curl http://localhost:9108/v1/chat/completions -H 'Content-Type: application/jso
   `retry_after` are the values of the `x-should-retry` and `Retry-After` headers of a plain answer
   for the same failure.
 - **Shared cache.** A chat run uses the shared cache as other runs do. `Cache-Control: no-store`
-  on the request keeps it out (owner decision of 2026-11-18, spec ledger Q33).
+  on the request keeps it out (owner decision of 2026-11-18, spec ledger Q33). One exception: a
+  chat request whose recipe names `/syfthub` does not use the model request cache at all (see
+  "SyftHub sources", limits).
 - **Deploy order: workers first, then the App.** An old worker refuses an unknown run shape,
   because `run_shape_from_env` raises. Thus the App must not schedule `chat` runs before each
   worker knows the shape (spec P19, erd §2.2).
@@ -535,6 +537,210 @@ no model provider and no Tavily, and it costs nothing. Epic: OME-1307. Design:
 > the **workers** (the `run` mode and the queue worker pool) first, and the App (`serve`) second.
 > A worker that predates the env ignores it, and the run goes on as a normal, **paid** run. The
 > start-response echo comes from the App and cannot show this. The `capture.replay` attribute can.
+
+## SyftHub sources — `/syfthub`
+
+One route queries one endpoint of a Syft Space. The route uses the SyftHub SDK in the run
+process. Text goes in, and text comes out. Epic: OME-2134. Design:
+`docs/spec/2026-12-03-syfthub-search-route.md` (repository root).
+
+- **Call contract.** The context is one source id, `owner/slug`. Each part has only letters,
+  digits, `.`, `_` and `-`. A part cannot be `.` or `..`. The intent is the query, and it
+  cannot be empty. The only param is `;limit=N`, from 1 to 20. The default is 5. Each call queries
+  one endpoint. To query more endpoints, make the fan-out in the expression. Write the source id
+  without a `/` at the start.
+- **Forms.** Each input is plain text. Thus each input can be literal text, a variable, or the
+  output of a different step.
+  - Query one source:
+
+    ```url4
+    /syfthub(nasa/news)!'what happened'
+    ```
+
+  - Get at most 3 documents:
+
+    ```url4
+    /syfthub(nasa/news)!'what happened';limit=3
+    ```
+
+  - Use the run input as the query:
+
+    ```url4
+    /syfthub(nasa/news)!'$input'
+    ```
+
+  - Query two sources, then send the two results to the default model:
+
+    ```url4
+    (/syfthub(nasa/news)!'$input', /syfthub(esa/news)!'$input')!'Summarize'
+    ```
+
+  - Query two sources, then send the two results to a model that you select:
+
+    ```url4
+    /anthropic/claude-haiku-4-5(/syfthub(nasa/news)!'$input', /syfthub(esa/news)!'$input')!'Summarize'
+    ```
+
+  - Do the same in a chat request. The chat endpoint accepts only this recipe form:
+
+    ```url4
+    (model_1:0.0:/anthropic/claude-haiku-4-5(/syfthub(nasa/news)!'$input', /syfthub(esa/news)!'$input')!'Answer from the documents: $input')!'$model_1'
+    ```
+
+  - Use the output of a different step as the query. The step `q` runs first:
+
+    ```url4
+    (q:0.0:/anthropic/claude-haiku-4-5('$input')!'Rewrite this text as a short search query', d:0.0:/syfthub(nasa/news)!'$q')!'$d'
+    ```
+
+  - Use the output of a different step as the source id:
+
+    ```url4
+    (s:0.0:/anthropic/claude-haiku-4-5('nasa/news, esa/news')!'Pick one source id', d:0.0:/syfthub($s)!'launch dates')!'$d'
+    ```
+
+  - Let one source fail, and try a different source again (rules 6 and 7 below):
+
+    ```url4
+    (/syfthub(nasa/news)!'launches';optional, /syfthub(esa/news)!'launches';retry=2)!'Summarize'
+    ```
+
+- **Result.** The result has one numbered block for each document. The best score is first. A
+  block starts with `[n] (owner/slug) <title>`. Then `URL:` and `Published:` lines come when the
+  metadata has them. Then the content comes. With no documents, the result is one line:
+  `No documents found in owner/slug.` This is a success, not an error. The cap is 32768 bytes, and
+  the route cuts the end. The same reply gives the same bytes.
+- **url4 rules.** These rules are of url4 itself. They are not special to this route.
+  1. Use only single quotes around an intent. With double quotes, the quote marks go into the
+     query and into the instruction.
+  2. A group with an instruction, `(x, y)!'instruction'`, calls the default model with the results
+     of its sources. The sources need no names. In the Engine, the world configuration gives the
+     default model.
+  3. A source with weight `0.0` (`a:0.0:...`) makes the group a text template. Then no model is
+     called. Use this form to pass a value to a later step.
+  4. Only a chat request and a benchmark Candidate bind `$input`. On `GET /?q=` and in a plain
+     `POST /runs` expression, write the query as literal text. If you do not, the route gets the
+     literal text `$input`.
+  5. The chat endpoint accepts an expression only in its recipe form. It refuses the other forms.
+  6. A failed call fails the full expression. Add `;optional` to a source to stop this. Then the
+     model gets only the results of the other sources.
+  7. url4 does not try a call again by default. Add `;retry=N` to a source to get N more tries
+     after a transient error.
+- **Input envelope.** In a chat request, `$input` is the JSON candidate-input envelope of the
+  conversation. In a benchmark Case with chat messages or pictures, `$input` is such an envelope
+  too. An envelope is a JSON object whose `schema` starts with `screamingface.candidate-input.`.
+  When the query of the route is an envelope, the route uses the text of the last user message as
+  the query. The route removes the white space at the start and at the end of that text. A
+  picture never goes to the Hub. An envelope with no user message, an envelope whose last user
+  message has no text, and an envelope that the route cannot read get `syfthub_request_invalid`.
+  Each other query goes as it is, also a text that starts with `{`.
+- **Credential header.** Send your SyftHub token in a header, not in the expression:
+  `URL4-Auth-Token: <hub host>:<base64url JSON payload>`. The payload has four keys:
+  `target_identity` (the Hub host), `target_type` (`http_source`), `credential_type` (`Bearer`)
+  and `credential_value` (the token). Send one header with one entry, at most 8192 bytes. The host
+  must equal `target_identity`. Letter case is ignored. A bad header gets `400` with
+  `code: malformed_header`, and nothing runs. The chat path gives the same code in its own error
+  form. The header works on `GET /?q=`, on a mount call, on `POST /v1/chat/completions` and on
+  `POST /runs`. `POST /runs` keeps the token in the Run row, for each Candidate of the Run. A
+  repeat with the same `client_key` does not change the token. The token is plain text in the Run
+  row, in the queue message and in the run environment (owner decision). The Engine never logs
+  the token, and never sends it to aigateway. The route sends the token only to the configured
+  Hub host. A token for a different host gets `syfthub_credential_missing`. The `sf` Python
+  client makes this header after `sf.connect("syfthub", api_key=...)`, for `client.chat`, `sf.chat`,
+  `recipe.chat`, `Client.evaluate`, `AsyncClient.evaluate`, `sf.evaluate` and `DataSource.fetch`.
+  `DataSource.fetch` is for tests only: it checks that a source answers.
+
+  ```sh
+  # Start the local Engine with URL4_CLOUD_SYFTHUB_SPACE_URL set (see Settings).
+  # Run this as a script: an interactive shell can expand the '!' in double quotes.
+  HUB_TOKEN='<your SyftHub personal access token>'
+  HUB_HOST=syfthub.openmined.org
+  PAYLOAD=$(printf '{"target_identity":"%s","target_type":"http_source","credential_type":"Bearer","credential_value":"%s"}' \
+    "$HUB_HOST" "$HUB_TOKEN" | base64 | tr '+/' '-_' | tr -d '=\n')
+  curl --get http://localhost:9108/v1 \
+    --data-urlencode "q=/syfthub(nasa/news)!'what happened'" \
+    -H "URL4-Auth-Token: $HUB_HOST:$PAYLOAD"
+  ```
+
+- **Capability.** The Engine capability id of this route is `syfthub-source-v1`. The `sf` client
+  asks for it before it runs a recipe object with `sf.DataSource`. These calls ask for it:
+  `sf.evaluate`, `Client.evaluate`, `AsyncClient.evaluate`, `recipe.chat`, `client.chat` and
+  `sf.chat` with a recipe object, and `DataSource.fetch`. When `GET /v1/capabilities` does not list
+  the id, the client refuses before it sends the recipe. A chat call with URL4 text that you write
+  does not ask for the id. The Engine does not advertise the id by itself. The default advertises no
+  id. The operator sets the App setting `URL4_CLOUD_ADVERTISED_CAPABILITIES` to a JSON array of ids,
+  for example `URL4_CLOUD_ADVERTISED_CAPABILITIES='["syfthub-source-v1"]'`. With more ids, put all
+  of them in one array, for example
+  `URL4_CLOUD_ADVERTISED_CAPABILITIES='["router-v1","syfthub-source-v1"]'`. A duplicate id or an
+  unknown id stops the startup. Advertise the id only on a deployment that also sets
+  `URL4_CLOUD_SYFTHUB_SPACE_URL`. The Engine does not check this pair. The chart has no value for
+  the id, so a deployment sets the environment variable. A local Engine from
+  `screamingface[runtime]` gets the environment of `screamingface up`, and each run gets it too:
+
+  ```sh
+  URL4_CLOUD_ADVERTISED_CAPABILITIES='["syfthub-source-v1"]' \
+    URL4_CLOUD_SYFTHUB_SPACE_URL='<https Space origin>' screamingface up
+  ```
+
+- **Benchmark Candidate.** A benchmark Candidate can read a source. The `sf` client writes each
+  source of a recipe as one named call with weight `0.0`, in the canonical url4 spelling, for
+  example `source_1:0.0:/syfthub?limit=5&q=(nasa/news)!'$input'`. This text is the same call as
+  `/syfthub(nasa/news)!'$input';limit=5`. The cache rule of "Limits" applies: a model call whose
+  input can come from the source does not use the model request cache. A model call whose input
+  cannot come from the source keeps the cache policy of the run. The judge call that reads an answer
+  made from source text does not use the cache either, also when the run asks for the cache. The
+  route records no cost. Thus a run whose model calls all have a price keeps a priced total.
+  - A source call that fails with a different code, for example `syfthub_source_unavailable`,
+    makes an error row for its Case. The run goes on with the next Case.
+  - `syfthub_credential_missing` or `syfthub_credential_refused` in a Case that fails stops the
+    full run at the first Case that fails this way. The stop error keeps the code of the route.
+    Its message says that each Case would fail the same way. WHY: the run has one token for all
+    Cases. A Case that answers without the refused source does not stop the run.
+  - A detached `POST /runs` keeps the token in the Run row. The token must stay valid until the
+    run ends.
+- **Settings.** `URL4_CLOUD_SYFTHUB_URL` is the Hub origin. Its default is
+  `https://syfthub.openmined.org`. `URL4_CLOUD_SYFTHUB_SPACE_URL` is the one permitted Space
+  origin. It has no default. Without it, the route refuses each call. Each value must be an https
+  origin. Plain http is accepted only for a loopback host or a local run. The chart values
+  `config.syfthubUrl` and `config.syfthubSpaceUrl` go only into the runner pool env. The Engine
+  never reads the SDK's own `SYFTHUB_URL` and `SYFTHUB_TOKEN`.
+- **Failure codes.** The checks run in the order of this list. The first check that fails gives
+  the result.
+
+  - `syfthub_request_invalid` (permanent): a bad source id, an empty query, an unknown param, a
+    `limit` out of range, or a query envelope with no user text or that cannot be read.
+  - `syfthub_frozen_copy_unsupported` (permanent): a capture run or a replay run.
+  - `syfthub_unconfigured` (permanent): `URL4_CLOUD_SYFTHUB_SPACE_URL` is not set.
+  - `syfthub_credential_missing` (permanent): the request has no credential for the Hub host.
+  - `syfthub_credential_refused` (permanent): the Hub refuses the token.
+  - `syfthub_source_unavailable` (permanent): the source is not found, is on a different Space, is
+    not accessible, or is not free. The error text gives the reason.
+  - `syfthub_unavailable` (transient): a network failure, a rate limit, a server error, or the 45 s
+    time limit.
+
+- **Limits.**
+  - No frozen copy. A capture run or a replay run refuses before any Hub call.
+  - No shared cache for a call that can hold source text. The Engine turns the model request
+    cache off for each model call whose input can come from `/syfthub`: a call that has the
+    route in its context, a later call on the answer of such a call, and the reduce step of a
+    fan-out that has such a branch. This is also the result when you ask for the cache. A call
+    before the route (a step that rewrites the question), a call beside it, and a call in a
+    different row of an iteration keep the cache policy of the run. WHY: all accounts share
+    the model request cache, so a model answer made from a private source must not go there.
+    The web search cache is not in the rule, because its key has your account.
+  - Chat is stricter. In a chat request whose recipe names `/syfthub`, each model call skips
+    the model request cache, also a call before the route or beside it. WHY: you send the
+    history again on each turn, and an earlier answer in the history can repeat the documents.
+    A data reference with a variable path (`/$x`) counts as the route, because the Engine
+    cannot know which route it calls. The Engine reads only the recipe of the current request. If you send that history with a
+    recipe that does not name `/syfthub`, or paste source text into a different run, that text
+    is your own input and the calls use the cache.
+  - No payment. The route refuses a source that is not free.
+  - One Space. The route queries only the configured Space.
+  - The route does not read the benchmark web-search policy. Thus a benchmark Candidate can send
+    Case text to the Space also when the benchmark forbids web search.
+  - The returned text is not trusted input. A document can contain a prompt injection.
+  - Hosted runners need egress to the Hub and to the Space. This change is not in place yet.
 
 ## Runs — `/runs`
 

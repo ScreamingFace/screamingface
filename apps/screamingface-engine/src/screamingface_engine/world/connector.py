@@ -10,7 +10,7 @@ import logging
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, NoReturn
 from weakref import WeakKeyDictionary
 
@@ -61,13 +61,18 @@ from screamingface_engine.world.attachment_parts import (
 )
 from screamingface_engine.world.attempt_facts import AttemptObserver, AttemptWitness, observed_call
 from screamingface_engine.world.cache import attempt_body_field
-from screamingface_engine.world.config import ModelSpec, WorldConfigError, provider_of, routes_for
+from screamingface_engine.world.config import (
+    ModelSpec,
+    SyftHubSettings,
+    WorldConfigError,
+    provider_of,
+    routes_for,
+)
 from screamingface_engine.world.errors import RunnerRequestError
 from screamingface_engine.world.fresh_judge_retry import scope_for_this_send
 from screamingface_engine.world.fusion_context import fusion_picture_messages
 from screamingface_engine.world.models.registry import decode_route_id
 from screamingface_engine.world.refused_key_stop import (
-    STOP_CODE,
     KeyRefused,
     note_answer,
     note_refusal,
@@ -93,6 +98,7 @@ from screamingface_engine.world.router_synthesis import (
     finish_model_synthesis,
     require_live_synthesis,
 )
+from screamingface_engine.world.syfthub_source import build_syfthub_client
 from screamingface_engine.world.tavily_retrieval_cache import TavilyRetrievalCache
 from screamingface_engine.world.web_tools import (
     WEB_TOOLS,
@@ -155,6 +161,9 @@ class AigatewayConfig:
     # config's `AigatewaySection.blob_refs`, which is on by default (OME-1970, follow-up to PR 9).
     # Only a connector built directly (the connector tests) starts here.
     blob_refs: bool = False
+    # FEATURE (SyftHub route, plan PD2/PD14): the `/syfthub` settings. The world builds the
+    # SyftHub HTTP client only when the Space origin is set.
+    syfthub: SyftHubSettings = field(default_factory=SyftHubSettings)
 
     def __post_init__(self) -> None:
         for value in (self.timeout_s, self.queue_timeout_s):
@@ -184,6 +193,12 @@ class AigatewayWorld:
     _owns_client: bool
     _tavily_client: httpx.AsyncClient | None = None
     _owns_tavily_client: bool = False
+    _syfthub_client: httpx.AsyncClient | None = None
+
+    @property
+    def syfthub_client(self) -> httpx.AsyncClient | None:
+        """The `/syfthub` route's HTTP client; None when no Space origin is configured."""
+        return self._syfthub_client
 
     @property
     def web_tools_enabled(self) -> bool:
@@ -202,6 +217,10 @@ class AigatewayWorld:
             await self._client.aclose()
         if self._tavily_client is not None and self._owns_tavily_client:
             await self._tavily_client.aclose()
+        # WHY always: the world builds this client itself, and the SDK never closes an injected
+        # client (spec D5).
+        if self._syfthub_client is not None:
+            await self._syfthub_client.aclose()
 
 
 async def admit_run_files(
@@ -451,6 +470,7 @@ async def build_aigateway_world(
     client: httpx.AsyncClient | None = None,
     tavily_api_key: str | None = None,
     tavily_client: httpx.AsyncClient | None = None,
+    syfthub_transport: httpx.AsyncBaseTransport | None = None,
 ) -> AigatewayWorld:
     """Build the `Url4Node` world: one endpoint per declared model, routed to aigateway.
 
@@ -462,6 +482,8 @@ async def build_aigateway_world(
 
     ``client``, ``tavily_api_key`` and ``tavily_client`` remain build-time inputs because they
     are world-level: one HTTP client and one optional tool credential serve every request.
+
+    ``syfthub_transport`` is a test-only seam: the SyftHub client wraps it in its origin guard.
 
     Raises:
         WorldConfigError: no models are declared, or `default_model` is not among them.
@@ -525,12 +547,14 @@ async def build_aigateway_world(
             http_client, {path: decode_route_id(spec.id) for path, spec in routes.items()}
         ),
     )
+    syfthub_client = build_syfthub_client(cfg.syfthub, transport=syfthub_transport)
     return AigatewayWorld(
         node=node,
         _client=http_client,
         _owns_client=owns_client,
         _tavily_client=tavily_http,
         _owns_tavily_client=owns_tavily_client,
+        _syfthub_client=syfthub_client,
     )
 
 
@@ -902,12 +926,13 @@ def key_refusal_as_url4_error() -> Iterator[None]:
     WHY here: `refused_key_stop` never imports the url4 engine, so this allowlisted adapter
     turns its `KeyRefused` into url4's `ResolutionError` — for a Case refused by a stopped run
     (the Candidate adapter), and around the whole run (the executor). Permanent, because the
-    same key is refused again.
+    same key is refused again. The error keeps the stop's own code: ``provider_key_refused`` for a
+    key, the route code for a SyftHub credential (PD29).
     """
     try:
         yield
     except KeyRefused as stopped:
-        raise ResolutionError(stopped.message, code=STOP_CODE, permanent=True) from stopped
+        raise ResolutionError(stopped.message, code=stopped.code, permanent=True) from stopped
 
 
 __all__ = [

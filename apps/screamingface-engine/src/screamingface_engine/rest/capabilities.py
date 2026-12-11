@@ -2,7 +2,8 @@
 
 FEATURE: Router Recipe extension, capability gate. ``GET /v1/capabilities`` answers the closed
 ``engine-capabilities-v1`` document: the capability IDs this fleet can run, as the validated
-``Settings.advertised_capabilities`` states them. This release advertises none.
+``Settings.advertised_capabilities`` states them. The default advertises none: an operator
+advertises ids with ``URL4_CLOUD_ADVERTISED_CAPABILITIES``.
 STORY: as the SDK, I read it fresh before a submission that needs a capability, and refuse that
 submission before any run exists when an ID I need is absent.
 
