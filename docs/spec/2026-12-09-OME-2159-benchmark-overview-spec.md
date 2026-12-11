@@ -48,9 +48,9 @@ in the catalogue under one key, the scoreboard copies it, and the page draws it.
 4. **The answer format is derived, never typed.** Its example replies are the ones a test
    already runs through the real grader. A judge-graded Benchmark has a sentence and no
    examples.
-5. **A number that changes between revisions comes only from per-revision data, never from
-   hand-written overview text.** The overview is one text for every revision; the page reads
-   the Case count from `case_count`, which follows the revision on screen.
+5. **The leaderboard serves the overview for the revision it describes.** For boards with
+   an overview, a historical revision omits both the current overview and its fallback
+   paragraph. The Case count comes from the selected revision.
 6. **The scoreboard is a tolerant copy.** A bad optional part is dropped, a block without a
    usable summary or section is stored as NULL, and the row is always seeded. Deployment
    configuration may not set the block.

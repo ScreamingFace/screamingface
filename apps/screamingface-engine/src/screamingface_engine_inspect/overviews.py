@@ -12,11 +12,8 @@ the one place a reader looks to see what a Benchmark publishes.
 INVARIANT: an overview says nothing its row's description does not say. Every number written
 here also appears in that description (or in the row's answer-format sentence), pinned by
 ``tests/unit/inspect/test_benchmark_overviews.py``, so editing one without the other fails.
-INVARIANT: no number that changes between revisions is written here: not the Case count, not a
-count of Cases with some property (the Cases with pictures went 1,046 to 1,049 with the
-revision). The overview is one text for every revision, and the page shows it beside the Case
-count of the revision on screen, so a count written here would contradict that count on an
-older revision. Such a number comes only from per-revision data.
+The overview describes the registered revision. The scoreboard omits its methodology on
+historical boards and reads the Case count directly from the selected revision.
 INVARIANT: ``answer_format`` is never set here. ``benchmarks._overview_of`` fills it from the
 row's answer format, so the example replies are the ones the grader test already checks.
 """
@@ -27,8 +24,8 @@ from screamingface_engine.benchmarks.overview import BenchmarkOverview
 
 ENIGMAEVAL_OVERVIEW: BenchmarkOverview = BenchmarkOverview(
     summary=(
-        "Puzzle-hunt puzzles with no stated instructions. Each answer is a word or short "
-        "phrase, graded by exact match."
+        "Puzzle-hunt puzzles with no stated instructions. Answers can be words, phrases or "
+        "comma-separated lists, graded by exact match."
     ),
     caveat=(
         "Not comparable to the paper: its numbers are on the first release, a different puzzle set."

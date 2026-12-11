@@ -504,6 +504,10 @@ async def get_leaderboard(
             [row.source_id for row in rows], connection=snapshot
         )
     # The response describes the revision its rows were filtered by.
+    if benchmark.overview is not None and revision != benchmark.revision:
+        # The overview and its fallback paragraph describe the registered grader.
+        # Neither is a historical record of how this cohort was scored.
+        benchmark = benchmark.model_copy(update={"overview": None, "description": None})
     benchmark = benchmark.model_copy(update={"revision": revision, "case_count": case_count})
     if await turned_private(benchmark_id):
         # The board went private while the ranking query ran. Answer it correctly rather than

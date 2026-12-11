@@ -413,7 +413,15 @@
   function initDescriptionFold(fold, desc, button) {
     if (!fold || !desc || !button) return function () {};
     var expanded = false;
+    var showFullSummary = false;
     function sync() {
+      if (fold.hidden || showFullSummary) {
+        expanded = false;
+        fold.classList.remove(DESCRIPTION_CLAMP_CLASS);
+        button.hidden = true;
+        button.setAttribute("aria-expanded", "false");
+        return;
+      }
       // Stage 1
       if (!expanded) fold.classList.add(DESCRIPTION_CLAMP_CLASS);
       // Stage 2
@@ -449,7 +457,10 @@
         });
       });
     }
-    return sync;
+    return function (isOverview) {
+      showFullSummary = !!isOverview;
+      sync();
+    };
   }
 
   // Shown on the fold of a benchmark that publishes an overview, so its summary sentence is set
@@ -545,8 +556,9 @@
   // before. A reader without scripts keeps the description the server wrote.
   function showBenchmarkText(benchmark, descNode, foldNode, overviewNode) {
     var model = L.overviewModel(benchmark, P.httpUrlOrNull);
-    descNode.textContent = model ? model.summary : benchmark.description || "";
+    descNode.textContent = model ? model.summary : (benchmark && benchmark.description) || "";
     if (foldNode) {
+      foldNode.hidden = !descNode.textContent;
       if (model) foldNode.classList.add(OVERVIEW_CLASS);
       else foldNode.classList.remove(OVERVIEW_CLASS);
     }
@@ -635,6 +647,10 @@
     // that fails, must not leave the previous revision's numbers under the new selection.
     function clearBoard() {
       window.SFRunMenu.close();
+      if (generation > 1) {
+        showBenchmarkText(null, descNode, descFoldNode, overviewNode);
+        syncDescriptionFold();
+      }
       wrap.hidden = true;
       legend.hidden = true;
       var summary = document.getElementById("leaderboard-summary");
@@ -691,7 +707,7 @@
             nameNode.textContent = name;
             setBenchmarkCrumb(crumbNode, name);
             showBenchmarkText(b, descNode, descFoldNode, overviewNode);
-            syncDescriptionFold();
+            syncDescriptionFold(overviewNode && !overviewNode.hidden);
             // At /benchmarks/<id>/ the server already wrote this board's title, with the words a
             // search result shows. Only the shared benchmark.html still needs one from here.
             if (!P.atBoardAddress()) document.title = name + " — screamingface";

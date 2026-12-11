@@ -506,3 +506,35 @@ async def test_a_hand_written_row_claiming_an_overview_is_refused_like_case_coun
 
     assert allowed == []
     assert report.refused == ["hand"]
+
+
+@pytest.mark.parametrize("board_id", ["healthbench-professional", "enigmaeval"])
+async def test_historical_board_omits_current_methodology_in_api_and_html(
+    async_client: httpx.AsyncClient, board_id: str
+) -> None:
+    store = ScoreStore()
+    await store.register_benchmark(board_id, board_id, revision="old", case_count=10)
+    latest_prose = "Description of the new grading rules."
+    await store.register_benchmark(
+        board_id,
+        board_id,
+        revision="new",
+        case_count=20,
+        description=latest_prose,
+        overview=_REQUIRED,
+    )
+
+    for query in ("", "?revision=new"):
+        response = await async_client.get(f"/v1/leaderboard/{board_id}{query}")
+        current = response.json()["benchmark"]
+        assert current["overview"]["summary"] == _SUMMARY
+        assert current["description"] == latest_prose
+    history = await async_client.get(f"/v1/leaderboard/{board_id}?revision=old")
+    past = history.json()["benchmark"]
+    assert past["case_count"] == 10
+    assert past["overview"] is None
+    assert past["description"] is None
+    page = await async_client.get(f"/benchmarks/{board_id}/?revision=old")
+    assert page.status_code == 200
+    assert latest_prose not in page.text
+    assert _SUMMARY not in page.text

@@ -15,10 +15,8 @@ What is authored and what is derived:
   format whose sentence it appends to the description, so the example replies on the page are
   the ones a test already runs through the real grader.
 
-INVARIANT: the hand-written text is the same for every revision, so it states no number that
-changes between revisions (the Case count, a count of Cases with some property). The page reads
-such a number from per-revision data; written here, it would contradict the Case count shown
-for an older revision.
+The overview describes the registered revision. The leaderboard reads the Case count from
+the revision record and omits the current overview when showing a different revision.
 INVARIANT: the overview never enters ``revision`` (the OME-904 rule for ``description``). It is
 editorial text about the Benchmark, so writing or editing one moves no Score.
 INVARIANT: ``description`` is left exactly as it is. The overview is served beside it, present
@@ -71,6 +69,8 @@ def _check_text(name: str, value: object, limit: int) -> None:
 
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{name} must be non-empty text")
+    if "\x00" in value:
+        raise ValueError(f"{name} must not contain a NUL character")
     if len(value) > limit:
         raise ValueError(f"{name} must be at most {limit} characters")
 

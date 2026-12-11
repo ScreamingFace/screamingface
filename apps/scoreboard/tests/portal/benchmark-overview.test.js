@@ -328,3 +328,32 @@ test("a benchmark without an overview shows its description as before and an emp
   assert.equal(page.overview.hidden, true);
   assert.equal(page.overview.children.length, 0);
 });
+
+test("clearing a pending revision removes its old facts and fetching it again restores them", () => {
+  const page = makePage();
+  const api = loadPage();
+  const show = (benchmark) => api.showBenchmarkText(benchmark, page.desc, page.fold, page.overview);
+  show(enigmaEval());
+  show(null);
+  assert.equal(page.fold.hidden, true);
+  assert.equal(page.desc.textContent, "");
+  assert.equal(page.overview.hidden, true);
+  assert.equal(page.overview.children.length, 0);
+  show(enigmaEval());
+  assert.equal(page.fold.hidden, false);
+  assert.equal(page.overview.hidden, false);
+});
+
+test("overview summaries remain fully visible when they exceed three lines", () => {
+  const page = makePage();
+  const api = loadPage();
+  const button = makeNode("button");
+  button.addEventListener = () => {};
+  page.desc.scrollHeight = 110;
+  page.desc.clientHeight = 83;
+  const sync = api.initDescriptionFold(page.fold, page.desc, button);
+  api.showBenchmarkText(enigmaEval(), page.desc, page.fold, page.overview);
+  sync(!page.overview.hidden);
+  assert.equal(page.fold.classes.has("is-clamped"), false);
+  assert.equal(button.hidden, true);
+});

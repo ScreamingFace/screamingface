@@ -233,3 +233,8 @@ def test_a_benchmark_refuses_an_overview_that_is_not_the_checked_type() -> None:
 
     with pytest.raises(ValueError, match="BenchmarkOverview"):
         _benchmark({"summary": _SUMMARY})  # type: ignore[arg-type]
+
+
+def test_nul_in_authored_overview_text_is_rejected_before_publication() -> None:
+    with pytest.raises(ValueError, match="NUL"):
+        BenchmarkOverview(summary="One\x00sentence", sections=_SECTIONS)
