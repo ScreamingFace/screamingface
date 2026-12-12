@@ -49,6 +49,7 @@ from screamingface_engine.benchmarks import (
     BenchmarkRegistry,
 )
 from screamingface_engine.benchmarks.builtins import BUILTIN_BENCHMARKS
+from screamingface_engine.benchmarks.registry import declared_assets_root
 from screamingface_engine.catalog import (
     CatalogError,
     Credential,
@@ -71,6 +72,7 @@ from screamingface_engine.request_scope import (
     requests_selector,
     states_frozen_copy_mode,
 )
+from screamingface_engine.rest.benchmarks import install_benchmark_assets_root
 from screamingface_engine.rest.mounts import register_mounts
 from screamingface_engine.runner.fair_share import FairShareGate
 from screamingface_engine.runs.wiring import install_runs
@@ -369,6 +371,9 @@ def _install_local_node(
     # the regression oracle, so the shared node keeps the DECLARED aigateway config (its timeout
     # and ``allow_outbound``).
     """
+    # REGRESSION (OME-1821, PR #2327 review): the node installs from the declared asset root,
+    # so the dataset-id lookup refuses a committed table the bundles there disagree with.
+    install_benchmark_assets_root(app, declared_assets_root(run_env))
     node_mount = _LocalNodeMount(holder)
     app.state.node_mount = node_mount
     # WHY a provider over `holder`: the path set exists only once startup has built the world.

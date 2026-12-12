@@ -16,6 +16,12 @@ benchmark-bump key:
 fidelity-check *args:
     uv run --isolated --extra inspect python scripts/fidelity_check.py {{ args }}
 
+# Map dataset ids against a prepared bundle, or commit its dataset-id table (OME-1821). Offline.
+#   just engine map-dataset-ids --bundle <dir> --ids <file> [--answer-hash]
+#   just engine map-dataset-ids --bundle <dir> --commit <key>
+map-dataset-ids *args:
+    uv run --isolated python scripts/map_dataset_ids.py {{ args }}
+
 # Print the two upstream bump-guard tables (OME-1410): inspect_evals' comparability version per
 # Benchmark and a hash of each upstream scorer package, as dicts to paste into
 # tests/unit/inspect/test_upstream_comparability.py and test_upstream_scorer_sources.py.

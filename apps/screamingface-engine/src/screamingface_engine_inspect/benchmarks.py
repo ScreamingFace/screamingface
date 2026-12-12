@@ -54,6 +54,7 @@ from screamingface_engine.benchmarks.shared_grading.attempt_fold import (
     AttemptFold,
 )
 from screamingface_engine_inspect.answer_formats import with_answer_format
+from screamingface_engine_inspect.case_id_files import CommittedCaseIds
 from screamingface_engine_inspect.function_references import function_reference_problem
 from screamingface_engine_inspect.local_tasks import (
     scorer_source_pins,
@@ -9327,6 +9328,14 @@ def _assemble(spec: BenchmarkSpec) -> ImportedBenchmark:
         regradable_from=tuple(revision for revision, _digest in spec.regradable_from),
         previous_revisions=spec.previous_revisions,
         revision_notes=spec.revision_notes,
+        # FEATURE (OME-1821, D1): the committed dataset-id table, bound to this row's seal and
+        # its excluded Sample ids. WHY not in revision_pins: a lookup aid, not identity, so no
+        # published revision or fingerprint moves.
+        case_ids=CommittedCaseIds(
+            spec.key,
+            cases_spec.case_digest,
+            frozenset(cases_spec.excluded_sample_ids or ()),
+        ),
         **_provenance_of(spec),
     )
 

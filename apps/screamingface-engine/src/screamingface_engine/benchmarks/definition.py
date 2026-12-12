@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from screamingface_engine.benchmarks.case_ids import CaseIdSource
 from screamingface_engine.benchmarks.case_request import CONTEXT_FORMAT
 from screamingface_engine.benchmarks.contract import CANDIDATE_BINDING, CANDIDATE_ROUTE
 from screamingface_engine.benchmarks.provenance import (
@@ -280,6 +281,12 @@ class Benchmark:
     # declared its failure policy fails registration before any paid request (OME-1039).
     declaration: BenchmarkDeclaration
     install: BenchmarkInstaller = _no_routes
+    # FEATURE: dataset ids to Case ids (OME-1821) — the lookup port behind
+    # `POST /v1/benchmarks/{id}/case-ids`, set by the plugin like `install`. None (MedXpertQA,
+    # a hand-built Benchmark) answers 409 by name.
+    # INVARIANT: never on the wire and never in `revision`: `catalog_entry()` and `resource()`
+    # do not read it, so every catalogue entry stays byte-identical and no Score moves.
+    case_ids: CaseIdSource | None = None
     check_surface: DraftFeedbackOffer | None = None
     # FEATURE: benchmark descriptions on the leaderboard (OME-904). `title`, `description`,
     # `focus` and `dataset_url` are the four fields the public Leaderboard displays, and this

@@ -52,6 +52,7 @@ from pathlib import Path
 from types import FrameType
 from typing import TYPE_CHECKING, Any, Literal
 
+from screamingface_engine.benchmarks.case_ids import IdKind
 from screamingface_engine_inspect.conversation_input import conversation_input
 from screamingface_engine_inspect.picture_input import picture_case_text
 from screamingface_engine_inspect.prepare import (
@@ -276,6 +277,19 @@ def captured_case_records(
 ) -> list[PreparedCase]:
     """Render every Sample of ``task`` by capture and build the prepared Cases.
 
+    The records of :func:`captured_cases_with_ids`, without the dataset ids; its callers (the
+    import child) keep this signature (OME-1821).
+    """
+
+    return captured_cases_with_ids(task, spec, answered_pass=answered_pass)[0]
+
+
+def captured_cases_with_ids(
+    task: Task, spec: TaskReplayCasesSpec, *, answered_pass: bool = False
+) -> tuple[list[PreparedCase], list[str | None], IdKind]:
+    """Render every Sample of ``task`` by capture and build the prepared Cases, keeping each
+    kept Sample's dataset id beside its Case (OME-1821).
+
     Args:
         task: the built Task, as the eval's task function returned it.
         spec: the declaration whose writer options apply (``has_answer_key``,
@@ -286,7 +300,9 @@ def captured_case_records(
             child turns it on; image builds replay an import that already passed it.
 
     Returns:
-        One prepared Case per kept Sample, numbered from 1, in the order the Task holds them.
+        One prepared Case per kept Sample, numbered from 1, in the order the Task holds them;
+        beside them, each kept Sample's ``str(sample.id)`` (None when it has none) in the same
+        order, and the :data:`IdKind` of the Task's ids (D2, :func:`_id_kind`).
 
     Raises:
         CaptureError: the Task or one Sample's chain cannot be a single-answer Case; the
@@ -301,6 +317,8 @@ def captured_case_records(
             "container, which Case Preparation never starts"
         )
     samples: list[Sample] = list(task.dataset)
+    # WHY read before the exclusions: D2's 1..N test is over every Sample the Task yields.
+    yielded_ids: list[int | str | None] = [sample.id for sample in samples]
     # WHY before capture: an excluded Sample may be one capture cannot render (sad's empty
     # questions), and the Cases are numbered over what is kept (spec R18).
     if spec.excluded_sample_ids is not None:
@@ -331,7 +349,30 @@ def captured_case_records(
                 "pass a task arg that disables the shuffle"
             )
         prepared.append(record)
-    return prepared
+    # INVARIANT: the ids ride BESIDE the records, never inside a PreparedCase: a new key there
+    # would move the Case Digest of every sealed Benchmark (OME-1821).
+    sample_ids: list[str | None] = [
+        None if sample.id is None else str(sample.id) for sample in samples
+    ]
+    return prepared, sample_ids, _id_kind(yielded_ids, sample_ids)
+
+
+def _id_kind(yielded_ids: Sequence[int | str | None], kept_ids: Sequence[str | None]) -> IdKind:
+    """D2 — what the Task's Sample ids are: positions, repeated, or the dataset's own ids.
+
+    ``positional`` when a kept Sample has no id, or when every yielded id is an ``int`` and
+    together they are exactly 1..N (inspect's ``auto_id`` numbering, N = Samples yielded);
+    ``repeated`` when two kept ids have the same text; else ``dataset``.
+    Example: [1, 2, 3] → positional; ["1", "2", "3"] → dataset (the dataset wrote them);
+    [10, 20] → dataset; ["a", "a"] → repeated; [7, "7"] → repeated.
+    """
+
+    numbered: bool = all(
+        isinstance(raw, int) and not isinstance(raw, bool) for raw in yielded_ids
+    ) and set(yielded_ids) == set(range(1, len(yielded_ids) + 1))
+    if numbered or any(kept is None for kept in kept_ids):
+        return "positional"
+    return "repeated" if len(set(kept_ids)) != len(kept_ids) else "dataset"
 
 
 async def _captured_inputs(

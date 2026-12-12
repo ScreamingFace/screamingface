@@ -35,6 +35,7 @@ from screamingface_engine.activity_kinds import ActivityKind
 from screamingface_engine.benchmarks.aggregation import CandidateScore
 from screamingface_engine.benchmarks.board_store import CASES_FILE, BoardStore, open_board
 from screamingface_engine.benchmarks.case_context import case_scope
+from screamingface_engine.benchmarks.case_ids import CaseIdSource
 from screamingface_engine.benchmarks.case_records import abstain_mark, answer_abstain_mark
 from screamingface_engine.benchmarks.case_selection import install_board_cases
 from screamingface_engine.benchmarks.contract import (
@@ -483,6 +484,7 @@ def single_shot_benchmark(
     regradable_from: tuple[str, ...] = (),
     previous_revisions: tuple[str, ...] = (),
     revision_notes: tuple[tuple[str, str], ...] = (),
+    case_ids: CaseIdSource | None = None,
     **provenance: Unpack[ProvenanceFields],
 ) -> ImportedBenchmark:
     """Assemble one imported single-shot benchmark from its declarations.
@@ -583,6 +585,9 @@ def single_shot_benchmark(
         revision_notes: one short line per revision on what changed, keyed by the current or a
             previous id (OME-2001); ``Benchmark`` refuses any other id. Published in the
             catalog; NOT hashed into the revision.
+        case_ids: the dataset-id lookup (OME-1821), the committed table bound to the row's
+            Case Digest; passed to ``Benchmark.case_ids``. NOT hashed into the revision and
+            never on the wire.
 
     Returns:
         The assembled benchmark, its registration ready for the plugin's entry point.
@@ -729,6 +734,8 @@ def single_shot_benchmark(
         regradable_from=regradable_from,
         previous_revisions=previous_revisions,
         revision_notes=revision_notes,
+        # FEATURE: dataset ids to Case ids (OME-1821); a port like `install`, not identity.
+        case_ids=case_ids,
         **provenance,
         declaration=BenchmarkDeclaration(
             # WHY the row's own policy, threaded through verbatim (OME-1642): the cover sheet
