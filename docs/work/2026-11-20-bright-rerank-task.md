@@ -1,9 +1,9 @@
 ---
 ticket: OME-2012
 stack: screamingface-engine
-status: in_progress
+status: done
 started: 2026-11-20
-finished:
+finished: 2026-12-09
 ---
 
 # bright-rerank-task — BRIGHT reranking as a local inspect Task scored by nDCG@10
@@ -43,21 +43,23 @@ Feasibility report: https://claude.ai/artifact/YSu8KdhALZuEsHjsFJUjFB.
 
 ## Outcome (fill at the end — required before COMMIT)
 
-State on 2026-12-03; the dated entries below say how it got here.
+State at merge on 2026-12-09; the dated entries below say how it got here.
 
 - **Actual files:**
   - Task package `apps/screamingface-engine/src/screamingface_engine_inspect/local_tasks/bright_rerank/`:
     `__init__.py`, `scoring.py`, `bright_rerank.py`, `README.md`.
   - Rows: `prepare.py` (Cases), `benchmarks.py` (catalogue), `answer_formats/_exact.py`.
   - Tests: `tests/unit/inspect/test_local_task_bright_rerank.py` and
-    `test_local_task_bright_rerank_scoring.py` (52 tests), `STAND_IN_METADATA`, and a row in
+    `test_local_task_bright_rerank_scoring.py`, `STAND_IN_METADATA`, and a row in
     seven by-name test tables (approved in `.claude/test-change-approvals/OME-2012.json`).
   - SDK: `packages/screamingface/scripts/build_notebooks.py` and
-    `examples/24_bright_rerank.ipynb`.
+    `examples/26_bright_rerank.ipynb`.
   - Docs: the spec, the plan, this ledger, the mirror in `docs/tasks/`, and the Fidelity
     Record `apps/screamingface-engine/docs/benchmarks-fidelity/bright_rerank.md`.
-- **Commits:** on branch `OME-2012-bright-rerank-task`; see PR #2177.
-- **Gates:** see the latest dated entry.
+- **Commits:** PR #2177, merged to main on 2026-12-09 as `48ee6ff34` (branch head `4740b4bd4`).
+- **Gates:** on `4740b4bd4`, `run_gates.py screamingface-engine` all green; inspect unit tests
+  4,268 passed, 4 skipped; CI 19 passed, 2 skipped. Published revision `38457929649529a4`;
+  Fidelity Record fresh at that revision, verdict `not-comparable`.
 - **Builder check (outside this repo, `~/Repos/OpenMined/bright-bm25-candidates/`):** full
   build at K=100 on `xlangai/BRIGHT@c12d4458`: 1,384 questions, 246 MB, BM25 nDCG@10 mean over
   subjects 14.6 (the paper's Table 2 prints 14.5; its reranking Table 3 starts from 14.3). The same file through this Task's loader
@@ -219,8 +221,13 @@ State on 2026-12-03; the dated entries below say how it got here.
   now 103 and 22. The example notebook moved from 25 to 26 because `zebralogic` took 25. The
   approval file's blobs were re-pinned. The revision did not move and the Fidelity Record is
   still fresh, so it was not re-audited.
-- OPEN: a full-set paid run; the owner's rulings asked for on the PR (whole-run metric opt-in,
-  added test rows, revision moves before publication, the last-block rule); a review of the
-  Named Deviations once a second reviewer is added; an
+- 2026-12-09, PR #2177 merged to main as `48ee6ff34`. CI on the head `4740b4bd4`: 19 passed,
+  2 skipped. The PR merged with comment-only reviews: no approval was recorded, the owner's
+  four rulings were not given on the PR, and one review thread (the cut-off rule) was still
+  unresolved; its reply names a commit from before the rule was narrowed to a fence at the
+  start of a line.
+- OPEN after merge: a full-set paid run; the owner's rulings asked for on the PR (whole-run
+  metric opt-in, added test rows, revision moves before publication, the last-block rule); a
+  review of the Named Deviations once a second reviewer is added; an
   organisation mirror for the candidates dataset; whether dev or prod override the chart's
   default run memory budget.
