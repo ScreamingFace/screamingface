@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 
-from screamingface._candidate_policy import GenerationParams
+from screamingface._candidate_policy import GenerationParams, is_web_search_off
 from screamingface._evaluation.model import Candidate
 from screamingface.discovery import ModelDetails
 from screamingface.errors import PlanningError, ProviderConnectionError
@@ -129,7 +129,10 @@ def _assignments(candidates: Sequence[Candidate]) -> _Assignments:
 def _validate_assignments(details: ModelDetails, assignments: tuple[GenerationParams, ...]) -> None:
     for values in assignments:
         for name, value in values.items():
-            _validate_parameter(details, name, value)
+            # WHY: the Engine reads web_search=False as its retrieval policy and never forwards
+            # it, so a route whose Gateway contract has no web_search row must still accept it.
+            if not is_web_search_off(name, value):
+                _validate_parameter(details, name, value)
 
 
 def _validate_access(details: ModelDetails) -> None:
