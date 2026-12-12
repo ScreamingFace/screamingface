@@ -4,6 +4,67 @@ All notable changes to the ScreamingFace AI Gateway are documented here.
 This project follows [Semantic Versioning](https://semver.org/) and uses
 release tags of the form `aigateway-v<version>`.
 
+## [1.2.0](https://github.com/ScreamingFace/screamingface/compare/aigateway-v1.1.0...aigateway-v1.2.0) (2026-12-12)
+
+
+### Features
+
+* **aigateway:** accept Case files by blob reference on the chat route ([306fbbc](https://github.com/ScreamingFace/screamingface/commit/306fbbc1f00958ed7fcd4da3082ba564eaf840f9))
+* **aigateway:** accept Case files by blob reference on the chat route (OME-1970, PR 5 of 9) ([7cf0c3c](https://github.com/ScreamingFace/screamingface/commit/7cf0c3cc5a27e0b3c48c70d1e670a0e8d8b0334f))
+* **aigateway:** add 49 OpenRouter models to the curated list, and a seed check command ([#1914](https://github.com/ScreamingFace/screamingface/issues/1914)) ([e5eb6c6](https://github.com/ScreamingFace/screamingface/commit/e5eb6c6082171d9d579f9e673fb7bec1ad7c4147))
+* **aigateway:** add the frozen copy claim route (OME-1947) ([#1918](https://github.com/ScreamingFace/screamingface/issues/1918)) ([eaea494](https://github.com/ScreamingFace/screamingface/commit/eaea4945a84ef6809fac9c38947245b68f71b45a))
+* **aigateway:** admit resolved reference calls under a gateway-wide byte budget (OME-1970 PR 6, unpushed: blocked on memory) ([d7eac9c](https://github.com/ScreamingFace/screamingface/commit/d7eac9cce403d013d9316f2c696054a1fe5942fa))
+* **aigateway:** admit resolved reference calls under a gateway-wide byte budget (OME-1970, PR 6 of 9) ([b099e49](https://github.com/ScreamingFace/screamingface/commit/b099e494b78f85e0556fc4f62d4b76fe3761f75f))
+* **aigateway:** capture Router classifications for replay ([#2174](https://github.com/ScreamingFace/screamingface/issues/2174)) ([720ed50](https://github.com/ScreamingFace/screamingface/commit/720ed50b5308c779f008922102db40647d0a9dbb))
+* **aigateway:** hold back Case-file calls and uploads when the pod's real memory nears its limit (OME-2004, PR 4 of 4) ([9417d32](https://github.com/ScreamingFace/screamingface/commit/9417d3273846c4bbbcb60a74aab6b5be0883653b))
+* **aigateway:** hold back Case-file calls and uploads while the pod's real memory nears its limit (OME-2004) ([49e8082](https://github.com/ScreamingFace/screamingface/commit/49e80829ebadd3c29dc36cfa7ba731dad31c5c4d))
+* **aigateway:** keep an idle open frozen copy for 8 days, not 24 h (OME-2141) ([#2305](https://github.com/ScreamingFace/screamingface/issues/2305)) ([02de5cc](https://github.com/ScreamingFace/screamingface/commit/02de5ccc19ba7bfbc5b62d969a3ee3ac7230e95f))
+* **aigateway:** key a blob-reference request exactly like today's inline request ([ea707a4](https://github.com/ScreamingFace/screamingface/commit/ea707a443643549bf8b9976e2f514d8e991bf41f))
+* **aigateway:** key a blob-reference request exactly like today's inline request ([#2068](https://github.com/ScreamingFace/screamingface/issues/2068)) ([1c0e0c9](https://github.com/ScreamingFace/screamingface/commit/1c0e0c9ad5ba2969ac03aeef59636695a28085f7))
+* **aigateway:** learn what a call really peaks at and admit one call per ramp (OME-2004) ([a312c90](https://github.com/ScreamingFace/screamingface/commit/a312c90d228cd8e2be0e87528ce55fffa47c029f))
+* **aigateway:** list the newest OpenRouter models first ([#1915](https://github.com/ScreamingFace/screamingface/issues/1915)) ([6f5d053](https://github.com/ScreamingFace/screamingface/commit/6f5d0539c57fd2a596cda530c70c5dc54d0402a3))
+* **aigateway:** replay retained Router classifications ([#2103](https://github.com/ScreamingFace/screamingface/issues/2103)) ([8efc5ff](https://github.com/ScreamingFace/screamingface/commit/8efc5ff79ec4e35ae83e52be14cc7aeb0f6ea9ea))
+* **aigateway:** serve structured-choice classification, upstream attempts and seal provenance ([#1988](https://github.com/ScreamingFace/screamingface/issues/1988)) ([9ef7c15](https://github.com/ScreamingFace/screamingface/commit/9ef7c150c3eeb9c70cf9c492ea42b6d3d44c0633))
+* **aigateway:** set the dispatch byte budget to the measured 40,000,000 (OME-1970 PR 6) ([896a903](https://github.com/ScreamingFace/screamingface/commit/896a903efbd0186a853a5c726cf0fce4446d901d))
+* **aigateway:** size the Case-file memory budget from the pod's own memory limit (OME-2004, PR 3 of 4) ([f0d9c34](https://github.com/ScreamingFace/screamingface/commit/f0d9c348c0c11901e55c3bef4455a9971006cfb0))
+* **aigateway:** size the Case-file memory budget from the pod's own memory limit (OME-2004) ([33f4d8e](https://github.com/ScreamingFace/screamingface/commit/33f4d8edf998385e9c096d0d8788b703ddcd4f84))
+* **aigateway:** sweep abandoned frozen copies (OME-1947) ([#1911](https://github.com/ScreamingFace/screamingface/issues/1911)) ([bf3279f](https://github.com/ScreamingFace/screamingface/commit/bf3279fb5dd562b017cef88309d1f36ff221dcfc))
+* **aigateway:** upload Case files once per run into a scoped in-memory store ([80bb218](https://github.com/ScreamingFace/screamingface/commit/80bb218d44d91cf4415e70ccf0ed72cbb6af5d7f))
+* **aigateway:** upload Case files once per run into a scoped in-memory store (OME-1970, PR 4 of 9) ([dc5c70c](https://github.com/ScreamingFace/screamingface/commit/dc5c70cef28323078812842ce502b8754ef5c5d4))
+* **screamingface-engine:** raise the sealed Case cap to 28,000,000 and keep the inline path's own lower cap (OME-1970, PR 9 of 10) ([e66ee7d](https://github.com/ScreamingFace/screamingface/commit/e66ee7d4acbc876ffbe064f58d1e6e33cec70992))
+* **screamingface-engine:** send Case files by blob reference by default in local runs too (OME-1970, PR 10 of 10) ([8b80833](https://github.com/ScreamingFace/screamingface/commit/8b8083315d689f580fe44d5ba38022d176106ef7))
+* **screamingface-engine:** send Case files by blob reference by default in the Engine's world config (OME-1970) ([e142e75](https://github.com/ScreamingFace/screamingface/commit/e142e75fc226bf27a071689e2d02c969c3c2c589))
+
+
+### Bug Fixes
+
+* **aigateway,scoreboard:** the frozen copy claim needs no caller address (OME-2038) ([#2064](https://github.com/ScreamingFace/screamingface/issues/2064)) ([0395e57](https://github.com/ScreamingFace/screamingface/commit/0395e573f6d5bfb7451f68a62a4fc1d0f2659f01))
+* **aigateway:** bound a reference request's resolved size and keep blob_unknown out of the frozen copy ([3295286](https://github.com/ScreamingFace/screamingface/commit/3295286232faeeaee41038e2c6e9178280da1b84))
+* **aigateway:** bound Case file uploads in flight with a byte gate and read deadlines ([82e7e53](https://github.com/ScreamingFace/screamingface/commit/82e7e538fde679edeeda8ece69d793423e0d9619))
+* **aigateway:** build the real-memory guard only at the gateway's own entry, and warn about a clamped limit once (OME-2004) ([096f49b](https://github.com/ScreamingFace/screamingface/commit/096f49b6a132a03d70c3712cdb172a22a7936481))
+* **aigateway:** charge each stored file and run its bookkeeping so tiny uploads cannot grow the store past its budget ([3584111](https://github.com/ScreamingFace/screamingface/commit/3584111eceba6e5f1fea68635333f63b6799e397))
+* **aigateway:** close a cancelled call's open send and keep file leases until the route is done reading (OME-2102 review) ([cd2278d](https://github.com/ScreamingFace/screamingface/commit/cd2278df48c2da8bba88b13d3fb4cccad2ad9e9b))
+* **aigateway:** close the connection on every refusal under /v1/blobs/ ([3a62d98](https://github.com/ScreamingFace/screamingface/commit/3a62d98fe3d9b68de0a01c46cafda1727ccb475d))
+* **aigateway:** count a Case-file call until its slot plus the ramp, and ramp only large calls (OME-2004) ([3417a89](https://github.com/ScreamingFace/screamingface/commit/3417a8991004fda17ad54d0893b12a2f9bb030c6))
+* **aigateway:** free a call's request when its send resolves and stop copying Case files per call (OME-2102) ([88d7512](https://github.com/ScreamingFace/screamingface/commit/88d7512653067c85f200e1d52fd79f6740c15ad2))
+* **aigateway:** free a call's request when its send resolves and store each Case file as its data URI ([7d1517e](https://github.com/ScreamingFace/screamingface/commit/7d1517e685f04253aa9af667891a3524b36e8fc0))
+* **aigateway:** free each model call's request body when the call ends (OME-2004) ([#2136](https://github.com/ScreamingFace/screamingface/issues/2136)) ([5668e79](https://github.com/ScreamingFace/screamingface/commit/5668e797a431068600f872e419e85455a64a0eae))
+* **aigateway:** give a reference request's resolved size its own 30,000,000-byte cap (OME-1970 PR 5) ([809e754](https://github.com/ScreamingFace/screamingface/commit/809e754fe1c96df463a695467b290b6afff2da35))
+* **aigateway:** give freed request bodies back to the OS by capping glibc's mmap threshold (OME-2004, PR 2 of 2) ([d45ff4a](https://github.com/ScreamingFace/screamingface/commit/d45ff4a4bc305115513fcba8f69d068822a62240))
+* **aigateway:** give freed request bodies back to the OS by capping glibc's mmap threshold (OME-2004) ([4aa8ab8](https://github.com/ScreamingFace/screamingface/commit/4aa8ab89649e9847da2a761b746536f069a4bbed))
+* **aigateway:** give the byte wait and the slot wait one admission deadline (OME-1970) ([6810abe](https://github.com/ScreamingFace/screamingface/commit/6810abef2915f48764d1687bf9f159695b737450))
+* **aigateway:** hold a failed call's bytes until its body is freed, and bound store, uploads and calls by one memory total (OME-1970) ([7bee40d](https://github.com/ScreamingFace/screamingface/commit/7bee40daf49cf2fedc08e325416c6936e124d5b3))
+* **aigateway:** log which validation call refused a provider key (OME-2017) ([#2040](https://github.com/ScreamingFace/screamingface/issues/2040)) ([1cf0eff](https://github.com/ScreamingFace/screamingface/commit/1cf0eff7257bb2b3be4f742a71e0b1f4e275db1a))
+* **aigateway:** name the credential, not a retired Profile, in provider errors ([#1874](https://github.com/ScreamingFace/screamingface/issues/1874)) ([d76e6a4](https://github.com/ScreamingFace/screamingface/commit/d76e6a414e0adca05690a1d3022597df8370188b))
+* **aigateway:** narrow the allocator claim, report process peaks as such, and pin the runtime stage's glibc and tunables (OME-2004) ([fe86d1e](https://github.com/ScreamingFace/screamingface/commit/fe86d1e1037d4348f7b0a298bba5e2f8557cdbc7))
+* **aigateway:** pin the mmap threshold on a glibc image with nothing unsetting it, and cite the ledger's numbers (OME-2004) ([a268cdc](https://github.com/ScreamingFace/screamingface/commit/a268cdc84fb400eada7937ea73cb744bc203fcfa))
+* **aigateway:** recommend a memory limit that starts, and ignore an indeterminate host memory (OME-2004) ([488af93](https://github.com/ScreamingFace/screamingface/commit/488af9311518dd0bc72e1e34790fd163479ced4d))
+* **aigateway:** say the stored URI saves a copy only where LiteLLM forwards it, and name the encoder for what it returns (OME-2102 review) ([8469143](https://github.com/ScreamingFace/screamingface/commit/846914387cbd7a35db2fcbc551516ec7f609fa69))
+* **aigateway:** size from the container only at the gateway's own entry, and check the sized values (OME-2004) ([60b40f7](https://github.com/ScreamingFace/screamingface/commit/60b40f7a3aaf879186730c2f79269b1224614573))
+* **screamingface-engine:** lift only the error codes the Gateway declares (OME-2010, OME-2011) ([#2025](https://github.com/ScreamingFace/screamingface/issues/2025)) ([afe8ec8](https://github.com/ScreamingFace/screamingface/commit/afe8ec8ea6c3cf60a10988e3de257159ddebfead))
+* **screamingface-engine:** refuse an oversize call when a reference run turns inline, and address PR 9's review (OME-1970) ([b25f4d2](https://github.com/ScreamingFace/screamingface/commit/b25f4d2704b079187de1a2937c61e75791564313))
+* **screamingface-engine:** stop a run when the provider refuses the key (OME-1989) ([#2002](https://github.com/ScreamingFace/screamingface/issues/2002)) ([d37932d](https://github.com/ScreamingFace/screamingface/commit/d37932d616b9f80f96df0fb47082c251692dacf8))
+
 ## [1.1.0](https://github.com/ScreamingFace/screamingface/compare/aigateway-v1.0.1...aigateway-v1.1.0) (2026-11-16)
 
 
