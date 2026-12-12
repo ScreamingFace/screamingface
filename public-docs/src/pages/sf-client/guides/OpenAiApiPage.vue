@@ -351,7 +351,8 @@ const errorEnvelope = `{
       answer came from a reducer such as a vote, when a Gate or a Router chose the answer in a
       request with no tools, when two steps of the recipe make the same call, and when the
       ensemble abstains or the provider refuses. Only the final step's reasoning is
-      returned, not each member's of a fusion. To ask a model to think more or less, set
+      returned, not each member's of a fusion, and only as text: the structured
+      <code>reasoning_details</code> that some providers send is not returned. To ask a model to think more or less, set
       <code>reasoning_effort</code> in the recipe. A streamed answer carries the whole reasoning in
       the first chunk, as <code>delta.reasoning</code>. When you add the reply message to the next
       request, the Engine drops its <code>reasoning</code> key before the model call, so the
