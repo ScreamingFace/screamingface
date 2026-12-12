@@ -7,7 +7,7 @@ decoder and the replay) run the same rules in the same order:
 2. the closed Router node (``read_router_node``);
 3. the result binding, the Router block (``router_final_binding``);
 4. the ADMIT envelope: its one call, its strict JSON, its ``D`` (``check_router_admit``); then a
-   ``select="all"`` ``D`` is refused (``check_router_select``);
+   ``select="all"`` ``D`` outside the slice is refused (``check_router_select``);
 5. the general binding and call-kind check (public url4 ``_validate_topology``);
 6. the byte-for-byte recompile of the Router rebuilt from ``D`` and the node name.
 
@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from url4 import Expression, RelExpr, Source, Text
 
+from screamingface._evaluation.combine_spec import COMBINE_MODEL, decode_combine_spec
 from screamingface._evaluation.router_definitions import (
     MAX_DEFINITION_BYTES,
     REVISION_SCHEME,
@@ -36,11 +38,13 @@ from screamingface._evaluation.router_ir import (
     ENVELOPE_KEYS,
     ENVELOPE_SCHEMA,
     POLICY_TYPE,
+    VOTE_RULES,
     rebuilt_router,
 )
 from screamingface._evaluation.topology import _RecipeTopology, _RouterCalls
 from screamingface._operation_bindings import OPERATION_BINDING_PARAM, ROUTER_BLOCK, block_join
 from screamingface.errors import ExecutionError
+from screamingface.reducer import _op_name
 
 if TYPE_CHECKING:
     from screamingface._surface.router import Router
@@ -178,12 +182,21 @@ def _block(candidate: Expression, binding: str) -> Expression | None:
     return blocks[0] if len(blocks) == 1 and isinstance(blocks[0], Expression) else None
 
 
-def check_router_admit(candidate: Expression, topology: _RecipeTopology) -> dict[str, Any]:
-    """Rule 4: the one ADMIT call holds a C2 envelope that agrees with the node; returns it."""
+def check_router_admit(
+    candidate: Expression, topology: _RecipeTopology, routes: Mapping[str, str]
+) -> dict[str, Any]:
+    """Rule 4: the one ADMIT call holds a C2 envelope that agrees with the node; returns it.
+
+    ``routes`` maps each call binding to its model route, so a Vote ``D`` can be held to a
+    synthesis call on the combine route.
+    """
 
     try:
         envelope = _admitted_envelope(candidate, topology)
         _check_envelope(envelope, topology)
+        synthesizer = envelope["definition"]["synthesizer"]
+        if synthesizer is not None and synthesizer["kind"] == "vote":
+            _check_vote(envelope["definition"], topology, routes)
     except (KeyError, TypeError, ValueError, ExecutionError):
         raise ValueError(_DEFINITION) from None
     return envelope
@@ -238,33 +251,97 @@ def _check_envelope(envelope: dict[str, Any], topology: _RecipeTopology) -> None
         or (calls.default is None) != (definition["default"] is None)
         or (calls.synthesizer is None) != (synthesizer is None)
         or definition_revision(definition) != revision
-        # WHY: this SDK authors no Vote synthesizer, so a stored one cannot rebuild.
-        or (synthesizer is not None and synthesizer["kind"] == "vote")
     ):
         raise ValueError(_DEFINITION)
 
 
+def _check_vote(
+    definition: Mapping[str, Any], topology: _RecipeTopology, routes: Mapping[str, str]
+) -> None:
+    """H1 and E1: the one Vote ``D`` this SDK authors, over a synthesis call on the combine route.
+
+    WHY here, not in the rebuild or the recompile: every Vote ``D`` outside the slice is refused at
+    one site, rule 4. A ``D`` with a default or with ``quorum: "all"`` is held (H1); ``extract:
+    null`` cannot rebuild, and any other rule or any args is outside E1. WHY the route: the walk
+    takes the synthesizer's kind from this ``D``, so a Vote ``D`` over a model call would make the
+    walk call a model call a combine call.
+    """
+
+    calls = topology.router
+    assert calls is not None and calls.synthesizer is not None
+    synthesizer = definition["synthesizer"]
+    if (
+        definition["default"] is not None
+        or definition["quorum"] == "all"
+        or routes.get(calls.synthesizer) != COMBINE_MODEL
+        or not all(_is_rule_step(synthesizer[stage], rule) for stage, rule in VOTE_RULES)
+    ):
+        raise ValueError(_DEFINITION)
+
+
+def _is_rule_step(step: object, rule: str) -> bool:
+    return isinstance(step, dict) and step["args"] == {} and _op_name(step["op"]) == rule
+
+
 def check_router_select(envelope: Mapping[str, Any]) -> None:
-    """Rule 4 has already checked the Model synthesizer; hold its parameters here."""
+    """Rule 4 has already checked the synthesizer; hold a Model synthesizer's parameters here."""
 
     definition = envelope["definition"]
+    synthesizer = definition["synthesizer"]
     if definition["policy"]["select"] == "all" and (
-        definition["synthesizer"]["model"]["params"]
+        # WHY the kind: a Vote record has no model, and rule 4 already holds its slice.
+        (synthesizer["kind"] == "model" and synthesizer["model"]["params"])
         or (definition["default"] is not None and definition["quorum"] != "all")
     ):
         raise ValueError(_SELECT_ALL)
 
 
-def checked_router(candidate: Expression, topology: _RecipeTopology) -> Router:
-    """Rules 4 and select, then the ``sf.Router`` that ``D`` and the node name describe."""
+def checked_router(
+    candidate: Expression, topology: _RecipeTopology, routes: Mapping[str, str]
+) -> tuple[Router, _RecipeTopology]:
+    """Rules 4 and select, then the ``sf.Router`` that ``D`` and the node name describe, and the
+    node's topology with the synthesizer kind that ``D`` names (C1: the node stays closed)."""
 
-    envelope = check_router_admit(candidate, topology)
+    envelope = check_router_admit(candidate, topology, routes)
     check_router_select(envelope)
+    definition = envelope["definition"]
     try:
-        return rebuilt_router(envelope["definition"], topology.name)
+        router = rebuilt_router(definition, topology.name)
     except (TypeError, ValueError, ExecutionError):
         # WHY: a checked D this SDK cannot author (a route it refuses) is not one it compiled.
         raise ValueError(_DEFINITION) from None
+    synthesizer = definition["synthesizer"]
+    if synthesizer is None or synthesizer["kind"] != "vote":
+        return router, topology
+    assert topology.router is not None
+    return router, replace(topology, router=replace(topology.router, synthesizer_kind="vote"))
+
+
+def router_vote_call(
+    binding: str,
+    params: tuple[tuple[str, str], ...],
+    raw_intent: str,
+    signal_keys: tuple[str, ...],
+    join: str,
+) -> bool:
+    """Rule 5 for a Router's Vote synthesis call (A1): one combine call over its Router's FLOOR.
+
+    It holds exactly the binding and floor params, a Vote spec, and no signal key: the panel FLOOR
+    supplies is all it reads. WHY ``join`` from the node: C4 names the floor by the Router's ADMIT
+    binding, and a synthesis binding's suffix need not equal the Router's. WHY a bool: the caller
+    raises, so a refusal names the call check, never this helper or the spec decoder.
+    INVARIANT: this module never imports ``url4.py``, which imports it.
+    """
+
+    try:
+        spec = decode_combine_spec(raw_intent)
+    except ValueError:
+        return False
+    return (
+        params == ((OPERATION_BINDING_PARAM, binding), ("router_floor", join))
+        and spec["reducer"] == "vote"
+        and not signal_keys
+    )
 
 
 __all__ = [
@@ -275,4 +352,5 @@ __all__ = [
     "rebuilt_router",
     "router_below_root",
     "router_final_binding",
+    "router_vote_call",
 ]

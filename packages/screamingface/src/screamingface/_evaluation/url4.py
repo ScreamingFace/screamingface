@@ -425,7 +425,8 @@ def _replayed_url4(value: str) -> _Replay:
         if topology.kind == "router"
         else _final_binding(candidate.intent.value, calls, topology)
     )
-    _validate_topology(candidate, topology, parsed_calls, final)
+    # C15 (C1): walk the topology the check returns; a Router's names its checked synthesizer kind.
+    topology = _validate_topology(candidate, topology, parsed_calls, final)
     bindings = _topology_bindings(topology)
     selectors = _gate_selectors(topology)
     calls = _with_join_edges(calls, bindings, selectors)

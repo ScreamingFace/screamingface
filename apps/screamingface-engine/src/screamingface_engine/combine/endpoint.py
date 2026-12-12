@@ -732,7 +732,12 @@ def _narrowed(plan: _Plan, whole: CombineInput, recorded: _Recorded) -> _Narrowe
     kept_set = frozenset(live)
     return _Narrowed(
         whole=whole,
-        live=replace(whole, answers=tuple(a for a in whole.answers if a.member_id in kept_set)),
+        live=replace(
+            whole,
+            answers=tuple(a for a in whole.answers if a.member_id in kept_set),
+            # OME-2182: a failed member is never live, but it still counts against the winner.
+            failed_members=whole.failed,
+        ),
         records=tuple(records),
         left_out=MappingProxyType(left_out),
         abstain=abstain,
@@ -1385,6 +1390,7 @@ def _read_members(
         input=context.input,
         # The judged set (narrow.md §3.2): every member that sent an output, before any narrow step.
         judged=tuple(member for member in spec.members if member in context.outputs),
+        skipped=context.skipped,
     )
 
 

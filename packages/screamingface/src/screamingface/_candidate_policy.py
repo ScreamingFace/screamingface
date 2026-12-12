@@ -32,6 +32,16 @@ _EXECUTION_OWNED_PARAMS = frozenset(
 )
 """Transport, routing, tool, and Benchmark protocol fields users cannot override."""
 
+# WHY (chat endpoint ans:Q30, CR-S16): a step searches by default when its route can search, and
+# `web_search=false` on the model is the documented way to turn that off. Off only narrows
+# retrieval, so a candidate may set it; turning search on stays Engine-owned.
+_WEB_SEARCH = "web_search"
+
+
+def is_web_search_off(name: str, value: object) -> bool:
+    """Whether an assignment is the Engine-owned search opt-out rather than a provider param."""
+    return name == _WEB_SEARCH and value is False
+
 
 def prompt(value: object | None, label: str) -> str | None:
     if value is None:
@@ -50,6 +60,9 @@ def params(value: object | None, label: str) -> GenerationParams:
         raise TypeError(f"{label} must be a mapping or None")
     selected: dict[str, GenerationScalar] = {}
     for name, item in value.items():
+        if is_web_search_off(name, item):
+            selected[name] = item
+            continue
         selected_name = _parameter_name(name, label)
         selected[selected_name] = _parameter_value(selected_name, item, label)
     return MappingProxyType(selected)
@@ -63,8 +76,9 @@ def _parameter_name(value: object, label: str) -> str:
     ):
         raise ValueError(f"{label} parameter {value!r} cannot be encoded")
     if value in _EXECUTION_OWNED_PARAMS:
+        hint = "; only web_search=False is accepted" if value == _WEB_SEARCH else ""
         raise ValueError(
-            f"{label} parameter {value!r} is reserved for Benchmark and Engine execution"
+            f"{label} parameter {value!r} is reserved for Benchmark and Engine execution{hint}"
         )
     return value
 

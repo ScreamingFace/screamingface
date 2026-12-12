@@ -26,11 +26,11 @@ _DATA = Path(__file__).parent / "data"
         ),
         (
             "report_v1_combine_report.json",
-            "85fb1253ee37e8debd0efcb5380309e5ac271aed613bfece466dc523e5de911a",
+            "15169a5ef2cb828e40f3d5f82d545fd9e049a018ffdfe22266e10dab7efd3ece",
         ),
         (
             "report_v1_vote_median_report.json",
-            "47c658fbaf7d126da62fb64464c04879b2ae2c70f5f03aa9050c744bb38bc390",
+            "4650b83c78a2fa12dec63c88e4eb4f89820be7ca885d016584cc215556fe0f50",
         ),
     ],
 )

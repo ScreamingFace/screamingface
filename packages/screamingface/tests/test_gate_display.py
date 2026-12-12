@@ -54,6 +54,7 @@ _GATE_CHIP = re.compile(r"<span class='sf-chip'>gate · (?:[^<]|<span [^>]*>[^<]
 
 # GS-D3 (test-plan §6 L32): the 32 evidence cases of the part base, and for each the sha256 of
 # its Combine section + "\n" + its run summary, rendered by the SDK of the part base 4e622af75.
+# OME-2182: vote_one_failed and regex_no_match re-pinned (a failed member lowers the agreement).
 _L32_DIGESTS: dict[str, str] = {
     "argmax_cost_min": "e60ee44ccb0783921f9f3e4aeccc0f57c57c61617a94f309966befab225291f4",
     "concat_collision": "e5891d542765d59bc14acd7553d964dfdb2899f04591445f279bba5cc7db2ee3",
@@ -77,13 +78,13 @@ _L32_DIGESTS: dict[str, str] = {
     "rank_cut_not_met": "c588d145c0ee24927ee7f856e731bfd83a226fd7a7fb0d39a544ba3cbbf77ac4",
     "rank_min_cost": "1e096283a5fdfdec21a0bd186c0dc56fed5cda2f3c12cc327a7e689fe0658203",
     "rank_reduce_abstain": "8bff23082601dfd4ddb80b0da53e27e7d85b0b7df1ab05e13bcab48858280e0f",
-    "regex_no_match": "dd156ff91fef1bc28fd339eb22fffd8749c880f0c8bb35e23ceb7720164aea40",
+    "regex_no_match": "ed880a197a90272465cc9cbf142a5e236607efee4aafbbffcd4916c29ca14e7f",
     "set_normalized": "f096da5b9f2748f4902bed3c82bd96c69abf2f1d3a5b146ba4b5811b802ddde7",
     "vote_abstain": "ec938cfd0d429ba62b89abd8595d90c84f16c50c0bf44b166ad1dd614adb4f68",
     "vote_cost_signal": "3e51ebf0c9a851f185bf6b87478b55b3f72b737122ea7d3888c59eb92d2071a8",
     "vote_field_signal": "0015099371af921238ecd9dc02265b8563b2f86f17305c5732778a78d5d87e8c",
     "vote_judge_weights": "02172ce7161c7820c84979fa389adc3aef85af9cf46cd37056bf34338fc5b868",
-    "vote_one_failed": "fab6c6c9df23dbd328b4b3ef499e5a5c25654a63104a129f94d39df72a51ed9f",
+    "vote_one_failed": "25252b970330b2da3dc54041cb9e55c623ee46f4c52cbd8fe8417bef48efd6c6",
     "vote_tie": "fd6fe5f2f366879551b277d8554287e775ad6579d15a3fd08c9c46d661ad8cc3",
     "vote_weight_excluded": "6b0aa03f2a93cb59f5981e786211cdac77dee09972365a0506af03e2e6ebe91b",
     "vote_weighted": "f4f1c7083666f3a7c4244dc9c960572ec1241bd8bda1e028f12650affb636831",

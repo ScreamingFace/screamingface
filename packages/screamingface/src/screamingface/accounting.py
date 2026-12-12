@@ -12,11 +12,13 @@ from decimal import Decimal
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
+from screamingface._evaluation.router_accounting import router_accounting_plan
 from screamingface._report_primitives import CaseId, Usage
 from screamingface.case_result import CaseGrade, CaseOperation, CaseResult
 from screamingface.operation_accounting import OperationAccounting, OperationCache
 
 if TYPE_CHECKING:
+    from screamingface._evaluation.router_accounting import _RouterAccountingPlan
     from screamingface.report import CandidateResult
 
 _LOG = logging.getLogger(__name__)
@@ -259,6 +261,7 @@ def _candidate_rows(
     case: CaseResult,
     answer: _BilledAnswer,
     models: Mapping[str, str],
+    router_plan: _RouterAccountingPlan | None,
 ) -> list[AccountingRow]:
     operations = {op.id: op for op in candidate.operations}
     retained = {op.operation_id: op for op in answer.operations or ()}
@@ -266,6 +269,9 @@ def _candidate_rows(
         raise ValueError("duplicate accounting operation")
     if set(retained) - operations.keys():
         raise ValueError("unknown accounting operation")
+    unopened = (
+        frozenset() if router_plan is None else router_plan.proven_unopened(answer.operations)
+    )
     members = {m.operation_id for m in candidate.members if m.kind == "model"}
     rows = []
     for op in candidate.operations:
@@ -273,6 +279,9 @@ def _candidate_rows(
         if stage is None:  # a combine step makes no model call
             continue
         record = retained.get(op.id)
+        # INVARIANT: omit only calls whose checked Router record proves they never opened.
+        if record is None and op.id in unopened:
+            continue
         value = record.accounting if record else None
         rows.append(
             AccountingRow(
@@ -329,11 +338,12 @@ def _iter_rows(
     operation_models: Mapping[str, str],
     judge_models: Mapping[str, str],
 ) -> Iterator[AccountingRow]:
+    plan = router_accounting_plan(candidate.kind, candidate.url4, candidate.operations)
     for case in cases:
         for answer in _billed_answers(case):
             # INVARIANT: loop internals are not attributable by this retained contract.
             if candidate.kind not in {"corrective_loop", "self_corrective"}:
-                yield from _candidate_rows(candidate, case, answer, operation_models)
+                yield from _candidate_rows(candidate, case, answer, operation_models, plan)
             yield from _grading_rows(case, answer.grade, judge_models)
 
 

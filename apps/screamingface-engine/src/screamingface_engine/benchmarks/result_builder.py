@@ -39,10 +39,7 @@ from screamingface_engine.benchmarks.aggregation import (
     SelectedCase,
     policy_cases,
 )
-from screamingface_engine.benchmarks.case_result_store import (
-    CaseResultStore,
-    CaseResultStoreError,
-)
+from screamingface_engine.benchmarks.case_result_store import CaseResultStore, CaseResultStoreError
 from screamingface_engine.benchmarks.contract import (
     CANDIDATE_RESULT_SCHEMA_V2,
     CandidateResult,
@@ -54,6 +51,7 @@ from screamingface_engine.benchmarks.contract import (
 )
 from screamingface_engine.benchmarks.definition import FailurePolicy
 from screamingface_engine.benchmarks.echoed_input import echoed_input
+from screamingface_engine.benchmarks.failed_router_operations import with_failed_router_operations
 from screamingface_engine.benchmarks.replay_stability import replay_stable_failure
 from screamingface_engine.benchmarks.result_body import compact_json
 from screamingface_engine.benchmarks.result_contract import (
@@ -216,7 +214,7 @@ class CandidateResultBuilder:
         """Take one marked Case and return its view (the Case, or its scoring projection)."""
 
         self._added += 1
-        marked = self._mark(case)
+        marked = self._mark(with_failed_router_operations(case))
         self._marked.append(marked)
         return marked.view
 

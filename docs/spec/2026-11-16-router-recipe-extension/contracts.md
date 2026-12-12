@@ -665,8 +665,9 @@ plan lists, against the landed Unit 5.2 prefix and the unchanged combine.
   synthesizer, numeric `quorum=2`, no `default`) with its seven GB rows: GB+, GB-gap,
   GB-gap-unselected, GB-tie, GB-floor, GB-abstain and GB-fail. It covers only a Vote with a numeric
   quorum and no default; a Vote with a `default`, or with `quorum="all"`, stays held until its own
-  golden is approved. It does not pin the C15 node extension, so rule 4 keeps refusing a Vote `D`
-  until the SDK pins that extension.
+  golden is approved. The C15 node needs no extension for it: the SDK walk takes the
+  synthesizer's kind from the checked `D` (the C15 walk extension), and rule 4 admits a Vote `D`
+  only in this golden's shape.
 
 ## C5 — Decision record `screamingface.router-decision.v1` (Units 5.2 and 6)
 
@@ -1188,20 +1189,28 @@ lands after the admission commit.
      `url4.py:487-490`). The recompile is what proves the helper sources (classify, DECIDE, OPEN
      and the block layout).
 
-  This closed form covers a Model synthesizer only. A `sf.Vote` synthesizer is a combine call,
-  which the walk must know before it checks the call (`_require_call_kind`). Its node extension
-  is pinned with the approved Vote panel golden (C4); until then rule 4 refuses an envelope whose
-  `D` has a `{"kind": "vote", ...}` synthesizer (C2).
+  The node stays closed for both synthesizers. A `sf.Vote` synthesizer is a combine call, which
+  the walk must know before it checks the call (`_require_call_kind`), so the walk takes the
+  synthesizer's kind from the `D` that rule 4 checked, never from the node (the walk extension:
+  neither the node nor the envelope writes the kind). Rule 4 admits a Vote `D` only in the shape
+  of the approved Vote panel golden (C4): a numeric `quorum`, no `default`, `extract` and
+  `normalize` both present with the op names `last_line` and `text` (any version) and empty
+  `args`, and a synthesizer call on the combine route. It refuses every other Vote `D`,
+  `extract: null` included. The Router rebuilt from `D` keeps `D`'s pinned op ids, so rule 6
+  recompiles with them; a `D` pin that the url4's own pins do not hold is refused there.
 - Router topology walk. `_TopologyWalker` (`_evaluation/topology.py:196-223`) gains one Router
-  branch, so a Router never reaches the Fusion fallthrough; the branch reads only the node. Its
-  leaves, in this order and each named after the Router, are: the classifier (role `selector`),
-  each candidate in author order and then the default (role `model`), the synthesizer (role
-  `synthesis`), and the JOIN `router_N`, with a new role `router` whose operation kind and label
-  suffix are `router` (`_operation_shape`, `:134-155`), as a Gate JOIN's are `gate`.
+  branch, so a Router never reaches the Fusion fallthrough; the branch reads the node, and the
+  synthesizer's kind from the checked `D`. Its leaves, in this order and each named after the
+  Router, are: the classifier (role `selector`), each candidate in author order and then the
+  default (role `model`), the synthesizer (role `synthesis`; kind `model` for a Model, kind
+  `reducer` for a `sf.Vote`, whose operation kind and label suffix are then `combine`), and the
+  JOIN `router_N`, with a new role `router` whose operation kind and label suffix are `router`
+  (`_operation_shape`, `:134-155`), as a Gate JOIN's are `gate`.
   - Context dependencies: none for any leaf. A Router call reads `$router_N_admit.input`, which
     is no reference (`_references`, `url4.py:271-275`: `REFERENCE_END` rejects `router_N`
-    followed by `_admit`), and OPEN helpers. The Model synthesizer reads `$router_N_floor` (C4),
-    which is no reference either (`REFERENCE_END` rejects `router_N` followed by `_floor`), so
+    followed by `_admit`), and OPEN helpers. Either synthesizer reads `$router_N_floor` (C4: a
+    Model as `outputs`, a `sf.Vote` as `panel`), which is no reference either (`REFERENCE_END`
+    rejects `router_N` followed by `_floor`), so
     it adds no dependency. Only the FLOOR helper reads `$panel_N`, and FLOOR is no parsed call.
     So a later change that lets a panel slot contribute its source (`_panel_dependencies`,
     `url4.py:250-268`) does not reach the synthesizer; rule 5's expectation changes only if the
@@ -1216,10 +1225,13 @@ lands after the admission commit.
   - Call shapes stay role-specific. Role `router` requires exactly `ensemble/router/v1/join` with
     the one parameter `binding=router_N`; role `gate` keeps requiring `ensemble/branch/v1/join`,
     so neither JOIN passes as the other. The classifier passes as role `selector` does today.
-    `_gated_bindings` (`url4.py:504-522`) adds a Router's candidates, default and Model
-    synthesizer, because each runs only when the Router opens it, so its call carries its
-    binding parameter first. A Model or synthesis call outside a Gate branch or a Router is
-    still refused when it carries one.
+    `_gated_bindings` (`url4.py:504-522`) adds a Router's candidates, default and synthesizer
+    (a Model or a `sf.Vote`), because each runs only when the Router opens it, so its call
+    carries its binding parameter first. A Model or synthesis call outside a Gate branch or a
+    Router is still refused when it carries one. A `sf.Vote` synthesizer's combine call has its
+    own check instead of the Fusion reducer guard: exactly the parameters `binding=synthesis_N`
+    and `router_floor=router_N` (the Router's ADMIT binding), a spec whose `reducer` is `vote`,
+    and no `signals` key in its context.
 - Router replay. `_replayed_url4` (`_evaluation/url4.py:369-415`) recovers a Router Candidate
   as the compiler built it:
   - The dependency closure starts at the block's JOIN: the final binding goes through the

@@ -501,18 +501,33 @@ class _JetStreamConnection:
         try:
             js = await self._jetstream()
             return await js.get_last_msg(self._events.name, subject_for(topic))
-        except APIError as exc:
+        except NotFoundError as exc:
             # A JetStream verdict: no message on this subject, or no stream yet — both a REAL
-            # answer, "no frame". (`NotFoundError` is an `APIError`.)
+            # answer, "no frame".
             if exc.err_code == STREAM_NOT_FOUND_ERR_CODE:
                 await self.ensure_stream(topic)
             return None
+        except APIError as exc:
+            # Any other JetStream answer (a 500 or 503: the server or the stream leader is
+            # busy or unavailable) is NOT a confirmed absence (OME-2058, PR #2302 review 2).
+            # Read as "no frame", it would let a writer treat a run that started as frameless.
+            raise QueueReadError(f"stream tail unreadable for {topic}: {exc!r}") from exc
         except NatsError as exc:
             # Transport-level, during the connect or the read: a request timeout, a closed
             # connection, a reconnect in flight (review V-7). That is NOT "no frame" —
             # translating it to None would let the claim gate mistake an unreadable tail for
             # "no terminal frame" and execute a finished run a second time.
             raise QueueReadError(f"stream tail unreadable for {topic}: {exc!r}") from exc
+
+    async def has_any_frame(self, topic: str) -> bool:
+        """Whether the run's subject holds ANY message, decodable by this build or not.
+
+        FEATURE: lost-run sweep (OME-2058, PR #2302 review). `last_frame` reads a frame this
+        build cannot decode (a newer worker's event type or status) as None; a writer that must
+        never write over a run that started needs the raw answer. A transport failure raises
+        `QueueReadError`, as for `last_frame`.
+        """
+        return await self._last_message(topic) is not None
 
     async def last_frame(self, topic: str) -> OutboundFrame | None:
         """The run's last published frame, or None when its subject holds none.
@@ -829,6 +844,22 @@ class JetStreamPublisher(_JetStreamConnection, EventPublisher):
             MAX_CONDITIONAL_ATTEMPTS,
         )
         return False
+
+    async def publish_first(self, topic: str, event: OutboundFrame) -> bool:
+        """Write `event` as the subject's FIRST frame, or not at all; True when it was written.
+
+        FEATURE: lost-run sweep (OME-2058, PR #2302 review). The write carries
+        `Nats-Expected-Last-Subject-Sequence: 0` (the `_append_once` mechanism), so the BROKER
+        refuses it when any frame, decodable or not, landed on the subject first. No retry on a
+        conflict: a frame that landed means the run started, and that stands.
+        """
+        await self.ensure_stream(topic)
+        outcome = await self._append_once(topic, event, after=(0, None), unique_id=False)
+        if outcome is _Append.ID_REUSED:
+            # The id `<topic>:1` matched a purged frame inside the duplicate window; the subject
+            # is still empty, so write once more under an id unique to this frame.
+            outcome = await self._append_once(topic, event, after=(0, None), unique_id=True)
+        return outcome is _Append.WRITTEN
 
     async def _append_once(
         self,

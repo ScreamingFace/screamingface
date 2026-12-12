@@ -153,6 +153,7 @@ _COVERAGE_DECLARE: frozenset[str] = frozenset(
         "gdp-pdf",
         # OME-2123: ZebraLogic, the authors' summary row with cell accuracy pooled over cells.
         "zebralogic",
+        "bright_rerank",
         # G: open (negative grades).
         "healthbench-worst30",
     }
@@ -175,11 +176,11 @@ def test_failure_policy_is_a_required_row_field_after_difficulty() -> None:
 
 
 def test_every_row_declares_the_policy_of_the_table() -> None:
-    # INVARIANT: 102 imported rows, each with exactly the policy the table names. A new row or a
+    # INVARIANT: 103 imported rows, each with exactly the policy the table names. A new row or a
     # changed policy trips here, deliberately.
-    assert len(BENCHMARKS) == 102
+    assert len(BENCHMARKS) == 103
     assert len(_WITHHOLD) == 81
-    assert len(_COVERAGE_DECLARE) == 21
+    assert len(_COVERAGE_DECLARE) == 22
     actual = {spec.key: spec.failure_policy for spec in BENCHMARKS}
     assert actual == _EXPECTED
 
@@ -387,4 +388,5 @@ def test_only_healthbench_professional_scores_a_whole_run_metric_under_withhold(
         "futurex_past_study": "coverage_declare",
         "btf3": "coverage_declare",
         "zebralogic": "coverage_declare",
+        "bright_rerank": "coverage_declare",
     }

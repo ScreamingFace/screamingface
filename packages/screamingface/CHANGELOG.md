@@ -8,6 +8,13 @@
   Step wrote in its reasoning channel, and `None` when the model sent none, the answer came from a
   reducer, or the Engine is older than this field. The streamed `ChatDelta` gains the same field.
   The reasoning is not sent back to the model when you append the message to the next request.
+* `sf.Model(..., params={"web_search": False})` turns web search off for that model, as the chat
+  guide describes. `sf.Judge` and `FieldRule.model` take the same opt-out in their `params`. Before,
+  the SDK refused every `web_search` value, so a chat call built from `sf.Model` could not opt out
+  of the search that OpenRouter routes run by default. `True` and the other search parameters stay
+  reserved for Benchmark and Engine execution. Benchmark preflight accepts the opt-out on routes
+  whose Gateway contract has no `web_search` parameter.
+
 * `Client.route_answer(profile, input)` accepts an authored `sf.Router` and returns a typed
   `RouterAnswer`. Set `capture=True` to get frozen-copy metadata, or pass `pinned_cache` to
   replay that copy without making a live provider call. Inline Router calls do not register
@@ -251,6 +258,16 @@
   later release. Exported reports keep the `run_id` key.
 
 ### Fixes
+
+* `sf.agreement()` counts a member that timed out or gave an answer that cannot be read as a vote
+  against the winner (OME-2182). Before, such a member was left out of the count, so one readable
+  answer out of three gave agreement 1.0, and `sf.escalate_if(sf.agreement() < 0.8)` did not
+  escalate. Now it gives 1/3, also after a `sf.Filter` or `sf.Rank` step. In a weighted vote, a
+  failed member counts with its weight, or with the mean weight of the members that voted when it
+  has no usable weight (for example a timeout in `sf.Vote(weights=sf.signal(...))`). A member
+  that a skip-Gate did not select, or that a narrow step left out, is not counted. This needs an
+  Engine with the same change; the SDK only reads the number. A gated vote that passed before can
+  now take its fallback, so a replay of an older frozen copy can miss that call.
 
 * A provider-connection error now says which address to set when the SF Engine redirects plain HTTP to HTTPS (`OME-2090`). With `engine_url="http://fusion.staging.screamingface.ai"`, `sf.connect()` showed only `SF Engine provider connection failed with HTTP 301`. The error now has the hint `The SF Engine redirected to https://fusion.staging.screamingface.ai. Set `engine_url` to that address.`, in the Connections panel and on `ProviderConnectionError.hint`. The hint is given only for a redirect from `http` to `https` on the same host. The SDK still does not follow redirects, and the message, the code (`connection_engine_error`) and the status are unchanged.
 
