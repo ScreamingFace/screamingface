@@ -162,7 +162,13 @@ def _comparison_notes(rows: list[dict[str, Any]]) -> str:
     )
 
 
-def leaderboard_page(markup: str, response: LeaderboardResponse, revision: str | None) -> str:
+def leaderboard_page(
+    markup: str,
+    response: LeaderboardResponse,
+    revision: str | None,
+    *,
+    revision_note: str | None = None,
+) -> str:
     # INVARIANT: use actual public wire JSON, including identity masking and the
     # API's normalization of nonfinite stored scores to null. JSON-mode dumps alone
     # retain infinities and cannot safely be embedded in the page.
@@ -196,6 +202,13 @@ def leaderboard_page(markup: str, response: LeaderboardResponse, revision: str |
     )
     markup = reveal(markup, "revision-selector")
     markup = fill(markup, "revision-static", text(board["revision"] or "All revisions"))
+    note = revision_note.strip() if revision_note else ""
+    markup = fill(
+        markup,
+        "revision-change-note",
+        text("What changed: " + note) if note else "",
+        hidden=not note,
+    )
     notes = _comparison_notes(rows)
     markup = fill(markup, "external-comparison", notes, hidden=not bool(notes))
     # WHY: exact-key reuse must match encodeURIComponent, including its punctuation.

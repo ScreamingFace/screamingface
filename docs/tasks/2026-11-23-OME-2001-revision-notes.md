@@ -28,3 +28,9 @@ reason, so they cannot tell whether old results still compare. One stack of thre
 
 The first attempt, [#2007](https://github.com/ScreamingFace/screamingface/pull/2007), held one
 note for the current revision only; it was closed on 1 Dec 2026 for this redesign.
+
+## Scoreboard UI slice — 8 December
+
+The page displays the loaded revision's note beneath its controls, including initial public HTML without JavaScript. Switching and failed loads clear the old explanation; absent notes leave no empty paragraph. The UI slice passed scoreboard gates and desktop/mobile light/dark checks. Engine-owned description cleanup remains outstanding; this slice does not close OME-2001.
+
+Ledger: docs/work/2026-12-08-OME-2001-revision-note-ui.md
