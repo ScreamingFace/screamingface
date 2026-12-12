@@ -223,6 +223,17 @@ def operation_call_identity(
         _identity.reset(token)
 
 
+def current_call_fingerprint() -> tuple[str, tuple[tuple[str, str], ...]] | None:
+    """The (path, sorted params) identity of the call bound to this task, or None.
+
+    FEATURE (OME-2160): the same pair `record_operation_call` publishes, so a chat turn can join
+    a call's reasoning to its operation by the attribution rule.
+    """
+
+    identity = _identity.get()
+    return None if identity is None else (identity.path, identity.params)
+
+
 def record_operation_call(
     output: str,
     finish_reason: str | None,
@@ -401,6 +412,7 @@ __all__ = [
     "capture_operation_calls",
     "capture_request_accounting",
     "current_attempt_facts",
+    "current_call_fingerprint",
     "current_operation_calls",
     "current_request_accounting",
     "current_model_request_key",

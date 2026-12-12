@@ -20,13 +20,22 @@ from screamingface_engine.benchmarks.contract import (
 )
 from screamingface_engine.chat import wire
 
-__all__ = ["CONVERSATION_MARKER", "TOOLS_NOTE", "native_messages", "text_view"]
+__all__ = [
+    "CONVERSATION_MARKER",
+    "RETURNED_REASONING_KEY",
+    "TOOLS_NOTE",
+    "native_messages",
+    "text_view",
+]
 
 TOOLS_NOTE = (
     "The client offers the tools below. Only the final step of this ensemble can call them, "
     "so do not try to call a tool. Each line is one tool as JSON."
 )
 CONVERSATION_MARKER = "[the conversation above]"
+# OME-2160: the reply field that carries the Final Step's reasoning (`wire.ResponseMessage`),
+# dropped from a client's assistant message before the final step sends the conversation on.
+RETURNED_REASONING_KEY = "reasoning"
 
 
 def text_view(messages: Sequence[wire.ClientMessage], tools: Sequence[wire.ToolSpec] | None) -> str:
@@ -70,10 +79,25 @@ def native_messages(
     rendered: list[dict[str, Any]] = []
     if instruction:
         rendered.append({"role": "system", "content": instruction})
-    rendered.extend(wire.message_dict(message) for message in messages)
+    rendered.extend(_sendable(message) for message in messages)
     if context and context != input_text:
         rendered.append({"role": "user", "content": _shown_context(context, input_text)})
     return rendered
+
+
+def _sendable(message: wire.ClientMessage) -> dict[str, Any]:
+    """The client message as sent, minus the reasoning of an assistant reply (OME-2160).
+
+    WHY: the Engine returns the Final Step's reasoning as `message.reasoning`, and a client that
+    appends the reply to its next request sends it back. Forwarded, it would be billed again as
+    prompt on every later turn. Only that one key is dropped: other provider state (for example
+    `reasoning_details`, which some providers need to continue a tool call) still passes through.
+    """
+
+    value = wire.message_dict(message)
+    if isinstance(message, wire.AssistantMessage):
+        value.pop(RETURNED_REASONING_KEY, None)
+    return value
 
 
 def _tools_note(tools: Sequence[wire.ToolSpec]) -> str:

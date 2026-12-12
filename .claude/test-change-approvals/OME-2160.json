@@ -1,0 +1,22 @@
+{
+  "issue": "OME-2160",
+  "branch": "OME-2160-chat-reply-reasoning",
+  "approver": "Khoa Nguyen (owner)",
+  "date": "2026-12-11",
+  "scope": "SDK public surface snapshot: ChatMessage and ChatDelta gain a reasoning field (constructor and member list). Engine: test_reply_logprobs.py adds \"reasoning\" to the exact list of Choice fields it asserts; test_chat_stream_retry_flag.py's stream-to-reply helper reads the reasoning of the first delta and starts the rebuilt message with reasoning null, and its table gains one text-with-reasoning row. No existing row or assertion is removed or loosened.",
+  "reason": "owner approved review finding A1 on PR #2341: the new public reasoning field is an intended append to the SDK surface. owner approved review blocker 3 on PR #2341 (2026-12-11): Choice gained a reasoning field, so the exact field list must name it, and every non-streamed reply now carries reasoning null, so the stream rebuild must too for the existing rows to keep comparing equal.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_chat_stream_retry_flag.py": {
+      "base_blob": "50306d724a94b101b8e6a4d77df81f65baafb497",
+      "approved_blob": "fb5309406d7b3892a547811cff4a8da5d8db5415"
+    },
+    "apps/screamingface-engine/tests/unit/test_reply_logprobs.py": {
+      "base_blob": "2010b22661842ade86f481d1d43e4eeece597575",
+      "approved_blob": "40a40951b23e3c02b57a96609e4100a7205894e3"
+    },
+    "packages/screamingface/tests/public_surface_snapshot.json": {
+      "base_blob": "5ed77874f1e703bec20b674bf7b1d41d0029f4cf",
+      "approved_blob": "82866168f5b3a3eb82f1a41a4edb79b4a4f88f95"
+    }
+  }
+}

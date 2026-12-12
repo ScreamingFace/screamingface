@@ -61,6 +61,7 @@ from screamingface_engine.world.attachment_parts import (
 )
 from screamingface_engine.world.attempt_facts import AttemptObserver, AttemptWitness, observed_call
 from screamingface_engine.world.cache import attempt_body_field
+from screamingface_engine.world.chat_reasoning import record_step_reasoning
 from screamingface_engine.world.config import ModelSpec, WorldConfigError, provider_of, routes_for
 from screamingface_engine.world.errors import RunnerRequestError
 from screamingface_engine.world.fresh_judge_retry import scope_for_this_send
@@ -754,6 +755,10 @@ async def _chat_completion_loop(
                 combine_signal_accounting(signal_accounting),
                 reply_logprobs=reply_rounds[-1] if reply_rounds else None,
             )
+            # FEATURE (OME-2160): the terminal round's reasoning, kept only inside a chat turn,
+            # so the reply can return the Final Step's reasoning. Earlier web-tool rounds are not
+            # the answer's round and are never kept.
+            record_step_reasoning(choice.reasoning)
             return content or ""
         messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
         await append_tool_results(messages, tool_calls, tools, cfg)

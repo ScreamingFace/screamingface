@@ -344,6 +344,23 @@ const errorEnvelope = `{
       no text, <code>content</code> is null, as OpenAI sends it.
     </p>
 
+    <p>
+      <code>message.reasoning</code> holds the reasoning text that the final step wrote before its
+      answer, the field name OpenRouter uses. It is null when the model sent no readable
+      reasoning (some providers keep it private, even though its tokens are billed), when the
+      answer came from a reducer such as a vote, when a Gate or a Router chose the answer in a
+      request with no tools, when two steps of the recipe make the same call, and when the
+      ensemble abstains or the provider refuses. Only the final step's reasoning is
+      returned, not each member's of a fusion, and only as text: the structured
+      <code>reasoning_details</code> that some providers send is not returned. To ask a model to think more or less, set
+      <code>reasoning_effort</code> in the recipe. A streamed answer carries the whole reasoning in
+      the first chunk, as <code>delta.reasoning</code>. When you add the reply message to the next
+      request, the Engine drops its <code>reasoning</code> key before the model call, so the
+      reasoning is never sent back to the model and billed again. A reasoning longer than 1 MiB
+      keeps its first and last 512 KiB, with a marker between them that says how many bytes were
+      cut.
+    </p>
+
     <h3>Streaming</h3>
 
     <p>

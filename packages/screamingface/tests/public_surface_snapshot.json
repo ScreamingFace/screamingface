@@ -460,11 +460,12 @@
       "ChatDelta": {
         "kind": "class",
         "members": {
-          "__init__": "method (self, *, role: 'str | None', content: 'str | None', tool_calls: 'tuple[ChatDeltaToolCall, ...] | None', refusal: 'str | None') -> None",
+          "__init__": "method (self, *, role: 'str | None', content: 'str | None', tool_calls: 'tuple[ChatDeltaToolCall, ...] | None', refusal: 'str | None', reasoning: 'str | None' = None) -> None",
           "content": "field",
           "function_call": "attribute",
           "model_dump": "method (self, *, exclude_none: 'bool' = False) -> 'dict[str, object]'",
           "model_dump_json": "method (self, *, indent: 'int | None' = None, exclude_none: 'bool' = False) -> 'str'",
+          "reasoning": "field",
           "refusal": "field",
           "role": "field",
           "to_dict": "method (self) -> 'dict[str, object]'",
@@ -501,13 +502,14 @@
       "ChatMessage": {
         "kind": "class",
         "members": {
-          "__init__": "method (self, *, role: 'str', content: 'str | None', tool_calls: 'tuple[ChatToolCall, ...] | None', refusal: 'str | None') -> None",
+          "__init__": "method (self, *, role: 'str', content: 'str | None', tool_calls: 'tuple[ChatToolCall, ...] | None', refusal: 'str | None', reasoning: 'str | None' = None) -> None",
           "annotations": "attribute",
           "audio": "attribute",
           "content": "field",
           "function_call": "attribute",
           "model_dump": "method (self, *, exclude_none: 'bool' = False) -> 'dict[str, object]'",
           "model_dump_json": "method (self, *, indent: 'int | None' = None, exclude_none: 'bool' = False) -> 'str'",
+          "reasoning": "field",
           "refusal": "field",
           "role": "field",
           "to_dict": "method (self) -> 'dict[str, object]'",

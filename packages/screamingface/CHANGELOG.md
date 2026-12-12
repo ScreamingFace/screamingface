@@ -4,6 +4,10 @@
 
 ### Added
 
+* A chat reply carries the model's reasoning text: `ChatMessage.reasoning` holds what the Final
+  Step wrote in its reasoning channel, and `None` when the model sent none, the answer came from a
+  reducer, or the Engine is older than this field. The streamed `ChatDelta` gains the same field.
+  The reasoning is not sent back to the model when you append the message to the next request.
 * `sf.Model(..., params={"web_search": False})` turns web search off for that model, as the chat
   guide describes. `sf.Judge` and `FieldRule.model` take the same opt-out in their `params`. Before,
   the SDK refused every `web_search` value, so a chat call built from `sf.Model` could not opt out
