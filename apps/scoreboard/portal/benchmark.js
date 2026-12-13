@@ -489,6 +489,23 @@
 
     var R = window.SFRevisionSelector;
     var revisions = [];
+    var revisionListLoaded = false, displayedRevision = null;
+
+    function setRevisionNote(note) {
+      var node = document.getElementById("revision-change-note");
+      if (!node) return;
+      var text = typeof note === "string" ? note.trim() : "";
+      node.textContent = text ? "What changed: " + text : "";
+      node.hidden = !text;
+    }
+
+    function showRevisionNote() {
+      // WHY: list and board reads can straddle a revision bump. Explain the loaded board,
+      // never borrow the note from the list's Latest or a pending dropdown choice.
+      if (!revisionListLoaded) return;
+      var row = revisions.find(function (item) { return item.revision === displayedRevision; });
+      setRevisionNote(row && row.note);
+    }
 
     // Each load takes a number; a response that arrives after a newer load started is dropped, so a
     // slow answer for an earlier choice can never paint over the revision now selected.
@@ -531,6 +548,8 @@
     // Everything a board fills in, back to its state before any board loaded. A switch, or a switch
     // that fails, must not leave the previous revision's numbers under the new selection.
     function clearBoard() {
+      displayedRevision = null;
+      setRevisionNote(null);
       window.SFRunMenu.close();
       wrap.hidden = true;
       legend.hidden = true;
@@ -574,6 +593,8 @@
             if (b && b.revision) loadFrontier(b.revision, mine);
           }
           hasRevision = !!(b && b.revision);
+          displayedRevision = b && b.revision;
+          showRevisionNote();
           if (listUnavailable && revision && R) {
             // No selector to show the scope, so a line does; on a private board the URL's revision
             // was ignored, and goes.
@@ -647,6 +668,8 @@
         },
         function (err) {
           if (mine !== generation) return;
+          displayedRevision = null;
+          setRevisionNote(null);
           if (revision && R && R.isRevisionNotFound(err)) {
             // The revision list was unavailable and the URL named an id the board does not have:
             // fall back to Latest and say so, rather than calling the benchmark missing.
@@ -795,10 +818,12 @@
       P.fetchJson(revisionsUrl).then(
         function (data) {
           revisions = (data && data.revisions) || [];
+          revisionListLoaded = true;
           var selected = R.resolveSelection(revisions, null).selected;
           if (selected) renderRevisionSelector(selected);
           if (reconcileInitialRevision()) return;
           showScopeNote();
+          showRevisionNote();
           if (loaded === generation) showBoardStatus();
         },
         function () {}
@@ -810,6 +835,7 @@
     P.fetchJson(revisionsUrl).then(
       function (data) {
         revisions = (data && data.revisions) || [];
+        revisionListLoaded = true;
         var requested = R.requestedRevision(window.location.search);
         var resolution = R.resolveSelection(revisions, requested);
         if (resolution.notFound) {
