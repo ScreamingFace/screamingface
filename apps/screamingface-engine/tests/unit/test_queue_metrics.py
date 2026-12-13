@@ -183,3 +183,42 @@ def test_the_queue_collector_omits_depth_before_the_first_reading() -> None:
 
     assert _collector_values(metrics, "screamingface_engine_queue_depth") == []
     assert _collector_values(metrics, "screamingface_engine_queue_oldest_unclaimed_age_s") == []
+
+
+# --- OME-2058: the lost-run counter ------------------------------------------------------------
+
+
+def _labelled_values(metrics: Metrics, name: str) -> dict[str, float]:
+    return {
+        sample.labels["reason"]: sample.value
+        for metric in metrics.registry.collect()
+        for sample in metric.samples
+        if sample.name == name
+    }
+
+
+class _Sweeper:
+    def __init__(self, lost_total: dict[str, int]) -> None:
+        self.lost_total = lost_total
+
+
+def test_the_lost_run_counter_is_labelled_by_reason() -> None:
+    from screamingface_engine.metrics import register_lost_run_metrics
+
+    metrics = build_metrics()
+    sweeper = _Sweeper({"message_gone": 2, "consumer_forgot": 1})
+    register_lost_run_metrics(metrics, lambda: sweeper)
+
+    assert _labelled_values(metrics, "screamingface_engine_queue_lost_runs_total") == {
+        "message_gone": 2.0,
+        "consumer_forgot": 1.0,
+    }
+
+
+def test_the_lost_run_counter_is_a_no_op_without_a_sweeper() -> None:
+    from screamingface_engine.metrics import register_lost_run_metrics
+
+    metrics = build_metrics()
+    register_lost_run_metrics(metrics, lambda: None)
+
+    assert _labelled_values(metrics, "screamingface_engine_queue_lost_runs_total") == {}

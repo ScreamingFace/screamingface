@@ -341,3 +341,13 @@ def test_combine_evidence_schema_snapshot_has_skipped() -> None:
         ).read_text(encoding="utf-8")
     )
     assert "skipped" in schema["properties"]
+
+
+def test_a_skipped_member_does_not_count_against_the_vote_agreement() -> None:
+    # OME-2182: the endpoint hands the skipped set to the vote, so a member a skip-Gate did not
+    # select is not a failed member; with it counted, the agreement would be 2/3.
+    context = _context({"member_1": "A", "member_3": "A"}, {"member_2": _record("otherwise")})
+    evidence = run(_vote(), context, registry=BUILTIN_OPERATORS).evidence
+
+    assert evidence is not None
+    assert evidence.agreement == 1.0

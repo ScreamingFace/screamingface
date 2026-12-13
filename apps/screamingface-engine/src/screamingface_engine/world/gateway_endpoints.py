@@ -14,6 +14,9 @@ evaluate port is the one url4 part of `router_answer`.
 FEATURE (Unit 7, C18): the member read `/ensemble/router/v1/member` registers with them too, under
 the same taken-route check; its recorded failure code passes through the same conversion.
 
+FEATURE (B1, C15): chat Stage 4 reads a standalone Router root here, beside the C9 scan: the block's
+form (`is_router_root`) and then its declarations, before the App writes the input.
+
 WHY its own module (OME-1822 review, C3): registering an endpoint speaks url4, the node, its
 request and its error type, which `classification.py` and `routing.py` may not import
 (`tests/unit/test_url4_executor.py` pins the importers); and `factory.py` builds the world
@@ -22,7 +25,6 @@ rather than describing each Engine endpoint on it.
 
 from __future__ import annotations
 
-import weakref
 from collections.abc import Awaitable, Callable, Mapping
 from typing import cast
 
@@ -58,6 +60,7 @@ from screamingface_engine.world.router_definition_set import (
     DispatchKind,
     freeze_declarations,
 )
+from screamingface_engine.world.router_error_origin import note_raised_at, raised_by_router_join
 from screamingface_engine.world.router_steps import (
     ROUTER_ADMIT_ROUTE,
     ROUTER_ANSWER_ROUTE,
@@ -72,19 +75,13 @@ from screamingface_engine.world.router_steps import (
 from screamingface_engine.world.routing import ROUTE_ANSWER_ROUTE, RoutedAnswerEndpoint, not_found
 from screamingface_engine.world.routing_config import RoutingBranch, RoutingProfile
 from url4.core.errors import ErrorCode, ResolutionError
+from url4.core.nodes import Expression, Node, RelExpr, Source, Text, VarRef
 from url4.dag.execution_carriers import DynamicCall, StaticCall, inspect_execution_carriers
 from url4.peer.server import Request, Url4Node
 from url4.wire.subrequest import encode_subrequest
 
 ROUTED_CALL_FAILED_MESSAGE = "the routed answer failed after its classifier or branch call was sent"
 """The one message of a relayed classifier or branch failure (spec 3.5)."""
-
-_RAISED_AT: weakref.WeakKeyDictionary[ResolutionError, str] = weakref.WeakKeyDictionary()
-"""The Router step route whose `_converted` handler raised each live error, by identity.
-
-WHY identity and not a subclass: the error keeps its exact type and wire form, and a weak key
-lets each entry end with its error.
-"""
 
 _DECLARATION_EVALUATORS = {
     CANDIDATE_ROUTE: ("input",),
@@ -132,6 +129,46 @@ def inspect_router_declarations(expression: str, *, chat: bool) -> DefinitionSet
                 )
             )
     return freeze_declarations(observations, root_malformed=report.root_malformed)
+
+
+def is_router_root(root: Expression, binding: str) -> bool:
+    """Whether a chat root is exactly the C15 block of Router `binding`, read with no I/O.
+
+    The root binds `<binding>_block` once, to a block whose intent is `$<binding>`; the block binds
+    its JOIN `<binding>` and its ADMIT `<binding>_admit` once each, directly, with only the
+    `binding` param, and the ADMIT intent is literal text. `_sf_recipe` is never read: a client
+    recipe can omit or fake it.
+    """
+
+    block = _only_source(root, f"{binding}_block")
+    if not isinstance(block, Expression) or not _refers_to(block.intent, binding):
+        return False
+    params = (("binding", binding),)
+    join, admit = _only_source(block, binding), _only_source(block, f"{binding}_admit")
+    return (
+        isinstance(join, RelExpr)
+        and (join.path, join.params) == (ROUTER_JOIN_ROUTE, params)
+        and isinstance(admit, RelExpr)
+        and (admit.path, admit.params) == (ROUTER_ADMIT_ROUTE, params)
+        and isinstance(admit.intent, Text)
+        # WHY: a `$` makes the ADMIT dynamic, which C9 refuses too (`has_raw_dollar`).
+        and "$" not in admit.intent.value
+    )
+
+
+def _only_source(expr: Expression, name: str) -> Node | None:
+    """The value of the one source named `name`; None when there is none, or more than one."""
+
+    values = [n.value for n in expr.sources if isinstance(n, Source) and n.name == name]
+    return values[0] if len(values) == 1 else None
+
+
+def _refers_to(intent: Node | None, name: str) -> bool:
+    """Whether an intent names `name`: a quoted `$name` text or a plain `$name`."""
+
+    if isinstance(intent, VarRef):
+        return intent.name == name and not intent.path
+    return isinstance(intent, Text) and intent.value == f"${name}"
 
 
 def run_declarations(url4: object, shape: str) -> DefinitionSet | None:
@@ -291,7 +328,7 @@ def _evaluate_port(node: Url4Node) -> router_answer.Evaluate:
     the non-control-plane `ResolutionError` the block's JOIN raised becomes `Failed`, which keeps
     the error itself.
 
-    WHY by identity (`_RAISED_AT`), never by code: once an `;optional` JOIN has failed, a later
+    WHY by identity, never by code: once an `;optional` JOIN has failed, a later
     endpoint can end the block with the same code, and that ending is not the Router's failure.
     """
 
@@ -301,7 +338,7 @@ def _evaluate_port(node: Url4Node) -> router_answer.Evaluate:
         try:
             result = await node.evaluate(expression, env=env)
         except ResolutionError as exc:
-            if exc.code in CONTROL_PLANE_TERMINAL_CODES or _RAISED_AT.get(exc) != ROUTER_JOIN_ROUTE:
+            if exc.code in CONTROL_PLANE_TERMINAL_CODES or not raised_by_router_join(exc):
                 raise
             return router_answer.Failed(str(exc.code), exc)
         return router_answer.Evaluated(result.text)
@@ -356,7 +393,7 @@ def _converted(
 ) -> Callable[[Request], Awaitable[str]]:
     """``handler`` with its `RunnerRequestError` as url4's, as `_register` converts it.
 
-    INVARIANT (C13): each converted error is recorded in `_RAISED_AT` under ``route``, the one
+    INVARIANT (C13): each converted error is recorded under ``route``, the one
     proof `_evaluate_port` accepts that JOIN raised it.
     """
 
@@ -365,7 +402,7 @@ def _converted(
             return await handler(request)
         except RunnerRequestError as exc:
             error = ResolutionError(str(exc), code=exc.code, permanent=exc.permanent)
-            _RAISED_AT[error] = route
+            note_raised_at(error, route)
             raise error from None
 
     return handle
@@ -394,4 +431,9 @@ def _register(
     node.endpoint(route)(handle)
 
 
-__all__ = ["inspect_router_declarations", "install_gateway_endpoints", "install_router_runtime"]
+__all__ = [
+    "inspect_router_declarations",
+    "install_gateway_endpoints",
+    "install_router_runtime",
+    "is_router_root",
+]

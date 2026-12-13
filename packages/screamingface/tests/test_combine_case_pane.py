@@ -312,7 +312,8 @@ def test_plain_majority_vote_shows_its_combine_section() -> None:
             "reducer · vote",
             "rule · last_number@1 → numeric@1 → mode@1 → first_holder@1",
             "answered · member_1",
-            "agreement · " + _N.format(title="1.0", text="1"),
+            # OME-2182: the failed member_2 counts against the winner, so 2 of 3.
+            "agreement · " + _N.format(title="0.6666666666666666", text="0.6667"),
             "tie · no",
             "dropped · 1",
         )

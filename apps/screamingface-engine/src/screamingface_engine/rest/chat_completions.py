@@ -154,7 +154,9 @@ async def _complete(request: Request, facts: RequestFacts) -> Response:
     facts.trace_id = parse_traceparent(traceparent)
     body = await read_chat_body(request, state.chat_parse_gate)
     facts.digest, facts.size, facts.messages = body.digest, body.size, body.messages
-    recipe = await _recipe(state, body, identity, traceparent)
+    recipe = await _recipe(
+        state, body, identity, traceparent, deps.settings.advertised_capabilities
+    )
     topic = new_topic()
     scope = BlobScope.for_caller((identity or {}).get(_EMAIL_HEADER), topic)
     cleanup = ChatCleanup(store, scope, body.digest, deps.job_runner.stop_bound, topic)
@@ -182,10 +184,15 @@ async def _complete(request: Request, facts: RequestFacts) -> Response:
 
 
 async def _recipe(
-    state: Any, body: ChatBody, identity: dict[str, str] | None, traceparent: str | None
+    state: Any,
+    body: ChatBody,
+    identity: dict[str, str] | None,
+    traceparent: str | None,
+    capabilities: list[str],
 ) -> str:
     """Stage 4: the recipe of the run; with tools, stage 4b: the with-tools recipe check
-    (TC-S7 to TC-S11), then the tool support of each final model (TC-S10).
+    (TC-S7 to TC-S11), then the tool support of each final model (TC-S10). A Router root runs
+    only while `capabilities`, the Engine's current list, holds `router-v1` (B1).
 
     INVARIANT: each refusal comes before the input write, so no blob and no run exist.
     """
@@ -195,6 +202,7 @@ async def _recipe(
         source=state.model_parameters,
         cache=state.chat_model_cache,
         traceparent=traceparent,
+        advertised_capabilities=capabilities,
     )
     if body.has_tools:
         await check_tool_steps(recipe, identity=identity, catalog=state.catalog)

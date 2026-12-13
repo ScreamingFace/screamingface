@@ -165,4 +165,7 @@ STAND_IN_METADATA: dict[str, dict[str, object]] = {
             "rows": [["1", "a", "b"], ["2", "c", "d"]],
         },
     },
+    # BRIGHT reranking: the scorer maps the reply's passage numbers to these document ids and
+    # the headline groups by subject.
+    "bright_rerank": {"task": "biology", "doc_ids": ["doc-a", "doc-b", "doc-c"]},
 }

@@ -104,6 +104,51 @@ def topic_of_advisory(payload: bytes) -> str | None:
         return None
 
 
+async def publish_named_failure(
+    publisher: Any,
+    topic: str,
+    *,
+    code: str,
+    message: str,
+    clock: Callable[[], datetime],
+    outcomes: CandidateOutcomeStream | None,
+    first_only: bool = False,
+) -> bool:
+    """Publish `Terminated(failed, <code>)` as the run's root frame, flush, and publish the
+    Candidate outcome when the frame landed; True when it landed.
+
+    Shared by the App's two writers of a named queue failure: the max-deliveries advisor and
+    the lost-run sweep (`QueueJobRunner.fail_lost_run`, OME-2058). WHY the tail check is NOT
+    in here: each caller has its own rule for which frame stands (the advisor: a terminal one;
+    the sweep: any frame), and each reads the tail itself before calling this.
+
+    INVARIANT (spec R3): a final success that landed first keeps its own outcome — the
+    JetStream publisher's `publish_next` writes nothing after another terminal frame, and the
+    Candidate outcome is published only for a frame that landed.
+
+    `first_only` (the lost-run sweep): the frame is written only onto an EMPTY subject, through
+    the publisher's `publish_first`, so the broker refuses it when any frame landed first. A
+    publisher without `publish_first` (an in-memory one) appends as before.
+    """
+    await publisher.ensure_stream(topic)
+    frame = TerminatedEvent(
+        id=uuid.uuid4().hex,
+        source=source_for(topic),
+        subject=topic,
+        time=clock(),
+        data=TerminatedData(status="failed", error=ErrorInfo(code=code, message=message)),
+    )
+    publish_first = getattr(publisher, "publish_first", None) if first_only else None
+    if publish_first is not None:
+        landed = bool(await publish_first(topic, frame))
+    else:
+        landed = await publish_landed(publisher, topic, frame)
+    await publisher.flush()
+    if landed:
+        await publish_outcome(outcomes, topic, CandidateOutcome("failed", code))
+    return landed
+
+
 class MaxDeliveriesAdvisor:
     """Subscribes to the max-deliveries advisory and publishes a named terminal failure
     for each run the queue gave up on.
@@ -264,29 +309,14 @@ class MaxDeliveriesAdvisor:
             return
         if isinstance(last, TerminatedEvent):
             return
-        await publisher.ensure_stream(topic)
-        landed = await publish_landed(
+        await publish_named_failure(
             publisher,
             topic,
-            TerminatedEvent(
-                id=uuid.uuid4().hex,
-                source=source_for(topic),
-                subject=topic,
-                time=self._clock(),
-                data=TerminatedData(
-                    status="failed",
-                    error=ErrorInfo(
-                        code=MAX_DELIVERIES,
-                        message="the queue gave up on this run after max_deliver attempts",
-                    ),
-                ),
-            ),
+            code=MAX_DELIVERIES,
+            message="the queue gave up on this run after max_deliver attempts",
+            clock=self._clock,
+            outcomes=self._outcomes,
         )
-        await publisher.flush()
-        # INVARIANT (spec R3): a final success that landed first keeps its own outcome.
-        if landed:
-            outcome = CandidateOutcome("failed", MAX_DELIVERIES)
-            await publish_outcome(self._outcomes, topic, outcome)
 
     async def aclose(self) -> None:
         """Close the publisher and the core connection."""
@@ -304,6 +334,7 @@ __all__ = [
     "MaxDeliveriesAdvisor",
     "RETRY_DELAY_S",
     "advisory_subject_for",
+    "publish_named_failure",
     "stream_seq_of_advisory",
     "topic_of_advisory",
 ]

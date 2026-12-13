@@ -1,0 +1,38 @@
+{
+  "issue": "OME-2012",
+  "branch": "OME-2012-bright-rerank-task",
+  "approver": "Shubham Gupta (requester), in session, 2026-11-24, for the added rows; a maintainer reviews them again on the PR",
+  "date": "2026-11-24",
+  "scope": "Prior-test edits for the one new Benchmark, bright_rerank, and nothing else: one row each in replayed_cases_helpers.py (STAND_IN_METADATA), test_benchmark_declaration.py, test_inspect_imported_benchmarks.py (family free_text), test_failure_policy_rows.py (group F, the whole-run row table, and the row counts 100->101 and 19->20 its invariant asserts), test_published_revisions.py and test_benchmark_fingerprints.py (its first revision and fingerprint literal), and test_whole_run_metric.py (the key joins the list of rows that honour a whole-run metric, named in its docstring). No existing row changes and no assertion changes. Re-pinned on 2026-12-01 after a rebase onto main, which had added btf3's rows to the same tables (OME-1938); bright_rerank's rows now follow btf3's. Re-pinned on 2026-12-02: bright_rerank's own literal in test_published_revisions.py and test_benchmark_fingerprints.py moved from 0b7197401119990f to 3dafd65f977c7d99 before first publication, because the requester decided the reply reader accepts digit strings. Re-pinned again on 2026-12-02: the same two literals moved to 9fec35465a58ec5b when the requester raised the candidates shown from 30 to 100. Re-pinned on 2026-12-03: the same two literals moved to bd0184b8a241a4aa when the requester asked for the loader to read the candidates file line by line (no Case changed). Re-pinned on 2026-12-07: the same two literals moved to 75f011db271a7f5d after the PR #2177 review, when the requester decided the reply reader reads only the last fenced json block, and accepted the reviewer's requests that an unreadable reply never raises and that a Case with no `task` is refused. Re-pinned again on 2026-12-07: the same two literals moved to 6de5f00f29a931fa when the requester asked for the comment on the reply reader's pattern in scoring.py to be corrected after the Fidelity Record audit (D12); no grade changed, and one test was added. Re-pinned on 2026-12-08: the same two literals moved to 4ab9b40177cba589 after the second review of PR #2177, when the requester asked for a final json block cut off before its closing fence to mean no ranking. Re-pinned again on 2026-12-08: the same two literals moved to 0e9f3f4aaea9c5cc when the requester asked for the headline metric to return the number of subjects and Cases it covers beside the subject mean (second review of PR #2177), and for the comments calling the requester's decisions owner decisions to be reworded. Re-pinned on 2026-12-08 after a rebase onto main (898dbe1e9), which had changed other Benchmarks' literals in test_published_revisions.py and test_benchmark_fingerprints.py; bright_rerank's own rows did not change. Re-pinned again on 2026-12-08: the same two literals moved to 38457929649529a4 when the requester asked for the cut-off rule to count only a json fence at the start of a line, after the Fidelity Record audit found that naming the fence in a closing remark scored a complete list 0 (D13). Re-pinned on 2026-12-08 after a second rebase onto main (e90ed7ad7), which had added gdp-pdf's rows to the same tables (OME-1875); bright_rerank's rows now follow gdp-pdf's, and the row counts test_failure_policy_rows.py asserts are 102 and 21. Re-pinned on 2026-12-09 after a rebase onto main (4ff82463f), which had added zebralogic's rows to the same tables (OME-2123); bright_rerank's rows now follow zebralogic's, the row counts test_failure_policy_rows.py asserts are 103 and 22, and test_whole_run_metric.py's docstring names both.",
+  "reason": "Each table lists every Benchmark by design, so a new Benchmark adds a row in the same diff (as futurex_past did under OME-1952); the rows are the review act for its declaration, family, policy, revision, fingerprint and non-mean headline.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/inspect/replayed_cases_helpers.py": {
+      "base_blob": "51c270b5ebb4fad0dbd526a25deb38f09fdebc7b",
+      "approved_blob": "a7bcfa83fde3d308b659723f913468a7cb94c8ac"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_benchmark_declaration.py": {
+      "base_blob": "a2ea18970554e66362a7ee00c8ae54252029ccb9",
+      "approved_blob": "3361d599060ffd3d49f627a01d021bac14246b3a"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_benchmark_fingerprints.py": {
+      "base_blob": "d2d6318940a16629f4f68f803b9057e1b4d47ca5",
+      "approved_blob": "1defbe1a309b8790af3b89a778219f442b535b22"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_failure_policy_rows.py": {
+      "base_blob": "b588a3d85f6fae685ae87f2ea2a3377fc685b6f3",
+      "approved_blob": "ca88ac0f74a95f8dd17874e516ab5cf2346ee2be"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_inspect_imported_benchmarks.py": {
+      "base_blob": "f4dac6dfced91bf62e308ae84c2dc88df46adb3a",
+      "approved_blob": "2a140376518086439ed01034554633853464f95c"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_published_revisions.py": {
+      "base_blob": "bd378b2a95d2b38c00f5a12538318bd5c267c778",
+      "approved_blob": "7ff59b4c4b011ad0bd6c85c9f8c543e2298f57ff"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_whole_run_metric.py": {
+      "base_blob": "d2c8141d17e60676d0ef7cf166e14b60128ec77c",
+      "approved_blob": "6ea8479e680865fd216233936e96e9b60233404a"
+    }
+  }
+}

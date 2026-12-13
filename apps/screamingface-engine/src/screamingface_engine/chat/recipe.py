@@ -80,6 +80,8 @@ _REFERENCE = re.compile(r"\$([A-Za-z0-9_]+)")
 _FINAL_BINDING = re.compile(r"model_\d+|synthesis_\d+|loop_candidate|gate_\d+_block")
 _STEP_BINDING = re.compile(r"model_\d+|synthesis_\d+")
 _GATE_BLOCK = re.compile(r"gate_(\d+)_block")
+# WHY: the SDK's ROUTER_BLOCK (C15), the Router root form; its final is unknown, not a Gate (TC-S9).
+_ROUTER_BLOCK = re.compile(r"router_([1-9][0-9]*)_block", re.ASCII)
 _LOOP_BINDING = "loop_candidate"
 _OUTCOMES = frozenset({"abstain", "fail_closed", "skip"})
 
@@ -90,10 +92,11 @@ type _Counts = Counter[tuple[tuple[str, ...], str]]
 
 @dataclass(frozen=True)
 class CheckedRecipe:
-    """A parsed recipe that passed the check, with its final positions."""
+    """A parsed recipe that passed the check, its final positions and a Router root's JOIN."""
 
     root: Expression
     positions: tuple[FinalPosition, ...]
+    router_binding: str | None = None
 
 
 def is_recipe_value(model: str) -> bool:
@@ -132,9 +135,7 @@ def final_positions(root: Expression) -> tuple[FinalPosition, ...]:
     """tool-calls §3.1: every final position of the recipe. It never raises."""
 
     name = _root_final_name(root)
-    if name is None:
-        return (FinalPosition("unknown", None, (), None),)
-    return tuple(_classify(root, name, ()))
+    return tuple(_classify(root, name, ())) if name is not None else (_unknown(None, ()),)
 
 
 def check_recipe(expression: str, *, with_tools: bool) -> CheckedRecipe:
@@ -143,7 +144,7 @@ def check_recipe(expression: str, *, with_tools: bool) -> CheckedRecipe:
     The order: the chat route prefix (TC-S23), the parse, a benchmark-linked root (CC-S15), the
     final form (CC-S13), a corrective loop (CC-S14), and with tools only, a reducer or step final
     (TC-S7, TC-S22), an unknown final (TC-S9) and then a final model binding with two sources at
-    its scope (TC-S16). Without tools, the other finals run as built.
+    its scope (TC-S16). Without tools, the other finals, a Router root among them, run as built.
     """
 
     # WHY: a text test, not a walk of the parsed paths, so it also finds the prefix in a body that
@@ -169,7 +170,8 @@ def check_recipe(expression: str, *, with_tools: bool) -> CheckedRecipe:
     if with_tools:
         _check_tool_kinds(kinds)
         _check_unique_finals(root, positions)
-    return CheckedRecipe(root, positions)
+    router = _ROUTER_BLOCK.fullmatch(name)
+    return CheckedRecipe(root, positions, f"router_{router.group(1)}" if router else None)
 
 
 def _has_loop(expr: Expression) -> bool:
@@ -238,14 +240,12 @@ def _reference(intent: Node | None) -> str | None:
 
 
 def _root_final_name(root: Expression) -> str | None:
-    name = _reference(root.intent)
-    return name if name is not None and _FINAL_BINDING.fullmatch(name) else None
+    name = _reference(root.intent) or ""
+    return name if _FINAL_BINDING.fullmatch(name) or _ROUTER_BLOCK.fullmatch(name) else None
 
 
 def _find_source(expr: Expression, name: str) -> Source | None:
-    return next(
-        (node for node in expr.sources if isinstance(node, Source) and node.name == name), None
-    )
+    return next((n for n in expr.sources if isinstance(n, Source) and n.name == name), None)
 
 
 def _unknown(name: str | None, scope: tuple[str, ...]) -> FinalPosition:
@@ -258,7 +258,7 @@ def _classify(expr: Expression, name: str, scope: tuple[str, ...]) -> list[Final
     source = _find_source(expr, name)
     if name == _LOOP_BINDING:
         positions = [FinalPosition("loop", _LOOP_BINDING, scope, None)]
-    elif source is None:
+    elif source is None or _ROUTER_BLOCK.fullmatch(name):
         positions = [_unknown(name, scope)]
     elif _STEP_BINDING.fullmatch(name):
         positions = [_step_position(source.value, name, scope)]

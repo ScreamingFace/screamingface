@@ -81,6 +81,10 @@ class _RouterCalls:
     classifier: str | None
     default: str | None
     synthesizer: str | None
+    # WHY not on the wire: the closed C15 node names the synthesis call only. Its kind comes from
+    # the ``D`` that rule 4 checked (or the authored Router), so the walk can map a Vote's call
+    # to a combine leaf. INVARIANT: ``payload`` never writes it.
+    synthesizer_kind: Literal["model", "vote"] = "model"
 
     @property
     def opened(self) -> tuple[str, ...]:
@@ -318,7 +322,10 @@ class _TopologyWalker:
             leaves.append(binding)
         if node.router.synthesizer is not None:
             binding = node.router.synthesizer
-            self._model(_router_leaf(node, binding, "synthesis"), (), node.router.candidates)
+            # A Vote synthesizer is one combine call over FLOOR's panel (a reducer leaf).
+            kind = "reducer" if node.router.synthesizer_kind == "vote" else "model"
+            leaf = _router_leaf(node, binding, "synthesis", kind)
+            self._model(leaf, (), node.router.candidates)
             leaves.append(binding)
         self._model(_router_leaf(node, block_join(node.binding), "router"), (), tuple(leaves))
 
@@ -395,8 +402,13 @@ class _TopologyWalker:
         self._model(signal.source, (projection,), (projection,), signal.key)
 
 
-def _router_leaf(node: _RecipeTopology, binding: str, role: _OperationRole) -> _RecipeTopology:
-    return _RecipeTopology(kind="model", name=node.name, binding=binding, role=role)
+def _router_leaf(
+    node: _RecipeTopology,
+    binding: str,
+    role: _OperationRole,
+    kind: Literal["model", "reducer"] = "model",
+) -> _RecipeTopology:
+    return _RecipeTopology(kind=kind, name=node.name, binding=binding, role=role)
 
 
 def _is_skip_gate(node: _RecipeTopology) -> bool:

@@ -5,7 +5,8 @@ STORY: as an author of a majority-vote Candidate, the winning value is the one w
 
 Mental model: a ballot box. Members that gave a usable value drop one ballot (or their weight)
 under their value; the box lists the values from most to fewest, and a tie keeps the order in
-which the values first appeared.
+which the values first appeared. A member that was asked and gave no usable value drops a blank
+ballot: it is in no row, but it counts against the winner (``failed_score``, OME-2182).
 
 INVARIANT: each operator is pure; all Decimal arithmetic runs in ``DECIMAL_CONTEXT``.
 """
@@ -44,7 +45,12 @@ def _value(answer: Answer, op_id: str) -> str:
     return answer.value
 
 
-def _tally(voters: Sequence[Answer], op_id: str, score: Callable[[Answer], Decimal]) -> Reduction:
+def _tally(
+    voters: Sequence[Answer],
+    op_id: str,
+    score: Callable[[Answer], Decimal],
+    failed_score: Decimal,
+) -> Reduction:
     """Group voters by value in author order; the stable sort keeps first-holder order on ties."""
     scores: dict[str, Decimal] = {}
     holders: dict[str, list[str]] = {}
@@ -55,12 +61,13 @@ def _tally(voters: Sequence[Answer], op_id: str, score: Callable[[Answer], Decim
             holders.setdefault(value, []).append(answer.member_id)
         rows = [TallyRow(value, scores[value], tuple(holders[value])) for value in scores]
         rows.sort(key=lambda row: -row.score)
-    return Reduction(tally=tuple(rows))
+    return Reduction(tally=tuple(rows), failed_score=failed_score)
 
 
 def mode(combine_input: CombineInput, args: OpArgs, /) -> Reduction:
-    """One vote per member with a usable value."""
-    return _tally(combine_input.voters, "mode@1", lambda answer: Decimal(1))
+    """One vote per member with a usable value; each failed member is one vote against."""
+    failed = Decimal(len(combine_input.failed))
+    return _tally(combine_input.voters, "mode@1", lambda answer: Decimal(1), failed)
 
 
 def _signal_weight(answer: Answer, op_id: str) -> Decimal | None:
@@ -79,9 +86,20 @@ def _weighted_voters(combine_input: CombineInput, op_id: str) -> tuple[Answer, .
 
 
 def weighted_mode(combine_input: CombineInput, args: OpArgs, /) -> Reduction:
-    """The member's weight per vote; a voter whose signal weight is missing does not vote."""
+    """The member's weight per vote; a voter whose signal weight is missing does not vote.
+
+    A failed member counts against the winner with its usable weight. A failed member with no
+    usable weight (a timeout has no signal to weigh by) counts with the mean weight of the members
+    that voted (OME-2182, owner decision 2026-12-10).
+    """
     weighted = _weighted_voters(combine_input, "weighted_mode@1")
-    return _tally(weighted, "weighted_mode@1", lambda a: cast(Decimal, a.weight))
+    with localcontext(DECIMAL_CONTEXT):
+        voted = [cast(Decimal, a.weight) for a in weighted]
+        mean = sum(voted, Decimal(0)) / len(voted)
+        failed = sum(
+            (mean if a.weight is None else a.weight for a in combine_input.failed), Decimal(0)
+        )
+    return _tally(weighted, "weighted_mode@1", lambda a: cast(Decimal, a.weight), failed)
 
 
 def _decimal(answer: Answer, op_id: str = "median@1") -> Decimal:

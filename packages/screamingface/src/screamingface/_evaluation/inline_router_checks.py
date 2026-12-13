@@ -33,6 +33,7 @@ from screamingface._evaluation.combine_spec import canonical_json
 from screamingface._evaluation.router_compile import _ADMIT, _BLOCK, SELECT_ALL, supports_router
 from screamingface._evaluation.router_ir import PREFIX
 from screamingface._surface.router import ScoringClassifier
+from screamingface._surface.steps import Vote
 from screamingface.errors import PlanningError
 
 if TYPE_CHECKING:
@@ -83,7 +84,9 @@ def inline_expression(router: Router, question: str) -> str:
     """The one URL4 expression that answers ``question`` with ``router``; refuses what the
     Engine would refuse, before any request."""
 
-    if not supports_router(router):
+    # WHY the Vote clause (Q-F): a Vote compiles only with the Engine's operator catalog, which
+    # the inline call does not read; it stays refused before any request, like a held shape.
+    if not supports_router(router) or isinstance(router.synthesizer, Vote):
         raise PlanningError(SELECT_ALL, code="recipe_not_supported", permanent=True)
     try:
         compiled = compile_candidate(router)

@@ -2486,6 +2486,22 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
         #  with the owner's go-ahead on OME-2123 (2026-12-07).
         license="unknown",
     ),
+    # bright_rerank — imported by Task replay on 2026-12-02 from
+    #   screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_rerank.
+    # Case Sources, as recorded at import (review them; the Case Digest pins them):
+    #   hugging-face shubham3121/bright-bm25-top100/candidates.jsonl
+    #     pin revision 9c43d743859d706f448e87fed9ca6550eeb86da7
+    "bright_rerank": TaskReplayCasesSpec(
+        task="screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_rerank",
+        case_count=1384,
+        case_digest="e7b45d42fc126347e23f3a9cd33f8b5be80a0821157d3359a20a88ffaef38f46",
+        case_set_digest="41e60e2f816bd73a80446eb288f2e93cd0bd6006bf7014449990c539477e064b",
+        keep_sample_metadata=True,
+        source_pins={
+            "shubham3121/bright-bm25-top100": "9c43d743859d706f448e87fed9ca6550eeb86da7",
+        },
+        license="cc-by-4.0",
+    ),
     # --- importer: generated TaskReplayCasesSpec rows land above this line ---
 }
 

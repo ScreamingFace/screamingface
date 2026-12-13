@@ -132,7 +132,8 @@ def test_empty_extract_weight_does_not_count() -> None:
         None,
     )
     assert evidence["dropped"] == 1
-    assert evidence["agreement"] == 2 / 3
+    # OME-2182: the failed member's weight (5) counts against the winner: 2 of 2 + 1 + 5.
+    assert evidence["agreement"] == 0.25
     assert evidence["chosen"] == ["member_3"]
     assert evidence["tie"] is False
 

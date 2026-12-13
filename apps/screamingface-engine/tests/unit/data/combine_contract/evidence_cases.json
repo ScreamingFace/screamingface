@@ -846,7 +846,7 @@
       "member_1"
     ],
     "built": false,
-    "agreement": 1.0,
+    "agreement": 0.6666666666666666,
     "tie": false,
     "median": null,
     "presentation_order": null,
@@ -1144,7 +1144,7 @@
       "member_1"
     ],
     "built": false,
-    "agreement": 1.0,
+    "agreement": 0.6666666666666666,
     "tie": false,
     "median": null,
     "presentation_order": null,

@@ -370,6 +370,35 @@ def register_queue_metrics(metrics: Metrics, get_runner: Callable[[], Any]) -> N
     metrics.registry.register(_QueueCollector(get_runner))
 
 
+class _LostRunsCollector:
+    """The runs the lost-run sweep failed, per reason (OME-2058 spec D5).
+
+    Both reasons are always rendered once a sweeper exists, so a 0 is a real reading and an
+    alert on the series never waits for the first loss to exist.
+    """
+
+    def __init__(self, get_sweeper: Callable[[], Any]) -> None:
+        self._get_sweeper = get_sweeper
+
+    def collect(self) -> Iterable[Any]:
+        sweeper = self._get_sweeper()
+        if sweeper is None:
+            return
+        family = CounterMetricFamily(
+            "screamingface_engine_queue_lost_runs_total",
+            "Accepted runs the queue would never start, failed by the lost-run sweep.",
+            labels=["reason"],
+        )
+        for reason, count in sweeper.lost_total.items():
+            family.add_metric([reason], float(count))
+        yield family
+
+
+def register_lost_run_metrics(metrics: Metrics, get_sweeper: Callable[[], Any]) -> None:
+    """Register a `_LostRunsCollector` for `get_sweeper` on `metrics.registry`."""
+    metrics.registry.register(_LostRunsCollector(get_sweeper))
+
+
 class _RunnerDemandCollector:
     """The runner-demand snapshot as gauges for operators (runner-pool autoscaling, spec D3).
 

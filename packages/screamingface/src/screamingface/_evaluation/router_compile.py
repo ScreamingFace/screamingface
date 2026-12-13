@@ -14,7 +14,8 @@ its binding param first, like a call in a Gate body.
     router_1        = /ensemble/router/v1/join({admit, decision, c0.., d})?binding=router_1
 
 A Model subset opens one panel instead. Each selected member can supply at most one answer;
-FLOOR checks the selected quorum and supplies the only panel that synthesis reads.
+FLOOR checks the selected quorum and supplies the only panel that synthesis reads. A Vote
+synthesizer reads that panel through one combine call (``router_vote_compile``).
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ from screamingface._evaluation.router_ir import (
     OPEN_ROUTE,
     definition,
 )
+from screamingface._evaluation.router_vote_compile import supports_vote, vote_synthesis
 from screamingface._evaluation.topology import _RecipeTopology, _RouterCalls
 from screamingface._operation_bindings import OPERATION_BINDING_PARAM
 from screamingface._surface.router import ScoringClassifier
@@ -63,6 +65,7 @@ from screamingface._surface.selectors import (
     _LABEL_FORMATS,
     LLMClassifier,
 )
+from screamingface._surface.steps import Vote
 from screamingface.model import Model
 
 if TYPE_CHECKING:
@@ -111,6 +114,9 @@ def supports_router(router: Router) -> bool:
     """The enabled slice, shared by compile and the local inline preflight."""
 
     synthesis = router.synthesizer
+    if isinstance(synthesis, Vote):
+        # H1 and E1: no default, a numeric quorum, and only the slice's rules.
+        return router.default is None and router.quorum != "all" and supports_vote(synthesis)
     return router.select == "one" or (
         isinstance(synthesis, Model)
         and not synthesis.params
@@ -124,13 +130,13 @@ def compile_router(compiler: _CandidateCompiler, router: Router) -> _ResolvedRec
     if not supports_router(router):
         raise ValueError(SELECT_ALL)
     bindings = _bindings(router)
-    sources: list[Node] = [_admit(router, bindings)]
+    sources: list[Node] = [_admit(compiler, router, bindings)]
     calls: list[_SourceCall] = []
     evidence = _evidence(compiler, router, sources, calls)
     context = render(struct({"admit": f"${_ADMIT}", "evidence": f"${evidence}"}))
     sources.append(_helper(_DECIDE, DECIDE_ROUTE, context, "", bound=True))
     join = {"admit": f"${_ADMIT}", "decision": f"${_DECIDE}"}
-    if isinstance(router.synthesizer, Model):
+    if router.synthesizer is not None:
         panel, default = _subset_panel(compiler, router, router.synthesizer, calls)
         sources.extend(panel)
         join["panel"] = f"${_JOIN}_panel"
@@ -152,14 +158,21 @@ def compile_router(compiler: _CandidateCompiler, router: Router) -> _ResolvedRec
             id=f"op_{_JOIN}",
             kind="router",
             label=f"{router.name} router",
-            depends_on=tuple(f"op_{call.binding}" for call in calls),
+            depends_on=_join_dependencies(router, calls),
         )
     )
     return _resolved(router, bindings, calls)
 
 
+def _join_dependencies(router: Router, calls: list[_SourceCall]) -> tuple[str, ...]:
+    """JOIN follows every call; a Vote's combine call is not a counted call, so it is added here."""
+
+    operations = tuple(f"op_{call.binding}" for call in calls)
+    return (*operations, f"op_{_SYNTHESIS}") if isinstance(router.synthesizer, Vote) else operations
+
+
 def _subset_panel(
-    compiler: _CandidateCompiler, router: Router, model: Model, calls: list[_SourceCall]
+    compiler: _CandidateCompiler, router: Router, synthesis: Model | Vote, calls: list[_SourceCall]
 ) -> tuple[list[Node], Node | None]:
     sources: list[Source] = []
     members: list[Node] = []
@@ -190,18 +203,34 @@ def _subset_panel(
         default, call = _answer(compiler, router, router.default)
         calls.append(call)
     # WHY optional, quorum=0: FLOOR checks the selected members and preserves their outcomes.
-    sources.append(
-        Source(
-            value=Expression(sources=tuple(members), intent=Text(""), params=(("quorum", "0"),)),
-            name=_PANEL,
-            weight=0.0,
-        )
+    # C4: a Model reads the text panel; a Vote's combine call reads the broadcast rows.
+    panel = Expression(
+        sources=tuple(members),
+        intent=Text(""),
+        broadcast=isinstance(synthesis, Vote),
+        params=(("quorum", "0"),),
     )
+    sources.append(Source(value=panel, name=_PANEL, weight=0.0))
     floor = render(
         struct({"admit": f"${_ADMIT}", "decision": f"${_DECIDE}", "panel": f"${_PANEL}"})
     )
     sources.append(_helper(_FLOOR, FLOOR_ROUTE, floor, "", bound=True))
-    sources.append(_synthesis(compiler, router, model, calls, tuple(candidate_ops)))
+    ops = tuple(candidate_ops)
+    if isinstance(synthesis, Vote):
+        context = render(struct({"input": _INPUT, "panel": f"${_FLOOR}"}))
+        sources.append(
+            vote_synthesis(
+                compiler,
+                router,
+                synthesis,
+                binding=_SYNTHESIS,
+                join=_JOIN,
+                context=context,
+                dependencies=ops,
+            )
+        )
+    else:
+        sources.append(_synthesis(compiler, router, synthesis, calls, ops))
     opener = f"{_JOIN}_open_p"
     return (
         [
@@ -309,13 +338,14 @@ def _bindings(router: Router) -> _RouterCalls:
         classifier=f"selector_{_N}" if isinstance(router.classifier, LLMClassifier) else None,
         default=None if router.default is None else f"model_{count + 1}",
         synthesizer=None if router.synthesizer is None else _SYNTHESIS,
+        synthesizer_kind="vote" if isinstance(router.synthesizer, Vote) else "model",
     )
 
 
-def _admit(router: Router, bindings: _RouterCalls) -> Node:
+def _admit(compiler: _CandidateCompiler, router: Router, bindings: _RouterCalls) -> Node:
     """ADMIT, whose inline intent is the whole C2 envelope (C4: never a prepared source)."""
 
-    value = definition(router)
+    value = definition(router, compiler._operators)
     envelope = {
         "schema": ENVELOPE_SCHEMA,
         "router": _JOIN,
