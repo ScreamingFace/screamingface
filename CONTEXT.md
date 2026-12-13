@@ -407,6 +407,16 @@ recorded. The Engine derives the verdict; nobody types it. Human-level performan
 a Benchmark saturated, and a saturated Benchmark is not a solved problem.
 _Avoid_: Solved, beaten, superhuman (that is Frontier Score ≥ Human Baseline, a separate fact)
 
+**Benchmark Overview**:
+A Benchmark's description restated as parts a leaderboard reader can scan: one summary sentence,
+an optional caveat (the one thing to know before comparing a score), up to four labelled facts,
+titled sections of short points, the answer format with example replies, and the canary. Written
+by hand beside the description on the Benchmark's declaration, except the answer format, which
+the Engine fills from the row's own answer format. Served in the catalogue as `overview`, only
+when a Benchmark declares one, beside an unchanged `description`. It says nothing the
+description does not, and it never enters the Benchmark Revision.
+_Avoid_: Summary card, structured description, description sections
+
 **Fidelity Record**:
 One reviewed markdown file per Benchmark (`apps/screamingface-engine/docs/benchmarks-fidelity/<id>.md`) that says how our
 exam compares with its references: the paper, the authors' original harness and, for an Imported

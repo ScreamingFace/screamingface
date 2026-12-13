@@ -4,6 +4,10 @@
 
 ### Added
 
+* The local leaderboard seed carries a Benchmark's `overview` (its description as a summary
+  sentence, facts and titled sections) when the Engine catalogue serves one, so a local
+  leaderboard page shows the same overview as the hosted one (OME-2159). No public API changes.
+
 * `sf.Model(..., params={"web_search": False})` turns web search off for that model, as the chat
   guide describes. `sf.Judge` and `FieldRule.model` take the same opt-out in their `params`. Before,
   the SDK refused every `web_search` value, so a chat call built from `sf.Model` could not opt out

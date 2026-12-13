@@ -254,6 +254,127 @@
     return { clamped: false, buttonHidden: true, label: "Show more", expanded: false };
   }
 
+  // What the benchmark page shows in place of a long description, for a benchmark that publishes
+  // an overview: one summary sentence, a strip of short facts, and one fold per topic.
+  //
+  // Stages, in order:
+  //   1. No overview, no summary, or no usable section -> null, and the page prints the plain
+  //      description exactly as before.
+  //   2. Facts: the case count first, read from the benchmark itself so it always matches the
+  //      revision on screen, then the facts the overview lists.
+  //   3. Folds: one per section, then "Answer format" when the overview carries one, then
+  //      "Sources" when the benchmark has a paper, harness, website or dataset link.
+  //
+  // Worked example, EnigmaEval: case_count 1161, three listed facts, five sections, an answer
+  // format with 2 accepted and 3 rejected replies, and three links ->
+  //   facts: Cases 1,161 + 3 more; folds: 5 sections + "Answer format" (5 examples) + "Sources"
+  //   (3 links), so 7 folds.
+  //
+  // `safeUrl` turns a link into a clickable address or null; a link it refuses is left out, so
+  // the count in a fold's hint is the number of links a reader can actually open.
+  var ANSWER_FORMAT_LEAD_IN = "Answer format: ";
+  var SOURCE_LINKS = [
+    ["Paper", "paper_url"],
+    ["Authors' harness", "harness_url"],
+    ["Website", "homepage_url"],
+  ];
+
+  function isText(value) {
+    return typeof value === "string" && value.trim() !== "";
+  }
+
+  function textItems(value) {
+    return Array.isArray(value) ? value.filter(isText) : [];
+  }
+
+  function counted(count, one, many) {
+    return count + " " + (count === 1 ? one : many);
+  }
+
+  // The answer format as a fold: its sentence without the "Answer format: " lead-in the fold's
+  // title already says, then every example reply marked as counted or as scoring 0.
+  function answerFormatFold(raw) {
+    if (!raw || typeof raw !== "object" || !isText(raw.sentence)) return null;
+    var lead = raw.sentence;
+    if (lead.indexOf(ANSWER_FORMAT_LEAD_IN) === 0) {
+      lead = lead.slice(ANSWER_FORMAT_LEAD_IN.length);
+      lead = lead.charAt(0).toUpperCase() + lead.slice(1);
+    }
+    var examples = textItems(raw.accepted)
+      .map(function (reply) {
+        return { reply: reply, counts: true };
+      })
+      .concat(
+        textItems(raw.rejected).map(function (reply) {
+          return { reply: reply, counts: false };
+        })
+      );
+    return {
+      kind: "answer",
+      title: "Answer format",
+      hint: examples.length ? counted(examples.length, "example", "examples") : "no example replies",
+      lead: lead,
+      examples: examples,
+    };
+  }
+
+  // The benchmark's outside links as a fold, or null when it has none a reader can open.
+  function sourcesFold(benchmark, safeUrl) {
+    var provenance = benchmark.provenance && typeof benchmark.provenance === "object" ? benchmark.provenance : {};
+    var candidates = SOURCE_LINKS.map(function (pair) {
+      return [pair[0], provenance[pair[1]]];
+    });
+    candidates.push(["Dataset", benchmark.dataset_url]);
+    var links = [];
+    candidates.forEach(function (pair) {
+      var url = typeof safeUrl === "function" ? safeUrl(pair[1]) : null;
+      if (url) links.push({ label: pair[0], url: url });
+    });
+    if (!links.length) return null;
+    return { kind: "links", title: "Sources", hint: counted(links.length, "link", "links"), links: links };
+  }
+
+  function overviewModel(benchmark, safeUrl) {
+    var raw = benchmark && benchmark.overview;
+    if (!raw || typeof raw !== "object" || !isText(raw.summary)) return null;
+
+    var folds = [];
+    (Array.isArray(raw.sections) ? raw.sections : []).forEach(function (section) {
+      if (!section || typeof section !== "object" || !isText(section.title)) return;
+      var points = textItems(section.points);
+      if (!points.length) return;
+      folds.push({
+        kind: "points",
+        title: section.title,
+        hint: counted(points.length, "point", "points"),
+        points: points,
+      });
+    });
+    if (!folds.length) return null;
+    var answer = answerFormatFold(raw.answer_format);
+    if (answer) folds.push(answer);
+    var sources = sourcesFold(benchmark, safeUrl);
+    if (sources) folds.push(sources);
+
+    var facts = [];
+    if (typeof benchmark.case_count === "number" && benchmark.case_count > 0) {
+      facts.push({ label: "Cases", value: benchmark.case_count.toLocaleString("en-US") });
+    }
+    (Array.isArray(raw.facts) ? raw.facts : []).forEach(function (fact) {
+      if (fact && typeof fact === "object" && isText(fact.label) && isText(fact.value)) {
+        facts.push({ label: fact.label, value: fact.value });
+      }
+    });
+
+    return {
+      summary: raw.summary,
+      caveat: isText(raw.caveat) ? raw.caveat : null,
+      facts: facts,
+      folds: folds,
+      canary: isText(raw.canary) ? raw.canary : null,
+    };
+  }
+
   // Case-insensitive substring filter over a benchmark list, for the tab strip's "More benchmarks"
   // search box. Matches on display_name (falling back to id), and also on id, so a reader can type
   // either the name or the slug. An empty or whitespace-only query returns the list unchanged (a
@@ -426,6 +547,7 @@
     partitionFeatured: partitionFeatured,
     truncate: truncate,
     descriptionFoldState: descriptionFoldState,
+    overviewModel: overviewModel,
     filterBenchmarks: filterBenchmarks,
     frontierSummary: frontierSummary,
     opennessLabel: opennessLabel,

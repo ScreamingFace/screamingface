@@ -126,7 +126,7 @@ class BoardShell:
         """The shell with its generic head, kept out of the index."""
         return _put(_HEAD_END, f"  {NOINDEX}\n", self.markup)
 
-    def describing(self, board: BenchmarkSummary) -> str:
+    def describing(self, board: BenchmarkSummary, lead: str | None) -> str:
         name = board.display_name
         title = html.escape(board_title(name))
         description = html.escape(board_description(name, board.focus))
@@ -143,7 +143,7 @@ class BoardShell:
         markup = _put(_HEADING, html.escape(name), markup)
         # WHY description alone: benchmark.js writes exactly this into the same node, so the
         # page reads the same before and after the script runs.
-        markup = _put(_LEAD, html.escape(board.description or ""), markup)
+        markup = _put(_LEAD, html.escape(lead or ""), markup)
         return _put(_HEAD_END, "".join(f"  {tag}\n" for tag in head), markup)
 
 
@@ -254,7 +254,7 @@ async def _populated_board(
     if result.scoped_to_caller:
         return HTMLResponse(shell.undescribed(), headers=NO_STORE)
     markup = leaderboard_page(
-        shell.describing(board),
+        shell.describing(board, result.benchmark.description),
         result,
         revision,
         revision_note=notes.get(result.benchmark.revision),
