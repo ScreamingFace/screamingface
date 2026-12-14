@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from urllib.parse import quote, urlencode
 
+from .board_citation import citation_markup
 from .board_compact import compact_parts
 from .page_data import embed, fill, reveal, safe_url, score, text
 from .routes.leaderboard import LeaderboardResponse
@@ -174,6 +175,8 @@ def leaderboard_page(
     # retain infinities and cannot safely be embedded in the page.
     data = json.loads(response.model_dump_json())
     board = data["benchmark"]
+    citation = citation_markup((board.get("provenance") or {}).get("citation"))
+    markup = fill(markup, "benchmark-citation", citation, hidden=not citation)
     rows = _rows(data)
     headings = [
         "Rank",

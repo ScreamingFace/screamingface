@@ -77,6 +77,7 @@
     <!-- A benchmark that publishes an overview gets its facts and one fold per topic here, under
          the summary sentence. Filled and shown by benchmark.js; empty and hidden otherwise. -->
     <div class="board-overview" id="benchmark-overview" data-section="overview" hidden></div>
+    <section class="board-overview" id="benchmark-citation" aria-label="Benchmark sources" hidden></section>
 
     <div class="note" data-section="note">
       <span class="kicker">about</span> The leaderboard's top row is the current state of the art. Every submission carries its <a href="https://docs.screamingface.ai/learn/url4" target="_blank" rel="noopener">url4</a> expression, a complete recipe for the run. Open Run to copy the recipe or replay a captured evaluation.</div>
@@ -182,6 +183,7 @@
   <script src="external-results.js" defer></script>
   <script src="revision-selector.js" defer></script>
   <script src="run-menu.js" defer></script>
+  <script src="benchmark-citation.js" defer></script>
   <script src="benchmark.js" defer></script>
   <script src="subscribe.js" defer></script>
   <script src="theme.js" defer></script>
