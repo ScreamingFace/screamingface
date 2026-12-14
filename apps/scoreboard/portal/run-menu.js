@@ -148,27 +148,52 @@
     return button;
   }
 
-  function createMenu(entry, showReproduce, tag, className) {
-    var cell = P.el(tag, className);
-    if (!entry.url4_expression) { cell.textContent = P.EM_DASH; return cell; }
-    var id = "run-menu-" + (++nextId);
-    var trigger = P.el("button", "btn run-menu-trigger", "Run");
-    trigger.type = "button";
-    trigger.setAttribute("aria-expanded", "false");
-    trigger.setAttribute("aria-controls", id);
-    trigger.setAttribute("aria-label", "Run " + entry.spec_id);
-    var panel = P.el("div", "run-menu-panel");
-    panel.id = id;
-    panel.setAttribute("role", "group");
-    panel.setAttribute("aria-label", "Run options for " + entry.spec_id);
-    var native = typeof panel.showPopover === "function";
-    if (native) panel.setAttribute("popover", "manual");
-    else panel.hidden = true;
-    var manual = manualCopy(panel, id);
+  // The other actions use the latest recipe. An edit belongs to one score UUID.
+  function editAction(submissions, manual, id) {
+    var runs = submissions.filter(function (run) { return L.editSnippet(run.id) !== null; });
+    if (!runs.length) return null;
+    var selected = runs[0].id;
+    function copyButton(scoreId) {
+      var button = P.createCopyButton(scoreId, L.editSnippet(scoreId), {
+        compact: true, label: "Copy edit code", copiedLabel: "Copied",
+        ariaLabel: "Copy edit code for submission " + scoreId,
+        onResult: function (ok, text) {
+          if (selected === scoreId) manual.result(ok, text);
+        },
+      });
+      button.className = "run-menu-copy";
+      return button;
+    }
+    var button = copyButton(selected);
+    var section = actionSection("Edit submission", "Update credits or paper details as the submitter",
+      button, null, "Python", id);
+    if (runs.length > 1) {
+      var label = P.el("label", "run-menu-edit-run", "Run to edit");
+      var select = P.el("select");
+      runs.forEach(function (run, index) {
+        var option = P.el("option", "", (index === 0 ? "Latest · " : "") +
+          P.formatDate(run.submitted_at) + " · " + P.formatSubmitter(run.submitted_by) +
+          " · " + P.formatScore(run.score) + " · " + run.id.slice(0, 8));
+        option.value = run.id;
+        select.appendChild(option);
+      });
+      select.addEventListener("change", function () {
+        selected = select.value;
+        manual.result(true, "");
+        var next = copyButton(selected);
+        next.setAttribute("aria-describedby", id);
+        button.replaceWith(next);
+        button = next;
+      });
+      label.appendChild(select);
+      section.appendChild(label);
+    }
+    return section;
+  }
+
+  function addRecipeActions(actions, entry, showReproduce, manual, id) {
     var cache = L.reproduceCache(entry, showReproduce);
     var reason = showReproduce ? "Not captured" : "Replay unavailable";
-    var actions = P.el("div", "run-menu-actions");
-    panel.appendChild(actions);
     var python = copyPython(entry, cache, reason, manual.result);
     actions.appendChild(actionSection("Replay eval", cache !== null
       ? "Check recorded answers"
@@ -192,6 +217,33 @@
     agent.className = "run-menu-agent-copy";
     actions.appendChild(actionSection("Use a coding agent", "Fresh eval · may incur costs",
       agent, prompt, "prompt", id + "-agent-description"));
+  }
+
+  function createMenu(entry, showReproduce, tag, className, submissions) {
+    var cell = P.el(tag, className);
+    if (!entry.url4_expression && !(submissions && submissions.some(function (run) { return L.editSnippet(run.id); }))) {
+      cell.textContent = P.EM_DASH;
+      return cell;
+    }
+    var id = "run-menu-" + (++nextId);
+    var trigger = P.el("button", "btn run-menu-trigger", "Run");
+    trigger.type = "button";
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-controls", id);
+    trigger.setAttribute("aria-label", "Run " + entry.spec_id);
+    var panel = P.el("div", "run-menu-panel");
+    panel.id = id;
+    panel.setAttribute("role", "group");
+    panel.setAttribute("aria-label", "Run options for " + entry.spec_id);
+    var native = typeof panel.showPopover === "function";
+    if (native) panel.setAttribute("popover", "manual");
+    else panel.hidden = true;
+    var manual = manualCopy(panel, id);
+    var actions = P.el("div", "run-menu-actions");
+    panel.appendChild(actions);
+    if (entry.url4_expression) addRecipeActions(actions, entry, showReproduce, manual, id);
+    var edit = submissions && editAction(submissions, manual, id + "-edit-description");
+    if (edit) actions.appendChild(edit);
     panel.appendChild(manual.feedback);
     panel.appendChild(manual.field);
     var docs = P.link("run-menu-docs", clientDocs, "Client setup docs ↗");
@@ -199,12 +251,14 @@
     docs.setAttribute("rel", "noopener noreferrer");
     var footer = P.el("div", "run-menu-footer");
     footer.appendChild(docs);
-    var raw = P.createCopyButton(entry.spec_id, entry.url4_expression, {
-      compact: true, label: "Copy raw url4", ariaLabel: "Copy raw url4 for " + entry.spec_id,
-      copiedLabel: "Copied", onResult: manual.result,
-    });
-    raw.className = "run-menu-raw";
-    footer.appendChild(raw);
+    if (entry.url4_expression) {
+      var raw = P.createCopyButton(entry.spec_id, entry.url4_expression, {
+        compact: true, label: "Copy raw url4", ariaLabel: "Copy raw url4 for " + entry.spec_id,
+        copiedLabel: "Copied", onResult: manual.result,
+      });
+      raw.className = "run-menu-raw";
+      footer.appendChild(raw);
+    }
     panel.appendChild(footer);
     cell.appendChild(trigger);
     cell.appendChild(panel);
@@ -281,8 +335,8 @@
     return createMenu(entry, showReproduce, "td", "col-run");
   }
 
-  function createControl(entry, showReproduce) {
-    return createMenu(entry, showReproduce, "div", "run-menu");
+  function createControl(entry, showReproduce, submissions) {
+    return createMenu(entry, showReproduce, "div", "run-menu", submissions);
   }
 
   window.SFRunMenu = { createCell: createCell, createControl: createControl, close: close };
