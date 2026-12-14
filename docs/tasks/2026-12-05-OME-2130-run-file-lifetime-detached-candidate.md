@@ -1,14 +1,14 @@
 ---
 id: OME-2130
 linear_url: https://linear.app/openmined/issue/OME-2130/decide-the-run-file-lifetime-for-a-detached-candidate-that-runs-longer
-status: In Review
+status: Done
 type: decision
 priority: medium
 labels: [aigateway, design-session, agentic]
 parent: OME-1837
 related: OME-2085
 created: 2026-12-05
-closed:
+closed: 2026-12-14
 ---
 
 # Decide the run-file lifetime for a detached Candidate that runs longer than 16 h 20 min
