@@ -335,3 +335,48 @@ def test_a_stored_file_must_carry_the_uri_of_its_own_type(data_uri: str) -> None
     # as something the upload never checked.
     with pytest.raises(ValueError, match="must start with its type"):
         StoredMedia(media_type="image/png", size_bytes=8, data_uri=data_uri)
+
+
+def test_an_expired_scope_starts_a_new_lifetime_when_its_run_uploads_again() -> None:
+    # WHY (OME-2130): a Candidate of a detached Run runs up to 7 days, longer than one scope
+    # lifetime. At the expiry its call reads as nothing (503 `blob_unknown`) and the Engine
+    # uploads the file again under the same token. That upload must start a whole new lifetime,
+    # or a long Candidate would lose its files again at the next call.
+    clock = _Clock()
+    store = MediaStore(max_bytes=10_000, scope_ttl_seconds=60, clock=clock)
+    scope = _scope(CALLER_A, TOKEN_RUN_1)
+    assert scope is not None
+    digest, media = _media(b"%PDF-1.7 file")
+    store.put(scope, digest, media)
+    clock.now += 60
+    assert store.get(scope, digest) is None
+
+    store.put(scope, digest, media)
+
+    clock.now += 59
+    assert store.get(scope, digest) == media
+    clock.now += 1
+    assert store.get(scope, digest) is None
+    assert store.live_scopes == 0
+
+
+def test_an_upload_after_the_expiry_with_no_read_between_starts_a_new_lifetime() -> None:
+    # WHY (OME-2130): the upload itself can be the first call after the expiry (a new file of the
+    # same run). `put` then drops the expired scope, so the deadline it remembers for a live
+    # scope must not be the old one.
+    clock = _Clock()
+    store = MediaStore(max_bytes=10_000, scope_ttl_seconds=60, clock=clock)
+    scope = _scope(CALLER_A, TOKEN_RUN_1)
+    assert scope is not None
+    old_digest, old = _media(b"o" * 300)
+    store.put(scope, old_digest, old)
+    clock.now += 61
+    new_digest, new = _media(b"n" * 300)
+
+    store.put(scope, new_digest, new)
+
+    assert store.get(scope, old_digest) is None
+    clock.now += 59
+    assert store.get(scope, new_digest) == new
+    clock.now += 1
+    assert store.get(scope, new_digest) is None
