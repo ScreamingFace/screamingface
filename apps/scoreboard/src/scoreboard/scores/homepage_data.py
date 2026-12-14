@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, FiniteFloat, TypeAdapter, ValidationError
 from pypika_tortoise.queries import Query
+from pypika_tortoise.terms import Case
 from tortoise import Tortoise
 from tortoise.exceptions import FieldError
 from tortoise.query_api import execute_pypika
@@ -14,7 +15,7 @@ from tortoise.query_api import execute_pypika
 from scoreboard.classification.candidate_kind import classify_candidate_kind
 
 from .catalog import _revalidate_visibility
-from .models import Benchmark, Score
+from .models import Benchmark, BenchmarkRevision, Score
 from .schemas import _author_identity
 from .store import _serve_reproduction_cost, _to_python_rows
 
@@ -28,6 +29,7 @@ class HistoryRow(BaseModel):
     benchmark_revision: str | None
     score: FiniteFloat
     total_questions: int
+    required_questions: int | None
     submitted_at: datetime
     submitted_by: str | None
     ran_with_providers: list[str]
@@ -43,14 +45,30 @@ def decode_json(name: str, raw: Any) -> Any:
 
 async def history_rows() -> list[dict[str, Any]]:
     scores, boards = Score.get_table(), Benchmark.get_table()
+    revisions = BenchmarkRevision.get_table()
     # WHY a census: author credits are JSON, not a normalized author table. Read only
     # the columns needed for totals and record history, never recipes/models/metadata.
-    fields = [scores[name] for name in HistoryRow.model_fields]
+    fields = [scores[name] for name in HistoryRow.model_fields if name != "required_questions"]
+    # WHY: old exams can have a different size. Use today's count only for the current
+    # scope (including unversioned boards), and never guess an unknown historical size.
+    required = (
+        Case()
+        .when(
+            boards.revision.isnull() | (boards.revision == scores.benchmark_revision),
+            boards.case_count,
+        )
+        .else_(revisions.case_count)
+    )
     query = (
         Query.from_(scores)
         .join(boards)
         .on(scores.benchmark_id == boards.id)
-        .select(*fields, scores.authors)
+        .left_join(revisions)
+        .on(
+            (scores.benchmark_id == revisions.benchmark_id)
+            & (scores.benchmark_revision == revisions.revision)
+        )
+        .select(*fields, scores.authors, required.as_("required_questions"))
         .where(boards.visibility.isnull() | (boards.visibility != "private"))
     )
     result = await execute_pypika(query, using_db=Tortoise.get_connection("default"))
@@ -90,6 +108,13 @@ def readable_history(raw: list[dict[str, Any]]) -> list[HistoryRow]:
 
 
 async def recent_fusions(history: list[HistoryRow]) -> dict[str, dict[str, Any]]:
+    # INVARIANT: OME-2176 — partial evaluations cannot consume one of the four slots.
+    # Capture/pricing status and ungraded cases do not measure full benchmark coverage.
+    history = [
+        row
+        for row in history
+        if row.required_questions is None or row.total_questions >= row.required_questions
+    ]
     result: dict[str, dict[str, Any]] = {}
     for start in range(0, len(history), 64):
         batch = history[start : start + 64]
