@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tracemalloc
+from contextlib import ExitStack
 from urllib.parse import quote_plus
 
 import pytest
 
 from url4 import current_upstream_routes
 from url4.dag._run import run
-from url4.dag.upstream import note_route, resolving
+from url4.dag.upstream import RowSemaphore, note_route, resolving
 from url4.io.layer import FetchRequest, FetchResult
 from url4.io.static import StaticIOLayer
 from url4.peer import dispatch_direct
@@ -429,3 +431,97 @@ async def test_an_early_fetch_reads_the_label_of_the_code_that_started_the_run()
 
     assert seen["list"] == {"/start", SOURCE, "/model"}
     assert SOURCE in seen["per-row"]
+
+
+# --- the turns of the rows of an iteration ------------------------------------------------------
+
+
+async def test_a_row_that_has_its_turn_starts_from_the_label_at_the_start_of_the_iteration() -> (
+    None
+):
+    """A route that is called after the semaphore is made (an earlier row) is not in the label
+    of a later row. The row's own calls are in the label of the iteration."""
+    with resolving(()):
+        note_route("/before")
+        turns = RowSemaphore(1)
+        note_route("/earlier-row")
+
+        async with turns:
+            in_turn = current_upstream_routes()
+            note_route("/this-row")
+            after_call = current_upstream_routes()
+
+        assert in_turn == {"/before"}
+        assert after_call == {"/before", "/this-row"}
+        assert current_upstream_routes() == {"/before", "/earlier-row", "/this-row"}
+
+
+async def test_a_failed_row_gives_back_its_turn_and_its_flow() -> None:
+    with resolving(()):
+        turns = RowSemaphore(1)
+        with pytest.raises(RuntimeError):
+            async with turns:
+                note_route("/failed-row")
+                raise RuntimeError("row")
+
+        assert not turns.locked()
+        assert current_upstream_routes() == {"/failed-row"}
+
+
+async def test_a_turn_that_ends_under_another_flow_is_refused_and_given_back() -> None:
+    turns = RowSemaphore(1)
+    with ExitStack() as unbound_late:
+        with pytest.raises(RuntimeError, match="not its own"):
+            async with turns:
+                unbound_late.enter_context(resolving(()))
+
+        assert not turns.locked()
+
+
+async def _waiting_rows_bytes(make_turns: type[asyncio.Semaphore], rows: int) -> int:
+    """The traced memory of ``rows`` rows that wait for a turn, while one row has the turn."""
+    has_turn, all_wait, done = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def hold(turns: asyncio.Semaphore) -> None:
+        async with turns:
+            has_turn.set()
+            await done.wait()
+
+    async def wait(turns: asyncio.Semaphore, last: bool) -> None:
+        if last:
+            all_wait.set()  # this row then runs on, without a pause, until it waits for its turn
+        async with turns:
+            pass
+
+    with resolving(()):
+        turns = make_turns(1)
+        holder = asyncio.create_task(hold(turns))
+        await has_turn.wait()
+        before = tracemalloc.get_traced_memory()[0]
+        waiting = [asyncio.create_task(wait(turns, index == rows - 1)) for index in range(rows)]
+        await all_wait.wait()  # rows start in the order they were made, so each row waits now
+        held = tracemalloc.get_traced_memory()[0] - before
+        done.set()
+        await asyncio.gather(holder, *waiting)
+    return held
+
+
+async def test_a_row_that_waits_for_its_turn_has_no_label_objects() -> None:
+    """An iteration makes all its rows before one runs, so the cost of a waiting row is a cost
+    for each row of a long run. A waiting row must cost what it costs with a plain semaphore.
+
+    WHY this test: a version that made the flow of a row when the row was made added 3 KiB for
+    each Case of a 2,000-Case benchmark run in the Engine.
+    """
+    rows = 400
+    await _waiting_rows_bytes(RowSemaphore, rows)  # the first use at this size, not measured
+    await _waiting_rows_bytes(asyncio.Semaphore, rows)
+    tracemalloc.start()
+    try:
+        plain = await _waiting_rows_bytes(asyncio.Semaphore, rows)
+        labelled = await _waiting_rows_bytes(RowSemaphore, rows)
+    finally:
+        tracemalloc.stop()
+
+    per_row = (labelled - plain) / rows
+    assert per_row < 64, f"a waiting row holds {per_row:.0f} more bytes than with a plain semaphore"

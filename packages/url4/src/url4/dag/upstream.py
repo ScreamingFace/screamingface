@@ -42,11 +42,11 @@ The label of a call is the union of three sets:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Coroutine, Iterable, Iterator, Sequence
+import asyncio
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
-from contextvars import ContextVar
-from functools import wraps
-from typing import TYPE_CHECKING, Any, NamedTuple
+from contextvars import ContextVar, Token
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:  # types only: the node module does not import this one
     from url4.dag.node import DagNode, ExecutionContext, Payload
@@ -194,28 +194,43 @@ class RunLabels:
         return result
 
 
-def isolated[**P, T](
-    fn: Callable[P, Coroutine[Any, Any, T]],
-) -> Callable[P, Coroutine[Any, Any, T]]:
-    """Give each call of the coroutine function ``fn`` a flow of its own.
+class _RowFlow(_Flow):
+    """The flow of a row that has its turn. It keeps the token that unbinds it."""
 
-    The flow starts from the label that the caller has at the time of the call, before the
-    coroutine runs. For the rows of an iteration: rows give no text to each other, and the
-    iteration makes all row calls before a row runs. A row that waits for its turn would
+    __slots__ = ("token",)
+    token: Token[_Flow | None]
+
+
+class RowSemaphore(asyncio.Semaphore):
+    """The turns of the rows of one iteration. The row that has a turn has a flow of its own.
+
+    Each flow starts from the label that the iteration has when this semaphore is made, so make
+    it before a row runs. Rows give no text to each other: a row that waits for its turn would
     otherwise read the routes that earlier rows called.
+
+    # WHY the flow is made when the row gets its turn, and not when the row is made: an
+    #   iteration makes all its rows before one of them runs. Label objects for each waiting
+    #   row are memory for each row of a long run (3 KiB for each Case of a 2,000-Case
+    #   benchmark, measured), and the host of a run can have a memory limit for each row.
     """
 
-    @wraps(fn)
-    def call(*args: P.args, **kwargs: P.kwargs) -> Coroutine[Any, Any, T]:
-        outer = enclosing()
+    def __init__(self, value: int) -> None:
+        super().__init__(value)
+        self._outer = enclosing()  # one read, before any row: see the WHY of the module
 
-        async def run() -> T:
-            with resolving((), outer):
-                return await fn(*args, **kwargs)
+    async def __aenter__(self) -> None:
+        await self.acquire()
+        flow = _RowFlow(frozenset(), self._outer)
+        flow.token = _FLOW.set(flow)
 
-        return run()
-
-    return call
+    async def __aexit__(self, *exc_info: object) -> None:
+        try:
+            flow = _FLOW.get()
+            if not isinstance(flow, _RowFlow):  # a flow bound under the row was not unbound
+                raise RuntimeError("a row gives back its turn under a flow that is not its own")
+            _FLOW.reset(flow.token)
+        finally:
+            self.release()
 
 
 def _union(labels: Iterable[frozenset[str]]) -> frozenset[str]:

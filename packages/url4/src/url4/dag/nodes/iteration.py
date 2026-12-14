@@ -13,7 +13,7 @@ from url4.core.nodes import IterationDirectives
 from url4.dag.nodes._at_most_one import at_most_one_payload
 from url4.dag.remote_nodes import reraise_remote_refusal
 from url4.dag.semantics.collection import parse_collection
-from url4.dag.upstream import isolated
+from url4.dag.upstream import RowSemaphore
 
 from url4.dag.node import (  # isort: skip
     DagNode,
@@ -21,6 +21,7 @@ from url4.dag.node import (  # isort: skip
     Payload,
     gather_or_cancel,
 )
+
 
 from url4.dag.nodes._shared import (  # isort: skip
     DEFAULT_MAP_CONCURRENCY,
@@ -97,7 +98,7 @@ class MapNode:
         concurrency = self.directives.concurrency
         if concurrency is None or concurrency <= 0:
             concurrency = DEFAULT_MAP_CONCURRENCY
-        sem = asyncio.Semaphore(concurrency)
+        sem = RowSemaphore(concurrency)  # the row that has a turn has a label of its own
         # Row-invariant: built once here rather than per row, since it is also
         # the spawn cache key and would otherwise be re-concatenated and
         # re-hashed len(items) times.
@@ -146,7 +147,6 @@ class MapNode:
         rows = (self._row(row, expr, sem, ctx, frame, error_counts) for row in enumerate(items))
         return await gather_or_cancel(rows)
 
-    @isolated  # rows give no text to each other, so each row has a label of its own
     async def _row(
         self,
         row: tuple[int, str],

@@ -432,5 +432,34 @@ owner on 2026-12-05). Plan: `docs/plan/2026-12-05-syfthub-search-route.md`. Work
       for `url4`, `screamingface`, `screamingface-engine` and `repo`, with the append-only
       check. The CI-only steps of url4 ran by hand: lock check, suppression ratchet, module
       size ratchet, and the tests with the `server` extra (3742 passed).
+  - PR `#2375`, red Engine CI after the split (2026-12-14, on the owner's word): the job
+    `test (3.13)` of `screamingface-engine-tests` failed in the inspect lane (the 3.12 job was
+    cancelled by the matrix). Two tests: `test_memory_per_case_stays_bounded_in_both_phases`
+    (Case phase slope 4.58 KiB per Case, limit 3.5) and
+    `test_the_parked_aggregate_per_case_is_flat_in_the_case_count`. The old PR head and main
+    were green in that lane.
+    - Cause: the decorator `isolated` of the split above. It made the label objects of a row
+      (a flow, its set, a wrapper coroutine) when the row was made. An iteration makes all its
+      rows before one runs, so a 2,000-Case run held them for each waiting Case. The code
+      before the split made them inside the semaphore. Measured on this machine: slope 1.65
+      with the url4 sources before the split, 4.68 with the split.
+    - Fix: `RowSemaphore` in `dag/upstream.py` replaces the decorator. It is the semaphore of
+      the rows of one iteration; it reads the label of the iteration one time when it is made,
+      and the row that gets a turn gets its flow then. `dag/nodes/iteration.py` has one new
+      import and one changed line; the blank line between the import blocks is back (197 of
+      197). No cap raised. Slope after the fix: 1.65.
+    - New tests in `test_upstream_routes.py`: a waiting row costs what it costs with a plain
+      semaphore (traced memory, 16 bytes of difference, limit 64); a row with a turn starts
+      from the label at the start of the iteration; a failed row gives back its turn and its
+      flow; a turn that ends under another flow is refused and given back.
+    - Checks: with a plain semaphore in the iteration,
+      `test_a_row_does_not_have_the_routes_of_an_earlier_row` fails; with the flow made before
+      the wait, the memory test fails (418 bytes for each row). `run_gates.py url4` green; the
+      CI-only steps of url4 green (lock, suppressions, module sizes, tests with the `server`
+      extra: 3746 passed); the label tests green on Python 3.12 and 3.14. The full inspect
+      lane of the Engine ran by hand with the `inspect` extra: 4281 passed.
+    - Lesson: the inspect lane is a CI lane that the stack card does not run (its suites skip
+      without the extra). It has the memory tests for each Case. Run it by hand after a change
+      in the url4 executor or the iteration nodes.
   - Not done: the kind walkthrough and one live call (owner's word needed); hosted egress
     (owner roadmap item).
