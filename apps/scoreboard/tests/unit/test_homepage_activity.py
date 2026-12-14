@@ -95,11 +95,11 @@ def test_homepage_totals_recent_rows_and_holders(homepage_client: TestClient) ->
         "public": {"spec_id": "winner", "submitted_by": "bob", "score": 0.9}
     }
     recent = data["latest_submissions"]
-    assert [r["spec_id"] for r in recent] == ["partial", "old", "first", "winner"]
-    assert [r["rank"] for r in recent] == [None, None, None, 1]
-    assert [r["new_best"] for r in recent] == [False, False, False, True]
-    assert recent[2]["run_cost_usd"] == "0.300000"
-    assert [r["submitted_by"] for r in recent] == ["alice", "alice", "alice", "bob"]
+    assert [r["spec_id"] for r in recent] == ["old", "first", "winner", "first"]
+    assert [r["rank"] for r in recent] == [None, None, 1, 2]
+    assert [r["new_best"] for r in recent] == [False, False, True, True]
+    assert recent[1]["run_cost_usd"] == "0.300000"
+    assert [r["submitted_by"] for r in recent] == ["alice", "alice", "bob", "alice"]
 
 
 def test_empty_homepage(homepage_client: TestClient) -> None:
