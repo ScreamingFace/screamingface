@@ -1,6 +1,6 @@
 # Owner submission management
 
-A signed-in submitter can open a score from its history row, change its credit, or withdraw that one score. The management page uses the protected scores path so signing in is a top-level navigation. Only the verified identity matching the stored submitter can read editable, unmasked credit. Public pages continue to mask author addresses.
+The submitter uses the authenticated scores API to edit or withdraw an individual score. Run history offers a copyable Python edit example for each run. The submitter fills in the example and executes it through their authenticated client. Public pages display the saved credit and fusion note.
 
 Owners can edit authors, the paper URL and their metadata objects. Only a declared fusion has a variant note. A short note appears beside the ranked submission name. Editing keeps the score, recipe identity, revision and execution evidence intact.
 
