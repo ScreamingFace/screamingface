@@ -46,3 +46,12 @@ Round 1: fresh independent CodeGraph-assisted reviewer found no remaining verifi
 - Limits: emulated mobile touch; no physical devices, Firefox or Safari. Public LabBench2 fixture plus synthetic long imported names/linked authors.
 - Existing remote Python 3.12/3.13 tests and PostgreSQL regressions passed. Initial CodeQL, preview-disable and CI cost report failures were GitHub installation API rate limits. Preview-disable and cost reports passed on retry. GitHub refused retry of its default-setup CodeQL run; this review-record-only commit gives it a new run. CodeQL completion remains a remote validation prerequisite; no gate is waived.
 - No production/test edits, broader findings, scope decisions or deferrals. PR remains draft. Review covers the unchanged implementation; this follow-up changes only this record.
+
+## Status reconciliation — 13 December
+
+PR #2291 merged on 8 December as `3c82aa0789dfbe9bc5d1a9680495b325e3f3f1ec`
+(`feat(scoreboard): compact ranked submission and author previews`). Checked the
+latest Linear feedback against the merged PR and current main: 25-character
+submissions, 20-character authors, original padding and full linked values on
+hover/keyboard/touch. Current compact-text Node suite passed (9 tests).
+Reconcile stale Linear and task-mirror statuses to Done; no product changes.
