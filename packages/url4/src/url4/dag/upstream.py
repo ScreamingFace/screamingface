@@ -42,10 +42,14 @@ The label of a call is the union of three sets:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Coroutine, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import NamedTuple
+from functools import wraps
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+if TYPE_CHECKING:  # types only: the node module does not import this one
+    from url4.dag.node import DagNode, ExecutionContext, Payload
 
 __all__ = ["current_upstream_routes"]
 
@@ -150,6 +154,68 @@ def calling(path: str) -> Iterator[None]:
     with resolving(()) as root:
         root.note(path)
         yield
+
+
+class RunLabels:
+    """The labels of the steps of one run. An ``Executor`` has one, and resolves each step with it.
+
+    # INVARIANT: a label is written before the task of its node returns, so a consumer that has
+    #   the value also has the label. A node is alive while a consumer can ask for it (the root
+    #   and the ``deps`` of its consumers pin it), so its id is not reused before then.
+    # WHY a label stays when the memo of the executor releases its node: the last consumer reads
+    #   the label after the release. A label is one reference to a set that most nodes share.
+    # INVARIANT: one starter for each run. The label of a memoised node holds no inherited
+    #   routes, so a second root under a different starter would read labels that are too
+    #   narrow. ``run()`` and the spawn hooks build a new ``Executor`` for each run.
+    """
+
+    __slots__ = ("_outer", "_routes")
+
+    def __init__(self) -> None:
+        self._routes: dict[int, frozenset[str]] = {}  # id of a node -> the label of its result
+        self._outer = DETACHED
+
+    def start(self) -> None:
+        """Read what started the run. One read, before any step: see the WHY of the module."""
+        self._outer = enclosing()
+
+    async def resolve(
+        self, node: DagNode, values: Sequence[Payload], ctx: ExecutionContext
+    ) -> Payload:
+        """Resolve ``node`` with the flow of its step bound, and keep the label of its result.
+
+        ``values`` are the results of ``node.deps``, in the order of ``node.deps``. Each dep
+        resolved before this call, so each dep has a label.
+        """
+        received = (self._routes[id(dep)] for dep in node.deps.values())
+        with resolving(received, self._outer) as flow:
+            result = await node.resolve(dict(zip(node.deps, values, strict=True)), ctx)
+        self._routes[id(node)] = flow.own()
+        return result
+
+
+def isolated[**P, T](
+    fn: Callable[P, Coroutine[Any, Any, T]],
+) -> Callable[P, Coroutine[Any, Any, T]]:
+    """Give each call of the coroutine function ``fn`` a flow of its own.
+
+    The flow starts from the label that the caller has at the time of the call, before the
+    coroutine runs. For the rows of an iteration: rows give no text to each other, and the
+    iteration makes all row calls before a row runs. A row that waits for its turn would
+    otherwise read the routes that earlier rows called.
+    """
+
+    @wraps(fn)
+    def call(*args: P.args, **kwargs: P.kwargs) -> Coroutine[Any, Any, T]:
+        outer = enclosing()
+
+        async def run() -> T:
+            with resolving((), outer):
+                return await fn(*args, **kwargs)
+
+        return run()
+
+    return call
 
 
 def _union(labels: Iterable[frozenset[str]]) -> frozenset[str]:

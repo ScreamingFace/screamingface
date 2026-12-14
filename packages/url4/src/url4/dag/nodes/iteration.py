@@ -13,7 +13,7 @@ from url4.core.nodes import IterationDirectives
 from url4.dag.nodes._at_most_one import at_most_one_payload
 from url4.dag.remote_nodes import reraise_remote_refusal
 from url4.dag.semantics.collection import parse_collection
-from url4.dag.upstream import Enclosing, enclosing, resolving
+from url4.dag.upstream import isolated
 
 from url4.dag.node import (  # isort: skip
     DagNode,
@@ -21,7 +21,6 @@ from url4.dag.node import (  # isort: skip
     Payload,
     gather_or_cancel,
 )
-
 
 from url4.dag.nodes._shared import (  # isort: skip
     DEFAULT_MAP_CONCURRENCY,
@@ -108,11 +107,7 @@ class MapNode:
         if self.directives.on_error == "fail":
             results = await self._run_all(items, expr, sem, ctx, frame, error_counts)
         else:
-            outer = enclosing()
-            rows = [
-                self._row(row, expr, sem, ctx, frame, error_counts, outer)
-                for row in enumerate(items)
-            ]
+            rows = [self._row(row, expr, sem, ctx, frame, error_counts) for row in enumerate(items)]
             raw = await asyncio.gather(*rows, return_exceptions=True)
             reraise_remote_refusal(raw)  # INVARIANT (F1b): a refused remote node is never a row
             skip = self.directives.on_error == "skip"
@@ -148,12 +143,10 @@ class MapNode:
         error_counts: list[int],
     ) -> list[str]:
         # The first failing row cancels its in-flight siblings.
-        outer = enclosing()
-        rows = (
-            self._row(row, expr, sem, ctx, frame, error_counts, outer) for row in enumerate(items)
-        )
+        rows = (self._row(row, expr, sem, ctx, frame, error_counts) for row in enumerate(items))
         return await gather_or_cancel(rows)
 
+    @isolated  # rows give no text to each other, so each row has a label of its own
     async def _row(
         self,
         row: tuple[int, str],
@@ -162,7 +155,6 @@ class MapNode:
         ctx: ExecutionContext,
         frame: Context,
         error_counts: list[int],
-        outer: Enclosing,
     ) -> str:
         # WHY: the body is spawned verbatim (with $item still in it) and the row is
         # bound into scope, so arbitrary row data never enters the re-parse.
@@ -173,12 +165,8 @@ class MapNode:
         index, item = row
         scope = Context(bindings={_ITEM_KEY: item, _INDEX_KEY: str(index)}, parent=frame)
         row_ctx = ctx.row_scoped()
-        # WHY `outer` (`url4.dag.upstream`): rows give no text to each other, so each row starts
-        # from the label that the iteration had before any row ran. A row that waits for the
-        # semaphore would otherwise read the routes that earlier rows called.
         async with sem:
-            with resolving((), outer):
-                result = await row_ctx.spawn(expr, scope)
+            result = await row_ctx.spawn(expr, scope)
         error_counts.append(row_ctx.collected_errors)
         return result
 

@@ -178,8 +178,8 @@ extra (`url4[streaming]`) because it is pydantic models.
   step one time, at its start, so a row or a branch never gets the routes of a
   sibling. The set can be too wide and is never too narrow for text that stays
   in one process. No label goes to a remote node. A node records a path
-  immediately before it calls the handler, in `peer/_inprocess.py` and
-  `peer/_dispatch.py`; keep the two the same. A new way to move text between
+  immediately before it calls the handler, in `peer/_handler.py`: the in-process
+  path and the wire path call a handler only through it. A new way to move text between
   steps (a kept fetch, for example) must carry the label too.
 
 ## Gates

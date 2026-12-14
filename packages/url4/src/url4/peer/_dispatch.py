@@ -33,16 +33,15 @@ Dispatch contract (mirrors the engine's wire conventions):
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from inspect import isawaitable
 from typing import TYPE_CHECKING
 
 from url4.core.errors import ErrorCode, ResolutionError
 from url4.dag.attachment import Attachment
 from url4.dag.attachments import current_attachments
-from url4.dag.upstream import calling
 from url4.io.layer import FetchRequest, FetchResult, fetch_result, resolve_shelf
+from url4.peer._handler import _text, call_handler
 from url4.wire.subrequest import (
     decode_subrequest_http,
     extract_expression_params,
@@ -200,10 +199,7 @@ async def call_endpoint(node: Url4Node, path: str, q: str, params: Mapping[str, 
         params=params,
         attachments=current_attachments(),
     )
-    # The label of the calling step gets this endpoint (`url4.dag.upstream`), before the handler
-    # runs, so the handler and each later call under the same step can read it.
-    with calling(path):
-        return await _text(node._endpoints[path](request))
+    return await call_handler(node, request)
 
 
 # --- helpers ------------------------------------------------------------------------------
@@ -212,7 +208,3 @@ async def call_endpoint(node: Url4Node, path: str, q: str, params: Mapping[str, 
 def missing_intent(path: str, needs: str) -> ResolutionError:
     """The permanent 400 for a call to ``path`` that carries no ``q=``; ``needs`` names the form."""
     return ResolutionError(f"{path!r} needs {needs}", code=ErrorCode.MISSING_INTENT, permanent=True)
-
-
-async def _text(result: str | Awaitable[str]) -> str:
-    return await result if isawaitable(result) else result

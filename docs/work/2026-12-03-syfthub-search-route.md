@@ -411,5 +411,26 @@ owner on 2026-12-05). Plan: `docs/plan/2026-12-05-syfthub-search-route.md`. Work
     - Approval (2026-12-11, "yeah, test changes approved", after the list of the 22 files and
       their changes): the record `.claude/test-change-approvals/OME-2135.json` pins the blobs.
       The append-only check then passes for the three stacks.
+  - PR `#2375`, conflict with main and red CI (2026-12-14, on the owner's word): main moved 11
+    commits. The rebase on `origin/main` `19f8e9f0f` had one conflict, in the changelog of the
+    client: main added two entries at the place of the two source entries. All four stay.
+    Main changed none of the 22 approved test files, so the approval record is the same.
+    - CI of the first push had one red job, `tests (base install)` of url4 (three Python
+      versions): the module size ratchet (`scripts/check_module_size.py`), which is a CI step
+      and is not in the stack card. `dag/executor.py`, `dag/nodes/iteration.py` and
+      `peer/_dispatch.py` were over their caps.
+    - Fix, by reason to change and with no cap raised: the label state of a run and the resolve
+      of a step under its flow are now `RunLabels` in `dag/upstream.py` (the executor has one
+      and calls it); the row rule is the decorator `isolated` in `dag/upstream.py`, on
+      `MapNode._row`; the call of an endpoint handler, with its label, is `call_handler` in
+      the new module `peer/_handler.py`, for the wire path and the in-process path. Sizes now:
+      executor 311 of 312, iteration 197 of 197, dispatch 210 of 214. For iteration the budget
+      was one line: the import and the decorator are two lines, and one of two blank lines
+      between two import blocks went away.
+    - Checks: without the decorator, `test_a_row_does_not_have_the_routes_of_an_earlier_row`
+      fails; without the label in `call_handler`, 11 label tests fail. `run_gates.py` green
+      for `url4`, `screamingface`, `screamingface-engine` and `repo`, with the append-only
+      check. The CI-only steps of url4 ran by hand: lock check, suppression ratchet, module
+      size ratchet, and the tests with the `server` extra (3742 passed).
   - Not done: the kind walkthrough and one live call (owner's word needed); hosted egress
     (owner roadmap item).
