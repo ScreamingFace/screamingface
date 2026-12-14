@@ -1,13 +1,13 @@
 ---
 id: OME-2182
 linear_url: https://linear.app/openmined/issue/OME-2182/count-missing-model-votes-as-disagreement-in-sfagreement
-status: Triage
+status: done
 type: bug
 priority: high
-labels: []
+labels: [bug, screamingface-engine, agentic, autonomous]
 parent: none
 created: 2026-12-10
-closed:
+closed: 2026-12-14
 ---
 
 # Count missing model votes as disagreement in `sf.agreement()`
@@ -24,3 +24,9 @@ select was not asked, so it does not count. The SDK only reads the number; its R
 CHANGELOG say what changed.
 
 Ledger: `docs/work/2026-12-10-agreement-missing-votes.md`.
+
+## Close
+
+- Merged: PR #2370, squash commit `1649fb951` on 2026-12-10.
+- Linear: Done on 2026-12-14, with the close comment. Labels added at close: `bug`,
+  `screamingface-engine`, `agentic`, `autonomous`.
