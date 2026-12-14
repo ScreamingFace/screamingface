@@ -1,7 +1,7 @@
 ---
 id: OME-2130
 linear_url: https://linear.app/openmined/issue/OME-2130/decide-the-run-file-lifetime-for-a-detached-candidate-that-runs-longer
-status: Backlog
+status: In Progress
 type: decision
 priority: medium
 labels: [aigateway, design-session, agentic]
@@ -13,15 +13,28 @@ closed:
 
 # Decide the run-file lifetime for a detached Candidate that runs longer than 16 h 20 min
 
-After `OME-2085`, a Candidate of a detached Run can run up to 7 days. The files of a run keep a
-lifetime of 58 800 s (16 h 20 min): `capability_lifetime_s` in the Engine and
-`blob_scope_ttl_seconds` in the gateway. A Candidate that runs longer cannot read or write run
-files after that time (spec `docs/spec/2026-11-30-detached-candidate-deadline.md`, C13).
-`OME-2085` documents this as a known limit and does not change it.
+**Decision (owner, 2026-12-14): the lifetime stays 58 800 s (16 h 20 min). The texts that call it a
+limit are corrected. One issue covers the gateway and the Client SDK text.** Spec:
+`docs/spec/2026-12-14-run-file-lifetime-detached-candidate.md`. Ledger:
+`docs/work/2026-12-14-run-file-lifetime-texts.md`.
 
-Decision needed: keep 16 h 20 min; or give the file scope of a detached Candidate the Run's
-deadline plus a margin (the Engine and the gateway change together); or renew the scope while the
-run is live. The spend bound until the spend cap (`OME-695`) is part of the decision.
+The first text of this issue said that a Candidate longer than 16 h 20 min cannot read or write
+run files after that time, and that `capability_lifetime_s` in the Engine is a part of the file
+lifetime. Both statements were wrong:
 
-Also in scope: the gateway comment explains 58 800 s as "16 h + 1 h" (the value is 16 h + 20 min)
-and says that the Engine ends every run 16 h after it starts.
+- At the expiry the gateway answers the next call with 503 `blob_unknown` before any spend. The
+  Engine uploads the file again and repeats the call, and the upload starts a new lifetime. A
+  7-day Candidate meets 10 expiries and does not fail because of them.
+- The Engine's capability token is not sent on a file call. Only `blob_scope_ttl_seconds` in the
+  gateway sets the file lifetime, and no spend limit is bound to it.
+
+Work in this issue:
+
+- The gateway comment of `blob_scope_ttl_seconds`: the sum is 16 h + 20 min, not 16 h + 1 h, and
+  the Engine does not end every run after 16 h.
+- Two gateway tests that pin the new lifetime after an expiry.
+- The Client SDK README and CHANGELOG text ("Known limit").
+- Correction notes in the `OME-2085` spec (A7, C13) and in the blob reference spec.
+
+Not built: a lifetime of 8 days, a lifetime that the Engine sends for each run, and renewal of the
+scope while the run is live.

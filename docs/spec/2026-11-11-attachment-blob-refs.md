@@ -181,8 +181,11 @@ gateway on port 9105, so an upload needs no new network rule, no grant and no ne
   of one run with their bookkeeping; provisional until a Linux gateway pod's idle memory is
   measured) and drops the least recently used file first.
 - A scope lives `AIGW_BLOB_SCOPE_TTL_SECONDS` after its first upload (58,800 s by default: the
-  engine's 16 h run deadline plus the hour its run capability allows for queueing), then every
-  file under it is dropped. One exception (amended 2026-11-30): a scope whose last file was
+  engine's 16 h run deadline plus 20 min, the same number as its run capability lifetime; an
+  older text here said "plus the hour", a wrong sum), then every file under it is dropped. An
+  expired scope is forgotten, so the run's next upload starts a new lifetime: a run longer than
+  one lifetime (a detached Run's Candidate, up to 7 days) uploads a file again at each expiry and
+  does not fail (amended 2026-12-14, `OME-2130`). One exception (amended 2026-11-30): a scope whose last file was
   dropped for room is forgotten, so the run's next upload starts a new lifetime. That gives a run
   nothing a fresh token would not, and keeps empty scope records out of memory.
 - A restart, a file dropped for room, or a second gateway pod that never got the file all read
