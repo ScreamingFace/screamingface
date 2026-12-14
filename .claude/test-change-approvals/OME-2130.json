@@ -1,0 +1,14 @@
+{
+  "issue": "OME-2130",
+  "branch": "OME-2130-run-file-lifetime-texts",
+  "approver": "owner — approved in session 2026-12-14 (\"yes, approved. push it and open the pr\")",
+  "date": "2026-12-14",
+  "scope": "tests/unit/test_blob_store_settings.py: in the test of the two defaults, the comment above the assertion on blob_scope_ttl_seconds changes from \"16 h run deadline + 1 h, the Engine's run capability lifetime.\" to \"16 h run deadline + 20 min, the Engine's run capability lifetime (OME-2130).\" No assertion and no other line changes.",
+  "reason": "58 800 s is 16 h + 20 min, not 16 h + 1 h. The old comment gave a wrong sum (spec docs/spec/2026-12-14-run-file-lifetime-detached-candidate.md, section 4). The expected number 58_800 does not change.",
+  "files": {
+    "apps/aigateway/tests/unit/test_blob_store_settings.py": {
+      "base_blob": "0c8f14ec46966ba7bc8a19b5ebea586f166238a0",
+      "approved_blob": "fe49092e07e17f49937c9ff87120b2e947f84c08"
+    }
+  }
+}

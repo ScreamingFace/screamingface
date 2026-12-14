@@ -22,8 +22,7 @@
 
 * A detached Run's Candidates run until the Run's `deadline` (up to 7 days), not for 16 hours at
   most. This needs an Engine with that change; an older Engine still ends a Candidate after
-  16 hours. Known limit: when the Engine sends Case files by reference, the gateway keeps them for
-  16 hours 20 minutes after the Candidate's first upload.
+  16 hours.
 * The Engine has a new failure code, `worker_lost`, for every kind of run: a Candidate lost its
   worker, and the Engine found this more than 16 hours after it queued the Candidate or after the
   Run's `deadline`, so it does not start the Candidate again. An older Engine reports

@@ -38,7 +38,7 @@ def test_the_defaults_hold_two_largest_files_for_one_run_deadline(
         settings.blob_store_max_bytes
         >= 2 * (base64_length(MAX_BLOB_UPLOAD_BYTES) + ENTRY_OVERHEAD_BYTES) + SCOPE_OVERHEAD_BYTES
     )
-    # 16 h run deadline + 1 h, the Engine's run capability lifetime.
+    # 16 h run deadline + 20 min, the Engine's run capability lifetime (OME-2130).
     assert settings.blob_scope_ttl_seconds == 58_800
 
 
