@@ -102,7 +102,8 @@
       P.clear(regionNode);
       var entry = {
         spec_id: specId,
-        authors: score && score.authors !== undefined ? score.authors : latest.authors,
+        // History includes derived submitter credit when the score has no explicit authors.
+        authors: (score && score.authors) || latest.authors,
         paper_url: score && P.httpUrlOrNull(score.paper_url) ? score.paper_url : null,
         url4_expression: score && score.url4_expression,
         pinned_cache: score && score.capture_status === "complete" ? score.frozen_copy_id : null,

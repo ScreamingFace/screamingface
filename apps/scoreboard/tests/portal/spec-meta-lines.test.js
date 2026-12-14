@@ -203,7 +203,7 @@ for (const capture of ["complete", "partial", null]) {
     const frozenCopy = "123e4567-e89b-12d3-a456-426614174000";
     const { ids, requests, writes } = await renderSpecPage({
       id: SCORE_ID, spec_id: "spec-1", url4_expression: expression,
-      capture_status: capture, frozen_copy_id: frozenCopy, paper_url: PAPER,
+      capture_status: capture, frozen_copy_id: frozenCopy, paper_url: PAPER, authors: null,
     });
     const region = ids["run-region"];
     assert.equal(region.hidden, false);
