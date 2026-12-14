@@ -1060,3 +1060,4 @@ td.col-authors { white-space: nowrap; }
 @media (max-width: 540px) {
   .board-details__row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 }
+.variant-note { display: block; margin-top: var(--space-1); overflow-wrap: anywhere; white-space: normal; }

@@ -232,6 +232,7 @@
       specTd.className += " col-submission";
       var specLink = P.link("mono", P.pageHref("spec.html?benchmark=" + encodeURIComponent(state.benchmarkId) + "&spec=" + encodeURIComponent(entry.spec_id)), entry.spec_id);
       specTd.appendChild(window.SFCompactText ? window.SFCompactText.create(specLink, 25, "submission name") : specLink);
+      if (entry.variant_note) specTd.appendChild(P.el("span", "variant-note meta", entry.variant_note));
       // Colour must not be the only carrier of the meaning — and the wording is
       // deliberately "highest score", not "state of the art": this row may be
       // unverified.

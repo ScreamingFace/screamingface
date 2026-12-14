@@ -72,6 +72,7 @@ from scoreboard.scores.store import (
     RegradeResultOnBoard,
     ReproductionRunIdConflict,
     ScoreStore,
+    ScoreWithdrawn,
     SourceAlreadyRegraded,
 )
 
@@ -294,13 +295,15 @@ def _invalid_credit_metadata(exc: CreditMetadataInvalid) -> RequestValidationErr
 
 
 def _submission_refusal(
-    exc: CreditMetadataInvalid | FrozenCopyClaimed,
+    exc: CreditMetadataInvalid | FrozenCopyClaimed | ScoreWithdrawn,
 ) -> RequestValidationError | HTTPException:
     """The 422 for a submission the store refused for what it claims (OME-1596).
 
     WHY one helper for both: `submit_score` sits at the repo's complexity limits, and both are the
     same kind of answer, a request that cannot be stored as sent.
     """
+    if isinstance(exc, ScoreWithdrawn):
+        return HTTPException(409, "this submission was withdrawn")
     if isinstance(exc, CreditMetadataInvalid):
         return _invalid_credit_metadata(exc)
     return HTTPException(
@@ -425,7 +428,7 @@ async def submit_score(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=CONCURRENT_UPDATE_DETAIL,
             ) from exc
-        except (CreditMetadataInvalid, FrozenCopyClaimed) as exc:
+        except (CreditMetadataInvalid, FrozenCopyClaimed, ScoreWithdrawn) as exc:
             raise _submission_refusal(exc) from exc
         except PrivateBoardRequiresIdentity as exc:
             raise HTTPException(
@@ -459,7 +462,7 @@ async def _read_score(
     """
 
     try:
-        score = await Score.get_or_none(id=score_id)
+        score = await Score.get_or_none(id=score_id, withdrawn_at__isnull=True)
         # FEATURE: OME-894 — a private benchmark's submissions belong to their submitter alone.
         # This route is a score-bearing read path like the four on the leaderboard, and score
         # UUIDs are handed out by the submission response and by per-spec history, so leaving it
@@ -630,7 +633,7 @@ async def _load_visible_score(
     between the read and any answer that would otherwise confirm the id exists.
     """
     try:
-        score = await Score.get_or_none(id=score_id)
+        score = await Score.get_or_none(id=score_id, withdrawn_at__isnull=True)
         if score is None:
             private = False
         else:
@@ -689,6 +692,10 @@ async def patch_score(
     (`paper_metadata: null` also clears the link). Every change is logged
     (`GET /v1/scores/{id}/metadata-events`); a request that changes nothing is a no-op.
     """
+    if "variant_note" in patch.model_fields_set and not identity_is_verified(
+        request.app.state.settings.auth_mode
+    ):
+        raise HTTPException(403, "Editing a variant note requires verified sign-in.")
     score, private = await _load_owned_score(request, score_id, identity)
     if private:
         # Identity-scoped, so it must not be shared-cacheable (as `get_score` does for the board).
@@ -939,7 +946,7 @@ async def _regrade_source(source_id: UUID, submission: ScoreSubmission) -> Score
     source's. The board does not take the posted body on trust: a replay of fewer or more Cases
     (a partial run, the wrong source) would rank a number measured on a different exam.
     """
-    source = await Score.get_or_none(id=source_id)
+    source = await Score.get_or_none(id=source_id, withdrawn_at__isnull=True)
     if source is None or await turned_private(cast(str, getattr(source, "benchmark_id"))):
         raise _regrade_refusal(status.HTTP_404_NOT_FOUND, "unknown_score", SCORE_NOT_FOUND_DETAIL)
     if submission.benchmark_id != cast(str, getattr(source, "benchmark_id")):

@@ -82,9 +82,12 @@ def _score_cell(row: dict[str, Any]) -> str:
 
 def _community_cells(row: dict[str, Any], benchmark_id: str) -> list[str]:
     href = "/spec.html?" + urlencode({"benchmark": benchmark_id, "spec": row["spec_id"]})
+    name = compact_parts([(row["spec_id"], href)], 25, "submission name")
+    if row.get("variant_note"):
+        name += f'<span class="variant-note meta">{text(row["variant_note"])}</span>'
     return [
         "",
-        compact_parts([(row["spec_id"], href)], 25, "submission name") + model_details(row),
+        name + model_details(row),
         text(", ".join(row["ran_with_providers"])) or "—",
         _authors(row),
         _score_cell(row),
