@@ -8,6 +8,7 @@ real provider mark instead of a placeholder monogram.
 | provider id (this SDK) | source folder | files |
 |---|---|---|
 | `anthropic` | `model-logos/anthropic` | `icon.svg` (light bg), `icon-dark.svg` (dark bg) |
+| `openai` | `model-logos/openai` | `icon.svg` (light bg), `icon-dark.svg` (dark bg) |
 | `openrouter` | `model-logos/openrouter` | `icon.svg` (light bg), `icon-dark.svg` (dark bg) |
 | `ollama` | `model-logos/ollama` | `icon.svg` (light bg), `icon-dark.svg` (dark bg) |
 | `huggingface` | `model-logos/huggingface` | `icon.svg` (full color, reads on both) |

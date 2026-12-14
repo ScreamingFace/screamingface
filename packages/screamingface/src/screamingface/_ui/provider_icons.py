@@ -14,6 +14,7 @@ _ASSETS_PATH = ("assets", "provider_icons")
 # provider id -> (light-bg svg filename, dark-bg svg filename or None if one file reads on both)
 _ICON_FILES: dict[str, tuple[str, str | None]] = {
     "anthropic": ("icon.svg", "icon-dark.svg"),
+    "openai": ("icon.svg", "icon-dark.svg"),
     "openrouter": ("icon.svg", "icon-dark.svg"),
     "ollama": ("icon.svg", "icon-dark.svg"),
     "huggingface": ("icon.svg", None),
