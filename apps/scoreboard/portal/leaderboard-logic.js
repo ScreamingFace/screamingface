@@ -508,16 +508,27 @@
     return value;
   }
 
-  function editSnippet(scoreId) {
+  function editSnippet(scoreId, authors, paperUrl) {
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(scoreId)) return null;
+    var credits = Array.isArray(authors) && authors.length ? authors : ["you@example.org"];
+    // Public credits usually omit the domain. PATCH replaces the entire list and requires emails.
+    var emails = credits.map(function (credit) {
+      return /^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$/.test(credit) ? JSON.stringify(credit) : "...";
+    });
+    var authorLines = [];
+    if (emails.indexOf("...") !== -1) {
+      authorLines.push("    # Public credits: " + credits.map(function (credit) { return JSON.stringify(credit); }).join(", "));
+      authorLines.push("    # Replace each ... with that author's full email in quotes.");
+    }
+    authorLines.push("    # authors=[" + emails.join(", ") + "],");
     return [
       "from screamingface import leaderboards",
       "",
       "# Uncomment and fill in the fields you want to change.",
       "leaderboards.edit(",
       '    "' + scoreId + '",',
-      '    # authors=["you@example.org"],',
-      '    # paper_url="https://example.org/your-paper",',
+      authorLines.join("\n"),
+      "    # paper_url=" + JSON.stringify(paperUrl || "https://example.org/your-paper") + ",",
       ")",
     ].join("\n");
   }

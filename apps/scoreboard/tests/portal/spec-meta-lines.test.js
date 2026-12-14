@@ -203,7 +203,7 @@ for (const capture of ["complete", "partial", null]) {
     const frozenCopy = "123e4567-e89b-12d3-a456-426614174000";
     const { ids, requests, writes } = await renderSpecPage({
       id: SCORE_ID, spec_id: "spec-1", url4_expression: expression,
-      capture_status: capture, frozen_copy_id: frozenCopy,
+      capture_status: capture, frozen_copy_id: frozenCopy, paper_url: PAPER,
     });
     const region = ids["run-region"];
     assert.equal(region.hidden, false);
@@ -218,7 +218,7 @@ for (const capture of ["complete", "partial", null]) {
     await Promise.resolve();
     assert.deepEqual(writes, [require("../../portal/leaderboard-logic.js").runModelSnippet(expression)]);
     assert.equal(model.textContent, "Copied");
-    assert.equal(nodes.filter(n => n.tag === "details").length, capture === "complete" ? 3 : 2);
+    assert.equal(nodes.filter(n => n.tag === "details").length, capture === "complete" ? 4 : 3);
     assert.equal(requests.filter(u => u.pathname === "/v1/public/scores/" + SCORE_ID).length, 1);
     assert.equal(requests.filter(u => u.pathname === "/v1/leaderboard/hle").length, 0);
     if (capture === "complete") {
@@ -226,6 +226,13 @@ for (const capture of ["complete", "partial", null]) {
       await Promise.resolve();
       assert.equal(writes[1], require("../../portal/leaderboard-logic.js").reproduceSnippet(frozenCopy));
     }
+    const edit = byLabel("Copy edit code for submission " + SCORE_ID);
+    edit.fire("click");
+    await Promise.resolve();
+    const preview = byLabel("Full Python for Edit submission").textContent;
+    assert.equal(writes.at(-1), preview);
+    assert.ok(preview.includes('"alice"'));
+    assert.ok(preview.includes("    # paper_url=" + JSON.stringify(PAPER) + ","));
   });
 }
 

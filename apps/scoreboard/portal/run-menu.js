@@ -178,7 +178,7 @@
 
   function createMenu(entry, showReproduce, tag, className, latestScoreId) {
     var cell = P.el(tag, className);
-    var editCode = latestScoreId && L.editSnippet(latestScoreId);
+    var editCode = latestScoreId && L.editSnippet(latestScoreId, entry.authors, entry.paper_url);
     if (!entry.url4_expression && !editCode) {
       cell.textContent = P.EM_DASH;
       return cell;
@@ -207,7 +207,7 @@
       });
       edit.className = "run-menu-copy";
       actions.appendChild(actionSection("Edit submission", "Update credits or paper details for the latest run",
-        edit, null, "Python", id + "-edit-description"));
+        edit, editCode, "Python", id + "-edit-description"));
     }
     panel.appendChild(manual.feedback);
     panel.appendChild(manual.field);
