@@ -148,49 +148,6 @@
     return button;
   }
 
-  // The other actions use the latest recipe. An edit belongs to one score UUID.
-  function editAction(submissions, manual, id) {
-    var runs = submissions.filter(function (run) { return L.editSnippet(run.id) !== null; });
-    if (!runs.length) return null;
-    var selected = runs[0].id;
-    function copyButton(scoreId) {
-      var button = P.createCopyButton(scoreId, L.editSnippet(scoreId), {
-        compact: true, label: "Copy edit code", copiedLabel: "Copied",
-        ariaLabel: "Copy edit code for submission " + scoreId,
-        onResult: function (ok, text) {
-          if (selected === scoreId) manual.result(ok, text);
-        },
-      });
-      button.className = "run-menu-copy";
-      return button;
-    }
-    var button = copyButton(selected);
-    var section = actionSection("Edit submission", "Update credits or paper details as the submitter",
-      button, null, "Python", id);
-    if (runs.length > 1) {
-      var label = P.el("label", "run-menu-edit-run", "Run to edit");
-      var select = P.el("select");
-      runs.forEach(function (run, index) {
-        var option = P.el("option", "", (index === 0 ? "Latest · " : "") +
-          P.formatDate(run.submitted_at) + " · " + P.formatSubmitter(run.submitted_by) +
-          " · " + P.formatScore(run.score) + " · " + run.id.slice(0, 8));
-        option.value = run.id;
-        select.appendChild(option);
-      });
-      select.addEventListener("change", function () {
-        selected = select.value;
-        manual.result(true, "");
-        var next = copyButton(selected);
-        next.setAttribute("aria-describedby", id);
-        button.replaceWith(next);
-        button = next;
-      });
-      label.appendChild(select);
-      section.appendChild(label);
-    }
-    return section;
-  }
-
   function addRecipeActions(actions, entry, showReproduce, manual, id) {
     var cache = L.reproduceCache(entry, showReproduce);
     var reason = showReproduce ? "Not captured" : "Replay unavailable";
@@ -219,9 +176,10 @@
       agent, prompt, "prompt", id + "-agent-description"));
   }
 
-  function createMenu(entry, showReproduce, tag, className, submissions) {
+  function createMenu(entry, showReproduce, tag, className, latestScoreId) {
     var cell = P.el(tag, className);
-    if (!entry.url4_expression && !(submissions && submissions.some(function (run) { return L.editSnippet(run.id); }))) {
+    var editCode = latestScoreId && L.editSnippet(latestScoreId);
+    if (!entry.url4_expression && !editCode) {
       cell.textContent = P.EM_DASH;
       return cell;
     }
@@ -242,8 +200,15 @@
     var actions = P.el("div", "run-menu-actions");
     panel.appendChild(actions);
     if (entry.url4_expression) addRecipeActions(actions, entry, showReproduce, manual, id);
-    var edit = submissions && editAction(submissions, manual, id + "-edit-description");
-    if (edit) actions.appendChild(edit);
+    if (editCode) {
+      var edit = P.createCopyButton(latestScoreId, editCode, {
+        compact: true, label: "Copy edit code", copiedLabel: "Copied",
+        ariaLabel: "Copy edit code for submission " + latestScoreId, onResult: manual.result,
+      });
+      edit.className = "run-menu-copy";
+      actions.appendChild(actionSection("Edit submission", "Update credits or paper details for the latest run",
+        edit, null, "Python", id + "-edit-description"));
+    }
     panel.appendChild(manual.feedback);
     panel.appendChild(manual.field);
     var docs = P.link("run-menu-docs", clientDocs, "Client setup docs ↗");
@@ -335,8 +300,8 @@
     return createMenu(entry, showReproduce, "td", "col-run");
   }
 
-  function createControl(entry, showReproduce, submissions) {
-    return createMenu(entry, showReproduce, "div", "run-menu", submissions);
+  function createControl(entry, showReproduce, latestScoreId) {
+    return createMenu(entry, showReproduce, "div", "run-menu", latestScoreId);
   }
 
   window.SFRunMenu = { createCell: createCell, createControl: createControl, close: close };
