@@ -508,6 +508,20 @@
     return value;
   }
 
+  function editSnippet(scoreId) {
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(scoreId)) return null;
+    return [
+      "from screamingface import leaderboards",
+      "",
+      "# Uncomment and fill in the fields you want to change.",
+      "leaderboards.edit(",
+      '    "' + scoreId + '",',
+      '    # authors=["you@example.org"],',
+      '    # paper_url="https://example.org/your-paper",',
+      ")",
+    ].join("\n");
+  }
+
   // The Python the Reproduce button copies. JSON.stringify quotes the id as a string literal
   // Python reads the same way, so an id can never break out of the call.
   function reproduceSnippet(pinnedCache) {
@@ -530,6 +544,7 @@
 
   return {
     reproduceCache: reproduceCache,
+    editSnippet: editSnippet,
     reproduceSnippet: reproduceSnippet,
     runModelSnippet: runModelSnippet,
     isReproducible: isReproducible,
