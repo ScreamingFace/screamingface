@@ -13,26 +13,26 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from x5_child import Barrier, ChildExecution, ExitNonZeroChild, NaiveFence, cancelled
+from x5_child import Barrier, ChildExecution, ExitNonZeroChild, cancelled
 from x5_fence import BeginEvent, RefusalClass
+from x5_fence_protocol import WorldFactory
 from x5_oracles import assert_authority_order
 from x5_worker import (
-    RUN,
     TOPIC,
     WAIT_S,
     Peer,
     World,
-    assert_authority,
+    assert_authority_async,
     assert_settled_once,
     assert_stepped_aside,
     peer,
     start,
-    world,
 )
 
 from screamingface_engine.subjects import claim_subject_for
 from screamingface_engine.worker.supervisor import CHILD_EXITED
 
+pytest_plugins = ["x5_pg_plugin"]
 pytestmark = pytest.mark.asyncio
 
 
@@ -79,8 +79,10 @@ async def _partition(w: World, child: type[ChildExecution] = ChildExecution) -> 
     return Partition(first, second, ask, second_run)
 
 
-async def test_an_unanswering_holder_loses_its_claim_and_its_child_steps_aside() -> None:
-    w = world()
+async def test_an_unanswering_holder_loses_its_claim_and_its_child_steps_aside(
+    m2_world: WorldFactory,
+) -> None:
+    w = await m2_world()
     p = await _partition(w)
 
     assert p.ask.asked == [(claim_subject_for(TOPIC), p.first.id.encode())]
@@ -104,21 +106,25 @@ async def test_an_unanswering_holder_loses_its_claim_and_its_child_steps_aside()
     claim = await w.bucket.claim(TOPIC, "probe")
     assert (claim.holder, claim.finished) == (p.second.id, True)
     assert p.second.deliveries[-1].acked and w.log.remaining() == []
-    assert_authority(w, grants=2)
+    await assert_authority_async(w, grants=2)
 
 
-async def test_a_fence_without_the_epoch_check_releases_to_the_partitioned_holder() -> None:
-    w = world(fence_type=NaiveFence)
+async def test_a_fence_without_the_epoch_check_releases_to_the_partitioned_holder(
+    m2_world: WorldFactory,
+) -> None:
+    w = await m2_world(naive=True)
     p = await _partition(w)
     await p.settle()
 
     assert p.first.child.observation.released_bytes == 5
     with pytest.raises(AssertionError):
-        assert_authority_order(w.fence.rows(RUN, 0))
+        assert_authority_order(await w.fence.read_rows(w.admission_id, w.slot_index))
 
 
-async def test_a_partitioned_holder_exiting_non_zero_poisons_the_candidate() -> None:
-    w = world()
+async def test_a_partitioned_holder_exiting_non_zero_poisons_the_candidate(
+    m2_world: WorldFactory,
+) -> None:
+    w = await m2_world()
     p = await _partition(w, ExitNonZeroChild)
     await p.settle()
 
@@ -141,9 +147,11 @@ class JournalWindow:
             await self.hold()
 
 
-async def test_a_takeover_between_mint_and_confirm_supersedes_the_first_begin() -> None:
+async def test_a_takeover_between_mint_and_confirm_supersedes_the_first_begin(
+    m2_world: WorldFactory,
+) -> None:
     window = JournalWindow()
-    w = world(journal_hook=window)
+    w = await m2_world(journal_hook=window)
     first = peer(w, "w1")
     second = peer(w, "w2", hold=Barrier(), ask=Silent())
     message = w.log.publish(start())
@@ -160,7 +168,7 @@ async def test_a_takeover_between_mint_and_confirm_supersedes_the_first_begin() 
     assert_stepped_aside(first.child)
     confirms = [
         (row.epoch, row.decision)
-        for row in w.fence.rows(RUN, 0)
+        for row in await w.fence.read_rows(w.admission_id, w.slot_index)
         if row.operation == "begin_confirm"
     ]
     assert confirms == [(2, "granted"), (1, "superseded")]
@@ -169,11 +177,13 @@ async def test_a_takeover_between_mint_and_confirm_supersedes_the_first_begin() 
     await asyncio.wait_for(second_run, WAIT_S)
 
     assert_settled_once(w, "succeeded", None)
-    assert_authority(w, grants=2)
+    await assert_authority_async(w, grants=2)
 
 
-async def test_an_unfinished_claims_redelivery_takes_the_run_over() -> None:
-    w = world()
+async def test_an_unfinished_claims_redelivery_takes_the_run_over(
+    m2_world: WorldFactory,
+) -> None:
+    w = await m2_world()
     first = peer(w, "w1", hold=Barrier())
     message = w.log.publish(start())
     run = first.run(w.log.deliver(message))
@@ -193,4 +203,4 @@ async def test_an_unfinished_claims_redelivery_takes_the_run_over() -> None:
     claim = await w.bucket.claim(TOPIC, "probe")
     assert (claim.holder, claim.finished) == (second.id, True)
     assert w.log.remaining() == []
-    assert_authority(w, grants=2)
+    await assert_authority_async(w, grants=2)

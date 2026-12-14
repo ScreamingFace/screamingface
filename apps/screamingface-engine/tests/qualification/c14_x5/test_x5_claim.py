@@ -17,36 +17,29 @@ from typing import Any
 
 import pytest
 import test_x5_m0 as m0
+import x5_child as xc
+import x5_worker as xw
 import x5_world
 from nats.aio.msg import Msg
 from tortoise.backends.base.executor import EXECUTOR_CACHE
-from x5_child import (
-    Barrier,
-    ChildExecution,
-    ExitNonZeroChild,
-    NaiveFence,
-    SettlingStepAsideChild,
-    cancelled,
-)
+from x5_child import Barrier, ChildExecution, cancelled
 from x5_fence import RefusalClass
+from x5_fence_protocol import WorldFactory
 from x5_nats_server import NatsServer
 from x5_oracles import ManualClock, assert_authority_order
 from x5_proxy import DOWN, UP, FaultProxy
 from x5_worker import (
     NOW,
-    RUN,
     TOPIC,
     WAIT_S,
     Delivery,
     Outcomes,
     Peer,
     World,
-    assert_authority,
     assert_settled_once,
     assert_stepped_aside,
     peer,
     start,
-    world,
 )
 
 from screamingface_engine.candidate_outcomes import CandidateOutcome
@@ -59,6 +52,7 @@ from screamingface_engine.subjects import PREFIX
 from screamingface_engine.topic_claims import Claim, decode_claim
 from screamingface_engine.worker.supervisor import CHILD_EXITED
 
+pytest_plugins = ["x5_pg_plugin"]
 pytestmark = pytest.mark.asyncio
 
 LOST_AFTER = timedelta(minutes=5)
@@ -164,9 +158,11 @@ def _pair(
 
 
 @pytest.mark.parametrize("path", ["cut", "slow"])
-async def test_both_copies_run_and_the_stale_child_steps_aside(path: str) -> None:
+async def test_both_copies_run_and_the_stale_child_steps_aside(
+    m2_world: WorldFactory, path: str
+) -> None:
     """INVARIANT: an exit-0 child with no frame gets no worker frame and no settlement."""
-    w = world()
+    w = await m2_world()
     first, second = _pair(w, path)
 
     one, two = await both_copies(w, first, second)
@@ -180,23 +176,23 @@ async def test_both_copies_run_and_the_stale_child_steps_aside(path: str) -> Non
     # WHY: copy 2 never claimed (its bucket path failed open), so copy 1's ack finished the claim.
     claim = await w.bucket.claim(TOPIC, "probe")
     assert (claim.holder, claim.finished) == (first.id, True)
-    assert_authority(w, grants=2)
+    await xw.assert_authority_async(w, grants=2)
 
 
-async def test_a_fence_without_the_epoch_check_releases_stale_bytes() -> None:
-    w = world(fence_type=NaiveFence)
+async def test_a_fence_without_the_epoch_check_releases_stale_bytes(m2_world: WorldFactory) -> None:
+    w = await m2_world(naive=True)
     first, second = _pair(w)
 
     await both_copies(w, first, second)
 
     assert first.child.observation.released_bytes == 5
     with pytest.raises(AssertionError):
-        assert_authority_order(w.fence.rows(RUN, 0))
+        assert_authority_order(await w.fence.read_rows(w.admission_id, w.slot_index))
 
 
-async def test_a_stale_child_exiting_non_zero_poisons_the_candidate() -> None:
-    w = world()
-    first, second = _pair(w, child=ExitNonZeroChild)
+async def test_a_stale_child_exiting_non_zero_poisons_the_candidate(m2_world: WorldFactory) -> None:
+    w = await m2_world()
+    first, second = _pair(w, child=xc.ExitNonZeroChild)
 
     await both_copies(w, first, second)
 
@@ -237,9 +233,9 @@ async def _assert_expected_lost(reg: Registry) -> None:
 
 
 async def test_a_step_aside_ack_then_a_dead_replacement_is_an_expected_lost(
-    tmp_path: Path,
+    m2_world: WorldFactory, tmp_path: Path
 ) -> None:
-    w = world()
+    w = await m2_world()
     async with registry(tmp_path, w.outcomes) as reg:
         first, second = await _lost_schedule(w, reg)
         assert first.child.observation.refusal is RefusalClass.SUPERSEDED
@@ -255,23 +251,25 @@ async def test_a_step_aside_ack_then_a_dead_replacement_is_an_expected_lost(
         assert third.launcher.launches == 0 and third.deliveries[-1].acked
         assert w.log.remaining() == []
         assert w.stream.terminals == [] and w.outcomes.seen == []
-        assert_authority(w, grants=2)
+        await xw.assert_authority_async(w, grants=2)
         await _assert_expected_lost(reg)
 
 
-async def test_a_settling_step_aside_child_is_not_an_expected_lost(tmp_path: Path) -> None:
-    w = world()
+async def test_a_settling_step_aside_child_is_not_an_expected_lost(
+    m2_world: WorldFactory, tmp_path: Path
+) -> None:
+    w = await m2_world()
     async with registry(tmp_path, w.outcomes) as reg:
-        await _lost_schedule(w, reg, child=SettlingStepAsideChild)
+        await _lost_schedule(w, reg, child=xc.SettlingStepAsideChild)
 
         with pytest.raises(AssertionError):
             await _assert_expected_lost(reg)
 
 
 async def test_a_redelivery_without_the_finished_claim_check_launches_a_third_child(
-    tmp_path: Path,
+    m2_world: WorldFactory, tmp_path: Path
 ) -> None:
-    w = world()
+    w = await m2_world()
     async with registry(tmp_path, w.outcomes) as reg:
         _, second = await _lost_schedule(w, reg)
 
@@ -279,11 +277,13 @@ async def test_a_redelivery_without_the_finished_claim_check_launches_a_third_ch
 
         assert third.launcher.launches == 1
         with pytest.raises(AssertionError):
-            assert_authority(w, grants=2)
+            await xw.assert_authority_async(w, grants=2)
 
 
-async def test_a_live_replacement_settles_and_is_never_lost(tmp_path: Path) -> None:
-    w = world()
+async def test_a_live_replacement_settles_and_is_never_lost(
+    m2_world: WorldFactory, tmp_path: Path
+) -> None:
+    w = await m2_world()
     async with registry(tmp_path, w.outcomes) as reg:
         first, second = _pair(w, "cut")
 
@@ -345,7 +345,7 @@ async def _s2c_on_jetstream(
 @pytest.mark.parametrize("seed", m0.SEEDS)
 async def test_s2c_slow_kv_on_jetstream(server: NatsServer, seed: int) -> None:
     """INVARIANT: on the broker too, the stale W1 is refused `superseded`; W2 settles once."""
-    w = world()
+    w = xw.world()
     first, second, holder, claim = await _s2c_on_jetstream(server, seed, w)
     assert (claim.holder, claim.finished) == (holder, True)  # W2 never claimed: fail-open
     assert first.child.observation.refusal is RefusalClass.SUPERSEDED
@@ -353,7 +353,7 @@ async def test_s2c_slow_kv_on_jetstream(server: NatsServer, seed: int) -> None:
     live = second.child.observation
     assert (live.refusal, live.released_bytes, live.provider_calls) == (None, 5, 1)
     assert_settled_once(w, "succeeded", None)
-    assert_authority(w, grants=2)
+    xw.assert_authority(w, grants=2)
 
 
 @asynccontextmanager
@@ -406,7 +406,7 @@ async def _crashing_worker(b: Any, outcomes: Any, launcher: Any) -> AsyncIterato
 async def test_s2d_dead_replacement_on_jetstream(  # noqa: PLR0915 - ordered schedule evidence
     server: NatsServer, seed: int, tmp_path: Path
 ) -> None:
-    w = world()
+    w = xw.world()
     h1, h2, kv2 = Barrier(), Barrier(), FaultProxy(server.port, "kv-w2")
     first, second = peer(w, "w1", hold=h1), peer(w, "w2", hold=h2)
     fakes: list[Any] = [w.outcomes, first.launcher, second.launcher]
@@ -451,5 +451,5 @@ async def test_s2d_dead_replacement_on_jetstream(  # noqa: PLR0915 - ordered sch
             assert dead.frames == [] and dead.settlement is None
             assert first.launcher.launches == second.launcher.launches == 1
             assert reg.settled == [] and w.stream.terminals == [] and w.outcomes.seen == []
-            assert_authority(w, grants=2)
+            xw.assert_authority(w, grants=2)
             await _assert_expected_lost(reg)

@@ -16,7 +16,10 @@ from pathlib import Path
 import pytest
 from x5_child import ROUTER_INPUT_UNAVAILABLE
 from x5_fence import RefusalClass
-from x5_worker import NOW, RUN, assert_settled_once, peer, start, world
+from x5_fence_protocol import WorldFactory
+from x5_worker import NOW, assert_settled_once, peer, start
+
+pytest_plugins = ["x5_pg_plugin"]
 
 HERE = Path(__file__).parent
 HELPERS = ("x5_worker.py", "x5_child.py")
@@ -24,8 +27,10 @@ FORBIDDEN = {"asyncpg", "nats", "testcontainers"}
 
 
 @pytest.mark.asyncio
-async def test_a_start_past_its_read_cutoff_fails_closed_at_begin() -> None:
-    w = world()
+async def test_a_start_past_its_read_cutoff_fails_closed_at_begin(
+    m2_world: WorldFactory,
+) -> None:
+    w = await m2_world()
     w.fence.clock.now = NOW + timedelta(hours=2)
     late = peer(w, "w1")
 
@@ -35,9 +40,10 @@ async def test_a_start_past_its_read_cutoff_fails_closed_at_begin() -> None:
     assert seen.refusal is RefusalClass.EXPIRED
     assert (seen.released_bytes, seen.provider_calls) == (0, 0)
     assert_settled_once(w, "failed", ROUTER_INPUT_UNAVAILABLE)
-    decisions = [(row.operation, row.decision) for row in w.fence.rows(RUN, 0)]
+    rows = await w.fence.read_rows(w.admission_id, w.slot_index)
+    decisions = [(row.operation, row.decision) for row in rows]
     assert decisions == [("begin_mint", "expired"), ("terminal", "terminal")]
-    assert w.fence.grant_count(RUN, 0) == 0
+    assert await w.fence.read_grant_count(w.admission_id, w.slot_index) == 0
     assert late.deliveries[-1].acked and w.log.remaining() == []
 
 
