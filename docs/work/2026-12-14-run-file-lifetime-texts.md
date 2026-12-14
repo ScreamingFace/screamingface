@@ -45,6 +45,8 @@ Spec: `docs/spec/2026-12-14-run-file-lifetime-detached-candidate.md`.
 - **Commits:** `0bfc5aa62` test(aigateway): pin the new file lifetime after an expiry, and correct the
   lifetime comment; `a73c770db` docs(screamingface): Case files do not limit the length of a Candidate;
   then one docs commit for the spec, the plan, the two spec corrections, the mirror and this ledger.
+- **Merged:** PR #2386, squash commit `43b661b14`, 2026-12-14. `OME-2130` closed in Linear the
+  same day.
 - **Gates:** `run_gates.py aigateway` ALL GATES GREEN; `run_gates.py screamingface` ALL GATES
   GREEN; run one after the other on 2026-12-14.
 - **Deviations:** the two new tests pin behaviour that exists, so they passed at once. Each one
