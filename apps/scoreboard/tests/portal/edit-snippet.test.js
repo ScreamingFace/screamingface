@@ -22,3 +22,19 @@ test("copyable edit code selects the exact run and leaves fields for its owner t
 test("rows without a score UUID do not offer edit code", () => {
   for (const value of [null, undefined, "", "recipe-name"]) assert.equal(editSnippet(value), null);
 });
+
+test("edit template uses published addresses and the saved paper URL as comments", () => {
+  const snippet = editSnippet("11111111-1111-1111-1111-111111111111",
+    ["sam@first.test", "sam@second.test"], "https://example.org/papers/1");
+  assert.ok(snippet.includes('    # authors=["sam@first.test", "sam@second.test"],'));
+  assert.ok(snippet.includes('    # paper_url="https://example.org/papers/1",'));
+});
+
+test("handles have email slots in credit order and cannot add lines to the template", () => {
+  const snippet = editSnippet("11111111-1111-1111-1111-111111111111",
+    ["sam@first.test", 'alex"\nreturn', "sam@second.test"], null);
+  assert.ok(snippet.includes(JSON.stringify('alex"\nreturn')));
+  assert.ok(snippet.includes('    # authors=["sam@first.test", ..., "sam@second.test"],'));
+  assert.ok(snippet.includes('    # paper_url="https://example.org/your-paper",'));
+  assert.ok(!snippet.split("\n").some(line => line.startsWith("return")));
+});

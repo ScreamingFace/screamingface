@@ -3,7 +3,7 @@
   "branch": "OME-1728-owner-submission-management",
   "approver": "Filip Boltuzic",
   "date": "2026-12-14",
-  "reason": "Owner asked to proceed after the three required test updates were identified. Add variant_note to the expected history fields, classify withdrawn_at as internal, and exercise a nonempty variant note in the exhaustive private-board field projection test. All previous field and privacy assertions remain.",
+  "reason": "Owner asked to proceed after the three required test updates were identified. Add variant_note to the expected history fields, classify withdrawn_at as internal, and exercise a nonempty variant note in the exhaustive private-board field projection test. All previous field and privacy assertions remain. The latest-run edit action gains a Python preview. The history test now counts that preview and verifies it matches the copied public metadata.",
   "files": {
     "apps/scoreboard/tests/unit/test_credit_metadata_review_round2.py": {
       "base_blob": "9c8764b9464fab3c455b5206693af1c825123aa8",
@@ -16,6 +16,10 @@
     "apps/scoreboard/tests/unit/test_multiple_authors.py": {
       "base_blob": "f686a3137adff3611f5d474a2f1e90e6c02019cc",
       "approved_blob": "8415fcaf836987c33f9aa131ec7e7405deaf5edc"
+    },
+    "apps/scoreboard/tests/portal/spec-meta-lines.test.js": {
+      "base_blob": "a07a7c38fcff9cec5b14ba35ab8bc8d88d920e3a",
+      "approved_blob": "e5583a6f380c5577477cce10abf374f747e4091c"
     }
   }
 }

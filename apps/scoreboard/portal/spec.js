@@ -97,18 +97,20 @@
     }
   }
 
-  function renderRunLink(contentNode, regionNode, specId, latestId) {
+  function renderRunLink(contentNode, regionNode, specId, latest) {
     function showMenu(score) {
       P.clear(regionNode);
       var entry = {
         spec_id: specId,
+        authors: score && score.authors !== undefined ? score.authors : latest.authors,
+        paper_url: score && P.httpUrlOrNull(score.paper_url) ? score.paper_url : null,
         url4_expression: score && score.url4_expression,
         pinned_cache: score && score.capture_status === "complete" ? score.frozen_copy_id : null,
       };
-      regionNode.appendChild(window.SFRunMenu.createControl(entry, true, latestId));
+      regionNode.appendChild(window.SFRunMenu.createControl(entry, true, latest.id));
       regionNode.hidden = false;
     }
-    P.fetchJson("/v1/public/scores/" + encodeURIComponent(latestId)).then(
+    P.fetchJson("/v1/public/scores/" + encodeURIComponent(latest.id)).then(
       function (score) {
         renderPaperLink(contentNode, score);
         renderMetadataEdited(contentNode, score);
@@ -205,7 +207,7 @@
         contentNode.hidden = false;
 
         // Newest submission is submissions[0] (backend orders newest-first).
-        renderRunLink(contentNode, document.getElementById("run-region"), specId, submissions[0].id);
+        renderRunLink(contentNode, document.getElementById("run-region"), specId, submissions[0]);
       },
       function (err) {
         P.showError(statusNode, P.describeError(err, {
