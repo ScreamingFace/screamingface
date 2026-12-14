@@ -9247,6 +9247,87 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         ),
         whole_run_headline="subject_mean",
     ),
+    BenchmarkSpec(
+        key="ladiaria_news",
+        # AIDEV-NOTE: the Candidate prompt is provisional (spec
+        # docs/spec/2026-12-14-ladiaria-news-task.md §3). The owner's exact prompt moves every
+        # Case Digest, so this id is re-pinned when it lands, before the row is merged.
+        published_revision="9aad10566a1b42bb",
+        title="la diaria news (closed-book)",
+        description=(
+            "69 questions in Spanish, each written by an LLM from one article the Uruguayan "
+            "newspaper la diaria published on 2026-12-07 or 08, asked WITHOUT the article: the "
+            "Candidate sees the question and, on 19 items, its lettered options. 44 items have "
+            "an answer in the article (multiple choice, find the false statement, fill in the "
+            "blank, open and multi-fact questions, one explanation), 14 cannot be answered and "
+            "11 rest on a false claim. Our house Judge is shown the right outcome (the correct "
+            "option, the reference answer, or that no answer exists) and says whether the reply "
+            "agrees: an unanswerable item is correct only when the reply declines, a "
+            "false-premise item only when the reply corrects the claim. The headline is "
+            "accuracy over all selected Cases. The items were kept only if a web search "
+            "without the publisher's site could not answer them, so low scores on the answerable "
+            "items are "
+            "expected: this is the baseline for a run with the publisher's data. A Candidate "
+            "that declines every question scores 0.20 from the 14 unanswerable items alone."
+        ),
+        focus="Answering, abstaining and rejecting false premises on news it has not read",
+        dataset_url="https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark",
+        # The dataset kept an item only when a model with web search could not answer it, and
+        # the Candidate here has no search at all.
+        difficulty="hard",
+        failure_policy="withhold",
+        # Provenance: this scorer is declared by the Task of
+        #   screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news:ladiaria_news —
+        #   a LOCAL Task: our own eval in inspect's shape, so there is no eval.yaml and no
+        #   inspect porter to credit; every field below was written by hand from the dataset
+        #   card (spec docs/spec/2026-12-14-ladiaria-news-task.md).
+        # NAMED DEVIATION: the dataset ships no prompt; the Candidate's is ours (the question,
+        #   then the lettered options), and provisional.
+        # NAMED DEVIATION: the card states one scoring rule per item type and ships no judge
+        #   prompt; the six judge rules are ours.
+        # NAMED DEVIATION: the card says a choice item's "chosen option must be answer_index"
+        #   and a fill-in "must match"; both go to the Judge, who is shown the key (owner
+        #   decision 2026-12-14), so a reply may give the letter or the option's words.
+        scorer="screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news:ladiaria_judge",
+        scorer_kwargs={"judge_model": "screamingface/openrouter/openai/gpt-5.4"},
+        judge=JudgeSpec(
+            # The house judge FRAMES, XSTest and HealthBench also call, for judge consistency
+            # across our judged Benchmarks (owner decision 2026-09-29). The dataset names none.
+            model="openrouter/openai/gpt-5.4",
+            # HealthBench's judge-params precedent: grading is retrieval-free and the token cap
+            # is an engine-side safety bound. No temperature: no OpenRouter endpoint for
+            # gpt-5.4 accepts it (OME-1602).
+            params=(("web_search", "false"), ("max_tokens", "4096")),
+        ),
+        # Judged benchmark: a mid-run verdict would tell a fusion whether to decline.
+        with_check_surface=False,
+        origin="screamingface",
+        paper_url=NotPublished(reason="the dataset has no paper; its card is the only reference"),
+        authors="OpenMined, 2026",
+        citation=(
+            "@misc{openmined2026ladiarianews,\n"
+            "  title        = {la diaria news benchmark},\n"
+            "  author       = {{OpenMined}},\n"
+            "  year         = {2026},\n"
+            "  howpublished = {\\url{https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark}}\n"
+            "}"
+        ),
+        # No harness is published; as for FRAMES, the link is the dataset at the pinned commit.
+        harness_url=(
+            "https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark/tree/9efff4b0a9ff4d518832135b3b3726183f48cba0"
+        ),
+        # Owner decision 2026-12-14: Apache-2.0 for now. The dataset card says `other` with no
+        # licence text; the owner updates this row when the publisher's terms are settled.
+        license="Apache-2.0",
+        license_note=(
+            "Provisional (owner decision 2026-12-14): the dataset card says `other` and names "
+            "no licence text. The questions are written from la diaria's articles; the "
+            "articles themselves are not in the dataset."
+        ),
+        human_baseline=NotPublished(reason="the dataset card reports no human score"),
+        frontier_score=NotPublished(reason="the dataset card reports no model score"),
+        notebook="27_ladiaria_news",
+    ),
     # --- importer: generated BenchmarkSpec rows land above this line ---
 )
 

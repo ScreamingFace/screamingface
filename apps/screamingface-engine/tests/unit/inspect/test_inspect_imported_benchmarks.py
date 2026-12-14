@@ -111,6 +111,8 @@ _EXPECTED_FAMILIES: dict[str, str] = {
     "zebralogic": "free_text",
     # BRIGHT reranking: a local Task; the reply is a JSON list of passage numbers.
     "bright_rerank": "free_text",
+    # la diaria news: a local Task; one pinned-judge verdict per Case.
+    "ladiaria_news": "judged",
     # OME-1733: LABBench2 FigQA2 and TableQA2 image, graded by the authors' exact-match judge.
     "labbench2_figqa2_img": "judged",
     "labbench2_tableqa2_img": "judged",

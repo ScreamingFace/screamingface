@@ -177,6 +177,19 @@ JUDGED: Mapping[str, AnswerFormat] = {
             "changes the meaning. Present scores 1, absent 0."
         ),
     ),
+    # local_tasks/ladiaria_news/prompts.py `JUDGE_RULES` (the six rules) and `judge_user_text`
+    # (the question, the right outcome and the whole reply; no reference on an abstain Case).
+    f"{_LOCAL}.ladiaria_news.ladiaria_news:ladiaria_judge": AnswerFormat(
+        sentence=(
+            "Answer format: no fixed format; on an item with options the reply may give the "
+            "letter or the option's words. A judge sees the question, the right outcome and "
+            "the whole reply, and decides whether the reply agrees: it picks the correct "
+            "option, it fills the blank with the reference's text, it holds every fact of the "
+            "reference answer (the key facts, for an explanation), it corrects the false claim, "
+            "or, where no answer exists, it says the information is not available. Agreeing "
+            "scores 1, anything else 0."
+        ),
+    ),
     # local_tasks/gdpval/prompts.py:19-54 (one criterion, judge content, plain text) and
     # gdpval/gdpval.py:202-203 (met points over positive points, penalties subtract).
     f"{_LOCAL}.gdpval.gdpval:gdpval_rubric": AnswerFormat(

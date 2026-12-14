@@ -2502,6 +2502,26 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
         },
         license="cc-by-4.0",
     ),
+    # ladiaria_news — imported by Task replay on 2026-12-14 from
+    #   screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news:ladiaria_news.
+    # Case Sources, as recorded at import (review them; the Case Digest pins them):
+    #   hugging-face alex-om/ladiaria-news-benchmark/data/test.jsonl
+    #     pin revision 9efff4b0a9ff4d518832135b3b3726183f48cba0
+    "ladiaria_news": TaskReplayCasesSpec(
+        task="screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news:ladiaria_news",
+        case_count=69,
+        case_digest="8c714c9ef36b8b4712a6eabb4c618bff7c50b96c1e22af10309d447421c51c73",
+        case_set_digest="3f8bfd6be4d0236ac184b5319445f57374eccc92a898f873413a5b66652409b7",
+        keep_sample_metadata=True,
+        keep_sample_input=True,
+        has_answer_key=False,
+        source_pins={
+            "alex-om/ladiaria-news-benchmark": "9efff4b0a9ff4d518832135b3b3726183f48cba0",
+        },
+        # Owner decision 2026-12-14: Apache-2.0 for now; the card says 'other' with no licence
+        # text, and the owner updates this when the publisher's terms are settled.
+        license="apache-2.0",
+    ),
     # --- importer: generated TaskReplayCasesSpec rows land above this line ---
 }
 
