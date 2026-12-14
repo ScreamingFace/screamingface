@@ -235,3 +235,16 @@ test("complete capture without a frozen copy keeps replay unavailable", async ()
   assert.ok(replay);
   assert.equal(replay.disabled, true);
 });
+
+test("the history edit shortcut copies an SDK template for that run without sending a request", async () => {
+  const { ids, requests, writes } = await renderSpecPage({ id: SCORE_ID });
+  const button = descendants(ids["history-body"]).find(node => node.textContent === "Copy edit code");
+  const count = requests.length;
+  button.fire("click");
+  assert.equal(requests.length, count);
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0].includes("from screamingface import leaderboards"));
+  assert.ok(writes[0].includes('leaderboards.edit(\n    "' + SCORE_ID + '",'));
+  assert.ok(writes[0].includes('# authors='));
+  assert.ok(writes[0].includes('# paper_url='));
+});

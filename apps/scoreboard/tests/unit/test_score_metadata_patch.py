@@ -700,26 +700,19 @@ async def test_public_score_detail_returns_metadata_updated_at_to_an_anonymous_c
     assert fetched.json()["metadata_updated_at"] == patched.json()["metadata_updated_at"]
 
 
-async def test_manage_reads_raw_owner_fields_and_edits_only_display_metadata(
+async def test_owner_api_edits_only_display_metadata(
     client: AsyncClient,
 ) -> None:
     score_id = await _submit(client, authors=[ALICE, BOB], metadata={"candidate_kind": "fusion"})
     prefix = f"/v1/scores/{score_id}"
     before = await Score.get(id=score_id)
-    details = await client.get(prefix + "/owner-metadata", headers=_as(ALICE))
-    assert details.json()["authors"] == [ALICE, BOB]
-    assert details.headers["cache-control"] == "private, no-store"
-    assert (await client.get(prefix + "/manage", headers=_as(ALICE))).status_code == 200
-    assert (await client.get(prefix + "/owner-metadata", headers=_as(BOB))).status_code == 403
-    assert (await client.get(prefix + "/manage")).status_code == 401
-    forbidden = await client.patch(
-        prefix + "/manage", headers=_as(BOB), json={"variant_note": "v2"}
-    )
+    assert (await client.patch(prefix, json={"variant_note": "v2"})).status_code == 401
+    forbidden = await client.patch(prefix, headers=_as(BOB), json={"variant_note": "v2"})
     assert forbidden.status_code == 403
-    immutable = await client.patch(prefix + "/manage", headers=_as(ALICE), json={"score": 1})
+    immutable = await client.patch(prefix, headers=_as(ALICE), json={"score": 1})
     assert immutable.status_code == 422
     saved = await client.patch(
-        prefix + "/manage",
+        prefix,
         headers=_as(ALICE),
         json={"variant_note": "Majority vote", "paper_url": PAPER},
     )
@@ -759,7 +752,6 @@ async def test_confirmed_withdrawal_keeps_record_and_promotes_next_run(client: A
     assert repeat.status_code == 204
     assert (await Score.get(id=score_id)).withdrawn_at == stamp
     assert (await client.get(f"/v1/public/scores/{score_id}")).status_code == 404
-    assert (await client.get(url + "/owner-metadata", headers=_as(ALICE))).status_code == 404
     assert (
         await client.patch(url, headers=_as(ALICE), json={"paper_url": PAPER})
     ).status_code == 404
@@ -777,10 +769,10 @@ async def test_confirmed_withdrawal_keeps_record_and_promotes_next_run(client: A
 async def test_note_requires_declared_fusion_and_verified_management(client: AsyncClient) -> None:
     score_id = await _submit(client, metadata={"candidate_kind": "model"})
     url = f"/v1/scores/{score_id}"
-    note = await client.patch(url + "/manage", headers=_as(ALICE), json={"variant_note": "v2"})
+    note = await client.patch(url, headers=_as(ALICE), json={"variant_note": "v2"})
     assert note.status_code == 422
     await Benchmark.filter(id="hle").update(visibility="private")
-    assert (await client.get(url + "/owner-metadata", headers=_as(BOB))).status_code == 404
+    assert (await client.patch(url, headers=_as(BOB), json={"paper_url": PAPER})).status_code == 404
     assert (
         await client.request("DELETE", url, headers=_as(BOB), json={"confirmed": True})
     ).status_code == 404
@@ -789,12 +781,9 @@ async def test_note_requires_declared_fusion_and_verified_management(client: Asy
 async def test_management_disabled_without_verified_identity(disabled_client: AsyncClient) -> None:
     score_id = await _submit(disabled_client, submitted_by=ALICE)
     url = f"/v1/scores/{score_id}"
-    for action, endpoint, data in [
-        ("GET", "/owner-metadata", None),
-        ("PATCH", "/manage", {"paper_url": PAPER}),
-        ("DELETE", "", {"confirmed": True}),
+    for action, data in [
+        ("PATCH", {"variant_note": "v2"}),
+        ("DELETE", {"confirmed": True}),
     ]:
-        response = await disabled_client.request(
-            action, url + endpoint, headers=_as(ALICE), json=data
-        )
+        response = await disabled_client.request(action, url, headers=_as(ALICE), json=data)
         assert response.status_code == 403

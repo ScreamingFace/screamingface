@@ -41,6 +41,32 @@
     return td;
   }
 
+  function editCodeCell(scoreId) {
+    var cell = P.el("td");
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(scoreId)) return cell;
+    var snippet = [
+      "from screamingface import leaderboards",
+      "",
+      "# Uncomment and fill in the fields you want to change.",
+      "leaderboards.edit(",
+      '    "' + scoreId + '",',
+      '    # authors=["you@example.org"],',
+      '    # paper_url="https://example.org/your-paper",',
+      ")",
+    ].join("\n");
+    var fallback = P.el("pre", null, snippet);
+    fallback.hidden = true;
+    cell.appendChild(P.createCopyButton(scoreId, snippet, {
+      compact: true,
+      label: "Copy edit code",
+      ariaLabel: "Copy Python edit code for submission " + scoreId,
+      title: "Edit this run with the submitting account's Python client",
+      onResult: function (copied) { fallback.hidden = copied; },
+    }));
+    cell.appendChild(fallback);
+    return cell;
+  }
+
   function historyRow(s, benchmarkId, revisions) {
     var tr = document.createElement("tr");
     // Dimmed only when the board lists the run's revision as an earlier one; an id the board never
@@ -59,9 +85,7 @@
     tr.appendChild(authorsTd);
     tr.appendChild(P.el("td", "num", P.formatScore(s.score)));
     tr.appendChild(P.el("td", "num", P.formatQuestions(s.total_questions)));
-    var manage = P.el("td");
-    if (s.id) manage.appendChild(P.link("", "/v1/scores/" + encodeURIComponent(s.id) + "/manage", "Manage"));
-    tr.appendChild(manage);
+    tr.appendChild(editCodeCell(s.id));
     return tr;
   }
 

@@ -1,6 +1,6 @@
-# Implement owner editing and withdrawal
+# Owner submission API
 
-1. Add nullable withdrawal and variant-note fields. Extend the existing transactional credit editor and retain its audit trail.
-2. Require mesh-verified ownership for the management page and withdrawal. Apply visibility to ranking inputs, history, catalog, homepage and direct score access. Preserve frozen-copy retention.
-3. Link each history row to a protected owner page. Populate credit from a private owner-only read. Show a separate withdrawal confirmation.
-4. Test ownership, private rows, immutable evidence, rankings after withdrawal, replay handling, and keyboard and mobile interactions with local fixtures.
+1. Extend the existing metadata PATCH and audit log with a fusion variant note.
+2. Add confirmed owner withdrawal on the score resource. Filter withdrawn scores before ranking and aggregation, in history, and on direct lookups. Preserve execution evidence.
+3. Document both API methods and offer a copyable Python edit template per history row. Display the saved note beside the fusion name and in run history.
+4. Verify ownership, private rows, immutable evidence, ranking fallback, and replay handling.

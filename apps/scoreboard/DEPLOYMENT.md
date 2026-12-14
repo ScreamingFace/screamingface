@@ -293,8 +293,8 @@ the time. Re-check that assumption before releasing it.
 
 Migration 0030 keeps withdrawn submissions in the database. Public readers exclude them
 before ranking. For the first deployment, keep `DELETE /v1/scores/{id}` closed at the
-ingress until every serving replica runs the withdrawal-aware image. Route the management
-page and API through the same verified identity gateway as score submission.
+ingress until every serving replica runs the withdrawal-aware image. Route both owner
+API methods through the same verified identity gateway as score submission.
 
 Once a withdrawal exists, select a rollback image that also filters withdrawn rows.
 The rollback preflight below reports their count.
