@@ -357,3 +357,20 @@ async def test_pinned_cache_visibility_read_failure_is_sanitized_503(
     response = await _lookup(client, COPY)
     assert response.status_code == 503
     assert response.json() == {"detail": score_routes.STORE_UNAVAILABLE_DETAIL}
+
+
+async def test_withdrawal_hides_pinned_lookup_and_retains_capture(client: AsyncClient) -> None:
+    created = await _post(client)
+    assert created.status_code == 201
+    score_id = created.json()["id"]
+    response = await client.request(
+        "DELETE", f"/v1/scores/{score_id}", json={"confirmed": True}, headers=_as(ALICE)
+    )
+    assert response.status_code == 204
+    assert (await _lookup(client, COPY)).status_code == 404
+    record = await Score.get(id=score_id)
+    assert (record.frozen_copy_id, record.case_digest, record.capture_status) == (
+        COPY,
+        DIGEST,
+        "complete",
+    )

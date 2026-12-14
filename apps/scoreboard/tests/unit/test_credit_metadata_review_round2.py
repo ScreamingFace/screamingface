@@ -278,6 +278,7 @@ async def test_history_rows_carry_only_the_history_columns(client: AsyncClient) 
     assert set(type(row).model_fields) == {
         "id",
         "spec_id",
+        "variant_note",
         "benchmark_revision",
         "score",
         "total_questions",

@@ -243,10 +243,17 @@ async def test_owned_entries_carry_every_field_with_a_non_default_value(
         ran_with_providers=["openai"],
         run_cost_usd=Decimal("1.000000"),
         run_cost_status="complete",
-        metadata={"benchmark_revision": "rev-9"},
+        metadata={"benchmark_revision": "rev-9", "candidate_kind": "fusion"},
         authors_metadata={ALICE: {"full_name": "Alice A"}},
     )
-    await store.submit(submission, identity_verified=True)
+    result = await store.submit(submission, identity_verified=True)
+    await store.patch_metadata(
+        result.score.id,
+        edited_by=ALICE,
+        changes={"variant_note": "Majority vote"},
+        benchmark_id="hle",
+        expect_private=True,
+    )
     row = await Score.get(spec_id="spec-1")
 
     entries = await store.list_owned_entries("hle", owner=ALICE)

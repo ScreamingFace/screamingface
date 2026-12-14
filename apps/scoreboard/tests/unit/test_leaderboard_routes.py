@@ -527,6 +527,7 @@ async def test_every_score_field_reaches_at_least_one_read_dto() -> None:
     # `regraded_by`, the re-grader's verified email, is kept for audit and never published
     # (OME-1909); `regraded_from_id` is the foreign key's id column, published as `regraded_from`.
     internal = {
+        "withdrawn_at",  # Retained only on the internal record.
         "content_hash",
         "benchmark",
         "idempotency_keys",

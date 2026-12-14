@@ -289,6 +289,16 @@ the time. Re-check that assumption before releasing it.
 `0006_benchmark_native_scores` (OME-866, renaming `accuracy` to `score` and making
 `correct_questions` nullable) is the second. Same reasoning, same rollout options as above.
 
+### Owner withdrawal and rollout
+
+Migration 0030 keeps withdrawn submissions in the database. Public readers exclude them
+before ranking. For the first deployment, keep `DELETE /v1/scores/{id}` closed at the
+ingress until every serving replica runs the withdrawal-aware image. Route the management
+page and API through the same verified identity gateway as score submission.
+
+Once a withdrawal exists, select a rollback image that also filters withdrawn rows.
+The rollback preflight below reports their count.
+
 ### Private boards and rollback — run the preflight first
 
 **Once any benchmark is private, `helm rollback` below the release that introduced private boards

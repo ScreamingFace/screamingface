@@ -1,0 +1,21 @@
+{
+  "issue": "OME-1728",
+  "branch": "OME-1728-owner-submission-management",
+  "approver": "Filip Boltuzic",
+  "date": "2026-12-14",
+  "reason": "Owner asked to proceed after the three required test updates were identified. Add variant_note to the expected history fields, classify withdrawn_at as internal, and exercise a nonempty variant note in the exhaustive private-board field projection test. All previous field and privacy assertions remain.",
+  "files": {
+    "apps/scoreboard/tests/unit/test_credit_metadata_review_round2.py": {
+      "base_blob": "9c8764b9464fab3c455b5206693af1c825123aa8",
+      "approved_blob": "8330ea5e42b5f7de29025640fe279af69b5546a7"
+    },
+    "apps/scoreboard/tests/unit/test_leaderboard_routes.py": {
+      "base_blob": "b51d7a29c6f5a0d7a9588b5983a2715840c23b2c",
+      "approved_blob": "17536abbde3f96cb5d6505916b6643ce1409d7c7"
+    },
+    "apps/scoreboard/tests/unit/test_multiple_authors.py": {
+      "base_blob": "f686a3137adff3611f5d474a2f1e90e6c02019cc",
+      "approved_blob": "8415fcaf836987c33f9aa131ec7e7405deaf5edc"
+    }
+  }
+}

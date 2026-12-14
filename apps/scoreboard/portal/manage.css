@@ -1,0 +1,21 @@
+main { max-width: 46rem; margin: 0 auto; padding: 2rem clamp(1rem, 5vw, 3rem) 4rem; }
+h1 { margin-bottom: .5rem; }
+#run, #date, #confirm-run { overflow-wrap: anywhere; }
+#date { margin-bottom: 1.5rem; }
+#status:empty { display: none; }
+form, .withdraw { border-top: 1px solid var(--line); padding-top: 1rem; }
+label { display: block; font-weight: 600; margin: .75rem 0 .35rem; }
+small { display: block; font-weight: 400; color: var(--ink-2); }
+textarea, input, dialog { color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); }
+textarea, input { box-sizing: border-box; width: 100%; padding: .6rem; font: inherit; }
+textarea { resize: vertical; }
+details { margin: 1rem 0; }
+summary { cursor: pointer; }
+button { padding: .55rem .9rem; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); cursor: pointer; }
+button.primary { background: var(--ink); color: var(--bg); }
+button:disabled { opacity: .6; }
+.withdraw { margin-top: 2rem; }
+h2 { font-size: 1.45rem; margin: .4rem 0; }
+dialog { max-width: min(28rem, 90vw); padding: 1.5rem; }
+dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }

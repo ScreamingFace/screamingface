@@ -114,8 +114,14 @@ async def _run() -> tuple[str, int]:
     await init_db(settings.database_url)
     try:
         boards = await private_boards()
+        withdrawn = await Score.filter(withdrawn_at__isnull=False).count()
     finally:
         await close_db()
+    if withdrawn:
+        detail = f"REFUSED: {withdrawn} withdrawn submission(s) would reappear on older readers."
+        if boards:
+            detail += "\n" + format_verdict(boards, running_version=running_version())
+        return detail, 1
     return format_verdict(boards, running_version=running_version()), 0 if not boards else 1
 
 
