@@ -1,9 +1,9 @@
 ---
 ticket: OME-2182
 stack: screamingface-engine
-status: in_progress
+status: done
 started: 2026-12-10
-finished:
+finished: 2026-12-10
 ---
 
 # agreement-missing-votes — count failed members as votes against the winner in sf.agreement()
@@ -59,3 +59,5 @@ reported to lower accuracy on three boards (OME-2182, GitHub #2368).
   wiring test; all three fixed. Mutation check: removing `skipped=context.skipped` fails the new
   skip test.
 - **Deviations:** none from the decisions above.
+- **Merged:** PR #2370, squash commit `1649fb951` on 2026-12-10. Linear OME-2182 set to Done
+  with the close comment on 2026-12-14.
