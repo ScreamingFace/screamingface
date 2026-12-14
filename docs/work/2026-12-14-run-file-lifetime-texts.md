@@ -51,6 +51,8 @@ Spec: `docs/spec/2026-12-14-run-file-lifetime-detached-candidate.md`.
   was seen to fail one time against a changed store, which was then restored: the first test
   against a `get` that keeps the expired scope, the second against a `put` that keeps the old
   deadline. The comment in `apps/aigateway/tests/unit/test_blob_store_settings.py:41` ("16 h run
-  deadline + 1 h") is not changed: it is in an old test and needs the owner's approval record.
-  The Linear issue text was replaced and the issue set to In Progress on 2026-12-14. No push and
-  no PR: they wait for the owner's word.
+  deadline + 1 h") was added to the unit after the first three commits: the owner approved the
+  change on 2026-12-14 ("yes, approved. push it and open the pr"), record
+  `.claude/test-change-approvals/OME-2130.json`. The gateway gates ran again after it. The Linear
+  issue text was replaced and the issue set to In Progress on 2026-12-14. Pushed and PR opened on
+  the owner's word, 2026-12-14.

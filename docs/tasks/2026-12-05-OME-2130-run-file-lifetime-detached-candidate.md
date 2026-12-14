@@ -1,7 +1,7 @@
 ---
 id: OME-2130
 linear_url: https://linear.app/openmined/issue/OME-2130/decide-the-run-file-lifetime-for-a-detached-candidate-that-runs-longer
-status: In Progress
+status: In Review
 type: decision
 priority: medium
 labels: [aigateway, design-session, agentic]

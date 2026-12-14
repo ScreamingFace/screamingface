@@ -19,8 +19,9 @@ One PR, two stacks (`aigateway`, `screamingface`), branch `OME-2130-run-file-lif
    These tests pin behaviour that exists, so they pass at once. To show that they can fail, run
    them one time against a store whose `put` keeps the old deadline, then restore the code.
 2. Correct the comment of `blob_scope_ttl_seconds` in `apps/aigateway/src/aigateway/config.py`.
-3. No old test changes. The comment in `tests/unit/test_blob_store_settings.py:41` stays (spec,
-   section 5).
+3. One old test changes, in its comment only: `tests/unit/test_blob_store_settings.py:41`
+   ("+ 1 h" becomes "+ 20 min"), with the owner's approval record
+   `.claude/test-change-approvals/OME-2130.json` (approved 2026-12-14).
 
 ## U2 · Client SDK text
 

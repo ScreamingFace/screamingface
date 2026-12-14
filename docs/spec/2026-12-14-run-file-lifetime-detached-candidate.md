@@ -66,6 +66,9 @@ Spend is not a part of this decision (F6). The owner accepted the spend of a 7-d
   16 h + 20 min, not 16 h + 1 h. The Engine does not end every run after 16 h. The comment states
   F2 to F4 and D1.
 - `apps/aigateway/tests/unit/core/test_media_store.py`: two new tests (D5), added at the end.
+- `apps/aigateway/tests/unit/test_blob_store_settings.py:41`: the comment "16 h run deadline +
+  1 h" becomes "16 h run deadline + 20 min". This is a change in an old test; the owner approved
+  it on 2026-12-14 (`.claude/test-change-approvals/OME-2130.json`). No assertion changes.
 - `packages/screamingface/README.md` and `CHANGELOG.md`: the "Known limit" text.
 - `docs/spec/2026-11-30-detached-candidate-deadline.md`: a correction note on A7 and C13.
 - `docs/spec/2026-11-11-attachment-blob-refs.md`: the sum, and the rule F4 for an expired scope.
@@ -73,8 +76,6 @@ Spend is not a part of this decision (F6). The owner accepted the spend of a 7-d
 
 ## 5. Out of scope
 
-- The comment in `apps/aigateway/tests/unit/test_blob_store_settings.py:41` ("16 h run deadline +
-  1 h"). It is in an old test, so its change needs the owner's approval record.
 - A test of one Candidate longer than 16 h 20 min on a cluster.
 - Release of a run's files when the run ends. Today they stay until the expiry or until the store
   needs the room.
