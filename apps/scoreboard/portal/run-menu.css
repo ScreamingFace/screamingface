@@ -62,3 +62,6 @@
 .run-menu-manual[hidden] { display:none; }
 @media (max-width:350px) { .run-menu-heading { grid-template-columns:minmax(0,1fr) 144px; } .run-menu-copy,.run-menu-agent-copy { font-size:var(--text-micro); } }
 @media (prefers-reduced-motion:reduce) { .run-menu-panel:not([hidden]) { animation:none; } .run-menu-trigger,.run-menu-trigger::after,.run-menu-copy,.run-menu-agent-copy,.run-menu-raw,.run-menu-preview-label::before { transition:none; } }
+
+.run-menu-edit-run { display:grid; gap:var(--space-1); margin:var(--space-2) 0; color:var(--text-2); font:var(--text-micro) var(--f-sans); }
+.run-menu-edit-run select { min-width:0; width:100%; min-height:44px; padding:var(--space-2); background:var(--bg); color:var(--text); border:1px solid var(--border-2); font:var(--text-sm) var(--f-sans); }

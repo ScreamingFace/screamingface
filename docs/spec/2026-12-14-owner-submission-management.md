@@ -1,6 +1,6 @@
 # Owner submission management
 
-The submitter uses the authenticated scores API to edit or withdraw an individual score. Run history offers a copyable Python edit example for each run. The submitter fills in the example and executes it through their authenticated client. Public pages display the saved credit and fusion note.
+The submitter uses the authenticated scores API to edit or withdraw an individual score. The Run menu in submission history offers a Python edit example for the selected run. The submitter fills in the example and executes it through their authenticated client. Public pages display the saved credit and fusion note.
 
 Owners can edit authors, the paper URL and their metadata objects. Only a declared fusion has a variant note. A short note appears beside the ranked submission name. Editing keeps the score, recipe identity, revision and execution evidence intact.
 

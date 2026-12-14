@@ -41,23 +41,6 @@
     return td;
   }
 
-  function editCodeCell(scoreId) {
-    var cell = P.el("td");
-    var snippet = window.SFLeaderboardLogic.editSnippet(scoreId);
-    if (!snippet) return cell;
-    var fallback = P.el("pre", null, snippet);
-    fallback.hidden = true;
-    cell.appendChild(P.createCopyButton(scoreId, snippet, {
-      compact: true,
-      label: "Copy edit code",
-      ariaLabel: "Copy Python edit code for submission " + scoreId,
-      title: "Edit this run with the submitting account's Python client",
-      onResult: function (copied) { fallback.hidden = copied; },
-    }));
-    cell.appendChild(fallback);
-    return cell;
-  }
-
   function historyRow(s, benchmarkId, revisions) {
     var tr = document.createElement("tr");
     // Dimmed only when the board lists the run's revision as an earlier one; an id the board never
@@ -76,7 +59,6 @@
     tr.appendChild(authorsTd);
     tr.appendChild(P.el("td", "num", P.formatScore(s.score)));
     tr.appendChild(P.el("td", "num", P.formatQuestions(s.total_questions)));
-    tr.appendChild(editCodeCell(s.id));
     return tr;
   }
 
@@ -115,30 +97,27 @@
     }
   }
 
-  function renderRunLink(contentNode, regionNode, specId, latestId) {
+  function renderRunLink(contentNode, regionNode, specId, submissions) {
+    var latestId = submissions[0].id;
+    function showMenu(score) {
+      P.clear(regionNode);
+      var entry = {
+        spec_id: specId,
+        url4_expression: score && score.url4_expression,
+        pinned_cache: score && score.capture_status === "complete" ? score.frozen_copy_id : null,
+      };
+      regionNode.appendChild(window.SFRunMenu.createControl(entry, true, submissions));
+      regionNode.hidden = false;
+    }
     P.fetchJson("/v1/public/scores/" + encodeURIComponent(latestId)).then(
       function (score) {
         renderPaperLink(contentNode, score);
         renderMetadataEdited(contentNode, score);
-        if (score && score.url4_expression) {
-          P.clear(regionNode);
-          // Match the ranked list: only fully captured public runs offer replay.
-          var entry = {
-            spec_id: specId,
-            url4_expression: score.url4_expression,
-            pinned_cache: score.capture_status === "complete" ? score.frozen_copy_id : null,
-          };
-          regionNode.appendChild(window.SFRunMenu.createControl(entry, true));
-          regionNode.hidden = false;
-        } else {
-          regionNode.hidden = true;
-        }
+        showMenu(score);
       },
       function () {
-        // Hide the button and show a quiet note rather than a hard error.
-        P.clear(regionNode);
-        regionNode.appendChild(P.el("p", "quiet", "Run link unavailable for the latest run."));
-        regionNode.hidden = false;
+        // Editing needs only the score ID already supplied by the scoped history read.
+        showMenu(null);
       }
     );
   }
@@ -227,7 +206,7 @@
         contentNode.hidden = false;
 
         // Newest submission is submissions[0] (backend orders newest-first).
-        renderRunLink(contentNode, document.getElementById("run-region"), specId, submissions[0].id);
+        renderRunLink(contentNode, document.getElementById("run-region"), specId, submissions);
       },
       function (err) {
         P.showError(statusNode, P.describeError(err, {
