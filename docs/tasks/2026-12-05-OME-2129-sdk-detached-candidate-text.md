@@ -1,14 +1,14 @@
 ---
 id: OME-2129
 linear_url: https://linear.app/openmined/issue/OME-2129/correct-the-client-sdk-text-about-the-deadline-of-a-detached-runs
-status: In Progress
+status: Done
 type: task
 priority: medium
 labels: [client-sf, autonomous, agentic]
 parent: OME-1837
 related: OME-2085 (was blocked by it until its deploy path opened, 2026-12-07)
 created: 2026-12-05
-closed:
+closed: 2026-12-14
 ---
 
 # Correct the Client SDK text about the deadline of a detached Run's Candidates
