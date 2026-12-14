@@ -2373,9 +2373,9 @@ queued the Candidate, or after the Run's `deadline`: that Candidate fails with t
 reports `queue_expired` for this case, so code that reads `queue_expired` must also read
 `worker_lost`.
 
-Known limit: when the Engine sends Case files (pictures, PDFs) by reference, the gateway keeps them
-for 16 hours 20 minutes after the Candidate's first upload, so a longer Candidate with such files
-can fail after that time.
+Case files (pictures, PDFs) do not limit how long a Candidate can run. When the Engine sends them
+by reference, the gateway keeps them for 16 hours 20 minutes after an upload; after that time the
+Engine uploads a file again when a call needs it.
 
 A `Run` is a snapshot: `refresh()`, `progress()` and `wait()` read the Engine again. An unknown
 id, or another person's, raises `KeyError`. `run.report()` builds the Report from the Engine,
