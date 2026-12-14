@@ -16,9 +16,11 @@ from types import SimpleNamespace
 from typing import Any
 
 from x5_child import Barrier, ChildExecution, FakeLauncher
-from x5_fence import CapabilityBase, JournalHook
+from x5_fence import JournalHook
 from x5_fence_controls import QualificationFence
+from x5_fence_protocol import InMemoryFenceBridge, M2Fence
 from x5_oracles import AcceptedInput, ManualClock, PreparedKind, assert_authority_order
+from x5_pg_profiles import FIXTURE_START_WINDOW_S, derived_exact_claim_age_s
 
 from screamingface_engine.adapters.memory import (
     InMemoryCandidateOutcomeStream,
@@ -37,6 +39,7 @@ RUN = "c14-x5-m2"
 TOPIC = "c14x5m2".ljust(64, "0")
 BUDGET_S = 0.05
 WAIT_S = 5.0
+DEFAULT_CLAIMS_MAX_AGE_S: float = derived_exact_claim_age_s()
 
 
 class RunStream(InMemoryEventStream):
@@ -59,15 +62,15 @@ class RunStream(InMemoryEventStream):
 class Outcomes(InMemoryCandidateOutcomeStream):
     """The outcome stream. The Candidate's first outcome makes its read authority terminal."""
 
-    def __init__(self, fence: QualificationFence) -> None:
+    def __init__(self, fence: M2Fence, *, admission_id: str = RUN, slot_index: int = 0) -> None:
         super().__init__()
-        self.fence = fence
+        self.fence, self.admission_id, self.slot_index = fence, admission_id, slot_index
         self.seen: list[tuple[str, CandidateOutcome]] = []
 
     async def publish(self, topic: str, outcome: CandidateOutcome) -> None:
         await super().publish(topic, outcome)
         self.seen.append((topic, outcome))
-        await self.fence.terminal(RUN, 0, "settled")
+        await self.fence.terminal(self.admission_id, self.slot_index, "settled")
 
 
 class UnreachableClaims(InMemoryTopicClaims):
@@ -115,8 +118,8 @@ class DeliveryLog:
     messages: list[Message] = field(default_factory=list)
 
     def publish(self, data: bytes) -> Message:
-        self.messages.append(message := Message(data))
-        return message
+        self.messages.append(m := Message(data))
+        return m
 
     def deliver(self, message: Message) -> Delivery:
         """INVARIANT: an acknowledged message is never delivered again."""
@@ -126,7 +129,7 @@ class DeliveryLog:
         return Delivery(message, message.data, meta)
 
     def remaining(self) -> list[Message]:
-        return [message for message in self.messages if not message.acked]
+        return [m for m in self.messages if not m.acked]
 
     async def pull(self, batch: int, timeout_s: float) -> Sequence[Any]:
         raise AssertionError("deliveries come from the test")
@@ -137,11 +140,13 @@ class DeliveryLog:
 
 @dataclass
 class World:
-    fence: QualificationFence
-    capability: CapabilityBase
+    fence: M2Fence
+    capability: Any
     stream: RunStream
     outcomes: Outcomes
     bucket: InMemoryTopicClaims
+    admission_id: str = RUN
+    slot_index: int = 0
     log: DeliveryLog = field(default_factory=DeliveryLog)
 
 
@@ -149,23 +154,23 @@ def world(
     *,
     fence_type: type[QualificationFence] = QualificationFence,
     journal_hook: JournalHook | None = None,
-    claims_max_age_s: float = 86_400.0,
+    claims_max_age_s: float = DEFAULT_CLAIMS_MAX_AGE_S,
 ) -> World:
-    hook = {} if journal_hook is None else {"journal_hook": journal_hook}
-    fence = fence_type({"k1": b"x5-m2-key"}, ManualClock(NOW), **hook)
-    data = b"bytes"
-    digest = hashlib.sha256(data).hexdigest()
-    accepted = AcceptedInput("router-a", PreparedKind.DEFINITION, "g1", digest, data)
-    capability = fence.admit(
+    hook: dict[str, Any] = {} if journal_hook is None else {"journal_hook": journal_hook}
+    raw = fence_type({"k1": b"x5-m2-key"}, ManualClock(NOW), **hook)
+    acc = AcceptedInput(
+        "router-a", PreparedKind.DEFINITION, "g1", hashlib.sha256(b"bytes").hexdigest(), b"bytes"
+    )
+    cap = raw.admit(
         run_id=RUN,
         candidate=0,
-        accepted=(accepted,),
+        accepted=(acc,),
         cutoff=NOW + timedelta(hours=1),
         incarnation="i1",
         key_id="k1",
     )
-    bucket = InMemoryTopicClaims(max_age_s=claims_max_age_s)
-    return World(fence, capability, RunStream(), Outcomes(fence), bucket)
+    f = InMemoryFenceBridge(raw)
+    return World(f, cap, RunStream(), Outcomes(f), InMemoryTopicClaims(max_age_s=claims_max_age_s))
 
 
 @dataclass
@@ -213,33 +218,21 @@ def peer(
 ) -> Peer:
     """A real `Worker`; only its cold launcher is swapped for the fake one."""
     path = w.bucket if claims == "ok" else UnreachableClaims(claims)
-    worker = Worker(
-        queue=w.log,
-        publisher=w.stream,
-        slots=1,
-        drain_grace_s=1.0,
-        io_capacity=4,
-        memory_budget_bytes=1024**3,
-        spawn=asyncio.create_subprocess_exec,
-        control=ask,
-        kill_grace_s=0.05,
-        outcomes=w.outcomes,
-        claims=path if gated else None,
-        topic_claim_budget_s=BUDGET_S,
-    )
+    kw: dict[str, Any] = dict(queue=w.log, publisher=w.stream, slots=1, drain_grace_s=1.0)
+    kw.update(io_capacity=4, memory_budget_bytes=1024**3, spawn=asyncio.create_subprocess_exec)
+    kw.update(control=ask, kill_grace_s=0.05, outcomes=w.outcomes, claims=path if gated else None)
+    worker = Worker(**kw, topic_claim_budget_s=BUDGET_S)
     assert isinstance(worker._supervisor._launcher, DirectLauncher)  # the seam, not a warm pool
-
-    def spawn() -> ChildExecution:
-        return child(w.fence, w.capability, w.stream, worker=name, binding=binding, hold=hold)
-
-    launcher = FakeLauncher(spawn)
+    launcher = FakeLauncher(
+        lambda: child(w.fence, w.capability, w.stream, worker=name, binding=binding, hold=hold)
+    )
     worker._supervisor._launcher = launcher
     return Peer(worker, launcher, hold)
 
 
 def start() -> bytes:
     """The driver's exclusive start, encoded by the Engine's own queue codec."""
-    return encode_message(TOPIC, "'x5'", 60, exclusive=True)
+    return encode_message(TOPIC, "'x5'", FIXTURE_START_WINDOW_S, exclusive=True)
 
 
 def assert_stepped_aside(child: ChildExecution) -> None:
@@ -255,5 +248,13 @@ def assert_settled_once(w: World, status: str, code: str | None) -> None:
 
 
 def assert_authority(w: World, *, grants: int) -> None:
-    assert_authority_order(w.fence.rows(RUN, 0))
-    assert w.fence.grant_count(RUN, 0) == w.fence.epoch_high_water(RUN, 0) == grants
+    assert isinstance(w.fence, InMemoryFenceBridge)
+    assert_authority_order(w.fence.rows(w.admission_id, w.slot_index))
+    c = w.fence.grant_count(w.admission_id, w.slot_index)
+    assert c == w.fence.epoch_high_water(w.admission_id, w.slot_index) == grants
+
+
+async def assert_authority_async(w: World, *, grants: int) -> None:
+    assert_authority_order(await w.fence.read_rows(w.admission_id, w.slot_index))
+    c = await w.fence.read_grant_count(w.admission_id, w.slot_index)
+    assert c == await w.fence.read_epoch_high_water(w.admission_id, w.slot_index) == grants
