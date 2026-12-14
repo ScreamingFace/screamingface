@@ -72,7 +72,7 @@ Settings are read from environment variables with the `SCOREBOARD_` prefix.
 
 The scoreboard service serves the demo portal at `/`. The portal UI, the public JSONL artifacts, and the score and leaderboard GET routes are unauthenticated. The one exception is `GET /v1/scores/{id}/metadata-events` (a submitter's edit log, which holds author emails): it needs an `X-User-Email` identity and answers only the submitter. `PATCH /v1/scores/{id}` needs one too. A private board's GET routes also scope to the caller, except `GET /v1/public/scores/by-pinned-cache/{frozen_copy_id}`, which takes no identity and answers 404 for any score on a private board, its owner included. `POST /v1/scores` is unauthenticated while `SCOREBOARD_AUTH_MODE` stays at its default (`disabled`).
 
-Owners manage a single run through the authenticated scores API. In run history, open **Run → Edit submission**, choose the run, then use **Copy edit code**. It copies a Python `leaderboards.edit(...)` template with that run’s score ID. Fill in the fields and run it using the submitting account. For direct API calls, use the score ID returned by submission.
+Owners manage a single run through the authenticated scores API. In run history, open **Run → Edit submission → Copy edit code**. It copies a Python `leaderboards.edit(...)` template for the latest submission. Fill in the fields and run it using the submitting account. For direct API calls, use the score ID returned by submission.
 
 | Operation | Request | Example JSON body |
 | --- | --- | --- |
