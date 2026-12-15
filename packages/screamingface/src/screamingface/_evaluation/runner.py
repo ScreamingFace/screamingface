@@ -48,7 +48,7 @@ from screamingface._evaluation.outcome import (
     raise_candidates_failed,
     settle,
 )
-from screamingface._evaluation.source_run import check_source_run
+from screamingface._evaluation.source_run import sent_source_auth
 from screamingface.discovery import ModelDetails, ModelInfo
 from screamingface.events import Event
 from screamingface.recipe import Recipe
@@ -196,9 +196,9 @@ def evaluate_sync(  # noqa: PLR0915 - the Evaluation's phases, in order
     )
     # FEATURE (SyftHub route, PD41): steps 3 and 4 (a source needs a token and refuses capture)
     # run after the compile, before the capability read, so a run that cannot work spends nothing.
-    source = check_source_run(evaluation.candidates, source_auth=source_auth, capture=capture)
-    # FEATURE (SyftHub route, PD59): the header goes only on a run that can read a source.
-    source_auth = source_auth if source else None
+    # The header goes only on a run that can read a source (PD59).
+    source_auth = sent_source_auth(evaluation.candidates, source_auth=source_auth, capture=capture)
+    source = source_auth is not None
     # FEATURE (C12): a plan that needs Engine capabilities reads them once, fresh, now that it
     # compiled: before the Model listing, the mint, registration and the follow.
     _require_capabilities_sync(
@@ -376,9 +376,8 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
         warn_judge_writers=False,
     )
     # FEATURE (SyftHub route, PD41): see the sync twin.
-    source = check_source_run(evaluation.candidates, source_auth=source_auth, capture=capture)
-    # FEATURE (SyftHub route, PD59): the header goes only on a run that can read a source.
-    source_auth = source_auth if source else None
+    source_auth = sent_source_auth(evaluation.candidates, source_auth=source_auth, capture=capture)
+    source = source_auth is not None
     # FEATURE (C12): see the sync twin.
     await _require_capabilities_async(
         required_capabilities | _plan_capabilities(evaluation.candidates, capture, source=source),
@@ -463,7 +462,7 @@ async def _operators_async(
 
 
 def _plan_capabilities(
-    candidates: Sequence[Candidate], capture: bool, *, source: bool = False
+    candidates: Sequence[Candidate], capture: bool, *, source: bool
 ) -> frozenset[str]:
     """The IDs the compiled plan needs: a Router root, its capture (C12), and a SyftHub source
     (PD42)."""

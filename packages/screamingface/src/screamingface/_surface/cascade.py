@@ -252,15 +252,7 @@ def _optional(member: Recipe) -> Recipe:
     if member.optional:
         return member
     if isinstance(member, Model):
-        return Model(
-            member.model,
-            name=member._sample_id,
-            prompt=member.prompt,
-            params=member.params,
-            optional=True,
-            # PD37: no rebuild drops the sources of a model.
-            context=member.context,
-        )
+        return member._with(optional=True)
     if isinstance(member, Pipeline):
         return Pipeline(
             list(member.steps), name=member.name if member._is_named else None, optional=True

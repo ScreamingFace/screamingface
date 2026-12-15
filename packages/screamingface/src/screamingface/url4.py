@@ -48,6 +48,8 @@ from screamingface._evaluation.router_topology import (
 )
 from screamingface._evaluation.topology import (
     _SIGNAL_ROLES,
+    _has_gate,
+    _has_source,
     _RecipeTopology,
     _SignalTopology,
     _topology_bindings,
@@ -530,29 +532,6 @@ def _with_budget(candidate: Expression, recipe: Recipe) -> Recipe:
     if caps is None:
         return recipe
     return WithBudget(recipe, budget_usd=caps[0], max_tokens=caps[1])
-
-
-def _has_source(value: _RecipeTopology) -> bool:
-    """Whether the topology holds a source node (PD38), as a member, a stage or context."""
-
-    return value.kind == "source" or any(_has_source(child) for child in _topology_children(value))
-
-
-def _has_gate(value: _RecipeTopology) -> bool:
-    """Whether the topology holds an E4c Gate: its url4 must then recompile byte for byte."""
-
-    return value.kind == "gate" or any(_has_gate(child) for child in _topology_children(value))
-
-
-def _topology_children(value: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
-    children = (*value.members, *value.stages, *value.context)
-    for child in (value.synthesizer, value.judge, value.panel):
-        if child is not None:
-            children += (child,)
-    for branch in (value.then_branch, value.otherwise_branch):
-        if isinstance(branch, _RecipeTopology):
-            children += (branch,)
-    return children
 
 
 def _gated_bindings(value: _RecipeTopology) -> frozenset[str]:

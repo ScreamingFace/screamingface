@@ -64,10 +64,29 @@ def check_source_run(
     return True
 
 
+def sent_source_auth(
+    candidates: Iterable[Candidate], *, source_auth: str | None, capture: bool, replay: bool = False
+) -> str | None:
+    """The token that the run sends: ``source_auth`` for a run with a source, else None.
+
+    FEATURE (SyftHub route, PD59): the header goes only on a run that can read a source. This is
+    `check_source_run` and that rule together, so no evaluate path can do one without the other.
+    A result that is not None also says that a Candidate has a source, because a source run with
+    no token is refused.
+
+    Raises:
+        ValueError: a Candidate has a source and the run cannot work (`check_source_run`).
+    """
+
+    checked = check_source_run(candidates, source_auth=source_auth, capture=capture, replay=replay)
+    return source_auth if checked else None
+
+
 __all__ = [
     "SOURCE_NO_CAPTURE",
     "SOURCE_NO_REPLAY",
     "SOURCE_TOKEN_NEEDED",
     "check_source_run",
     "has_source",
+    "sent_source_auth",
 ]

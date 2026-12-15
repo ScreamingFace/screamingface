@@ -143,15 +143,7 @@ def check_step(step: Step) -> None:
 def with_prompt(model: Model, prompt: str) -> Model:
     """``model`` with ``prompt``, every other option kept (O6, SY-1: it has no prompt yet)."""
 
-    return Model(
-        model.model,
-        name=model._sample_id,
-        prompt=prompt,
-        params=model.params,
-        optional=model.optional,
-        # PD37: the prompt of a block or a writer never drops the sources of the model.
-        context=model.context,
-    )
+    return model._with(prompt=prompt)
 
 
 def _fusion_of(fanout: Fanout, synthesizer: Recipe | Reducer) -> FusionNode:

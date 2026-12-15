@@ -489,5 +489,27 @@ owner on 2026-12-05). Plan: `docs/plan/2026-12-05-syfthub-search-route.md`. Work
     - Checks: with the Engine sources of `17de3c527`, 21 of the new Engine tests fail; with
       the pay guard removed, its 4 tests fail. The Postgres parameters of the Run store tests
       did not run on this machine (no Docker); CI runs them.
+  - PR `#2375`, simplify round (2026-12-15, on the owner's word "run a round of /simplify"):
+    four reviews read the source diff (reuse, simplification, efficiency, altitude). Twelve
+    fixes are applied. No fix changes behavior, a wire format or an error text; no test file
+    changed.
+    - Engine: `forget_ended_credentials` puts the Run id in the subquery when it gets one, so
+      `settle` and `stop` read only the Candidates of that Run. `_RunRefusals.stop()` gives
+      the stop message and the stop code together at the three raises.
+      `syfthub_settings` builds the settings one time.
+    - Client: `_decode_model_leaf` replaces the two equal readers of a `sample` and a
+      `query` model leaf. `SYFTHUB_ROUTE` comes from `PROVIDERS`. `sent_source_auth` does
+      the source check and the "header only for a source run" rule in one call for the four
+      evaluate paths. `Model._with` is the one copy of a model with a changed option
+      (`cascade.py`, `lowering.py`). `_has_source`, `_has_gate` and `_topology_children`
+      moved from `url4.py` to `_evaluation/topology.py`, which removes one lazy import.
+      `_require_sync` and `_require_async` take the text again, as on `main`. Small: one
+      unreachable guard removed, `_ordered_unique` used, `LABEL` used in the error text.
+    - Skipped: the URL4 walk into `url4` (owner follow-up, A30); the SyftHub client and
+      settings out of the gateway connector (needs changes in existing test lines; a
+      follow-up); the result caches for the route walk (they would keep recipe text in
+      memory); the changes that are only a matter of taste.
+    - Checks: `run_gates.py screamingface` green, then `uv sync --dev --locked` in the
+      Engine, then `run_gates.py screamingface-engine` green.
   - Not done: the kind walkthrough and one live call (owner's word needed); hosted egress
     (owner roadmap item).

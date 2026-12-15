@@ -262,9 +262,7 @@ def syfthub_settings(env: Mapping[str, str]) -> SyftHubSettings:
     """
     hub = _syfthub_origin(env, job_env.SYFTHUB_URL)
     space = _syfthub_origin(env, job_env.SYFTHUB_SPACE_URL)
-    if hub is None:
-        return SyftHubSettings(space_url=space)
-    return SyftHubSettings(hub_url=hub, space_url=space)
+    return SyftHubSettings(hub_url=hub or DEFAULT_SYFTHUB_URL, space_url=space)
 
 
 def _syfthub_origin(env: Mapping[str, str], name: str) -> str | None:

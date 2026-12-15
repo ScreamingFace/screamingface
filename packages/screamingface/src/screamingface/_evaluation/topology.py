@@ -787,7 +787,7 @@ def _decode_source(
         raise ValueError(_SOURCE_INVALID)
     named, query, limit, source = value["named"], value["query"], value["limit"], value["source"]
     if isinstance(query, dict):
-        query = _decode_query_model(cast("dict[object, object]", query))
+        query = _decode_model_leaf(query, role="query", invalid=_SOURCE_INVALID)
     if (
         SOURCE_BINDING.fullmatch(binding) is None
         or not isinstance(named, bool)
@@ -811,30 +811,6 @@ def _decode_source(
         query=cast("str | _RecipeTopology | None", query),
         limit=limit,
     )
-
-
-def _decode_query_model(value: dict[object, object]) -> _RecipeTopology:
-    """The query model node of a source (PD56): exactly the five keys of a model leaf, the kind
-    ``model``, the role ``query`` and a ``model_N`` binding.
-
-    WHY its own reader: the role ``query`` is valid only here. ``_decode_model`` refuses it, so
-    a query model is never a Recipe node of its own. The node is never optional and never has
-    context= (a query model cannot have them).
-    """
-
-    if set(value) != {"binding", "kind", "name", "named", "role"}:
-        raise ValueError(_SOURCE_INVALID)
-    named = value["named"]
-    if value["kind"] != "model" or value["role"] != "query" or not isinstance(named, bool):
-        raise ValueError(_SOURCE_INVALID)
-    try:
-        name = _text(value["name"])
-        binding = _binding(value["binding"])
-    except ValueError as exc:
-        raise ValueError(_SOURCE_INVALID) from exc
-    if re.fullmatch(r"model_\d+", binding) is None:
-        raise ValueError(_SOURCE_INVALID)
-    return _RecipeTopology(kind="model", name=name, binding=binding, named=named, role="query")
 
 
 def _decode_pipeline(
@@ -1011,7 +987,10 @@ def _decode_samples(value: object) -> tuple[_SampleTopology, ...]:
         samples.append(
             _SampleTopology(
                 member=f"member_{index}",
-                sources=tuple(_decode_sample_source(source) for source in sources),
+                sources=tuple(
+                    _decode_model_leaf(source, role="sample", invalid=_REDUCER_INVALID)
+                    for source in sources
+                ),
             )
         )
     bindings = [source.binding for entry in samples for source in entry.sources]
@@ -1020,29 +999,37 @@ def _decode_samples(value: object) -> tuple[_SampleTopology, ...]:
     return tuple(samples)
 
 
-def _decode_sample_source(source: object) -> _RecipeTopology:
-    """One sample node: the five model keys, kind ``model``, role ``sample``, ``model_N``."""
+def _decode_model_leaf(
+    value: object, *, role: Literal["sample", "query"], invalid: str
+) -> _RecipeTopology:
+    """A model leaf that its owner node holds: the five model keys, kind ``model``, the given
+    role and a ``model_N`` binding. ``invalid`` is the error text of the owner.
 
-    if not isinstance(source, dict) or set(source) != {
+    WHY its own reader: the role ``sample`` is valid only in a Reducer, and the role ``query``
+    only in a source (PD56). ``_decode_model`` refuses the two, so such a model is never a Recipe
+    node of its own. The node is never optional and never has context=.
+    """
+
+    if not isinstance(value, dict) or set(value) != {
         "binding",
         "kind",
         "name",
         "named",
         "role",
     }:
-        raise ValueError(_REDUCER_INVALID)
-    binding, name, named = source["binding"], source["name"], source["named"]
+        raise ValueError(invalid)
+    binding, name, named = value["binding"], value["name"], value["named"]
     if (
-        source["kind"] != "model"
-        or source["role"] != "sample"
+        value["kind"] != "model"
+        or value["role"] != role
         or not isinstance(named, bool)
         or not isinstance(name, str)
         or not name.strip()
         or not isinstance(binding, str)
         or re.fullmatch(r"model_\d+", binding) is None
     ):
-        raise ValueError(_REDUCER_INVALID)
-    return _RecipeTopology(kind="model", name=name, binding=binding, named=named, role="sample")
+        raise ValueError(invalid)
+    return _RecipeTopology(kind="model", name=name, binding=binding, named=named, role=role)
 
 
 def _decode_corrective_loop(
@@ -1159,6 +1146,29 @@ def _decode_selectors(value: object) -> tuple[_RecipeTopology, ...]:
             )
         )
     return tuple(nodes)
+
+
+def _has_source(value: _RecipeTopology) -> bool:
+    """Whether the topology holds a source node (PD38), as a member, a stage or context."""
+
+    return value.kind == "source" or any(_has_source(child) for child in _topology_children(value))
+
+
+def _has_gate(value: _RecipeTopology) -> bool:
+    """Whether the topology holds an E4c Gate: its url4 must then recompile byte for byte."""
+
+    return value.kind == "gate" or any(_has_gate(child) for child in _topology_children(value))
+
+
+def _topology_children(value: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
+    children = (*value.members, *value.stages, *value.context)
+    for child in (value.synthesizer, value.judge, value.panel):
+        if child is not None:
+            children += (child,)
+    for branch in (value.then_branch, value.otherwise_branch):
+        if isinstance(branch, _RecipeTopology):
+            children += (branch,)
+    return children
 
 
 def _max_rounds(value: object) -> int:

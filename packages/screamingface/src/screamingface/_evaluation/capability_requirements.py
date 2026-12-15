@@ -27,6 +27,7 @@ from url4 import (
 from screamingface._evaluation.router_ir import PREFIX
 from screamingface._evaluation.router_topology import _block
 from screamingface._evaluation.topology import (
+    _has_source,
     _RecipeTopology,
     _RouterBelowRootError,
     _topology_from_expression,
@@ -76,9 +77,6 @@ def chat_capabilities(text: str) -> frozenset[str]:
     topology = _root_topology(text)
     if topology is None:
         return frozenset()
-    # WHY lazy: that module imports the evaluation readers, which import this one (see _carried).
-    from screamingface.url4 import _has_source
-
     return capabilities_for((topology.kind,), frozen_copy=False, source=_has_source(topology))
 
 

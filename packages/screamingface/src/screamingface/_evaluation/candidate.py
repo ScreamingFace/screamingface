@@ -638,8 +638,6 @@ class _CandidateCompiler:
         """One model call. ``query=True`` is the query model of a source (PD55, PD56): the role
         and the label are ``query``, and a model with no prompt gets the prompt of A27."""
 
-        if synthesis and query:
-            raise ValueError("a model call is a synthesis call or a query model, not the two")
         role = "synthesis" if synthesis else ("query" if query else "model")
         # A27: a query model with no prompt gets the query prompt, never the answer prompt.
         prompt = model.prompt or role_default_prompt(role)
@@ -677,10 +675,8 @@ class _CandidateCompiler:
                 id=operation_id,
                 kind="synthesis" if synthesis else "model",
                 label=f"{model.name} {role if role != 'model' else 'answer'}",
-                depends_on=tuple(
-                    dict.fromkeys(
-                        (*input_dependencies, *(source.operation_id for source in sources))
-                    )
+                depends_on=_ordered_unique(
+                    (*input_dependencies, *(source.operation_id for source in sources))
                 ),
             )
         )

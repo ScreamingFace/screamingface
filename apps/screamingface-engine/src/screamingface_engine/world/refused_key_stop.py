@@ -185,6 +185,14 @@ class _RunRefusals:
     stop_code: str = STOP_CODE
     streaks: dict[str, _Streak] = field(default_factory=dict)
 
+    def stop(self) -> KeyRefused | None:
+        """The stop of the run as the error that ends it, or None while the run goes on.
+
+        WHY one place: the message and the code go together (PD29). A raise that gave only the
+        message would report a SyftHub stop as a provider key.
+        """
+        return None if self.stop_message is None else KeyRefused(self.stop_message, self.stop_code)
+
 
 _RUN_REFUSALS: ContextVar[_RunRefusals | None] = ContextVar("refused_key_stop_run", default=None)
 _CASE_CALLS: ContextVar[_CaseCalls | None] = ContextVar("refused_key_stop_case", default=None)
@@ -205,12 +213,12 @@ def refused_key_scope() -> Iterator[None]:
     try:
         yield
     except Exception as exc:
-        if refusals.stop_message is not None:
-            raise KeyRefused(refusals.stop_message, refusals.stop_code) from exc
+        if (stop := refusals.stop()) is not None:
+            raise stop from exc
         raise
     else:
-        if refusals.stop_message is not None:
-            raise KeyRefused(refusals.stop_message, refusals.stop_code)
+        if (stop := refusals.stop()) is not None:
+            raise stop
     finally:
         _RUN_REFUSALS.reset(token)
 
@@ -228,8 +236,8 @@ def watch_case_refusals(case_id: CaseId | None) -> Iterator[None]:
         yield
         return
     # Rule 1 — the run already stopped: refuse the Case before anything is sent.
-    if refusals.stop_message is not None:
-        raise KeyRefused(refusals.stop_message, refusals.stop_code)
+    if (stop := refusals.stop()) is not None:
+        raise stop
     calls: _CaseCalls = _CaseCalls()
     token = _CASE_CALLS.set(calls)
     try:

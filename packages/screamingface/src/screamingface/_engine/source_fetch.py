@@ -101,7 +101,7 @@ def fetch(source: DataSource) -> str:
     )
     if isinstance(sent, Pending):
         raise ExecutionError(
-            "The sf.DataSource call gave no final answer. The SF Engine can still run it; fetch() "
+            f"The {LABEL} call gave no final answer. The SF Engine can still run it; fetch() "
             "does not wait and does not ask again",
             code="source_outcome_unknown",
             permanent=False,

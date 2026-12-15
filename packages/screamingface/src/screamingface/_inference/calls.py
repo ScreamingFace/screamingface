@@ -179,7 +179,7 @@ def create_sync(
     started = transport._clock()
     text = model_text(source, client._operator_catalog.load)
     auth = _source_auth(client, text)
-    _require_sync(client, chat_capabilities(text))
+    _require_sync(client, text)
     call = build(text, max_tries, _time_left(limit, started), auth)
     if stream:
         return open_chat_stream(client._engine_post_stream, client.engine_url, call)
@@ -262,7 +262,7 @@ async def _resolve_async(
         async with scope:
             text = await model_text_async(source, client._operator_catalog.load)
             auth = _source_auth(client, text)
-            await _require_async(client, chat_capabilities(text))
+            await _require_async(client, text)
             return text, auth
     except TimeoutError:
         if not scope.expired():
@@ -288,7 +288,7 @@ def endpoint_sync(client: Client | None, model: object) -> InferenceEndpoint:
         client.login()
     text = model_text(source, client._operator_catalog.load)
     auth = _source_auth(client, text)
-    _require_sync(client, chat_capabilities(text))
+    _require_sync(client, text)
     headers = client._engine_auth.websocket_headers() if hosted else {}
     return _endpoint(client.engine_url, text, headers, auth)
 
@@ -312,25 +312,27 @@ async def _endpoint_async(client: AsyncClient, source: ModelSource) -> Inference
         await client.login()
     model = await model_text_async(source, client._operator_catalog.load)
     auth = _source_auth(client, model)
-    await _require_async(client, chat_capabilities(model))
+    await _require_async(client, model)
     headers = await client._engine_auth.websocket_headers_async() if hosted else {}
     return _endpoint(client.engine_url, model, headers, auth)
 
 
-def _require_sync(client: Client, required: frozenset[str]) -> None:
+def _require_sync(client: Client, text: str) -> None:
     """Refuse a call the Engine fleet cannot run, before the call is sent or handed out (C12).
 
     INVARIANT (C12): only an authored Router or a recipe with a sf.DataSource reads
     ``GET /v1/capabilities``, once per call and fresh; other text sends no extra request.
     """
 
+    required = chat_capabilities(text)
     if required:
         client._capabilities.require(required)
 
 
-async def _require_async(client: AsyncClient, required: frozenset[str]) -> None:
+async def _require_async(client: AsyncClient, text: str) -> None:
     """The async twin of ``_require_sync``."""
 
+    required = chat_capabilities(text)
     if required:
         await client._capabilities.require(required)
 

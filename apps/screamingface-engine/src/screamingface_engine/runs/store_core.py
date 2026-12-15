@@ -163,11 +163,16 @@ async def forget_ended_credentials(
     changes only how long it is there.
     WHY one statement with a subquery: it is the same SQL on SQLite and on Postgres, and it
     reads the Candidates at the time of the write.
+    WHY the subquery has the Run id when one is given: `settle` calls this at each Candidate
+    end, in the transaction that holds the lock of the Run. The subquery then reads only the
+    Candidates of that Run, not the live Candidates of all Runs.
     """
-    live = Candidate.filter(state__in=LIVE).values("run_id")
-    ended = Run.filter(~Q(id__in=Subquery(live)), source_credentials__isnull=False)
+    live = Candidate.filter(state__in=LIVE)
+    ended = Run.filter(source_credentials__isnull=False)
     if run_id is not None:
+        live = live.filter(run_id=run_id)
         ended = ended.filter(id=run_id)
+    ended = ended.filter(~Q(id__in=Subquery(live.values("run_id"))))
     return await ended.using_db(conn).update(source_credentials=None)
 
 

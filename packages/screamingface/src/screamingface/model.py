@@ -54,6 +54,21 @@ class Model(Recipe):
     def params(self) -> GenerationParams:
         return self._params
 
+    def _with(self, **changes: Any) -> Model:
+        """This model with ``changes`` (arguments of ``Model``); each other option is kept.
+
+        WHY one place (PD37): a rebuild that lists the options by hand drops a new option, as
+        ``context=`` showed. A rebuild through this method keeps it.
+        """
+        kept: dict[str, Any] = {
+            "name": self._sample_id,
+            "prompt": self.prompt,
+            "params": self.params,
+            "optional": self.optional,
+            "context": self.context,
+        }
+        return Model(self.model, **{**kept, **changes})
+
     @property
     def _recipe_marker(self) -> None:
         return None

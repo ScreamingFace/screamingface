@@ -22,8 +22,10 @@ from typing import Final
 from url4 import Iteration, Node, RelExpr, RelUrl, Text, Url4Error, build, walk
 from url4.core.parser import split_top_level_commas
 
-# WHY this value: the route of the provider `syfthub` in screamingface/source.py (PROVIDERS).
-SYFTHUB_ROUTE: Final = "/syfthub"
+from screamingface.source import PROVIDERS
+
+# The route of the provider `syfthub`, from the one table of providers (PD49).
+SYFTHUB_ROUTE: Final = PROVIDERS["syfthub"].route
 # WHY an empty intent: `build` needs a complete expression around a source list.
 _INERT_INTENT: Final = "''"
 _LITERAL_PATH: Final = re.compile(r"/[A-Za-z0-9\-_.~]+(?:/[A-Za-z0-9\-_.~]+)*")

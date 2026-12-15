@@ -29,12 +29,13 @@ from screamingface._evaluation.outcome import with_run_id
 from screamingface._evaluation.results import report_from_url4_outcome
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
 from screamingface._evaluation.router_topology import router_final_binding
-from screamingface._evaluation.source_run import check_source_run
+from screamingface._evaluation.source_run import sent_source_auth
 from screamingface._evaluation.topology import (
     _operation_shape,
     _RecipeTopology,
     _result_binding,
     _topology_bindings,
+    _topology_children,
     _topology_from_expression,
     _TopologyBinding,
 )
@@ -53,7 +54,6 @@ from screamingface.report import Report
 from screamingface.url4 import (
     _JOIN_MODEL,
     _combine_operator_pairs,
-    _topology_children,
     _validate_topology,
 )
 from screamingface.url4 import _calls as _url4_calls
@@ -155,14 +155,14 @@ def evaluate_url4_sync(  # noqa: PLR0915 - the phases of the run, in order
     candidate = replay.candidate
     # FEATURE (SyftHub route, PD41 steps 3 and 4): refuse a source run that cannot work, before
     # the capability read (SE-9).
-    source = check_source_run(
+    # The header goes only on a run that can read a source (PD59).
+    source_auth = sent_source_auth(
         (replay.candidate,),
         source_auth=source_auth,
         capture=capture,
         replay=replay_frozen_copy is not None,
     )
-    # FEATURE (SyftHub route, PD59): the header goes only on a run that can read a source.
-    source_auth = source_auth if source else None
+    source = source_auth is not None
     # FEATURE (C12): the decoded plan reads the Engine capabilities once, fresh, before the
     # operator catalog, the mint and registration; a replay from a frozen copy counts as capture.
     _require_capabilities_sync(
@@ -248,8 +248,8 @@ def _replay_capabilities(
 ) -> frozenset[str]:
     """The IDs the decoded Candidate needs, in this mode (C12, PD42).
 
-    ``source`` says that the Candidate reads a SyftHub source (the result of
-    ``check_source_run``, which the caller runs first).
+    ``source`` says that the Candidate reads a SyftHub source (from ``sent_source_auth``, which
+    the caller runs first).
     """
 
     frozen_copy = capture or replay_frozen_copy is not None
@@ -345,14 +345,14 @@ async def evaluate_url4_async(  # noqa: PLR0915 - see evaluate_url4_sync
     candidate = replay.candidate
     # FEATURE (SyftHub route, PD41 steps 3 and 4): refuse a source run that cannot work, before
     # the capability read (SE-9).
-    source = check_source_run(
+    # The header goes only on a run that can read a source (PD59).
+    source_auth = sent_source_auth(
         (replay.candidate,),
         source_auth=source_auth,
         capture=capture,
         replay=replay_frozen_copy is not None,
     )
-    # FEATURE (SyftHub route, PD59): the header goes only on a run that can read a source.
-    source_auth = source_auth if source else None
+    source = source_auth is not None
     # FEATURE (C12): see the sync twin.
     await _require_capabilities_async(
         _replay_capabilities(replay, capture, replay_frozen_copy, source=source),
