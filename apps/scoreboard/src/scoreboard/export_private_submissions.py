@@ -25,11 +25,11 @@ from typing import Any
 from .config import Settings
 from .db import close_db, init_db
 from .scores.models import Benchmark
-from .scores.schemas import ScoreSchema
+from .scores.schemas import ScoreSchema, StaffScoreExport
 from .scores.store import ScoreStore
 
 
-async def collect_submissions(benchmark_id: str) -> list[ScoreSchema]:
+async def collect_submissions(benchmark_id: str) -> list[StaffScoreExport]:
     """Every submission for ``benchmark_id``, oldest first, unscoped by any identity.
 
     Raises ``LookupError`` for an unregistered benchmark rather than returning nothing: "no

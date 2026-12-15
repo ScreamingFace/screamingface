@@ -178,7 +178,7 @@
 
   function createMenu(entry, showReproduce, tag, className, latestScoreId) {
     var cell = P.el(tag, className);
-    var editCode = latestScoreId && L.editSnippet(latestScoreId, entry.authors, entry.paper_url);
+    var editCode = latestScoreId && L.editSnippet(latestScoreId, entry.authors, entry.paper_url, entry.paper_url_unavailable);
     if (!entry.url4_expression && !editCode) {
       cell.textContent = P.EM_DASH;
       return cell;

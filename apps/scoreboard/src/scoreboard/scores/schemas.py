@@ -1523,6 +1523,12 @@ class ScoreSchema(BaseModel):
         return _publish_authors_metadata(value, credit_line)
 
 
+class StaffScoreExport(ScoreSchema):
+    """Database-only JSONL record. Preserve the certified bytes of every active score."""
+
+    withdrawn_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class ScoreMetadataPatch(BaseModel):
     """Body of `PATCH /v1/scores/{id}`: the two fields a submitter may edit after the fact.
 

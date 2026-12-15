@@ -508,7 +508,7 @@
     return value;
   }
 
-  function editSnippet(scoreId, authors, paperUrl) {
+  function editSnippet(scoreId, authors, paperUrl, paperUrlUnavailable) {
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(scoreId)) return null;
     var credits = Array.isArray(authors) && authors.length ? authors : ["you@example.org"];
     // Public credits usually omit the domain. PATCH replaces the entire list and requires emails.
@@ -528,7 +528,9 @@
       "leaderboards.edit(",
       '    "' + scoreId + '",',
       authorLines.join("\n"),
-      "    # paper_url=" + JSON.stringify(paperUrl || "https://example.org/your-paper") + ",",
+      paperUrlUnavailable
+        ? '    # Saved paper URL unavailable.\n    # paper_url=input("New paper URL: "),'
+        : "    # paper_url=" + JSON.stringify(paperUrl || "https://example.org/your-paper") + ",",
       ")",
     ].join("\n");
   }
