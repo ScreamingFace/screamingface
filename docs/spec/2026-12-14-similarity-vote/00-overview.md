@@ -1,7 +1,8 @@
 # Similarity vote (OME-2183): overview
 
 **Ticket:** OME-2183 "Add embedding-based voting for model response agreement" · **Date:** 2026-12-14
-**Status:** draft, waits for the owner's approval · **Work ledger:** `docs/work/2026-12-14-similarity-vote.md`
+**Status:** approved by the owner on 2026-12-14; revised on 2026-12-15 (Q20 to Q23: no embeddings component),
+the revision waits for the owner's approval · **Work ledger:** `docs/work/2026-12-14-similarity-vote.md`
 
 ## 1. Summary
 
@@ -9,40 +10,45 @@
 the models agree when they give the same answer in different words. `[stated prompt]`
 
 This feature adds a new step, `sf.SimilarityVote(embedding_model=..., threshold=...)`. For each Case, the
-Engine asks an embedding service for one vector for each member answer, computes the cosine similarity of
+Engine asks an embedding server for one vector for each member answer, computes the cosine similarity of
 each pair, and puts the answers in strict groups: an answer joins a group only if it is similar to each
 answer in that group. The largest group wins, and `sf.agreement()` is the share of that group. A cascade or a
 gate can then keep an answer that the members agree on and escalate the other Cases.
 
-The embedding call does not go through aigateway. It goes to a new component, `apps/embeddings`, which is a
-transparent interface between the Engine runner and the embedding mechanism. The mechanism (a hosted
-platform, or a self-hosted server) is a backend plugin that the operator selects in configuration. The wire
-between the Engine and the component does not change when the mechanism changes. `[stated ans:Q2]`
+The embedding call does not go through aigateway. `[stated ans:Q2]` The Engine calls an OpenAI-compatible
+server directly: a hosted platform or a self-hosted server. The operator gives the URL and an optional key
+in environment variables. To replace the mechanism, the operator changes those two values.
+`[stated ans:Q21]` `[stated ans:Q22]`
+
+The first version of this spec had a separate component, `apps/embeddings`, between the Engine and the
+server. The owner removed it on 2026-12-15, because it was too much to maintain. `[stated ans:Q22]` The port
+`EmbeddingClient` in the Engine stays, so that a component can come back later with no change in the SDK,
+in the url4 or in the vote.
 
 ## 2. Subsystems and ownership
 
 | Subsystem | What this feature adds | Landing |
 |---|---|---|
 | `packages/screamingface` (Client SDK) | the step `sf.SimilarityVote`, the compiler branch, the refusals before a Run, the url4 round trip, the Case view section | `pkg` (client) |
-| `apps/screamingface-engine` (Engine) | the route `/ensemble/similarity/v1`, the pure operator `similarity_mode@1`, the evidence record, capture and replay through the frozen-copy tool lane, the model list route, the capability id, the runner environment name | `app` (Engine) |
-| `apps/embeddings` (new component) | an OpenAI-compatible embeddings service with a backend port, a model table, a price table and input caps; CI, chart, dev image | a new landing label (an owner action in the Linear UI) |
+| `apps/screamingface-engine` (Engine) | the route `/ensemble/similarity/v1` with its client of the embedding server, the pure operator `similarity_mode@1`, the evidence record, capture and replay through the frozen-copy tool lane, the capability id, two runner environment names | `app` (Engine) |
 | `apps/aigateway` | nothing. The frozen-copy tool lane is used as it is. | — |
 | `packages/url4` | nothing. | — |
-| Infrastructure repository | the deployment of the component on dev, and the network policy from the runner to the component. This is not a part of this repository. | handoff |
+| Infrastructure repository | the URL and the Secret with the key for the runner pool, and the network path from the runner to the server. This is not a part of this repository. | handoff |
 
 ## 3. Documents and reading order
 
 | # | Document | Content | Scenarios | TDD cases |
 |---|---|---|---|---|
 | 1 | `00-overview.md` | this document; the interview ledger | — | — |
-| 2 | `prd/similarity-vote-step.md` | flow: the author writes the step, the SDK compiles and refuses | 17 | 20 |
+| 2 | `prd/similarity-vote-step.md` | flow: the author writes the step, the SDK compiles and refuses | 15 | 18 |
 | 3 | `prd/strict-group-operator.md` | component: the pure group rule and the combine contract additions | 19 | 21 |
-| 4 | `prd/similarity-call.md` | flow: the Engine route, failures, capture and replay, accounting, local mode | 21 | 27 |
-| 5 | `prd/embeddings-service.md` | component: `apps/embeddings` and its repository wiring | 24 | 27 |
-| 6 | `prd/report-display.md` | flow: groups and similarity numbers in the Case view and in the export | 10 | 10 |
-| 7 | `erd.md` | the records: model table, wire records, evidence | — | — |
-| 8 | `contracts.md` | one contract for each connection (C1 to C11) | — | — |
-| 9 | `test-plan.md` | strategy, risk register, pinned test files, exit criteria | — | — |
+| 4 | `prd/similarity-call.md` | flow: the Engine route, the call to the server, failures, capture and replay, accounting | 24 | 30 |
+| 5 | `prd/report-display.md` | flow: groups and similarity numbers in the Case view and in the export | 10 | 10 |
+| 6 | `erd.md` | the records: wire records, evidence | — | — |
+| 7 | `contracts.md` | one contract for each connection (C1 to C11; C3 and C6 are removed) | — | — |
+| 8 | `test-plan.md` | strategy, risk register, pinned test files, exit criteria | — | — |
+
+The totals are 68 scenarios and 79 TDD cases.
 
 One path of a Case, with the document that owns each step:
 
@@ -53,9 +59,8 @@ Engine runner, for each Case
   ├─ members answer (aigateway, no change)
   ├─ /ensemble/similarity/v1                       prd/similarity-call.md
   │     ├─ extract + normalize, remove duplicates
-  │     ├─ replay?  frozen copy tool lane ───────► aigateway     contracts.md C5
-  │     └─ live:    POST /v1/embeddings ─────────► apps/embeddings   contracts.md C2
-  │                                                   └─ backend plugin ──► server   contracts.md C3
+  │     ├─ replay?  frozen copy tool lane ───────► aigateway                 contracts.md C5
+  │     └─ live:    POST /v1/embeddings ─────────► OpenAI-compatible server  contracts.md C2
   │     returns the similarity matrix                             contracts.md C4
   └─ /ensemble/combine/v1  similarity_mode@1       prd/strict-group-operator.md
         returns the winner + the evidence                         contracts.md C8
@@ -73,11 +78,14 @@ SDK report: Case view, JSON export                 prd/report-display.md
   change that. `[existing docs/spec/2026-10-16-e4b-consistency/00-overview.md]`
 - The failed-member rule of OME-2182 (a failed member is a vote against the winner) applies to the new
   operator with no change. `[existing apps/screamingface-engine/src/screamingface_engine/combine/operators/select.py:44]`
+- A key of a third party already reaches the runner pool as an environment variable (`TAVILY_API_KEY`).
+  The key of the embedding server uses the same path. `[existing apps/screamingface-engine/src/screamingface_engine/job_env.py:609]`
 
 ## 5. Interview ledger
 
 Each `ans:Qn` tag in the documents refers to a row of this table. The answers are the owner's words. The
-questions are in a short form.
+questions are in a short form. Q1 to Q19 are from 2026-12-14. Q20 to Q23 are from 2026-12-15, after the
+first approval.
 
 | Q | Question (short form) | Answer |
 |---|---|---|
@@ -100,24 +108,40 @@ questions are in a short form.
 | Q17 | The release lane of the component. | "Dev image only (Recommended)" |
 | Q18 | The CODEOWNERS entry of `apps/embeddings`. | "You (Recommended)" — the owner of OME-2183 only |
 | Q19 | The Linear parent for the sub-issues. | "Decide at PR-open (Recommended)" |
+| Q20 | Can the flexible mechanism be in the similarity route of the Engine, and not in a separate component? | "I still want both." |
+| Q21 | Where does a key for the embedding server come from? | "Regarding the key, it must be passed as a env var anyways, no matter if it`s in our prod mode (via helm charts, etc) or in a self-hosted mode (where the user sets a proper server that requires (or not) a key." |
+| Q22 | Do I remove `apps/embeddings` from the spec, so that the Engine route calls the embedding server directly? | "nah, that`s feels lots of complexity to handle/maintain. Why not remove the component entirely?" and then "Yes, remove it (Recommended)" |
+| Q23 | With no component there is no price table. How does the similarity call get a cost? | "No price" (the recommended option was a different one) |
 
-Two answers are not the recommended option. The documents follow the owner's answer:
+Answers that a later answer replaced:
 
-- **Q14, the whole reply.** Consequence: a long reply can be longer than the input cap of the model, and
-  then the step fails (Q10). The author can set `over=` to select a shorter text. Risk R11 of `test-plan.md`.
-- **Q16, input caps only.** Consequence: a permitted peer that sends many requests is not stopped by the
-  component. Risk R3 of `test-plan.md`.
+- **Q2**, the part "a new component": replaced by Q22. The part "not in aigateway" stays.
+- **Q3, Q4, Q16, Q17, Q18** (the name, the key and the price table, the input caps, the release lane and the
+  CODEOWNERS entry of the component): not applicable after Q22. No document uses these tags.
+- **Q20** (the component and a direct mode together): replaced by Q22.
+- **Q7** is now the only path: each Engine, not only a local one, points directly at an OpenAI-compatible URL.
+
+Three answers are not the recommended option. The documents follow the owner's answer:
+
+- **Q14, the whole reply.** Consequence: a long reply can be longer than the limit of the server, and then
+  the step fails (Q10). The author can set `over=` to select a shorter text. Risk R11 of `test-plan.md`.
+- **Q23, no price.** Consequence: the cost of each Candidate that has a similarity vote is partial. Risk R6 of
+  `test-plan.md`.
+- **Q21, a key in the runner environment.** This was not a question with a recommendation; I name it here
+  because of its consequence: benchmark plugin code in the runner child can read the key. Risk R14 of
+  `test-plan.md`.
 
 ## 6. Global assumptions
 
-1. The hosted platform and the self-hosted servers give the OpenAI embeddings reply shape. I did not make a
-   live call for this spec. `[proposed]`
+1. The server gives the OpenAI embeddings reply shape and accepts a bearer key. I did not make a live call
+   for this spec. `[proposed]`
 2. The frozen-copy tool lane accepts the similarity result (smaller than 8 KiB) under its entry size cap. I
    did not read the cap value. `[proposed]`
 3. A panel has not more than 16 members. `[proposed]`
-4. The deployment of `apps/embeddings`, its secret and the network policies are work in the infrastructure
-   repository, after this repository gives a dev image. `[stated ans:Q17]`
-5. The Engine and the component are on the fleet before the SDK release that has the step. `[proposed]`
+4. The runner pods can reach the server. I did not check the network policy. The URL, the Secret and the
+   network path are work in the infrastructure repository. `[proposed]`
+5. The Engine release, with the URL in each runner, is on the fleet before the SDK release that has the
+   step. `[proposed]`
 6. No Linear issue, epic or label is made from this spec. The filing is at PR-open, with the owner's
    confirmation. `[stated ans:Q19]`
 
@@ -125,16 +149,14 @@ Two answers are not the recommended option. The documents follow the owner's ans
 
 | # | Question | Owner | Default if there is no answer |
 |---|---|---|---|
-| D1 | Which backend does prod use? (`[stated ans:Q5]`: after the calibration.) | owner, with Steven Kolawole | A self-hosted server with an open model: no answer text goes to a third party, and the weights are fixed. |
-| D2 | Steven Kolawole's inputs: which text he compares, which benchmarks and embedding model he uses, how many members must agree. | owner | The spec does not depend on them. They select the first rows of the model table. |
-| D3 | Which Linear epic is the parent of the sub-issues (Engine, SDK, component)? (`[stated ans:Q19]`) | owner, at PR-open | I propose a parent at PR-open; I make no epic without direct consent. |
-| D4 | The landing label for `apps/embeddings`. | owner (Linear UI) | Until the label exists, the component sub-issue cannot be filed with a correct landing. |
-| D5 | The accounting of a replayed similarity call. | plan phase | The stored token count, a cost of zero, a cache record with one hit. The plan must confirm this against the chat replay rule in the code. |
-| D6 | The prices of the dev model table. | owner, at deployment | The provider's public price list on the deployment day. |
+| D1 | Which server does prod use? (`[stated ans:Q5]`: after the calibration.) | owner, with Steven Kolawole | A self-hosted server with an open model: no answer text goes to a third party, and the weights are fixed. |
+| D2 | Steven Kolawole's inputs: which text he compares, which benchmarks and embedding model he uses, how many members must agree. | owner | The spec does not depend on them. They select the server and the model name. |
+| D3 | Which Linear epic is the parent of the sub-issues (Engine, SDK)? (`[stated ans:Q19]`) | owner, at PR-open | I propose a parent at PR-open; I make no epic without direct consent. |
+| D4 | The accounting of a replayed similarity call. | plan phase | The stored token count, a null cost, a cache record with one hit. The plan must confirm this against the chat replay rule in the code. |
 
 ## 8. Out of scope for the full feature
 
-A cache; a rate limit for each user; a tagged release and a prod deployment of the component; `weights=` on
-the step; a default threshold; a judge-based similarity; a semantic match for `sf.Consistency`; the Studio
-recipe builder; a change in `apps/aigateway` or in `packages/url4`. Each item has its source in the PRD
-that owns it.
+An embeddings component; a price for the embedding call; a model list and a check of the model id before the
+Run; a registry of embedding adapters in the Engine; a cache; `weights=` on the step; a default threshold; a
+judge-based similarity; a semantic match for `sf.Consistency`; the Studio recipe builder; a change in
+`apps/aigateway` or in `packages/url4`. Each item has its source in the PRD that owns it.
