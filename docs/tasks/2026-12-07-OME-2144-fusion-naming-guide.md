@@ -1,7 +1,7 @@
 ---
 id: OME-2144
 linear_url: https://linear.app/openmined/issue/OME-2144/add-the-fusion-naming-guide-its-tables-and-a-naming-skill-to-the-repo
-status: in-review
+status: in_progress
 type: task
 priority: medium
 labels: [repo-dev-processes, agentic, design-session]

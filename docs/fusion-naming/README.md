@@ -32,7 +32,7 @@ never renumbered.
 | Recipe | How the entry is built: which models run, in which role, and how their answers are combined. Stored with every score. |
 | Slot | A place for a model in the recipe: a panelist, the synthesizer, a route branch, a pipeline stage, a loop member or a loop judge. A route's selector model is not a slot: it is a detail. |
 | Panel | The models that each answer the question. |
-| Aggregator | What turns the panel's answers into one: a synthesizer model, `Vote` or `Pick`, and inside a pipeline `Rank`. |
+| Aggregator | What turns the panel's answers into one: a synthesizer model, `Vote` or `Pick`, and in a sub-fusion also `Rank`. |
 | Sub-fusion | A panel with its own aggregator, used inside a bigger recipe. Written in parentheses. |
 | Prefix | Everything in a name before ` V`, e.g. `PanelSynth FaArAs-Op`. |
 
@@ -106,10 +106,10 @@ entries for the proposed ones. It is a record, not a rule input; clashes follow 
 
 ## Versions
 
-- V counts version sets within one prefix, across all boards. The order of V comes from the
-  models' versions, never from submission dates. V1 is the first set of versions named; each
-  later set must be newer, or it waits (see "Known gap"). Approved names are never
-  renumbered.
+- V counts version sets within one prefix, across all boards. Sets are numbered in the order
+  they are first submitted: V1 is the first set named. Whether a later set may take the next V
+  is decided by its versions only, never by dates: it must be newer, or it waits (see "Known
+  gap"). Approved names are never renumbered.
 - A new set is compared with the highest existing V of its prefix, slot by slot, by the
   `version` column of the table: as numbers, part by part (`5.10` is newer than `5.9`). The
   set takes the next V when at least one member is newer and none is older.
@@ -133,7 +133,8 @@ entries for the proposed ones. It is a record, not a rule input; clashes follow 
 
 The method names the outermost layer. Any panelist or synthesizer slot can hold a sub-fusion in
 parentheses, written `<panel>-<aggregator>`; the aggregator is a code, `Vote`, `Pick` or
-(inside a pipeline) `Rank`. A synthesizer that is itself a sub-fusion covers draft-then-review
+`Rank`. `Rank` only appears in a sub-fusion (on prod, always a pipeline stage); as the
+outermost aggregator it has no method word yet, so the entry is "name pending". A synthesizer that is itself a sub-fusion covers draft-then-review
 chains too: `Mn-(Mn-Mn)` is Ministral drafting, then Ministral reviewing with Ministral writing
 the answer.
 Single models come first, then sub-fusions sorted by their written text, character by
@@ -146,23 +147,25 @@ These shapes are on the leaderboard but were not in the 2026-12-07 guide. Counts
 on prod on 2026-12-11; nearly all come from outside submitters.
 
 Two wrappers add nothing to a name and are dropped at every level, not only the outermost: a
-pipeline with one stage, and a "vote" over one model. A vote over one model is a confidence or
-fallback check on that model, not agreement between models, so it is named as the model.
-`Route De|Op V1` is DeepSeek V4.1 Flash, with Opus 5.5 answering when DeepSeek's check fails.
-An entry that is one model after this unwrapping is a single-model entry and gets no fusion
-name.
+pipeline with one stage, and a "vote" over one member. A vote over one member is a confidence
+or fallback check on that member, not agreement between members, so it is named as the member.
+The member is usually one model: `Route De|Op V1` is DeepSeek V4.1 Flash, with Opus 5.5
+answering when DeepSeek's check fails. It can also be a whole route: `Route Gl|As V1` is a vote
+over one route. An entry that is one model after this unwrapping is a single-model entry and
+gets no fusion name.
 
 | Shape | Entries | Name | Reads as |
 | --- | --- | --- | --- |
 | A pipeline with one stage | 53 | Name the stage, e.g. `PanelSynth FaHyAs-Ca V1` | The wrapper adds nothing. 21 of these are routes or pending entries and are counted in those rows too. |
-| Panel, then a model | 8 | `Pipeline (HaGe-Rank)>Ge V1` | Stages joined by `>`. `Rank` orders the panel's answers for the next stage; like `Vote` and `Pick` it is an aggregator, used only inside a pipeline. |
-| Route (provisional) | 26 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one branch. Branches are separated by `\|`: the gate's panel or `then` branch first, its `otherwise` branch last. A voting panel of two or more models first means "use the panel when it agrees". `Abstain` names a branch that gives no answer. A selector model that decides which branch a question takes is a detail, not part of the name. |
+| Panel, then a model | 8 | `Pipeline (HaGe-Rank)>Ge V1` | Stages joined by `>`. `Rank` orders the panel's answers for the next stage; like `Vote` and `Pick` it is an aggregator (see "Nesting"). |
+| Route (provisional) | 26 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one branch. Branches are separated by `\|`, in the order the gate tries them: its panel, then its `then` branch, then its `otherwise` branch last (so a gate with both a panel and a `then` model has three). A voting panel first means "use the panel when it agrees". `Abstain` names a branch that gives no answer; any other empty branch (e.g. `fail_closed`) has no rule yet and makes the entry "name pending". A selector model that decides which branch a question takes is a detail, not part of the name. |
 | Corrective loop | 4 | `Loop DeMn-Gp V1` | Members, then the judge in the synth slot |
 | Self-corrective loop | 5 | `Loop Mn V1` | One model revising its own answer |
-| Judge aggregator | 17 | To decide | "Name pending" until a rule is added |
+| Judge aggregator | 17 | To decide | A model picks one answer and passes it on unchanged. In 9 entries it is the last step; in 8 it sits inside a sub-fusion. "Name pending" until a rule is added. |
 
 A shape nested deeper than these names read well (a gate inside a gate, or a gate inside a
-panel) gets "name pending". On 2026-12-11 that is 1 entry.
+panel) gets "name pending". On 2026-12-11 that is 1 entry. Whether a person may write such a
+name by hand is an open point.
 
 ## Naming process
 
@@ -198,7 +201,7 @@ model), are not composed and are left out.
 | `first_submitted` | First submission date of this lineup on prod |
 | `entries`, `boards` | How many prod entries, and on how many boards, use the lineup, counted on 2026-12-11. A snapshot for review; the seeder ignores them. |
 | `submitters` | `team`, `external` or `both` |
-| `status` | `approved` (a lineup Kevin named on 2026-12-07; four had a tier descriptor, now dropped), `proposed` (new in this PR, or using a proposed code or the supplement) or `pending` (no name yet) |
+| `status` | `approved` (a lineup Kevin named on 2026-12-07; four had a tier or size descriptor, now dropped), `proposed` (new in this PR, or using a proposed code or the supplement) or `pending` (no name yet) |
 | `note` | For a renamed lineup, its earlier name. For a `pending` row, the reason and the entry (`board/spec_id`). |
 
 Several rows can share a `display_name`: lineups that differ only in tier, size or snapshot.
@@ -233,15 +236,27 @@ the same recipe.
   the GPT version order, which an open-weights model does not belong to. gpt-oss has no version
   in its name, so its version is `1`.
 - **The supplement:** the method words `Pipeline`, `Route` and `Loop`, the aggregator `Rank`,
-  the stage separator `>` and the branch name `Abstain`.
-- **Judge aggregator:** 17 entries, all from outside submitters, wait for a rule.
-- **Kevin's Route example** `Route Gl|(NePh-Gl) V1` broke the order rule (Phi is `microsoft`,
-  before `nvidia`). Its entry (`inspect-pubmedqa/cure_pubmedqa_glm_primary`) nests gates four
-  deep, so it is now "name pending".
-- **`Ge` covers both Gemini Flash and Pro.** Tiers are details, so Flash and Pro lineups share
-  one V order: three Gemini 3.5 Flash models with a Flash synthesizer would be V2 of
-  `PanelSynth 3xGe-Ge` (today V1 is three Gemini 3.1 Pro), and three Gemini 3 Flash would be
-  "name pending" (older than 3.1). A descriptor could separate them; to decide.
+  the stage separator `>`, the branch name `Abstain`, dropping wrappers at every level, naming
+  a vote over one member as the member, and keeping a route's selector model out of the name.
+- **Judge aggregator:** 17 entries, all from outside submitters, wait for a rule. Two parts: a
+  method word for the 9 where it is the last step (proposed: `PanelJudge 5xGe-Ge V1`, with the
+  judging model in the synth slot), and whether the 8 where it sits inside a sub-fusion stay
+  "name pending" for now (proposed: yes).
+- **Hand-written names:** whether a person may write the name of an entry too tangled for the
+  rules, approved in a PR like any other. The one case is Kevin's Route example
+  `Route Gl|(NePh-Gl) V1`, which also broke the order rule (Phi is `microsoft`, before
+  `nvidia`). Its entry (`inspect-pubmedqa/cure_pubmedqa_glm_primary`) nests gates four deep, so
+  it is "name pending" now; with a yes it would be `Route Gl|(PhNe-Gl) V1`.
+- **One code covers a family's tiers**, so Flash and Pro lineups share one V order. Kevin's
+  approved names already do this: `PanelSynth DeQwGl-Gl V1` is DeepSeek V4 Pro + Qwen3.8 2.4T +
+  GLM 5.3, and V2 is DeepSeek V4.1 Flash + Qwen3.8 27B + GLM 5.3 Flash. The same can happen
+  with `Ge`, `Qw`, `Ki` and `As`. Proposed: keep it; a descriptor or separate codes are the
+  alternatives.
+- **Repeats of near-identical models.** Repeats count identical model IDs, as Kevin's guide
+  says. So two Gemini 3.5 Flash and one Gemini 3.5 Flash Lite are `GeGeGe`, not `3xGe`, even
+  though tier is a detail elsewhere. A run of repeats followed by another model with the same
+  code (`3xGe` then `Ge`) would print as `3xGeGe`, which reads like 3 × `GeGe`. No prod entry
+  has either case; decide when one appears.
 - **Routes whose branches name the same models** differ only in prompts, so the name shows the
   same lineup twice: `Route (FaNnAsQw-Nn)|(FaNnAsQw-Nn) V1`, `Route (HyAs-Nn)|(HyAs-Nn) V1`.
   Correct under the rules, but a reader learns little from it.
