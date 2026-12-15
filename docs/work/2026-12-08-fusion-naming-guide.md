@@ -77,3 +77,11 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
     colliding Flash descriptor example was removed and the `Ge` Flash/Pro V order is an open
     point. Registry now: 301 composed entries, 162 rows, 138 names; 55 approved, 89 proposed,
     18 pending.
+  - A review loop (2026-12-15, fresh reviewer each round) found no wrong names; an independent
+    namer built from the README alone reproduced every registry row. It fixed descriptions and
+    counts: the judge point split into last-step (9) and nested (8) entries; Kevin's own
+    `PanelSynth DeQwGl-Gl V2` and `FaArAs-Ar V2` already cross tiers; 15 models under Kevin's
+    codes were new to him; a Loop's judge coaches and picks, the benchmark checks; `Rank` scores
+    with a model, now kept in the recipe key as `rank(<model>)`; Route came from Kevin's guide as
+    provisional; the V wording now follows Kevin's "order by model release, never by submission
+    date". Hand-written names and near-identical repeats were added as open points.
