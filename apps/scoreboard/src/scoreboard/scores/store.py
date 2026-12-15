@@ -1086,7 +1086,7 @@ async def _copy_held_elsewhere(
 
 
 class ScoreWithdrawn(Exception):
-    """An identical submission has been withdrawn and cannot be replayed."""
+    """A retained, withdrawn score prevents this write."""
 
 
 def _require_active_score(score: Score | None) -> None:
@@ -1624,10 +1624,10 @@ class ScoreStore:
             return score
         return None
 
-    async def _check_previous_hash(
+    async def _check_historical_withdrawals(
         self, connection: Any, submission: ScoreSubmission, previous_hash: str
     ) -> None:
-        # A board flip changes recipe identity. Inspect only this verified submitter's row.
+        # A board flip changes recipe identity. Inspect only the credited submitter's row.
         # Lock even an active match so that a withdrawal already in flight is observed.
         previous = await (
             Score.filter(content_hash=previous_hash, submitted_by=submission.submitted_by)
@@ -1637,6 +1637,7 @@ class ScoreStore:
             .first()
         )
         _require_active_score(previous)
+        await self._check_legacy_withdrawals(connection, submission)
 
     async def _check_legacy_withdrawals(self, connection: Any, submission: ScoreSubmission) -> None:
         revision = _resolve_benchmark_revision(submission)
@@ -1695,8 +1696,7 @@ class ScoreStore:
     ) -> Score:
         """Write the row and bind its idempotency key, inside the caller's transaction."""
         if previous_hash is not None:
-            await self._check_previous_hash(connection, submission, previous_hash)
-            await self._check_legacy_withdrawals(connection, submission)
+            await self._check_historical_withdrawals(connection, submission, previous_hash)
         if stored_key is not None:
             # Clear only what this request is entitled to clear: an EXPIRED mapping, or the exact
             # row `_resolve_owned` observed and refused.
@@ -2205,7 +2205,9 @@ class ScoreStore:
         )
         return ReproductionSchema.model_validate(row, from_attributes=True), created
 
-    async def _insert_regrade(self, benchmark_id: str, kwargs: dict[str, object]) -> Score:
+    async def _insert_regrade(
+        self, submission: ScoreSubmission, kwargs: dict[str, object]
+    ) -> Score | None:
         """The insert of `regrade`, with the board re-checked public first, under its lock.
 
         WHY a method of its own: the same reason `_insert_reproduction` records — the re-check must
@@ -2213,12 +2215,22 @@ class ScoreStore:
         only when the transaction is not wrapped in the caller's unique clash handling.
         """
         async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
-            await self._revalidate_visibility(benchmark_id, False, connection=connection, lock=True)
+            await self._revalidate_visibility(
+                submission.benchmark_id, False, connection=connection, lock=True
+            )
             source = await self.metadata_row_query(
                 kwargs["regraded_from_id"], connection=connection
             ).first()
-            _require_active_score(source)
+            if source is None or source.withdrawn_at is not None:
+                return None
             row = await Score.create(using_db=connection, **kwargs)
+            if source.submitted_by is not None:
+                # Check the credited owner's historical identities before commit. Inserting first
+                # preserves the active duplicate responses from the current unique constraints.
+                credited = submission.model_copy(update={"submitted_by": source.submitted_by})
+                await self._check_historical_withdrawals(
+                    connection, credited, _content_hash(credited, per_submitter=True)
+                )
         return row
 
     async def regrade(
@@ -2250,10 +2262,12 @@ class ScoreStore:
            spec the newest submission still wins, so a fresh run at the new revision replaces it.
         2. Clear the frozen copy, its capture status and its case digest. The copy belongs to the
            source (one copy, one score, OME-1596), and the digest is only ever set with a status.
-        3. Insert under the board's lock, re-checked public (`_insert_regrade`).
+        3. Insert under the board's lock, re-checked public. Roll back if the credited owner
+           withdrew this exact result under a previous recipe identity (`_insert_regrade`).
         4. On a unique clash, ask the database what lost: this source's re-grade at this revision
            (`SourceAlreadyRegraded`, naming the re-grade that exists), the same result already on
-           the board (`RegradeResultOnBoard`), or a source deleted mid-request (None, a 404).
+           the board (`RegradeResultOnBoard`), a withdrawal reserving either unique key
+           (`ScoreWithdrawn`), or a source deleted mid-request (None, a 404).
 
         The CALLER has checked who asks, that the source is on a public board, and that the replay
         names the source's benchmark.
@@ -2292,9 +2306,7 @@ class ScoreStore:
         }
         # Stage 3 and 4.
         try:
-            row: Score = await self._insert_regrade(submission.benchmark_id, kwargs)
-        except ScoreWithdrawn:
-            return None
+            row = await self._insert_regrade(submission, kwargs)
         except IntegrityError:
             # Fresh reads outside the failed transaction, which PostgreSQL has already aborted.
             existing: Score | None = (
@@ -2303,14 +2315,19 @@ class ScoreStore:
                 .first()
             )
             if existing is not None:
-                if existing.withdrawn_at is not None:
-                    raise RegradeResultOnBoard(str(source.pk)) from None
+                _require_active_score(existing)
                 raise SourceAlreadyRegraded(existing.id) from None
-            if await Score.exists(content_hash=content_hash):
+            matching_result = (
+                await Score.filter(content_hash=content_hash).only("withdrawn_at").first()
+            )
+            if matching_result is not None:
+                _require_active_score(matching_result)
                 raise RegradeResultOnBoard(str(source.pk)) from None
             if not await Score.exists(id=source.pk):
                 return None
             raise
+        if row is None:
+            return None
         # The score ids only: the re-grader's identity is an email.
         logger.info("score regrade source_id=%s score_id=%s", source.pk, row.pk)
         return _score_to_schema(row)

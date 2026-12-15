@@ -13,7 +13,7 @@ from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
@@ -22,8 +22,10 @@ from httpx import ASGITransport, AsyncClient, Response
 
 from scoreboard.config import Settings
 from scoreboard.main import create_app
+from scoreboard.routes import scores
 from scoreboard.routes.dependencies import MISSING_IDENTITY_DETAIL, UNTRUSTED_PEER_DETAIL
 from scoreboard.scores.models import Benchmark, Score
+from scoreboard.scores.schemas import ScoreSubmission
 
 SUBMITTER = "alice@example.test"
 REGRADER = "carol@example.test"
@@ -135,6 +137,13 @@ def _code(response: Response) -> str:
     """The `code` of a `{code, message}` refusal."""
     detail: dict[str, Any] = response.json()["detail"]
     return str(detail["code"])
+
+
+async def _withdraw_score(client: AsyncClient, score_id: str, owner: str) -> None:
+    response = await client.request(
+        "DELETE", f"/v1/scores/{score_id}", json={"confirmed": True}, headers=_as(owner)
+    )
+    assert response.status_code == 204, response.text
 
 
 # --- the refusals, in the order the route checks them -------------------------------------------
@@ -462,6 +471,91 @@ async def test_a_regrade_whose_result_is_already_on_the_board_is_409(
     assert duplicate.status_code == 409
     assert _code(duplicate) == "already_on_board"
     assert await Score.filter(regraded_from_id__isnull=False).count() == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("conflict", ["source_revision", "content_hash"])
+async def test_withdrawal_blocks_regrade_without_naming_the_withdrawn_score(
+    client: AsyncClient, conflict: str
+) -> None:
+    source_id = await _submit_source(client)
+    if conflict == "source_revision":
+        prior = await _post_regrade(client, source_id, score=0.25)
+    else:
+        prior = await client.post(
+            "/v1/scores",
+            json=_payload(benchmark_revision=NEW_REVISION, score=0.75, frozen_copy_id=None),
+            headers=_as(SUBMITTER),
+        )
+    assert prior.status_code == 201, prior.text
+    score_id = prior.json()["id"]
+    await _withdraw_score(client, score_id, SUBMITTER)
+
+    refused = await _post_regrade(client, source_id, score=0.75)
+
+    assert refused.status_code == 409
+    assert _code(refused) == "regrade_blocked_by_withdrawal"
+    assert set(refused.json()["detail"]) == {"code", "message"}
+    assert score_id not in refused.text
+    assert (await client.get("/v1/leaderboard/hle")).json()["entries"] == []
+    assert (await client.get(f"/v1/public/scores/{source_id}")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_source_withdrawn_after_lookup_still_returns_unknown_score(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_id = await _submit_source(client)
+    original = scores._regrade_source
+
+    async def withdraw_after_lookup(selected: UUID, submission: ScoreSubmission) -> Score:
+        source = await original(selected, submission)
+        await _withdraw_score(client, source_id, SUBMITTER)
+        return source
+
+    monkeypatch.setattr(scores, "_regrade_source", withdraw_after_lookup)
+    refused = await _post_regrade(client, source_id)
+
+    assert (refused.status_code, _code(refused)) == (404, "unknown_score")
+    assert await Score.filter(regraded_from_id=source_id).count() == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("historical_identity", ["private", "pre_hash"])
+@pytest.mark.parametrize("target_owner", [SUBMITTER, REGRADER])
+async def test_historical_withdrawal_follows_the_credited_source_owner(
+    client: AsyncClient, historical_identity: str, target_owner: str
+) -> None:
+    source_id = await _submit_source(client)
+    if historical_identity == "private":
+        await Benchmark.filter(id="hle").update(visibility="private")
+    target = _payload(benchmark_revision=NEW_REVISION, score=0.75, frozen_copy_id=None)
+    prior = await client.post("/v1/scores", json=target, headers=_as(target_owner))
+    assert prior.status_code == 201, prior.text
+    score_id = prior.json()["id"]
+    if historical_identity == "pre_hash":
+        await Score.filter(id=score_id).update(content_hash=None)
+    await _withdraw_score(client, score_id, target_owner)
+    await Benchmark.filter(id="hle").update(visibility="public")
+
+    replay = await _post_regrade(client, source_id)
+
+    if target_owner == SUBMITTER:
+        assert replay.status_code == 409, replay.text
+        assert _code(replay) == "regrade_blocked_by_withdrawal"
+        assert score_id not in replay.text
+        assert await Score.filter(regraded_from_id=source_id).count() == 0
+        assert (await client.get("/v1/leaderboard/hle")).json()["entries"] == []
+        # A different owner can still publish a matching run. A subsequent re-grade then
+        # collides with that active public result.
+        other = await client.post("/v1/scores", json=target, headers=_as(OUTSIDER))
+        assert other.status_code == 201, other.text
+        duplicate = await _post_regrade(client, source_id)
+        assert duplicate.status_code == 409
+        assert _code(duplicate) == "already_on_board"
+    else:
+        assert replay.status_code == 201, replay.text
+        assert replay.json()["regraded_from"] == source_id
 
 
 # --- what a re-grade stores ---------------------------------------------------------------------
