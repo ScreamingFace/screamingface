@@ -117,3 +117,6 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
     expressions, only `approved` rows are served (a PR flips accepted `proposed` rows before it
     merges), a vote that abstains on disagreement is `PanelVote`, the recipe order of several
     selectors or scorers, Kevin's own Fable grouping, and wording on the page and in `CONTEXT.md`.
+  - Review round 9 again reproduced every registry row. Fixes: the Known gap applies only to a
+    version set with no V yet (a rerun reuses its V), a `Rank` or `Filter` inside a vote step is
+    not in the recipe, and `proposed` covers a new lineup under an existing name.

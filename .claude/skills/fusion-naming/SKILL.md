@@ -27,8 +27,8 @@ only points there and lists the mistakes that are easy to make.
   benchmark_revision)`, and `spec_id` is part of every history URL.
 - **Versions compare by the `version` column only.** Same version, different tier, size or
   snapshot: same V. `release_date` is information only.
-- **Never invent a code or a descriptor.** A model missing from the table, a model set older
-  than the highest V or newer in one slot and older in another, a `judge` aggregator, or a
+- **Never invent a code or a descriptor.** A model missing from the table, a version set with no V yet that is older
+  than the highest V or newer in one slot and older in another (a set that has a V reuses it), a `judge` aggregator, or a
   shape the guide does not cover makes the entry "name pending". The code never adds a
   descriptor such as `(Flash)`; a person proposes it. The fix is a GitHub PR to `docs/fusion-naming/`, reviewed by Irina and Kevin.
 - **Only `approved` rows are served as names.** A PR sets each `proposed` code and row Kevin

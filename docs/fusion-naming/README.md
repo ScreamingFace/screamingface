@@ -123,8 +123,10 @@ composed prod entries for the proposed ones. It is a record, not a rule input; c
 - Equal versions are the same version. Two models with the same `version` that differ in tier,
   size or snapshot do not change the V; the difference goes to the details. The
   `release_date` column is information only.
-- **Known gap.** An entry whose models are older than the highest V of its prefix has no rule
-  yet, and neither does a set that is newer in one slot and older in another. The naming code
+- **Known gap.** A version set that has no V yet in its prefix and is older than the highest
+  V has no rule yet, and neither does one that is newer in one slot and older in another. A set
+  that already has a V reuses it whenever it is submitted, so a rerun of a V1 lineup after V2
+  exists is V1. The naming code
   marks it "name pending" and we decide when the first one appears. Kevin's guide calls this
   a submission issue: flag it and don't renumber. None exists on prod (checked 2026-12-11).
 
@@ -144,8 +146,10 @@ member) has no rule yet and makes the entry "name pending". None is on prod.
 The method names the outermost layer. Any panelist or synthesizer slot can hold a sub-fusion in
 parentheses, written `<panel>-<aggregator>`; the aggregator is a code, `Vote`, `Pick` or
 `Rank`. `Rank` scores the panel's answers, with a model or with a number such as cost, and
-keeps the best few for the next stage. The engine only accepts it in a pipeline stage that
-another stage follows.
+keeps the best few for the next stage. In the recipe it appears only as the aggregator of a
+pipeline stage that another stage follows. A `Rank` or `Filter` placed before a vote or pick in
+the same step is not recorded in the recipe, so it is a detail; one scored by a judge makes the
+vote call a model, which is "name pending".
 
 A synthesizer that is itself a sub-fusion covers draft-then-review chains too: `Mn-(Mn-Mn)` is
 Ministral drafting, then Ministral reviewing with Ministral writing the answer.
@@ -226,7 +230,7 @@ model), are not composed and are left out.
 | `first_submitted` | First submission date of this lineup on prod |
 | `entries`, `boards` | How many prod entries, and on how many boards, use the lineup, counted on 2026-12-11. A snapshot for review; the seeder ignores them. |
 | `submitters` | `team`, `external` or `both` |
-| `status` | `approved` (a lineup Kevin named on 2026-12-07; four without the tier or size descriptor his draft had), `proposed` (awaiting approval in an open PR: a new name, or one using a proposed code or the supplement) or `pending` (no name yet) |
+| `status` | `approved` (a lineup Kevin named on 2026-12-07; four without the tier or size descriptor his draft had), `proposed` (awaiting approval in an open PR: a new name, a new lineup under an existing name, or one using a proposed code or the supplement) or `pending` (no name yet) |
 | `note` | For a renamed lineup, its earlier name. For a `pending` row, the reason and the entry (`board/spec_id`). |
 
 Several rows can share a `display_name`: lineups that differ only in tier, size, snapshot, or
