@@ -92,6 +92,7 @@ __all__ = [
     "OriginGuardTransport",
     "SyftHubEndpoint",
     "SyftHubOriginRefused",
+    "SyftHubPaymentRefused",
     "build_syfthub_client",
     "format_documents",
     "install_syfthub_source",
@@ -106,12 +107,31 @@ class SyftHubOriginRefused(Exception):
     """
 
 
+class SyftHubPaymentRefused(Exception):
+    """A request to the pay route of the Hub (spec D11): the route makes no payment.
+
+    WHY not an `httpx.HTTPError`: the same reason as for `SyftHubOriginRefused`.
+    """
+
+
+# The Hub route that pays a Space's payment challenge from the caller's wallet (the SDK's
+# `pay_mpp`). tests/unit/test_syfthub_route.py pins that the SDK uses this path.
+_PAY_ROUTE = "/wallet/pay"
+
+
 class OriginGuardTransport(httpx.AsyncBaseTransport):
     """The client rule of spec D7: only the Hub origin and the configured Space origin.
 
     WHY in the client and not one check of the source: the SDK reads the source from the Hub two
     times, and the publisher controls the Space address, so a check on the first read can pass
     and then change. The transport sees every request.
+
+    INVARIANT (spec D11): no request goes to the pay route of the Hub. WHY here and not only the
+    `Source.free` check of the route: the SDK pays on each Space reply of 402 with a challenge,
+    and it does not read the listed price. A source that becomes paid after the check, or a
+    Space that asks a payment for a free source, would charge the caller's wallet. WHY not a
+    zero budget on the SDK session: its budget is one cap for each currency, and a currency
+    with no cap always pays.
     """
 
     def __init__(self, inner: httpx.AsyncBaseTransport, origins: frozenset[str]) -> None:
@@ -121,6 +141,8 @@ class OriginGuardTransport(httpx.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if url_origin(str(request.url)) not in self._origins:
             raise SyftHubOriginRefused("the request goes to an origin that is not permitted")
+        if request.url.path.rstrip("/").endswith(_PAY_ROUTE):
+            raise SyftHubPaymentRefused("the route makes no payment")
         return await self._inner.handle_async_request(request)
 
     async def aclose(self) -> None:
@@ -180,7 +202,7 @@ class SyftHubEndpoint:
                 UNCONFIGURED,
                 f"the /syfthub route is not configured: {job_env.SYFTHUB_SPACE_URL} is not set",
             )
-        token = scope.source_credentials.get(self._settings.credential_key)
+        token = self._settings.credential(scope.source_credentials)
         # FEATURE (plan PD29, spec D16.6): a credential refusal is recorded on the open Case, so
         # a benchmark run stops at the first Case with the route code. Outside a Case the record
         # does nothing (a chat run, the run route: SC-35 stays).
@@ -202,6 +224,7 @@ class SyftHubEndpoint:
         # SDK error, so the module INVARIANT holds.
         except (
             SyftHubOriginRefused,
+            SyftHubPaymentRefused,
             SyftHubError,
             TimeoutError,
             httpx.HTTPError,
@@ -367,12 +390,18 @@ def _failure(source_id: str, exc: Exception) -> ResolutionError:  # noqa: PLR091
     return _transient(source_id, "the Hub or the Space failed or did not answer in time")
 
 
+_PERMANENT_REFUSALS: Final[tuple[tuple[type[Exception], str], ...]] = (
+    (SyftHubOriginRefused, "not on the configured Space"),
+    (SyftHubPaymentRefused, "not free"),
+    (SourceNotFound, "not found"),
+)
+
+
 def _source_refusal(exc: Exception) -> str | None:
     """Why the source is refused for good, or None for a transient failure."""
-    if isinstance(exc, SyftHubOriginRefused):
-        return "not on the configured Space"
-    if isinstance(exc, SourceNotFound):
-        return "not found"
+    for kind, reason in _PERMANENT_REFUSALS:
+        if isinstance(exc, kind):
+            return reason
     forbidden = isinstance(exc, SyftHubError) and str(exc).startswith(_HUB_FORBIDDEN)
     return "access denied" if forbidden else None
 

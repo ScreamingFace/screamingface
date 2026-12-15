@@ -125,3 +125,51 @@ def test_the_settings_default_is_the_public_hub() -> None:
     """SR-5: the settings type and the environment reader give the same Hub default."""
     assert SyftHubSettings().hub_url == DEFAULT_SYFTHUB_URL
     assert _settings({}).hub_url == DEFAULT_SYFTHUB_URL
+
+
+# --- review round of 2026-12-15 ---
+
+
+@pytest.mark.parametrize(
+    ("hub_url", "key"),
+    [
+        ("https://hub.test", "hub.test"),
+        ("https://hub.test", "hub.test:443"),
+        ("https://hub.test:443", "hub.test:443"),
+        ("http://localhost", "localhost:80"),
+        ("https://hub.test:8443", "hub.test:8443"),
+    ],
+)
+def test_the_credential_of_the_hub_is_found_with_or_without_the_default_port(
+    hub_url: str, key: str
+) -> None:
+    """A key with the default port of the Hub scheme names the same Hub as a key with no port."""
+    assert SyftHubSettings(hub_url=hub_url).credential({key: "token"}) == "token"
+
+
+@pytest.mark.parametrize(
+    ("hub_url", "key"),
+    [
+        ("https://hub.test", "hub.test:8443"),
+        ("https://hub.test", "hub.test:80"),
+        ("https://hub.test:8443", "hub.test"),
+        ("https://hub.test", "other.test"),
+    ],
+)
+def test_a_key_for_a_different_host_or_port_gives_no_credential(hub_url: str, key: str) -> None:
+    assert SyftHubSettings(hub_url=hub_url).credential({key: "token"}) is None
+
+
+@pytest.mark.parametrize("name", [job_env.SYFTHUB_URL, job_env.SYFTHUB_SPACE_URL])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://hub.test:abc",
+        "https://hub.test:99999",
+        "https://h" + chr(0xFC) + "b.test",  # a host with a letter that is not ASCII
+    ],
+)
+def test_a_bad_port_or_a_host_that_is_not_ascii_is_refused_at_load(name: str, value: str) -> None:
+    """A value that httpx cannot call fails when the world is read, and not at the first call."""
+    with pytest.raises(WorldConfigError):
+        _settings({name: value})

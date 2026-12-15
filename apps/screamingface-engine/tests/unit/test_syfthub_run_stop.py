@@ -169,6 +169,30 @@ async def test_a_case_that_answers_after_a_source_refusal_does_not_stop() -> Non
     assert any(isinstance(step, Completed) for step in steps)
 
 
+@pytest.mark.asyncio
+async def test_a_case_that_fails_for_another_reason_after_a_source_refusal_does_not_stop() -> None:
+    """Review round of 2026-12-15: a recipe can tolerate a failed source, and the Case can then
+    fail on a model. The token did not cause that failure, so the run does not stop with the
+    credential message: the Case keeps its own error row."""
+    node = Url4Node("n1")
+    calls: list[str] = []
+
+    @node.endpoint("/candidate")
+    def candidate(request: object) -> str:
+        with key_refusal_as_url4_error(), stop.watch_case_refusals(None):
+            calls.append("sent")
+            stop.note_source_refusal(CREDENTIAL_REFUSED)
+            raise ResolutionError("the model did not answer in time", code="upstream_timeout")
+
+    expression = '["a","b","c"]*(/candidate($item)!"i";on_error=collect)!"per"'
+    steps: list[object] = []
+    async for step in Url4Executor(node).execute(expression):
+        steps.append(step)
+
+    assert calls == ["sent"] * 3
+    assert any(isinstance(step, Completed) for step in steps)
+
+
 def test_outside_a_case_a_source_refusal_is_a_no_op() -> None:
     """Outside a Case (a chat run, the run route) nothing happens, and no error is raised."""
     assert stop.note_source_refusal(CREDENTIAL_MISSING) is None

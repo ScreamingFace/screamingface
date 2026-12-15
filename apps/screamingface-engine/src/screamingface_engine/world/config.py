@@ -47,7 +47,7 @@ from dataclasses import dataclass, field, replace
 from ipaddress import ip_address
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from screamingface_engine import job_env
 from screamingface_engine.world.models.builtins import BUILTIN_MODEL_WORLD
@@ -219,6 +219,20 @@ class SyftHubSettings:
         parts = urlsplit(self.hub_url)
         return _origin_netloc(parts.scheme.lower(), parts.netloc)
 
+    def credential(self, credentials: Mapping[str, str]) -> str | None:
+        """The caller's token for the Hub in ``credentials`` (`{host: token}`), or None.
+
+        WHY not a plain lookup of `credential_key`: a caller can write the host with the default
+        port of the Hub scheme (`hub.example.org:443`). That is the same Hub. Only the Engine
+        knows the scheme, so the Engine removes that port here.
+        """
+        scheme = urlsplit(self.hub_url).scheme.lower()
+        key = self.credential_key
+        for host, token in credentials.items():
+            if _origin_netloc(scheme, host) == key:
+                return token
+        return None
+
 
 def url_origin(url: str) -> str:
     """``scheme://host[:port]`` in lower case, without the scheme's default port: the one origin
@@ -267,7 +281,7 @@ def _syfthub_origin(env: Mapping[str, str], name: str) -> str | None:
         and not parts.query
         and not parts.fragment
     )
-    if not is_origin:
+    if not is_origin or not _is_callable_netloc(parts):
         raise WorldConfigError(f"{name} must be an origin such as https://host, got {raw!r}")
     # WHY https: the token goes to the Hub, so plain http is allowed only where nothing crosses a
     # network (spec D7).
@@ -285,6 +299,19 @@ def _syfthub_origin(env: Mapping[str, str], name: str) -> str | None:
             f"got {raw!r}"
         )
     return raw.rstrip("/")
+
+
+def _is_callable_netloc(parts: SplitResult) -> bool:
+    """False for a port that is not a port number, or a host with a letter that is not ASCII.
+
+    WHY at load: httpx refuses such a URL only when the route makes its first call, and the
+    operator would then see the cause only in run errors.
+    """
+    try:
+        parts.port  # noqa: B018 - the read raises ValueError for a bad port
+    except ValueError:
+        return False
+    return (parts.hostname or "").isascii()
 
 
 def _is_loopback_host(host: str) -> bool:

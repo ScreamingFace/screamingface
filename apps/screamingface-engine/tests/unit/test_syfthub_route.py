@@ -40,6 +40,7 @@ from screamingface_engine.world.syfthub_source import (
     UNCONFIGURED,
     SyftHubEndpoint,
     SyftHubOriginRefused,
+    SyftHubPaymentRefused,
     build_syfthub_client,
 )
 from screamingface_engine.world.web_tools import truncate_tool_result
@@ -717,3 +718,43 @@ async def test_an_envelope_that_the_parser_refuses_is_invalid(env: str) -> None:
     assert err.code == REQUEST_INVALID
     assert handler.requests == []
     assert env not in str(err)
+
+
+# --- review round of 2026-12-15: no payment (spec D11) ---
+
+
+async def test_a_payment_challenge_of_the_space_is_refused_with_no_wallet_call() -> None:
+    """Spec D11: the Hub lists the source as free, but the Space asks for a payment (a 402 with a
+    challenge). The SDK answers such a challenge with `POST /wallet/pay` and the caller's token,
+    and it does not read the listed price. The route makes no payment."""
+    fake = FakeHub()
+    fake.add_source("alice", "notes")
+    fake.space("alice").reply("notes", documents=[{"content": "Doc text"}], mpp_price=0.05)
+
+    err = await _refusal(fake.handle)
+
+    assert (err.code, err.permanent) == (SOURCE_UNAVAILABLE, True)
+    assert "not free" in str(err)
+    assert not any(c.path == "/api/v1/wallet/pay" for c in fake.calls)
+
+
+@pytest.mark.parametrize("path", ["/api/v1/wallet/pay", "/wallet/pay", "/api/v1/wallet/pay/"])
+async def test_the_client_refuses_the_pay_route_of_the_hub_with_no_request(path: str) -> None:
+    """Spec D11: the client of the route cannot pay, whatever the SDK decides."""
+    seen = _NoCall()
+    client = build_syfthub_client(SETTINGS, transport=httpx.MockTransport(seen))
+    assert client is not None
+    try:
+        with pytest.raises(SyftHubPaymentRefused):
+            await client.post(HUB + path, json={})
+        assert seen.requests == []
+    finally:
+        await client.aclose()
+
+
+async def test_a_credential_key_with_the_default_port_is_the_same_hub() -> None:
+    """A caller that writes the Hub host with the default port of the scheme (`hub.test:443`)
+    names the same Hub, so the route finds the token."""
+    scope = RequestScope(origin="run", source_credentials={"hub.test:443": TOKEN})
+
+    assert "Doc text" in await _call(_fake().handle, scope=scope)

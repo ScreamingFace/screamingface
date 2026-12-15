@@ -44,6 +44,7 @@ from screamingface_engine.runs.registry import (
 )
 from screamingface_engine.runs.store_core import (
     LIVE,
+    forget_ended_credentials,
     in_context,
     lock_run,
     read_runs,
@@ -283,6 +284,8 @@ class TortoiseRunStore(DriverStore):
             )
             if won:
                 await touch(row.run_id, now, conn)
+                # The Candidate ended. If it was the last live one, the Run keeps no token.
+                await forget_ended_credentials(conn, run_id=row.run_id)
                 return
             # INVARIANT (E5 P2 spec §4.4): state and error code are first-wins. A later outcome
             # with the same state fills a cost or a record still empty, and nothing else: an
@@ -347,11 +350,15 @@ class TortoiseRunStore(DriverStore):
         if not self._outcomes_survive_restart:
             # The outcomes of Candidates sent before this process started died with the old one.
             stale |= Q(bound_at__lt=self._started_at)
-        # INVARIANT (spec R6): reconcile writes `lost` and nothing else. E5 P2 spec R8: a
+        # INVARIANT (spec R6): reconcile writes no Candidate state but `lost`. E5 P2 spec R8: a
         # `pending` Candidate was never sent, so no outcome is owed for it.
-        return await Candidate.filter(stale, state__in=_SENT, bound_at__isnull=False).update(
+        lost = await Candidate.filter(stale, state__in=_SENT, bound_at__isnull=False).update(
             state="lost", finished_at=now
         )
+        # A `lost` Candidate gets no outcome, so `settle` does not see the end of its Run. This
+        # call is for those Runs, and for each ended Run that a write did not clear.
+        await forget_ended_credentials()
+        return lost
 
     @in_context
     async def expiring(self, older_than: datetime) -> list[str]:

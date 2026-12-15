@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AsyncExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any, NoReturn
 from weakref import WeakKeyDictionary
@@ -213,14 +213,17 @@ class AigatewayWorld:
         return self._tavily_client is not None
 
     async def aclose(self) -> None:
-        if self._owns_client:
-            await self._client.aclose()
-        if self._tavily_client is not None and self._owns_tavily_client:
-            await self._tavily_client.aclose()
-        # WHY always: the world builds this client itself, and the SDK never closes an injected
-        # client (spec D5).
-        if self._syfthub_client is not None:
-            await self._syfthub_client.aclose()
+        # WHY a stack: a close that fails (a cancel at shutdown, for example) must not leave the
+        # clients after it open. The stack closes each one and raises the failure at the end.
+        async with AsyncExitStack() as closing:
+            # WHY always: the world builds this client itself, and the SDK never closes an
+            # injected client (spec D5).
+            if self._syfthub_client is not None:
+                closing.push_async_callback(self._syfthub_client.aclose)
+            if self._tavily_client is not None and self._owns_tavily_client:
+                closing.push_async_callback(self._tavily_client.aclose)
+            if self._owns_client:
+                closing.push_async_callback(self._client.aclose)
 
 
 async def admit_run_files(

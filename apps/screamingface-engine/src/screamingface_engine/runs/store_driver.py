@@ -31,6 +31,7 @@ from screamingface_engine.runs.sealing import Unreadable
 from screamingface_engine.runs.store_core import (
     LIVE,
     StoreCore,
+    forget_ended_credentials,
     in_context,
     lock_run,
     start_from_json,
@@ -284,6 +285,8 @@ class DriverStore(StoreCore):
                 .update(stop_owed=True)
             )
             await touch(run_id, now, conn)
+            # A stop of a Run with no sent start ends each Candidate: the Run keeps no token.
+            await forget_ended_credentials(conn, run_id=run_id)
         return True
 
     @in_context

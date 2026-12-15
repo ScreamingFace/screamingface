@@ -15,6 +15,7 @@ import pytest_asyncio
 from run_driver_support import DriverRunner, drivers
 from run_registry_support import (
     DATABASES,
+    LOST_AFTER,
     T0,
     Registry,
     open_registry,
@@ -22,6 +23,7 @@ from run_registry_support import (
     start_spec,
 )
 
+from screamingface_engine.candidate_outcomes import CandidateOutcome
 from screamingface_engine.runs import db
 from screamingface_engine.runs.models import Run
 from screamingface_engine.runs.records import StartPlan, owner_key
@@ -185,3 +187,85 @@ async def test_the_migration_adds_the_column_to_a_database_at_0003(tmp_path: Pat
         ).fetchone()
     assert "source_credentials" in columns
     assert stored == (None,)
+
+
+# --- review round of 2026-12-15: the token leaves the row when the Run ends ---
+#
+# FEATURE: only the start of a Candidate reads the column, and a terminal Candidate never moves
+# again. So a Run with no live Candidate cannot use the token again, and its row must not keep
+# the token for the retention period. The token stays plain text while it is there (N5).
+
+TOPIC_A = "a" * 64
+TOPIC_B = "b" * 64
+
+
+async def _column(run_id: str) -> str | None:
+    return (await Run.get(id=run_id)).source_credentials
+
+
+@pytest.mark.asyncio
+async def test_the_credential_leaves_the_row_when_the_last_candidate_ends(
+    registry: Registry,
+) -> None:
+    run, _ = await registry.store.register(
+        ALICE, replace(start_spec("a", "b"), source_credentials=CREDS)
+    )
+    await registry.store.bind(ALICE, run.id, 0, TOPIC_A)
+    await registry.store.bind(ALICE, run.id, 1, TOPIC_B)
+
+    await registry.store.settle(TOPIC_A, CandidateOutcome("succeeded"))
+    # The second Candidate is live: a driver that takes the Run over reads the column again.
+    assert await _column(run.id) == COMPACT
+
+    await registry.store.settle(TOPIC_B, CandidateOutcome("failed", "boom"))
+    assert await _column(run.id) is None
+
+
+@pytest.mark.asyncio
+async def test_the_credential_leaves_the_row_when_a_cancel_ends_the_run(registry: Registry) -> None:
+    """No start was sent, so the cancel settles each Candidate and the Run ends at once."""
+    run, _ = await registry.store.register(
+        ALICE, replace(start_spec("a", "b"), source_credentials=CREDS)
+    )
+
+    await registry.store.cancel(ALICE, run.id)
+
+    assert await _column(run.id) is None
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_keeps_the_credential_while_a_candidate_is_live(registry: Registry) -> None:
+    """A Candidate whose start was sent is owed a stop and stays live until its outcome."""
+    run, _ = await registry.store.register(
+        ALICE, replace(start_spec("a"), source_credentials=CREDS)
+    )
+    await registry.store.bind(ALICE, run.id, 0, TOPIC_A)
+    await registry.store.mark_scheduled(TOPIC_A)
+
+    await registry.store.cancel(ALICE, run.id)
+    assert await _column(run.id) == COMPACT
+
+    await registry.store.settle(TOPIC_A, CandidateOutcome("stopped"))
+    assert await _column(run.id) is None
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_removes_the_credential_of_a_run_that_ended_as_lost(
+    registry: Registry,
+) -> None:
+    """A Candidate that reconcile settles `lost` gets no outcome, so the sweep removes the token.
+    A Run with a live Candidate keeps its token."""
+    ended, _ = await registry.store.register(
+        ALICE, replace(start_spec("a"), source_credentials=CREDS)
+    )
+    await registry.store.bind(ALICE, ended.id, 0, TOPIC_A)
+    await registry.store.mark_scheduled(TOPIC_A)
+    registry.clock.advance(seconds=LOST_AFTER.total_seconds() + 1)
+    live, _ = await registry.store.register(
+        ALICE, replace(start_spec("b", client_key="key-2"), source_credentials=CREDS)
+    )
+
+    assert await registry.store.reconcile() == 1
+
+    assert await _column(ended.id) is None
+    assert await _column(live.id) == COMPACT

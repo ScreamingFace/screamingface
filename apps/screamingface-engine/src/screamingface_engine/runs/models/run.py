@@ -61,8 +61,9 @@ class BaseRun(Model):
     context_bytes = fields.IntField(null=True)
     # FEATURE (SyftHub route, spec D6.5, plan PD10): the caller's source credentials, the JSON
     # text of `source_credentials.source_credentials_to_json`. Written once, when the Run is made;
-    # a repeat of `POST /runs` with the same `client_key` does not change it. INVARIANT (owner
-    # decision N5): plain text, no seal. Returned by no route and never logged.
+    # a repeat of `POST /runs` with the same `client_key` does not change it. Set to NULL when the
+    # last live Candidate of the Run ends (spec D18.3, `store_core.forget_ended_credentials`).
+    # INVARIANT (owner decision N5): plain text, no seal. Returned by no route and never logged.
     source_credentials = fields.TextField(null=True)
 
 

@@ -144,3 +144,30 @@ async def test_a_route_call_through_the_world_returns_the_documents() -> None:
             assert bodies[0]["messages"] == "what happened"
         finally:
             await aclose()
+
+
+@pytest.mark.asyncio
+async def test_the_world_closes_its_syfthub_client_when_an_earlier_close_fails() -> None:
+    """Review round of 2026-12-15: a failed close of the gateway client (a cancel at shutdown,
+    for example) must not leave the SyftHub client open."""
+
+    class _FailingClose(httpx.AsyncClient):
+        async def aclose(self) -> None:
+            raise RuntimeError("the gateway close failed")
+
+    cfg = AigatewayConfig(
+        models=(ModelSpec(id="m"),),
+        default_model="m",
+        syfthub=SyftHubSettings(hub_url="https://hub.test", space_url=SPACE),
+    )
+    transport = _ClosingTransport(lambda _r: httpx.Response(200))
+    gateway = _FailingClose(base_url="http://aigateway.test")
+    built = await build_aigateway_world(cfg, client=gateway, syfthub_transport=transport)
+    world = replace(built, _owns_client=True)  # the world closes a gateway client that it owns
+
+    with pytest.raises(RuntimeError, match="the gateway close failed"):
+        await world.aclose()
+
+    assert world.syfthub_client is not None
+    assert world.syfthub_client.is_closed
+    assert transport.closed

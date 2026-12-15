@@ -16,9 +16,10 @@ around each Case's Candidate invocation; the connector records into it what each
 (``note_refusal``, ``note_answer``); the Case is settled when the invocation ends:
 
 1. Before the Case starts: a run that has already stopped refuses it, with no gateway call.
-1b. The Case failed and a source call of it met a SyftHub credential refusal
+1b. The Case failed with a SyftHub credential code, and a source call of it met that refusal
    (``note_source_refusal``): the run stops at once with the route code, because the same
-   token fails every Case (plan PD29).
+   token fails every Case (plan PD29). A Case that fails with a different code keeps its own
+   error row.
 2. The Case answered, and its last round trip was LIVE: the key works, so every count restarts.
    A Case answered only from the gateway's cache or a frozen copy proves nothing about the key,
    so it neither counts nor restarts the counts.
@@ -295,9 +296,12 @@ def _settle_case(
     """
     if refusals.stop_message is not None:
         return
-    # Rule 1b (PD29) — the Case failed and a source call of it met a credential refusal: the same
-    # token fails every Case, so stop at once with the route's own code.
-    if failure_code is not None and calls.source_refusal is not None:
+    # Rule 1b (PD29) — the Case failed with a credential code of the source route, and a source
+    # call of it met that refusal: the same token fails every Case, so stop at once with the
+    # route's own code. WHY the code of the Case: a recipe can tolerate a failed source, and the
+    # Case can then fail for a different reason (a model timeout). That failure is not the token's.
+    failed_on_source = isinstance(failure_code, str) and failure_code in SOURCE_STOP_CODES
+    if failed_on_source and calls.source_refusal is not None:
         refusals.stop_code = calls.source_refusal
         refusals.stop_message = _SOURCE_STOP_MESSAGES[calls.source_refusal]
         return

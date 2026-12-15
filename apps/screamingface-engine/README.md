@@ -641,8 +641,9 @@ process. Text goes in, and text comes out. Epic: OME-2134. Design:
   must equal `target_identity`. Letter case is ignored. A bad header gets `400` with
   `code: malformed_header`, and nothing runs. The chat path gives the same code in its own error
   form. The header works on `GET /?q=`, on a mount call, on `POST /v1/chat/completions` and on
-  `POST /runs`. `POST /runs` keeps the token in the Run row, for each Candidate of the Run. A
-  repeat with the same `client_key` does not change the token. The token is plain text in the Run
+  `POST /runs`. `POST /runs` keeps the token in the Run row, for each Candidate of the Run, until
+  the last Candidate ends. Then the Engine removes it from the row. A repeat with the same
+  `client_key` does not change the token. The token is plain text in the Run
   row, in the queue message and in the run environment (owner decision). The Engine never logs
   the token, and never sends it to aigateway. The route sends the token only to the configured
   Hub host. A token for a different host gets `syfthub_credential_missing`. The `sf` Python
@@ -695,9 +696,10 @@ process. Text goes in, and text comes out. Epic: OME-2134. Design:
   - `syfthub_credential_missing` or `syfthub_credential_refused` in a Case that fails stops the
     full run at the first Case that fails this way. The stop error keeps the code of the route.
     Its message says that each Case would fail the same way. WHY: the run has one token for all
-    Cases. A Case that answers without the refused source does not stop the run.
-  - A detached `POST /runs` keeps the token in the Run row. The token must stay valid until the
-    run ends.
+    Cases. A Case that answers without the refused source does not stop the run. A Case that
+    fails with a different code (a model timeout, for example) does not stop it also.
+  - A detached `POST /runs` keeps the token in the Run row until the run ends. The token must
+    stay valid until then.
 - **Settings.** `URL4_CLOUD_SYFTHUB_URL` is the Hub origin. Its default is
   `https://syfthub.openmined.org`. `URL4_CLOUD_SYFTHUB_SPACE_URL` is the one permitted Space
   origin. It has no default. Without it, the route refuses each call. Each value must be an https
@@ -735,7 +737,9 @@ process. Text goes in, and text comes out. Epic: OME-2134. Design:
     cannot know which route it calls. The Engine reads only the recipe of the current request. If you send that history with a
     recipe that does not name `/syfthub`, or paste source text into a different run, that text
     is your own input and the calls use the cache.
-  - No payment. The route refuses a source that is not free.
+  - No payment. The route refuses a source that is not free. It also refuses a Space that asks
+    for a payment at the search: the client of the route sends no request to the pay route of
+    the Hub.
   - One Space. The route queries only the configured Space.
   - The route does not read the benchmark web-search policy. Thus a benchmark Candidate can send
     Case text to the Space also when the benchmark forbids web search.

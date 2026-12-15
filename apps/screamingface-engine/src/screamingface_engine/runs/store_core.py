@@ -21,6 +21,7 @@ from typing import Any, Concatenate, cast
 
 from tortoise.backends.base.client import BaseDBAsyncClient
 from tortoise.context import TortoiseContext, get_current_context
+from tortoise.expressions import Q, Subquery
 from tortoise.queryset import QuerySet
 
 from screamingface_engine.runs.db import using
@@ -145,6 +146,31 @@ async def touch(run_id: str, now: datetime, conn: BaseDBAsyncClient | None = Non
     )
 
 
+async def forget_ended_credentials(
+    conn: BaseDBAsyncClient | None = None, *, run_id: str | None = None
+) -> int:
+    """Remove the caller's source credentials from each Run that has no live Candidate, or only
+    from the Run ``run_id``. Returns how many Runs it changed.
+
+    FEATURE (SyftHub route, review round of 2026-12-15): the token is in the Run row only while
+    a Candidate of the Run can still start.
+    WHY this is safe: only the start of a Candidate reads the column (`pending_starts`), each
+    Candidate is made with its Run, and a terminal Candidate never moves again. So a Run with no
+    live Candidate cannot use the token again.
+    WHY it is necessary: without it the token stays in the row, and in each backup of the
+    database, for the full retention period.
+    INVARIANT (owner decision N5): the token is plain text while it is there. This function
+    changes only how long it is there.
+    WHY one statement with a subquery: it is the same SQL on SQLite and on Postgres, and it
+    reads the Candidates at the time of the write.
+    """
+    live = Candidate.filter(state__in=LIVE).values("run_id")
+    ended = Run.filter(~Q(id__in=Subquery(live)), source_credentials__isnull=False)
+    if run_id is not None:
+        ended = ended.filter(id=run_id)
+    return await ended.using_db(conn).update(source_credentials=None)
+
+
 async def read_runs(candidates: QuerySet[Candidate], *, full: bool) -> list[RunRecord]:
     """The records of the Runs these Candidates belong to, in first-seen order, from one
     statement. ``full`` adds each Candidate's start and record (`get` only)."""
@@ -231,6 +257,7 @@ def _candidate_record(row: Mapping[str, Any]) -> CandidateRecord:
 
 __all__ = [
     "LIVE",
+    "forget_ended_credentials",
     "StoreCore",
     "in_context",
     "lock_run",
