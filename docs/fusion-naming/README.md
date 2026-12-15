@@ -32,7 +32,7 @@ never renumbered.
 | Recipe | How the entry is built: which models run, in which role, and how their answers are combined. Stored with every score. |
 | Slot | A place for a model that writes an answer or a draft of one: a panelist, the synthesizer, a route branch, a pipeline stage or a loop member. A model that only chooses, scores or coaches (a route's selector, a `Rank` scorer, a loop's coach, a judge) is not a slot: it is a detail. |
 | Panel | The models that each answer the question. |
-| Aggregator | What turns the panel's answers into one: a synthesizer model, `Vote` or `Pick`, and in a sub-fusion also `Rank`. |
+| Aggregator | What combines or narrows the panel's answers: a synthesizer model, `Vote` or `Pick`, and in a sub-fusion also `Rank`. |
 | Sub-fusion | A panel with its own aggregator, used inside a bigger recipe. Written in parentheses. |
 | Prefix | Everything in a name before ` V`, e.g. `PanelSynth FaArAs-Op`. |
 
@@ -83,8 +83,8 @@ case by case. No entry carries one yet.
 
 ## Abbreviations
 
-- **Name part.** Use the model name where one exists (Fable `Fa`, Argon `Ar`, Astra `As`,
-  Opus `Op`), otherwise the family name (Gemini `Ge`, GPT `Gp`, Qwen `Qw`). Take its first two
+- **Name part.** Use the model name where one exists (Argon `Ar`, Astra `As`, Opus `Op`),
+  otherwise the family name (Fable `Fa`, Gemini `Ge`, GPT `Gp`, Qwen `Qw`). Take its first two
   letters. Which word is the name part is a judgment call, so it is decided in the PR that adds
   the code. `abbreviation-table.csv` is the authority.
 - **Not in the code:** tiers (e.g. Pro, Flash, Lite, Mini, Max, Prime, Lightning, Plus, Tiny,
@@ -102,8 +102,9 @@ case by case. No entry carries one yet.
   three or more times is written `<N>x`, e.g. `5xGe`. Different model IDs are written one by
   one, even with the same code: Ministral 3B + 14B is `MnMn`, and Fable 5.1 + 5.2 is `FaFa`.
 
-The codes in use are in `abbreviation-table.csv`. Rows with `code_status = proposed` are new
-in the PR that adds them and become `approved` when it merges. `code_first_seen` is the first
+The codes in use are in `abbreviation-table.csv`. Rows with `code_status = proposed` await
+approval in an open PR; the PR sets each code Kevin and Irina accept to `approved` before it
+merges. `code_first_seen` is the first
 submission that used the code: among the team's composed entries for Kevin's codes, among all
 composed prod entries for the proposed ones. It is a record, not a rule input; clashes follow the rule above.
 
@@ -171,7 +172,7 @@ gets no fusion name.
 | --- | --- | --- | --- |
 | A pipeline with one stage | 53 composed entries (8 more wrap a single model) | Name the stage, e.g. `PanelSynth FaHyAs-Ca V1` | The wrapper adds nothing. 21 of these are routes or pending entries and are counted in those rows too. |
 | Panel, then a model | 8 | `Pipeline (HaGe-Rank)>Ge V1` | Stages joined by `>`. `Rank` keeps the panel's best answers for the next stage, as scored by a model; like `Vote` and `Pick` it is an aggregator (see "Nesting"). The scoring model never writes the answer, so it is a detail. |
-| Route (provisional) | 26 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one of two branches: `then` when its condition holds, `otherwise` when it does not. They are written in that order, separated by `\|`. A branch that is `step` is the gate's panel answering, written as the panel; the recipe always records both branches. So a voting panel first means "use the panel when it agrees". A panel that neither branch uses only feeds the condition, and a branch that is a second step over the panel's members (stored as a fusion over them) reuses it; neither shape has a rule yet, and each makes the entry "name pending". `Abstain` names a branch that gives no answer; any other empty branch (e.g. `fail_closed`) has no rule yet and makes the entry "name pending". A selector model that decides which branch a question takes never writes the answer, so it is a detail. |
+| Route (provisional) | 26 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one of two branches: `then` when its condition holds, `otherwise` when it does not. They are written in that order, separated by `\|`. A branch that is `step` is the gate's panel answering, written as the panel; the recipe always records both branches. So a voting panel first means "use the panel when it agrees". A panel that neither branch uses only feeds the condition, and a branch that is a second step over the panel's members (stored as a fusion over them) reuses it; neither shape has a rule yet, and each makes the entry "name pending". `Abstain` names a branch that gives no answer; any other empty branch (e.g. `fail_closed`) has no rule yet and makes the entry "name pending". A selector model that decides which branch a question takes never writes the answer, so it is a detail. A voting panel that abstains when its members disagree compiles to one vote call with no gate in the recipe, so it is named `PanelVote` and its condition is a detail. |
 | Corrective loop | 4 | `Loop DeMn V1` | The members draft answers and the benchmark checks each draft. A coach model guides revisions and picks among drafts that pass; it never writes an answer, so it is a detail. |
 | Self-corrective loop | 5 | `Loop Mn V1` | One model drafts, the benchmark checks, and the model revises its own answer |
 | Judge aggregator | 17 | Proposed: `PanelJudge 5xGe V1`; nested `(HaGe-Judge)` | A model picks one answer and passes it on unchanged; the picking model is a detail. In 9 entries it is the last step; in 8 it sits inside a sub-fusion. "Name pending" until the method word is approved. |
@@ -188,7 +189,10 @@ the submitted name, which can be wrong.
 1. Drop the wrappers that add nothing, at every level (see the supplement), then set the
    method from the outermost layer.
 2. Look up each model in `abbreviation-table.csv`. A model's ID is the route its `binding`
-   resolves to in the url4 expression, not the node's `name`; the provider used for ordering
+   resolves to in the url4 expression, not the node's `name`. Bindings can sit in nested
+   inner expressions (a gate's `gate_N_block`, a loop's `loop_candidate`, quoted
+   sub-expressions), so search the candidate and every nested expression; binding names are
+   unique across them (no collisions on prod, checked 2026-12-11); the provider used for ordering
    is the ID's second path segment (`openrouter/<provider>/…`). A model ID outside `openrouter/`
    has no provider rule yet and makes the entry "name pending". A model with no row makes the
    entry "name pending" until a PR adds it.
@@ -222,21 +226,22 @@ model), are not composed and are left out.
 | `first_submitted` | First submission date of this lineup on prod |
 | `entries`, `boards` | How many prod entries, and on how many boards, use the lineup, counted on 2026-12-11. A snapshot for review; the seeder ignores them. |
 | `submitters` | `team`, `external` or `both` |
-| `status` | `approved` (a lineup Kevin named on 2026-12-07; four without the tier or size descriptor his draft had), `proposed` (new in this PR, or using a proposed code or the supplement) or `pending` (no name yet) |
+| `status` | `approved` (a lineup Kevin named on 2026-12-07; four without the tier or size descriptor his draft had), `proposed` (awaiting approval in an open PR: a new name, or one using a proposed code or the supplement) or `pending` (no name yet) |
 | `note` | For a renamed lineup, its earlier name. For a `pending` row, the reason and the entry (`board/spec_id`). |
 
 Several rows can share a `display_name`: lineups that differ only in tier, size, snapshot, or
 a model that only chooses, scores or coaches.
 A `pending` row stands for one entry, not a lineup, so the same lineup can have several pending
-rows; it is never served as a name.
+rows; it is never served as a name. Only `approved` rows are served: before a PR merges, it
+sets each `proposed` row Kevin and Irina accept to `approved` and leaves the rest out.
 
 **Recipe format.** `fusion[<panel> -> <aggregator>]`, where the panel is model IDs and
 sub-fusions joined by ` + `, and the aggregator is a model ID, a sub-fusion, `vote`, `pick` or
 `rank(<scoring model>)` (a `Rank` scored by a signal such as cost, not a model, is "name
 pending" for now). `pipeline[<stage> > <stage>]`, `route[<branch> | <branch>]`
 with `abstain` for an empty branch and `; selector <model>` when a selector model picks the branch,
-`loop[<members>; coach <model>]` and `loop[<model>]`; loop members and several selectors are
-joined by ` + ` like panel members. Models that only choose, score or coach
+`loop[<members>; coach <model>]` and `loop[<model>]`; loop members are joined by ` + ` in
+panel order, and several selectors or `rank` scorers by ` + ` in the order the recipe records them. Models that only choose, score or coach
 are in the recipe even though they are not in the name, so every row is one exact lineup. Models and sub-fusions are in
 the same order as in the name, so two entries with the same models in a different order have
 the same recipe.
@@ -255,7 +260,7 @@ the same recipe.
 | `panel_2026q3_opus55_synth` (FrontierScience) | `PanelSynth FaAsGr-As V1` | Fable 5.1 + Astra + Grok 4.7 → Astra; the submitted name says Opus |
 | `agreement_cascade_deepseek_gemini` (BBH) | `Route (DeGe-Vote)\|Op V1` | DeepSeek V4 Flash + Gemini 3 Flash vote; Opus 5.5 answers when they disagree |
 
-## Open points for this PR's review
+## Open points
 
 - **Proposed codes:** `Ha` Haiku, `Os` gpt-oss, `Ca` Carbon, `Hy` Hydrogen, `Lu` Luna, `Nn`
   Neon, `Li` Ling. `Os` treats "oss" as a model name, like Sol and Luna; with `Gp` it would join
@@ -293,9 +298,9 @@ the same recipe.
   vote, a confidence score, an answer being given or a keyword rule picks the branch. Correct
   under the rules; a condition word could be added if readers need it.
 - **Glossary:** `CONTEXT.md` defines a Fusion as members followed by one synthesizer, while
-  `PanelVote`, `PanelPick`, `Route` and `Loop` names cover shapes without one. This PR adds
-  "Fusion Display Name" there and says it names every composed Candidate shown as a fusion on
-  the leaderboard.
+  `PanelVote`, `PanelPick`, `Route` and `Loop` names cover shapes without one. This guide adds
+  "Fusion Display Name" there for any composed Candidate (a Fusion, a Pipeline, a Corrective
+  Loop or a routed Recipe), so the glossary's narrower Fusion and the names' wider use differ.
 - **Lacey's naming conventions:** Kevin plans to merge this guide with Lacey's marketing model
   naming document; that merge lands as a later PR to this file.
 - **Release dates** are OpenRouter's listing dates (`created` in its public models API, read on

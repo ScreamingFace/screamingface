@@ -31,6 +31,8 @@ only points there and lists the mistakes that are easy to make.
   than the highest V or newer in one slot and older in another, a `judge` aggregator, or a
   shape the guide does not cover makes the entry "name pending". The code never adds a
   descriptor such as `(Flash)`; a person proposes it. The fix is a GitHub PR to `docs/fusion-naming/`, reviewed by Irina and Kevin.
+- **Only `approved` rows are served as names.** A PR sets each `proposed` code and row Kevin
+  and Irina accept to `approved` before it merges.
 - **Codes never change once merged, and approved names are never renumbered.** A new code
   follows the clash rule in the README: an approved code keeps its letters.
 
