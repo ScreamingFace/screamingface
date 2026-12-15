@@ -111,8 +111,8 @@ composed prod entries for the proposed ones. It is a record, not a rule input; c
 ## Versions
 
 - V counts version sets within one prefix, across all boards. Vs are given in the order
-  version sets first appear (by first submission day; sets first seen on the same day are
-  taken in order of their versions, compared slot by slot from the first slot): the first set
+  version sets first appear (in submission order by `submitted_at`, UTC, so each entry
+  is named as it arrives and no name already given changes): the first set
   is V1. A later set takes the next V only if it is newer than the current highest V by the
   `version` column (next point); a submission date never makes a set newer. Otherwise it waits
   (see "Known gap"). Approved names are never renumbered. This is Kevin's rule: his "V1 is the
@@ -145,11 +145,11 @@ member) has no rule yet and makes the entry "name pending". None is on prod.
 
 The method names the outermost layer. Any panelist or synthesizer slot can hold a sub-fusion in
 parentheses, written `<panel>-<aggregator>`; the aggregator is a code, `Vote`, `Pick` or
-`Rank`. `Rank` scores the panel's answers, with a model or with a number such as cost, and
-keeps the best few for the next stage. In the recipe it appears only as the aggregator of a
-pipeline stage that another stage follows. A `Rank` or `Filter` placed before a vote or pick in
-the same step is not recorded in the recipe, so it is a detail; one scored by a judge makes the
-vote call a model, which is "name pending".
+`Rank`. `Rank` scores the panel's answers, with a model or with a number such as `cost_usd`,
+and keeps the best few for the next stage, so it must be followed by another pipeline stage. A
+`Rank` or `Filter` placed before a step's main reducer (vote, pick or rank) is not recorded in
+the recipe, so it is a detail; one scored by a judge adds a model call to that reducer, which
+makes the entry "name pending".
 
 A synthesizer that is itself a sub-fusion covers draft-then-review chains too: `Mn-(Mn-Mn)` is
 Ministral drafting, then Ministral reviewing with Ministral writing the answer.
@@ -208,7 +208,8 @@ the submitted name, which can be wrong.
    temperature, rounds, gate settings and the submitted name.
 6. Open a PR adding the registry row.
 
-Route, Pipeline and Loop are named only as the outermost layer, after the wrappers above are
+A root `router` recipe is not a `Route` and has no rule yet. Route, Pipeline and Loop are
+named only as the outermost layer, after the wrappers above are
 dropped. A route branch or pipeline stage is a model or a sub-fusion, a corrective loop's members
 follow the panel rules, and a self-corrective loop's member is one model. Any other nesting, and
 any shape, aggregator or branch not named in this guide, makes the entry "name pending".
@@ -241,8 +242,8 @@ sets each `proposed` row Kevin and Irina accept to `approved` and leaves the res
 
 **Recipe format.** `fusion[<panel> -> <aggregator>]`, where the panel is model IDs and
 sub-fusions joined by ` + `, and the aggregator is a model ID, a sub-fusion, `vote`, `pick` or
-`rank(<scoring model>)` (a `Rank` scored by a signal such as cost, not a model, is "name
-pending" for now). `pipeline[<stage> > <stage>]`, `route[<branch> | <branch>]`
+`rank(<scoring model>)` (a `Rank` with no model in its `signals`, scored by a number such as
+`cost_usd`, is "name pending"). `pipeline[<stage> > <stage>]`, `route[<branch> | <branch>]`
 with `abstain` for an empty branch and `; selector <model>` when a selector model picks the branch,
 `loop[<members>; coach <model>]` and `loop[<model>]`; loop members are joined by ` + ` in
 panel order, and several selectors or `rank` scorers by ` + ` in the order the recipe records them. Models that only choose, score or coach
@@ -294,7 +295,13 @@ the same recipe.
   says. So two Gemini 3.5 Flash and one Gemini 3.5 Flash Lite are `GeGeGe`, not `3xGe`, even
   though tier is a detail elsewhere. A run of repeats followed by another model with the same
   code (`3xGe` then `Ge`) would print as `3xGeGe`, which reads like 3 × `GeGe`. No prod entry
-  has either case; decide when one appears.
+  has either case; decide when one appears. Repeats also mean a newer version is not always
+  the next V: upgrading one member of `PanelVote 3xGe V1` gives `GeGeGe`, a new prefix that
+  starts at V1. None on prod.
+- **Which rows count toward V numbers.** Only `approved` rows are served, but `proposed` rows in
+  open PRs also hold V numbers, and a rejected row could leave a gap (`PanelSynth OpArAs-As` has
+  V1 approved and V2 proposed). Proposed: V numbering counts `approved` and `proposed` rows, and
+  a rejected row stays in the registry as `pending` with the reason, so its V is never reused.
 - **Routes whose branches name the same models** differ only in prompts and settings, so the name shows the
   same lineup twice: `Route (FaNnAsQw-Nn)|(FaNnAsQw-Nn) V1`, `Route (HyAs-Nn)|(HyAs-Nn) V1`.
   Correct under the rules, but a reader learns little from it.

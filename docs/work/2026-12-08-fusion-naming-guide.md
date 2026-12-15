@@ -120,3 +120,7 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
   - Review round 9 again reproduced every registry row. Fixes: the Known gap applies only to a
     version set with no V yet (a rerun reuses its V), a `Rank` or `Filter` inside a vote step is
     not in the recipe, and `proposed` covers a new lineup under an existing name.
+  - Review round 10 again reproduced every registry row. Fixes: Vs follow `submitted_at` order
+    (UTC) so entries can be named one at a time, the Rank and narrow-step wording matches the
+    engine, a root `router` is pending, and two open points were added (repeats versus V, and
+    which rows count toward V numbers).
