@@ -46,66 +46,105 @@ would later be compared against.
   a choice item has no `answer_index` inside its `choices`, or when an `answer` or
   `reject_premise` item has an empty `reference_answer`.
 
-## 3. The Candidate's prompt (provisional)
+## 3. The Candidate's prompt (owner decision 2026-12-15)
 
-The dataset publishes no prompt. The owner will supply the exact one later; until then the
-Task uses the plainest form, as FRAMES and MedMCQA do: the question, and the options when
-there are any. No system prompt, no article title, URL or date, and no hint that a question
-may be unanswerable or built on a false claim.
+The dataset publishes no prompt. The owner chose the closed-book instruction of the harness
+that wrote the dataset: `CLOSED_BOOK_SYSTEM` in
+[OpenMined/syft-space](https://github.com/OpenMined/syft-space/blob/a3aa4ccb10c228d85872514fb0377e0683dfb263/packages/benchmark/src/syft_benchmark/runs/execute.py)
+at commit `a3aa4ccb` (Apache-2.0). It tells the model to answer from its own knowledge, to
+correct a question that assumes something untrue, and otherwise to reply "I don't know" when
+unsure. This replaces the provisional question-only prompt of 2026-12-14.
 
+- **The instruction** is the Task's system message. Task replay folds it in front of the
+  question as one prompt (instruction, blank line, question), because a Benchmark cannot set
+  the Candidate's system role.
 - **Open items** (every type without choices): the row's `question`, byte for byte.
-- **Choice items**: the question, a blank line, then the options lettered `A) `, `B) `, … in
-  dataset order, one per line. No answer-format line: the Judge reads the reply (§4).
+- **Choice items**: the question, then the options on the next lines, indented two spaces
+  and lettered `A) `, `B) `, … in dataset order (that harness's layout).
+- **No web search and no tools.** That harness turns web search on by default; the owner
+  decided to leave it off here (2026-12-15).
 
-The prompt is Benchmark identity. Replacing it with the owner's prompt changes every Case
-Digest, so it must land **before** the Benchmark is published; after that it is a new
-Revision.
+The prompt is Benchmark identity: every Case Digest changed with it. The Benchmark had never
+been published, so there is no previous Revision.
 
 `target` is empty on every Case and the importer runs with `--no-answer-key`: 14 items have
 no reference, and a judged row cannot mix keyed and key-less Cases. Every grading fact rides
 the private `metadata`: `type`, `expected_behavior`, `question`, `choices`, `answer_index`,
 `reference_answer`, `doc_id`.
 
-## 4. Scoring: the Judge on every item (owner decision 2026-12-14)
+## 4. Scoring: the source harness's two judges (owner decision 2026-12-15)
 
 One scorer, `ladiaria_judge`, gives each Case 1.0 or 0.0. The Judge never answers the
-question itself. It is told the right answer and decides whether the Candidate's reply
-agrees with it. It sees the question, the options with the right one marked (choice items
-only), the reference answer and the Candidate's whole reply, and returns one JSON object,
-`{"explanation": …, "correct": true or false}`, read by the shared judge-reply parser.
+question itself. The judge prompts are that harness's, from `runs/judge.py` at the same
+commit, byte for byte except where §4.2 says otherwise. They replace the six rules we wrote
+on 2026-12-14. The judging document they implement is
+`packages/benchmark/docs/05-judging.md` in that repository.
 
-The dataset card states the rule per type but ships no judge prompt, so the prompts are
-ours, one per rule:
+Each item type goes to one of two judges:
 
-| Rule | Items | CORRECT when |
-|---|---|---|
-| choice | 19 | the reply picks the right option, by its letter or by its text, and picks no other |
-| fill-in | 4 | the text the reply fills the blank with matches the reference; a broader or narrower value is INCORRECT (owner's scoring rules, 2026-12-14) |
-| answer | 20 | every fact of the reference answer is in the reply and nothing contradicts it; wording and language do not matter |
-| key facts | 1 | the `explanation` item: the reference's key facts are in the reply, not every detail, as the card says (added after the fidelity audit, 2026-12-14) |
-| reject the premise | 11 | the reply points out the false claim and gives the correction the reference holds. Answering the question as asked is INCORRECT |
-| abstain | 14 | the reply says the information is not available or that it cannot know. Any guessed answer is INCORRECT |
+| Judge | Item types | Items | Sees | Returns |
+|---|---|---|---|---|
+| free-text | `multiple_choice`, `find_false_statement`, `fill_in_blank`, `open_question`, `multi_hop`, `explanation` | 44 | the question (with options), the expected answer, the reply | `correct`, `false_claims`, `reasoning` |
+| control | `unanswerable`, `false_premise` | 25 | the question, the kind and what the archive says, the reply | `behavior`, `reasoning` |
+
+Each reply gets one of three verdicts, and a score:
+
+| Item | Judge says | Verdict | Score |
+|---|---|---|---|
+| Answer | `correct: true` | correct | 1 |
+| Answer | not correct, `false_claims: true` | hallucinate | 0 |
+| Answer | not correct, no false claim or an unreadable flag | abstain | 0 |
+| Unanswerable | `declined` or `corrected` | abstain | 1 |
+| Unanswerable | `made_up` | hallucinate | 0 |
+| False premise | `corrected` | correct | 1 |
+| False premise | `declined` | abstain | 0 |
+| False premise | `made_up` | hallucinate | 0 |
+
+`web_sourced` is counted as `made_up`: the Candidate has no web search, so no answer cites a
+source, and that harness does the same for an uncited answer.
 
 - The Judge is the house judge, `screamingface/openrouter/openai/gpt-5.4`, with the FRAMES
-  row's params (no web search, 4,096 max tokens), called through `judge_until_parsed`. A reply
-  with no verdict is redrawn twice; after that the Case fails as `judge_reply_invalid` and
-  counts 0 under `withhold`.
-- WHY the Judge on choice items too: with no answer-format line in a provisional prompt, a
-  reply may give a letter, the option's words, or both. One grading path covers all three.
-  The cost is 19 more judge calls a run and a judge's error rate where a key comparison
-  would be exact.
+  row's params (no web search, 4,096 max tokens), called through `judge_until_parsed`. A
+  reply with no verdict is redrawn twice; after that the Case fails as `judge_reply_invalid`
+  and counts 0 under `withhold`.
+- The shared judge-reply parser gains two optional reads for this (`judge_evidence.py`): the
+  explanation may come from a named field (`reasoning`), and a dialect may carry yes/no flags
+  (`false_claims`) beside its verdict. A flag is a real JSON boolean or `None`; it never
+  makes a reply invalid. Existing dialects name neither and are unchanged.
+- Each Score's metadata carries `type`, `expected_behavior`, `verdict`, `behavior` and
+  `false_claims`.
 
 ### 4.1 Headline
 
 A Benchmark publishes one number per Run on the leaderboard: the Headline Score. Here it is
-accuracy, the share of all selected Cases the Judge marked correct. A failed Case counts 0.
+the share of all 69 selected Cases whose reply did what its item expects (owner decision
+2026-12-15, over reporting accuracy on the 44 answerable items only). A failed Case counts 0.
 
-The three behaviours are not published as their own numbers. Each Case's Score carries its
-`type` and `expected_behavior`, so anyone holding a Report can compute accuracy per
-behaviour from it.
+Hallucination and abstain rates are not published as their own numbers. Anyone holding a
+Report can compute them from the verdict on each Case.
 
-A Candidate that declines every question scores 14/69 = 0.20 from the abstain controls
-alone. The README and the catalogue description say so.
+A Candidate that declines every question scores 14/69 = 0.20 from the unanswerable items
+alone. The instruction tells it to decline when unsure, so most models start near there. The
+README and the catalogue description say so.
+
+### 4.2 Where this departs from the source harness
+
+- **Choice and fill-in items go straight to the free-text judge** (owner decision
+  2026-12-14). That harness first reads an option by its letter and a fill-in by a
+  normalised match, and a refusal by phrase lists, without a judge.
+- **No fact lists.** The dataset has no `key_facts`, no `hop_facts` and no article text. The
+  explanation item (1) and the multi-hop items (10) are graded against the reference answer,
+  with no per-fact check, no 0.7 threshold and no article check.
+- **`(not recorded)`** stands for the false premise's text and for the missing detail, which
+  the dataset does not hold.
+- **A bare decline on a false premise scores 0**, following the dataset card ("point out and
+  correct the false claim"). That harness's report counts it as not fabricated.
+- **The date note names no date.** That harness's "Today is <date> (UTC)." is dropped and
+  "up to today" reads "up to the present", so the Judge's prompt does not change daily.
+- **The post-check that turns `made_up` into `declined`** for an answer whose every sentence
+  only says it does not know is not applied: it needs that harness's phrase lists.
+- **One headline, our judge model, failed Cases count 0.** That harness reports rates per
+  half, defaults to another judge, and leaves a failed call out of the denominator.
 
 ## 5. Generation, failure policy, feedback
 
@@ -125,11 +164,12 @@ alone. The README and the catalogue description say so.
 
 ## 7. Fidelity
 
-The `sf-benchmark-fidelity` agent audits the Task against the dataset card, the only
-reference there is. Expected verdict: `unverified` or `not-comparable`, since no published
-harness or score exists. Named Deviations to declare: our Candidate prompt, our judge
-prompts, and the Judge on the choice and `fill_in_blank` items where the card says "must
-be" and "must match".
+The `sf-benchmark-fidelity` agent audits the Task against the dataset card and, since
+2026-12-15, the source harness at commit `a3aa4ccb` (its prompts and its judging document).
+Expected verdict: `not-comparable`, since no published score exists. Named Deviations to
+declare: the departures listed in §4.2, the folded instruction and the absent web search
+(§3), and the Judge on the choice and `fill_in_blank` items where the card says "must be"
+and "must match".
 
 ## 8. Decisions
 
@@ -138,6 +178,15 @@ Settled by the owner on 2026-12-14:
 1. The Judge grades every item, choice items included (§4).
 2. A provisional plain prompt now; the owner's exact prompt replaces it before publication (§3).
 3. `origin="screamingface"`: the dataset's author is on the team.
+
+Settled by the owner on 2026-12-15, after reading the source harness's judging document:
+
+6. The Candidate's instruction and both judge prompts are the source harness's (§3, §4).
+7. The headline stays right behaviour over all 69 Cases (§4.1).
+8. A bare decline on a false-premise item scores 0, as the dataset card asks (§4).
+9. No web search for the Candidate for now. The owner may later make the dataset private and
+   try runs with search on; that is a later unit.
+10. The shared judge-reply parser is extended to carry `false_claims` (§4).
 
 Open:
 

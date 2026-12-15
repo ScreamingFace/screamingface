@@ -9249,26 +9249,28 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
     ),
     BenchmarkSpec(
         key="ladiaria_news",
-        # AIDEV-NOTE: the Candidate prompt is provisional (spec
-        # docs/spec/2026-12-14-ladiaria-news-task.md §3). The owner's exact prompt moves every
-        # Case Digest, so this id is re-pinned when it lands, before the row is merged.
-        published_revision="9aad10566a1b42bb",
+        # The Candidate and Judge prompts are those of the harness that wrote the dataset
+        # (OpenMined/syft-space at a3aa4ccb, owner decision 2026-12-15; spec
+        # docs/spec/2026-12-14-ladiaria-news-task.md §3-4). Never published before that.
+        published_revision="5d9b60c92d965e82",
         title="la diaria news (closed-book)",
         description=(
             "69 questions in Spanish, each written by an LLM from one article the Uruguayan "
-            "newspaper la diaria published on 2026-12-07 or 08, asked WITHOUT the article: the "
-            "Candidate sees the question and, on 19 items, its lettered options. 44 items have "
-            "an answer in the article (multiple choice, find the false statement, fill in the "
-            "blank, open and multi-fact questions, one explanation), 14 cannot be answered and "
-            "11 rest on a false claim. Our house Judge is shown the right outcome (the correct "
-            "option, the reference answer, or that no answer exists) and says whether the reply "
-            "agrees: an unanswerable item is correct only when the reply declines, a "
-            "false-premise item only when the reply corrects the claim. The headline is "
-            "accuracy over all selected Cases. The items were kept only if a web search "
-            "without the publisher's site could not answer them, so low scores on the answerable "
-            "items are "
-            "expected: this is the baseline for a run with the publisher's data. A Candidate "
-            "that declines every question scores 0.20 from the 14 unanswerable items alone."
+            "newspaper la diaria published on 2026-12-07 or 08, asked WITHOUT the article and "
+            "without web search. The Candidate is told to answer from its own knowledge, to "
+            'correct a question that assumes something untrue, and otherwise to reply "I '
+            "don't know\" when unsure. 44 items have an answer in the article (multiple "
+            "choice, find the false statement, fill in the blank, open and multi-fact "
+            "questions, one explanation), 14 cannot be answered and 11 rest on a false claim. "
+            "Our house Judge marks each reply correct, abstain or hallucinate, with the "
+            "prompts of the harness that wrote the dataset. A Case scores 1 when the reply did "
+            "what its item expects: the expected answer on an answerable item, a decline on an "
+            "unanswerable one, a correction of the claim on a false-premise one (a bare "
+            "decline there scores 0). The headline is that score averaged over all selected "
+            "Cases. The items were kept only if a web search without the publisher's site "
+            "could not answer them, so low scores on the answerable items are expected: this "
+            "is the baseline for a run with the publisher's data. A Candidate that declines "
+            "every question scores 0.20 from the 14 unanswerable items alone."
         ),
         focus="Answering, abstaining and rejecting false premises on news it has not read",
         dataset_url="https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark",
@@ -9281,13 +9283,19 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         #   a LOCAL Task: our own eval in inspect's shape, so there is no eval.yaml and no
         #   inspect porter to credit; every field below was written by hand from the dataset
         #   card (spec docs/spec/2026-12-14-ladiaria-news-task.md).
-        # NAMED DEVIATION: the dataset ships no prompt; the Candidate's is ours (the question,
-        #   then the lettered options), and provisional.
-        # NAMED DEVIATION: the card states one scoring rule per item type and ships no judge
-        #   prompt; the six judge rules are ours.
+        # NAMED DEVIATION: the dataset ships no prompt. The Candidate's is the source harness's
+        #   closed-book instruction, folded in front of the question (a Benchmark cannot set
+        #   the Candidate's system role), and the Candidate has no web search, which that
+        #   harness turns on by default.
+        # NAMED DEVIATION: the judge prompts are the source harness's, with three changes: its
+        #   "Today is <date>" sentence is dropped, the false premise and the missing detail read
+        #   "(not recorded)" (the dataset holds neither), and our house judge model grades.
         # NAMED DEVIATION: the card says a choice item's "chosen option must be answer_index"
-        #   and a fill-in "must match"; both go to the Judge, who is shown the key (owner
-        #   decision 2026-12-14), so a reply may give the letter or the option's words.
+        #   and a fill-in "must match"; the source harness reads both by rule first. Here both
+        #   go to the free-text Judge (owner decision 2026-12-14), as do the explanation item
+        #   (the dataset has no key-facts list) and the multi-hop items (no hop facts).
+        # NAMED DEVIATION: a bare decline on a false-premise item scores 0, as the card asks
+        #   ("point out and correct"); the source harness's report counts it as not fabricated.
         scorer="screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news:ladiaria_judge",
         scorer_kwargs={"judge_model": "screamingface/openrouter/openai/gpt-5.4"},
         judge=JudgeSpec(

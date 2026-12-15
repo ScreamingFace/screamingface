@@ -2510,8 +2510,8 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
     "ladiaria_news": TaskReplayCasesSpec(
         task="screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news:ladiaria_news",
         case_count=69,
-        case_digest="8c714c9ef36b8b4712a6eabb4c618bff7c50b96c1e22af10309d447421c51c73",
-        case_set_digest="3f8bfd6be4d0236ac184b5319445f57374eccc92a898f873413a5b66652409b7",
+        case_digest="88480bf571a533ef0dbee5f976a016ec9fc91a8e3600d438767964dcd2612f68",
+        case_set_digest="3efa07337fd206a1a30b1581b4b70df1c087b1be6ecb7f6a0dc1753d47b94011",
         keep_sample_metadata=True,
         keep_sample_input=True,
         has_answer_key=False,

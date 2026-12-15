@@ -59,6 +59,12 @@ class JudgeReplyFormat:
         explanation_required: whether a reply without a text ``explanation`` is invalid
             (draco) or tolerated as empty text (the rubric benchmarks).
         reasons: canonical failure code → this benchmark's wire ``reason`` string.
+        explanation_field: the reply field the explanation is read from. The payload key
+            stays ``explanation`` whatever the judge's prompt calls it (``reasoning``).
+        flag_fields: extra yes/no reply fields carried into the payload beside the verdict
+            (``false_claims``). Each rides as a real JSON boolean, or ``None`` when the reply
+            omits it or holds anything else. A flag never makes a reply invalid: it
+            qualifies a verdict, it is not one.
     """
 
     schema: str
@@ -66,6 +72,10 @@ class JudgeReplyFormat:
     statuses: tuple[str, ...] | None
     explanation_required: bool
     reasons: Mapping[str, str]
+    # WHY defaults on these two only: every dialect before OME-2188 reads ``explanation`` and
+    # carries no flag, so their records stay byte-identical without naming either.
+    explanation_field: str = "explanation"
+    flag_fields: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         required = {code for code in _FAILURE_CODES if code != "bad_explanation"}
@@ -74,6 +84,11 @@ class JudgeReplyFormat:
         missing = required - set(self.reasons)
         if missing:
             raise ValueError(f"verdict shape must name a reason for {sorted(missing)}")
+        # INVARIANT: a flag may not shadow the verdict or the explanation in the payload.
+        taken = {self.status_field, self.explanation_field, "explanation"}
+        clashing = taken.intersection(self.flag_fields)
+        if clashing or len(set(self.flag_fields)) != len(self.flag_fields):
+            raise ValueError(f"flag fields must be distinct payload keys: {self.flag_fields}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,7 +200,7 @@ def _failure_code(shape: JudgeReplyFormat, raw: object, decoded: object) -> str 
         (decoded is None, "not_json"),
         (not is_object, "not_object"),
         (
-            shape.explanation_required and not isinstance(reply.get("explanation"), str),
+            shape.explanation_required and not isinstance(reply.get(shape.explanation_field), str),
             "bad_explanation",
         ),
         (shape.status_field not in reply, "missing_status"),
@@ -198,13 +213,19 @@ def _payload(shape: JudgeReplyFormat, decoded: Mapping[str, Any]) -> tuple[tuple
     """The benchmark-dialect verdict fields off a reply `_failure_code` already accepted."""
 
     status: object = decoded[shape.status_field]
-    explanation = decoded.get("explanation")
+    explanation = decoded.get(shape.explanation_field)
+    # INVARIANT: identity, never truthiness, as for the verdict: a "false" string or a 0 is
+    # not a flag, so it rides as None and the benchmark decides what an unread flag means.
+    flags = tuple(
+        (name, value if (value := decoded.get(name)) is True or value is False else None)
+        for name in shape.flag_fields
+    )
     if shape.statuses is None:
         # Bool dialect tolerates a missing/non-text explanation as empty text; the enum
         # dialect already required it (`bad_explanation`), so it is a str here.
         text = explanation if isinstance(explanation, str) else ""
-        return ((shape.status_field, status), ("explanation", text))
-    return (("explanation", explanation), (shape.status_field, status))
+        return ((shape.status_field, status), ("explanation", text), *flags)
+    return (("explanation", explanation), (shape.status_field, status), *flags)
 
 
 # --- JSON recovery — shared by every dialect ---------------------------------------------------
