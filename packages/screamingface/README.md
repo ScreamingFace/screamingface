@@ -2067,7 +2067,7 @@ client.chat.completions.create(
 
 Set `max_retries=0` on the OpenAI client. After a lost connection, the OpenAI client sends the request two more times by default, and each try is a new paid run of the ensemble.
 
-`endpoint.model` is the Candidate URL4 text of the recipe. On an https Engine, `endpoint()` signs in first. With no usable token, it opens the browser sign-in and can wait up to 300 seconds. In a script with no browser, set `SCREAMINGFACE_ACCESS_TOKEN` or call `client.login()` first. The `headers` hold the access token. The token expires: call `endpoint()` again to get new headers. The text form of an endpoint does not show the header values. The SDK does not need the `openai` package.
+`endpoint.model` is the Candidate URL4 text of the recipe. On an https Engine, `endpoint()` signs in first. With no usable token, it opens the browser sign-in and can wait up to 300 seconds. In a script with no browser, set `SCREAMINGFACE_ACCESS_TOKEN` or call `client.login()` first. The `headers` hold the access token. The token expires: call `endpoint()` again to get new headers. For a recipe that queries a SyftHub source, the `headers` also hold the header `URL4-Auth-Token` with your SyftHub token, so call `sf.connect("syfthub", api_key=...)` first; without a connection, `endpoint()` raises `ValueError`. The text form of an endpoint does not show the header values. The SDK does not need the `openai` package.
 
 ### Query a SyftHub source
 

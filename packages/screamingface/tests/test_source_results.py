@@ -437,3 +437,29 @@ def test_member_labels_of_forms_with_no_source_do_not_change(form: str) -> None:
     recipe, operators = _NO_SOURCE_FORMS[form]
 
     assert _labels(recipe(), operators()) == _NO_SOURCE_LABELS[form]
+
+
+def test_a_producer_that_is_not_a_source_and_is_in_two_members_keeps_no_label() -> None:
+    """Review round of 2026-12-15: the D-c rule is for a source producer only.
+
+    WHY a graph made by hand: a recipe object cannot make this form (each use of a model is an
+    operation of its own, and ``context=`` takes only sources). URL4 text written by hand can:
+    member 2 reads the answer of member 1. Before D-c such a producer had no member label, and a
+    report with no source must keep its Case view.
+    """
+    graph = {
+        "op_model_1": sf.OperationInfo(id="op_model_1", kind="model", label="a"),
+        "op_model_2": sf.OperationInfo(
+            id="op_model_2", kind="model", label="b", depends_on=("op_model_1",)
+        ),
+        "op_synthesis_1": sf.OperationInfo(
+            id="op_synthesis_1",
+            kind="combine",
+            label="vote",
+            depends_on=("op_model_1", "op_model_2"),
+        ),
+    }
+
+    labels = _member_ids(cast(Any, [_combine_operation("op_synthesis_1")]), graph)
+
+    assert labels == {"op_model_2": "member_2"}

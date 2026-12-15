@@ -40,7 +40,10 @@
   raises `EngineCapabilityError`. A source member has the kind `source`, no models and no usage.
   `DataSource.fetch()` gets the documents of one source one time, as text, for a text query
   only. It uses the connection of the default client. It is for tests only. New public names:
-  `DataSource` and `REQUEST`. New keyword: `context` on `sf.Model`.
+  `DataSource` and `REQUEST`. New keyword: `context` on `sf.Model`. For a recipe with a
+  source, the `headers` of `chat.endpoint()` have the header `URL4-Auth-Token` with your SyftHub
+  token, so a different OpenAI client can call the recipe. Without a SyftHub connection,
+  `endpoint()` raises `ValueError`.
 
 * `client.chat.completions.create` and `sf.chat.completions.create` send the SyftHub token of
   `sf.connect("syfthub", api_key=...)` in the `URL4-Auth-Token` request header. They send it when

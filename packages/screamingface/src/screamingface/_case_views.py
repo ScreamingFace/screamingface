@@ -388,14 +388,14 @@ def _label_members(
     closures = [_closure(graph, producer) for producer in producers]
     counts = Counter(operation_id for closure in closures for operation_id in closure)
     for index, (producer, closure) in enumerate(zip(producers, closures, strict=True), start=1):
-        # D-c: a member always owns its own producer operation; the count rule stays for each
-        # other operation. A direct source member that a sibling model also reads in context=
-        # owns op_source_N (it is in two closures); setdefault keeps the first label.
-        own = (
-            {producer}
-            if len(producers) == 1
-            else {producer} | {item for item in closure if counts[item] == 1}
-        )
+        own = {producer} if len(producers) == 1 else {item for item in closure if counts[item] == 1}
+        # D-c: a direct source member always owns its own operation. A sibling model can read the
+        # same source in context=, so op_source_N is in two closures; setdefault keeps the first
+        # label. WHY only a source: each other operation keeps the count rule of before D-c, so
+        # the Case view of a report with no source does not change.
+        node = graph.get(producer)
+        if node is not None and node.kind == "source":
+            own.add(producer)
         for operation_id in sorted(own):
             # the first combine in operation order wins: an inner combine beats an outer one
             member_of.setdefault(operation_id, f"member_{index}")

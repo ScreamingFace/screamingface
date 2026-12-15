@@ -416,6 +416,12 @@ print(reply.text)`
         Then call <code>endpoint()</code> again.
       </li>
       <li>
+        For a recipe that queries a SyftHub source, <code>headers</code> also has the header
+        <code>URL4-Auth-Token</code> with your SyftHub token. Call
+        <code>sf.connect("syfthub", api_key=...)</code> first. Without a connection,
+        <code>endpoint()</code> raises <code>ValueError</code>.
+      </li>
+      <li>
         The <code>repr</code> of an <code>InferenceEndpoint</code> shows the header names and hides
         the values.
       </li>

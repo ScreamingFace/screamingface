@@ -34,6 +34,7 @@ from screamingface._inference.request import (
     refuse_tool_use,
     timeout_seconds,
 )
+from screamingface._inference.source_auth import SOURCE_AUTH_HEADER
 from screamingface._inference.source_route import calls_source_route
 from screamingface._inference.trace import new_trace_context
 from screamingface._inference.transport import (
@@ -286,9 +287,10 @@ def endpoint_sync(client: Client | None, model: object) -> InferenceEndpoint:
         # load and the headers below carry the token.
         client.login()
     text = model_text(source, client._operator_catalog.load)
+    auth = _source_auth(client, text)
     _require_sync(client, chat_capabilities(text))
     headers = client._engine_auth.websocket_headers() if hosted else {}
-    return _endpoint(client.engine_url, text, headers)
+    return _endpoint(client.engine_url, text, headers, auth)
 
 
 def endpoint_async(client: AsyncClient, model: object) -> Coroutine[Any, Any, InferenceEndpoint]:
@@ -309,9 +311,10 @@ async def _endpoint_async(client: AsyncClient, source: ModelSource) -> Inference
     if hosted:
         await client.login()
     model = await model_text_async(source, client._operator_catalog.load)
+    auth = _source_auth(client, model)
     await _require_async(client, chat_capabilities(model))
     headers = await client._engine_auth.websocket_headers_async() if hosted else {}
-    return _endpoint(client.engine_url, model, headers)
+    return _endpoint(client.engine_url, model, headers, auth)
 
 
 def _require_sync(client: Client, required: frozenset[str]) -> None:
@@ -361,16 +364,24 @@ def _hosted(engine_url: str) -> bool:
     return urlsplit(engine_url).scheme == "https"
 
 
-def _endpoint(engine_url: str, model: str, headers: Mapping[str, str]) -> InferenceEndpoint:
-    """One InferenceEndpoint with a read-only copy of the headers (a snapshot, EB-S6)."""
+def _endpoint(
+    engine_url: str, model: str, headers: Mapping[str, str], source_auth: str | None
+) -> InferenceEndpoint:
+    """One InferenceEndpoint with a read-only copy of the headers (a snapshot, EB-S6).
+
+    ``source_auth`` is the URL4-Auth-Token value of a model that reads a SyftHub source, or None.
+    WHY in the headers: the other OpenAI client sends each call itself, and without the header
+    each call fails at the Engine with `syfthub_credential_missing`.
+    """
 
     # WHY here: screamingface.inference imports this module, and the public class lives there.
     from screamingface.inference import InferenceEndpoint  # noqa: PLC0415
 
     # WHY /v1: the OpenAI client adds /chat/completions to its base_url, and the Engine route
     # is POST /v1/chat/completions (C2.1).
+    sent = dict(headers) if source_auth is None else {**headers, SOURCE_AUTH_HEADER: source_auth}
     return InferenceEndpoint(
-        base_url=f"{engine_url}/v1", model=model, headers=MappingProxyType(dict(headers))
+        base_url=f"{engine_url}/v1", model=model, headers=MappingProxyType(sent)
     )
 
 

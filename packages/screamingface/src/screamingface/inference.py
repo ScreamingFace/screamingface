@@ -35,7 +35,8 @@ class InferenceEndpoint:
     """The values that another OpenAI client needs to call this model (contracts C1.5).
 
     The values are a snapshot. On a hosted Engine the Access token in ``headers`` expires. Then
-    call ``endpoint()`` again.
+    call ``endpoint()`` again. For a model that reads a SyftHub source, ``headers`` also has the
+    URL4-Auth-Token header with the SyftHub token of the client.
     """
 
     base_url: str
@@ -281,7 +282,8 @@ class Chat:
             TypeError: the model has the wrong type.
             RuntimeError: the client is closed.
             AuthenticationError: the sign-in fails.
-            ValueError: the recipe does not compile.
+            ValueError: the recipe does not compile, or it reads a SyftHub source and the
+                client has no SyftHub connection.
             PlanningError: the recipe does not compile.
             EngineCapabilityError: the operator catalogue cannot load.
             EngineUnavailableError: the Engine cannot be reached.
@@ -436,7 +438,8 @@ class RecipeChat:
             TypeError: the model has the wrong type.
             RuntimeError: the client is closed.
             AuthenticationError: the sign-in fails.
-            ValueError: the recipe does not compile.
+            ValueError: the recipe does not compile, or it reads a SyftHub source and the
+                client has no SyftHub connection.
             PlanningError: the recipe does not compile.
             EngineCapabilityError: the operator catalogue cannot load.
             EngineUnavailableError: the Engine cannot be reached.

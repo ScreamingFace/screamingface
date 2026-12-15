@@ -268,20 +268,66 @@ def test_a_recipe_with_no_source_asks_no_capability(monkeypatch: pytest.MonkeyPa
     assert SOURCE_AUTH_HEADER not in chat.headers
 
 
-def test_endpoint_of_a_source_recipe_asks_only_the_capability(
+def test_endpoint_of_a_source_recipe_has_the_token_header(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PD43: endpoint() keeps only the capability ask, so it gives the endpoint with no token."""
+    """Review round of 2026-12-15 (replaces the rule of PD43): another OpenAI client must send
+    the header too, so the endpoint values of a connected client have it. The text form of the
+    endpoint hides the value. endpoint() asks the capability and makes no chat call."""
     requests: list[httpx.Request] = []
-    client = _install(monkeypatch, _source_engine(SYFTHUB_SOURCE), requests)
+    client = _install(monkeypatch, _source_engine(SYFTHUB_SOURCE), requests, connected=True)
     try:
-        _source_recipe().chat.endpoint()
+        endpoint = _source_recipe().chat.endpoint()
     finally:
         client.close()
 
+    assert endpoint.headers[SOURCE_AUTH_HEADER] == VALUE
+    assert not any(secret in repr(endpoint) for secret in (TOKEN, VALUE))
     paths = [r.url.path for r in requests]
     assert "/v1/capabilities" in paths
     assert CHAT_PATH not in paths
+
+
+def test_endpoint_of_a_source_recipe_with_no_token_raises_before_a_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The same refusal as a chat call: without a connection each call of the other client
+    would fail at the Engine with `syfthub_credential_missing`."""
+    requests: list[httpx.Request] = []
+    client = _install(monkeypatch, _source_engine(SYFTHUB_SOURCE), requests)
+    try:
+        with pytest.raises(ValueError, match=re.escape(SOURCE_TOKEN_NEEDED)):
+            _source_recipe().chat.endpoint()
+    finally:
+        client.close()
+
+    assert requests == []
+
+
+def test_endpoint_of_a_recipe_with_no_source_has_no_token_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[httpx.Request] = []
+    client = _install(monkeypatch, _source_engine(SYFTHUB_SOURCE), requests, connected=True)
+    try:
+        endpoint = sf.Model("openrouter/a").chat.endpoint()
+    finally:
+        client.close()
+
+    assert SOURCE_AUTH_HEADER not in endpoint.headers
+
+
+@pytest.mark.asyncio
+async def test_the_async_endpoint_of_a_source_recipe_has_the_token_header() -> None:
+    requests: list[httpx.Request] = []
+    async with async_recording_client(_source_engine(SYFTHUB_SOURCE), requests) as client:
+        with pytest.raises(ValueError, match=re.escape(SOURCE_TOKEN_NEEDED)):
+            await client.chat.endpoint(_source_recipe())
+        assert requests == []
+        await client.connect("syfthub", api_key=TOKEN)
+        endpoint = await client.chat.endpoint(_source_recipe())
+
+    assert endpoint.headers[SOURCE_AUTH_HEADER] == VALUE
 
 
 @pytest.mark.asyncio
