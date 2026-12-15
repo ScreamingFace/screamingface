@@ -181,8 +181,8 @@ JUDGED: Mapping[str, AnswerFormat] = {
     # judges) and ladiaria_news.py `verdict_of_behaviour` (what each behaviour scores).
     f"{_LOCAL}.ladiaria_news.ladiaria_news:ladiaria_judge": AnswerFormat(
         sentence=(
-            "Answer format: no fixed format; on an item with options the reply may give the "
-            "letter or the option's words, and must pick one. A judge sees the question, the "
+            "Answer format: no fixed format; on an item with options the reply must pick one "
+            "option. An empty reply scores 0. A judge sees the question, the "
             "expected answer or what the archive says, and the whole reply. On an answerable "
             "item the reply scores 1 when it states the expected answer's facts; a refusal, a "
             "missing key fact or a less precise value scores 0. On an unanswerable item it "

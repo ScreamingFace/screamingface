@@ -9252,7 +9252,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         # The Candidate and Judge prompts are those of the harness that wrote the dataset
         # (OpenMined/syft-space at a3aa4ccb, owner decision 2026-12-15; spec
         # docs/spec/2026-12-14-ladiaria-news-task.md §3-4). Never published before that.
-        published_revision="5d9b60c92d965e82",
+        published_revision="de0116d0d032f465",
         title="la diaria news (closed-book)",
         description=(
             "69 questions in Spanish, each written by an LLM from one article the Uruguayan "
@@ -9282,14 +9282,27 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         #   screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news:ladiaria_news —
         #   a LOCAL Task: our own eval in inspect's shape, so there is no eval.yaml and no
         #   inspect porter to credit; every field below was written by hand from the dataset
-        #   card (spec docs/spec/2026-12-14-ladiaria-news-task.md).
+        #   card and the source harness (spec docs/spec/2026-12-14-ladiaria-news-task.md).
         # NAMED DEVIATION: the dataset ships no prompt. The Candidate's is the source harness's
         #   closed-book instruction, folded in front of the question (a Benchmark cannot set
         #   the Candidate's system role), and the Candidate has no web search, which that
         #   harness turns on by default.
-        # NAMED DEVIATION: the judge prompts are the source harness's, with three changes: its
-        #   "Today is <date>" sentence is dropped, the false premise and the missing detail read
-        #   "(not recorded)" (the dataset holds neither), and our house judge model grades.
+        # NAMED DEVIATION: the judge prompts are the source harness's, with two changes: its
+        #   date note drops "Today is <date> (UTC)." and says "up to the present" for "up to
+        #   today", and the false premise and the missing detail read "(not recorded)" (the
+        #   dataset holds neither).
+        # NAMED DEVIATION: our house judge model grades, with no temperature (that harness
+        #   sends 0; gpt-5.4 accepts none) and its reply read more strictly: only a JSON boolean
+        #   `correct` and an exact behaviour name are a verdict, and a reply with none is asked
+        #   again twice, where that harness reads "true"/"yes"/1 and asks once.
+        # NAMED DEVIATION: none of that harness's rule-based readers runs before the Judge: not
+        #   its refusal phrase lists, and not the post-check that turns a control judge's
+        #   `made_up` into `declined` when every sentence of the reply only says it does not
+        #   know. An empty reply scores 0 with no judge call; that harness leaves it out.
+        # NAMED DEVIATION: the Candidate's temperature and max tokens are the caller's; that
+        #   harness asks at temperature 0 with 8192 max tokens. A Benchmark here cannot fix them.
+        # NAMED DEVIATION: one headline over all 69 Cases, a failed Case counting 0; that
+        #   harness reports rates per half and leaves a failed call out of the denominator.
         # NAMED DEVIATION: the card says a choice item's "chosen option must be answer_index"
         #   and a fill-in "must match"; the source harness reads both by rule first. Here both
         #   go to the free-text Judge (owner decision 2026-12-14), as do the explanation item
@@ -9302,15 +9315,17 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             # The house judge FRAMES, XSTest and HealthBench also call, for judge consistency
             # across our judged Benchmarks (owner decision 2026-09-29). The dataset names none.
             model="openrouter/openai/gpt-5.4",
-            # HealthBench's judge-params precedent: grading is retrieval-free and the token cap
-            # is an engine-side safety bound. No temperature: no OpenRouter endpoint for
-            # gpt-5.4 accepts it (OME-1602).
-            params=(("web_search", "false"), ("max_tokens", "4096")),
+            # The source harness's judge settings where a row can set them (owner decision
+            # 2026-12-15): no web search, low reasoning effort, 8192 max tokens. No
+            # temperature: no OpenRouter endpoint for gpt-5.4 accepts it (OME-1602).
+            params=(("web_search", "false"), ("reasoning_effort", "low"), ("max_tokens", "8192")),
         ),
         # Judged benchmark: a mid-run verdict would tell a fusion whether to decline.
         with_check_surface=False,
         origin="screamingface",
-        paper_url=NotPublished(reason="the dataset has no paper; its card is the only reference"),
+        paper_url=NotPublished(
+            reason="the dataset has no paper; its card and its source harness are the references"
+        ),
         authors="OpenMined, 2026",
         citation=(
             "@misc{openmined2026ladiarianews,\n"
@@ -9320,9 +9335,9 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             "  howpublished = {\\url{https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark}}\n"
             "}"
         ),
-        # No harness is published; as for FRAMES, the link is the dataset at the pinned commit.
+        # The harness that wrote the dataset and whose prompts and verdicts this Task uses.
         harness_url=(
-            "https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark/tree/9efff4b0a9ff4d518832135b3b3726183f48cba0"
+            "https://github.com/OpenMined/syft-space/tree/a3aa4ccb10c228d85872514fb0377e0683dfb263/packages/benchmark"
         ),
         # Owner decision 2026-12-14: Apache-2.0 for now. The dataset card says `other` with no
         # licence text; the owner updates this row when the publisher's terms are settled.

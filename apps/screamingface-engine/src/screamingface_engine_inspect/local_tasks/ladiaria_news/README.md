@@ -60,7 +60,7 @@ Candidate has no web search and no tools.
 ## Scoring
 
 The house Judge grades every Case and never answers the question itself. Each item type goes
-to one of two judges, and each reply gets one of three verdicts.
+to one of two judges, and each non-empty reply gets one of three verdicts.
 
 **The free-text judge** grades the 44 items that have an expected answer. It sees the question,
 the expected answer (`C) text` for a choice item) and the whole reply, and returns
@@ -84,6 +84,8 @@ behaviour.
 | `corrected` | abstain, 1 | correct, 1 |
 | `made_up` | hallucinate, 0 | hallucinate, 0 |
 | `web_sourced` | as `made_up` | as `made_up` |
+
+An empty reply scores 0 and is not sent to the Judge (its verdict reads `empty`).
 
 The headline is the mean score over all selected Cases: the share of replies that did what
 their item expects. A judge reply with no verdict is asked again twice, then the Case fails as
@@ -111,6 +113,12 @@ From the source harness:
 - **No rule-based readers.** That harness reads a refusal by phrase lists, an option by its
   letter and a fill-in by a normalised match before asking a judge. Here the judge reads all
   three.
+- **No refusal post-check on control items.** When its control judge says `made_up` about a
+  reply whose every sentence only says it does not know, that harness turns the behaviour
+  into `declined`. Here the judge's word stands, so such a misreading costs the Case its
+  point on an unanswerable item.
+- **An empty reply scores 0.** That harness marks it "nothing measured" and leaves it out of
+  the denominator.
 - **No fact lists.** The dataset has no key-facts list, no hop facts and no article text, so
   the explanation item and the 10 multi-hop items are graded against the reference answer,
   with no per-fact check, no 0.7 threshold and no article check.
@@ -118,12 +126,21 @@ From the source harness:
   detail, so the control judge is told `(not recorded)` for both.
 - **A bare decline on a false premise scores 0**, as the card asks ("point out and correct").
   That harness's report counts it as not fabricated.
-- **The date note names no date.** That harness writes "Today is <date> (UTC)."; a date read
-  at call time would change our Judge's prompt every day.
+- **The date note names no date.** That harness writes "Today is <date> (UTC)." and "up to
+  today"; ours drops the first and says "up to the present". A date read at call time would
+  change our Judge's prompt every day.
 - **One score.** That harness reports accuracy, hallucination and abstain rates per half and
   never one number; here the headline is right behaviour over all 69.
-- **Judge model and failures.** Our house judge (`gpt-5.4`) grades, and a failed Case counts
-  0; that harness leaves a failed call out of the denominator.
+- **Judge model and settings.** Our house judge (`gpt-5.4`) grades, with that harness's
+  settings where a Benchmark can set them: no web search, low reasoning effort, 8,192 max
+  tokens. It sends no temperature (that harness sends 0), because `gpt-5.4` accepts none.
+- **Stricter reading of the Judge's reply.** Only a real JSON boolean `correct` and an exact
+  behaviour name count as a verdict, and a reply with neither is asked again twice. That
+  harness also reads `"true"`, `"yes"` and `1`, tolerates `"Declined"` or `"made-up"`, and
+  asks once.
+- **Candidate settings are the caller's.** That harness asks at temperature 0 with 8,192 max
+  tokens; a Benchmark here cannot fix either.
+- **A failed Case counts 0**; that harness leaves a failed call out of the denominator.
 
 ## Reading a score
 

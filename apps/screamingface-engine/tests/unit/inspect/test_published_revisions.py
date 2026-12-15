@@ -177,7 +177,7 @@ _PUBLISHED_REVISIONS: dict[str, str] = {
     # BRIGHT reranking: a local Task over BM25 candidates we published; first id.
     "bright_rerank": "38457929649529a4",
     # la diaria news: a local Task; first id, on a provisional Candidate prompt (spec §3).
-    "ladiaria_news": "5d9b60c92d965e82",
+    "ladiaria_news": "de0116d0d032f465",
     # OME-1733: LABBench2 FigQA2 and TableQA2 image, a local Task judged by Sonnet 4.5.
     "labbench2_figqa2_img": "770667413b4b1e51",
     "labbench2_tableqa2_img": "742c148e87b15f69",

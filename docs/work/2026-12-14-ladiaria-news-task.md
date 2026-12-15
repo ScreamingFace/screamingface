@@ -75,6 +75,15 @@ Test plan: prompt constants pinned by hash against the source's bytes; the judge
 item type; each verdict and its score per item type; a reply with no verdict redrawn, then the
 Case failing by name; the parser's new reads, and that a dialect naming neither is unchanged.
 
+### After the fidelity audit (2026-12-15)
+
+The audit ran the source harness offline beside ours and found five undeclared differences
+and six stale texts. Owner decisions: an empty reply scores 0 with no judge call; the judge
+takes that harness's settings where a row can set them (low reasoning effort, 8,192 max
+tokens; no temperature, which `gpt-5.4` refuses); the missing refusal post-check and the
+other differences are declared on the row and in the README; `harness_url` points at the
+source harness. Revision `de0116d0d032f465`.
+
 ## Outcome (fill at the end — required before COMMIT)
 
 - **Actual files:** as planned, plus four tables the plan did not name
