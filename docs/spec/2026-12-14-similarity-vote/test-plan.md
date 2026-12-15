@@ -1,4 +1,4 @@
-# Test plan: similarity vote and the embeddings component
+# Test plan: similarity vote
 
 This document gives the test strategy for the full feature. The test cases are in the TDD tables of the
 PRDs; this document does not repeat them.
@@ -7,23 +7,22 @@ PRDs; this document does not repeat them.
 
 - **Risk first.** In each PRD the tests are in risk order (impact × likelihood). The build of a unit starts
   with its first rows. `[proposed]`
-- **The pyramid.** Most tests are unit tests of pure code: the group rule, the cosine arithmetic, the caps,
-  the price arithmetic, the compiler bytes. An integration test covers each contract of `contracts.md` at
-  least one time. There are two end-to-end tests, on the kind cluster. `[proposed]`
-- **No paid call in a test.** Each automatic test uses the `fake` backend or a mock transport. A test never
-  uses a platform key. `[existing apps/analytics/CLAUDE.md:5]`
-- **No full evaluation.** The end-to-end tests run a few Cases with the `fake` backend and cached or stub
-  model answers. A calibration run on real benchmarks is the owner's decision and is not a part of this
+- **The pyramid.** Most tests are unit tests of pure code: the group rule, the cosine arithmetic, the error
+  map, the compiler bytes. An integration test covers each contract of `contracts.md` at least one time.
+  There are two end-to-end tests, on the kind cluster. `[proposed]`
+- **No paid call in a test.** Each automatic test uses a stub server or a mock transport. A test never uses a
+  platform key. `[existing apps/analytics/CLAUDE.md:5]`
+- **No full evaluation.** The end-to-end tests run a few Cases with a stub embedding server and cached or
+  stub model answers. A calibration run on real benchmarks is the owner's decision and is not a part of this
   plan. `[stated ans:Q5]`
 
 | PRD | Kind | Scenarios | TDD cases | High-impact cases | Levels |
 |---|---|---|---|---|---|
-| `prd/embeddings-service.md` | component | 24 | 27 | 9 | unit 20, integration 6, image job 1, chart script 1 |
 | `prd/strict-group-operator.md` | component | 19 | 21 | 5 | unit 19, integration 1, repo check 1 |
-| `prd/similarity-call.md` | flow | 21 | 27 | 10 | unit 24, integration 2, chart test 1, E2E 1 |
-| `prd/similarity-vote-step.md` | flow | 17 | 20 | 9 | unit 19, E2E 1 |
+| `prd/similarity-call.md` | flow | 24 | 30 | 13 | unit 26, integration 2, unit + chart test 1, E2E 1 |
+| `prd/similarity-vote-step.md` | flow | 15 | 18 | 8 | unit 17, E2E 1 |
 | `prd/report-display.md` | flow | 10 | 10 | 0 | unit 10 |
-| **Total** | | **91** | **105** | | |
+| **Total** | | **68** | **79** | | |
 
 ## 2. Risk register
 
@@ -31,17 +30,20 @@ PRDs; this document does not repeat them.
 |---|---|---|---|---|
 | R1 | The group rule puts answers with different meanings in one group, and the cascade keeps a wrong answer. | H×M | The strict rule (`[stated ans:Q9]`); a threshold with no default (`[stated ans:Q12]`); the numbers in the Case view. | OP-1, OP-2, OP-6, OP-7; RD-5, RD-6 |
 | R2 | The route and the combine step compute different voters or different texts, so the vote uses a matrix for other texts. | H×M | The route uses the combine core's own parser and steps; the digests are checked. | SC-9, OP-4 |
-| R3 | The platform key leaks, or a peer that is not the Engine uses the component as a free embedding service. | H×M | Peer network check, key as a secret value, input caps. There is no rate limit (`[stated ans:Q16]`): the remaining risk is a permitted peer that sends many requests. | ES-1, ES-2, ES-3, ES-4, ES-5 |
+| R3 | The key of the embedding server leaks through a log, a result, an error text or a stored entry. | H×L | The key is a secret value in the client; the log builder has an allow-list; a key needs HTTPS or loopback HTTP. | SC-29, SC-30 |
 | R4 | A failure is hidden by a fallback, and a report shows agreement numbers that have a different meaning. | H×L | No fallback (`[stated ans:Q10]`); declared failure codes. | SC-1, SC-2, SC-7, SC-23 |
 | R5 | A replay is not exact: it makes a live call, or it reads the entry of a different call. | H×M | The tool lane with the capture tally; a miss is a failure. | SC-3, SC-4, SC-5, SC-17, SC-25 |
-| R6 | The cost of the embedding call is absent or wrong in the report. | M×M | The cost comes from the component as a fixed-point text; null is "not priced". | ES-7, SC-13, SC-14, SC-18, RD-10 |
-| R7 | An operator changes the weights behind a model id, and old and new similarity numbers are compared. | H×L | `revision` and `dimensions` in each result and in the evidence; the rule INV-M2. The component cannot find a silent change at a hosted platform; this risk stays. | ES-8, SC-7, OP-17 |
-| R8 | Two backends or two machines give numbers that differ in the last digits, and a pair at the threshold changes its group. | M×M | The matrix is stored in the evidence and in the frozen copy; a replay reads it and does not compute it again. A live run on a different backend can give a different group; the documentation says so. | SC-19, SC-3, OP-6 |
+| R6 | A reader thinks that the cost of a Candidate is complete, although the embedding call has no price. | M×M | A null cost uses the existing "not priced" rule: the operation has the "no price" mark and the totals are partial (`[stated ans:Q23]`). | SC-13, SC-18, RD-10 |
+| R7 | The operator points the URL at other weights with the same model name, and old and new similarity numbers are compared. | H×L | The model name and the dimensions are in each result and in the evidence. There is no revision of the weights in version 1; this risk stays. | SC-8, OP-17 |
+| R8 | Two servers or two machines give numbers that differ in the last digits, and a pair at the threshold changes its group. | M×M | The matrix is stored in the evidence and in the frozen copy; a replay reads it and does not compute it again. A live run on a different server can give a different group; the documentation says so. | SC-19, SC-3, OP-6 |
 | R9 | An Engine or an SDK of an older release gets the new values of the closed sets. | M×M | The capability id, the operator catalogue pin, strict decoders. | ST-1, ST-10, OP-14, OP-18, RD-2 |
 | R10 | An author chooses a bad threshold. | M×H | No default; the similarity table in the Case view; the README section. | ST-4, RD-6, ST-18 |
-| R11 | With the whole reply as the embedded text (`[stated ans:Q14]`), a long answer is longer than the model cap and the step fails. | M×H | A clear permanent code; no cut; `over=` lets the author select a shorter text. | SC-2, ES-3, ST-6 |
-| R12 | The runner cannot reach the component on a cluster (network policy, wrong URL). | M×M | The code `embedding_unavailable`; the kind walkthrough before the first dev run. | SC-1, SC-22, ST-19 |
+| R11 | With the whole reply as the embedded text (`[stated ans:Q14]`), a long answer is longer than the limit of the server and the step fails. With most servers the code is `embedding_refused`, because the reply is 400 and not 413. | M×H | A permanent code; no cut; `over=` lets the author select a shorter text; the README names the two codes. | SC-2, SC-15, ST-6 |
+| R12 | The runner cannot reach the server on a cluster (network policy, wrong URL). | M×M | The code `embedding_unavailable`; the plan checks the network policy of the runner pods; the kind walkthrough before the first dev run. | SC-1, SC-22, ST-19 |
 | R13 | A change of a pinned test file is pushed with no owner approval. | M×M | §5 of this plan. | — |
+| R14 | The key is in the runner environment, and benchmark plugin code in the runner child can read it. | H×L | The same exposure as `TAVILY_API_KEY` today; the owner accepts it (`[stated ans:Q21]`). The key is in no log, result or stored entry. | SC-29, SC-22 |
+| R15 | The answer texts of the members go to a third party when the URL is a hosted platform. | M×M | The operator selects the server (overview §7, D1). The request has no identity of the caller and no trace id. | SC-28 |
+| R16 | A model id that the server does not have is found only at the first Case, after the member calls of that Case. | M×M | The permanent code `embedding_model_unknown` stops the step at the first Case; version 1 has no model list (`[stated ans:Q22]`). | SC-15 |
 
 ## 3. TDD rules for each unit
 
@@ -50,26 +52,25 @@ PRDs; this document does not repeat them.
 - GREEN with the smallest change. Refactor only when the tests are green.
 - One behavior for each test. The test name says the behavior.
 - A characterization test (marked CHAR) passes on the current code. There are two: ST-16 and RD-1.
-- Each constraint that the owner stated has its own test: no cache (ES-22), input caps (ES-3, ES-4, ES-5),
-  strict groups (OP-1), no fallback (SC-1), no default threshold (ST-4), unweighted (ST-5, OP-12), the whole
-  reply (ST-6), capture and replay (SC-3, SC-5), a backend that can be replaced (ES-20, ES-14), no aigateway
-  change (C10 of `contracts.md`).
+- Each constraint that the owner stated has its own test: no cache (SC-27), strict groups (OP-1), no
+  fallback (SC-1), no default threshold (ST-4), unweighted (ST-5, OP-12), the whole reply (ST-6), capture and
+  replay (SC-3, SC-5), a direct call with no component (SC-24), a key from an environment variable (SC-28,
+  SC-22), no price (SC-13), no aigateway change (C10 of `contracts.md`).
 
 ## 4. Test data and test doubles
 
-- **`fake` backend** (`apps/embeddings`): a deterministic function from a text to a vector. The same text
-  always gives the same vector. It is a registered backend, so the component tests and the kind walkthrough
-  use the real registry path. `[proposed]`
+- **Stub embedding server** (Engine tests): a small ASGI app with the OpenAI embeddings wire and a
+  deterministic function from a text to a vector. The same text always gives the same vector. The kind
+  walkthrough runs the same stub as a Pod. `[proposed]`
 - **Scripted vectors** (Engine unit tests): the test gives the vectors directly to a stub of the port
   `EmbeddingClient`, so that each similarity number of a scenario is exact (for example 0.93, 0.41, 0.38).
   `[proposed]`
-- **Mock transport** for the adapter `openai_compatible` and for the Engine HTTP client. No test opens a
-  network connection to a platform. `[proposed]`
+- **Mock transport** for the Engine HTTP client. No test opens a network connection to a platform.
+  `[proposed]`
 - **Boundary values:** threshold 0, the smallest positive float, 0.85, 1, 1.0000001, NaN; similarity equal to
-  the threshold; 0, 1, 2, 16 and 17 voters; an empty text; a text of exactly the cap and the cap plus 1;
-  a vector of zeros. `[proposed]`
-- **Decision table** for the component error map (C2 and C3 of `contracts.md`): one test row for each row of
-  the two tables. `[proposed]`
+  the threshold; 0, 1, 2, 16 and 17 voters; an empty text; a vector of zeros. `[proposed]`
+- **Decision table** for the error map (C2 of `contracts.md`): one test row for each row of the table.
+  `[proposed]`
 - **Shared contract fixture:** the Engine writes the similarity evidence cases to the combine contract
   fixture directory, and the SDK decoder test reads the same file.
   `[existing apps/screamingface-engine/tests/unit/data/combine_contract/evidence_cases.json:1]`
@@ -91,26 +92,26 @@ the first push. `[proposed]`
 | Operator catalogue pins and golden fixtures | `similarity_mode@1` is added. |
 | Combine evidence contract fixtures | cases with the `similarity` key are added. |
 | Recognized capability ids | `similarity-vote-v1` is added. `[existing apps/screamingface-engine/src/screamingface_engine/config.py:63]` |
-| Runner environment names and the chart test | `EMBEDDINGS_BASE_URL` is added. `[existing apps/screamingface-engine/src/screamingface_engine/job_env.py:861]` |
+| Runner environment names and the chart test | `EMBEDDINGS_BASE_URL` and `EMBEDDINGS_API_KEY` are added. `[existing apps/screamingface-engine/src/screamingface_engine/job_env.py:861]` |
 | SDK topology and operation kinds | the kind `similarity` is added. `[existing packages/screamingface/src/screamingface/_evaluation/topology.py:169]` |
 
 New test files are not in the scope of the check.
 
 ## 6. Environments and gates
 
-- **Local gates:** `uv run .claude/scripts/run_gates.py <stack>` for the stacks `embeddings` (new), the Engine
-  and the SDK, one stack at a time. `[existing .claude/sdlc.local.md:26]`
-- **CI:** `embeddings-tests.yml` (new), `screamingface-engine-tests.yml`, `screamingface-tests.yml`,
-  `charts.yml`. `[existing .claude/skills/working-in-this-repo/SKILL.md:56]`
-- **Kind cluster:** the Engine, aigateway and `apps/embeddings` with the `fake` backend. Two walkthroughs:
-  ST-19 (a cascade keeps and escalates) and SC-25 (capture, then replay with no call). `[proposed]`
-- **Dev:** one small live call with the hosted backend confirms the token count and the cost before the
-  first run with a price (`prd/similarity-call.md` §6). The owner starts it. `[proposed]`
+- **Local gates:** `uv run .claude/scripts/run_gates.py <stack>` for the Engine and the SDK, one stack at a
+  time. `[existing .claude/sdlc.local.md:26]`
+- **CI:** `screamingface-engine-tests.yml`, `screamingface-tests.yml`, `charts.yml`.
+  `[existing .claude/skills/working-in-this-repo/SKILL.md:56]`
+- **Kind cluster:** the Engine, aigateway and the stub embedding server. Two walkthroughs: ST-19 (a cascade
+  keeps and escalates) and SC-25 (capture, then replay with no call). `[proposed]`
+- **Dev:** one small live call to the server confirms the reply shape (`prd/similarity-call.md` §6). The
+  owner starts it. `[proposed]`
 
 ## 7. Exit criteria
 
-1. Each TDD case of the five PRDs is green, and each was seen RED first (CHAR cases excepted).
-2. The gates of the three stacks are green, with the coverage floor of each stack.
+1. Each TDD case of the four PRDs is green, and each was seen RED first (CHAR cases excepted).
+2. The gates of the two stacks are green, with the coverage floor of each stack.
 3. The two kind walkthroughs pass.
 4. The owner approved the list of §5.
 5. No file under `apps/aigateway` changed.
@@ -119,5 +120,5 @@ New test files are not in the scope of the check.
 
 - The quality of an embedding model, and the correct threshold for a benchmark. That is the calibration work
   of the researcher. `[stated ans:Q5]`
-- Load on the component above the caps of `prd/embeddings-service.md` §4. `[stated ans:Q16]`
-- A prod deployment. `[stated ans:Q17]`
+- The limits and the load behavior of the embedding server. `[stated ans:Q22]`
+- A prod deployment. `[proposed]`

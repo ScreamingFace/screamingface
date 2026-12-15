@@ -16,10 +16,10 @@ closed:
 agree when they give the same answer in different words. The ticket asks for a vote that measures agreement
 by embedding similarity (`sf.SimilarityVote`), for Steven Kolawole's experiments.
 
-Unit 1 (this mirror's first unit) is the spec: a new SDK step, a new Engine route and pure operator, and a
-new component `apps/embeddings` between the runner and a replaceable embedding backend. No code is built yet.
-The sub-issues for the build (Engine, Client SDK, `apps/embeddings`) and their parent are decided when the
-build PRs open.
+Unit 1 (this mirror's first unit) is the spec: a new SDK step, and a new Engine route and pure operator. The
+Engine calls an OpenAI-compatible embedding server directly; there is no new component (owner decision of
+2026-12-15). No code is built yet. The sub-issues for the build (Engine, Client SDK) and their parent are
+decided when the build PRs open.
 
 Spec: docs/spec/2026-12-14-similarity-vote/00-overview.md
 

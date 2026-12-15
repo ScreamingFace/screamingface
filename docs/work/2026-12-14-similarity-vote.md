@@ -27,7 +27,7 @@ stands between the runner and a replaceable embedding backend. This unit writes 
 
 ## Interview answers (2026-12-14)
 
-The full table, with the owner's words, is in `docs/spec/2026-12-14-similarity-vote/00-overview.md` §5 (Q1 to Q19).
+The full table, with the owner's words, is in `docs/spec/2026-12-14-similarity-vote/00-overview.md` §5 (Q1 to Q23).
 
 - The step is `sf.SimilarityVote`; `sf.Vote` does not change.
 - Strict groups: an answer joins a group only if it is similar to each answer in that group.
@@ -39,6 +39,24 @@ The full table, with the owner's words, is in `docs/spec/2026-12-14-similarity-v
 - Key protection is input caps only (not the recommended option).
 - The component has a dev image only. Its CODEOWNERS entry names the owner of OME-2183 only.
 - The Linear parent of the sub-issues is decided at PR-open.
+
+## Revision after the approval (2026-12-15)
+
+- The owner asked why the Engine does not call the embedding server directly. Answers Q20 to Q23 of the
+  overview record the discussion.
+- Final decision (Q22): the component `apps/embeddings` is removed from the spec. The similarity route of the
+  Engine calls an OpenAI-compatible server directly (`EMBEDDINGS_BASE_URL`).
+- Q21: the key comes as an environment variable (`EMBEDDINGS_API_KEY`), from a Secret, in the hosted deployment
+  and in a self-hosted one. Fact from the code: `TAVILY_API_KEY` already reaches the runner pool in this way.
+- Q23: the embedding call has no price (not the recommended option). The cost of a Candidate with a similarity
+  vote is partial.
+- Removed with the component: the model table, the price table, the model list route, the input caps, the
+  `revision` field, the CI lane, the chart and the dev image. The owner decisions D1 to D4 above (the
+  component, its key and price table, its first backend) and the answers Q3, Q4, Q16, Q17, Q18 and Q20 do not
+  apply any more.
+- Files: `prd/embeddings-service.md` is deleted; each other spec document is changed.
+- Counts after the revision: 68 scenarios and 79 TDD cases (before: 91 and 105).
+- The revision is in the worktree. It is committed only on the owner's word.
 
 ## Planned changes
 

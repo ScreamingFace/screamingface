@@ -10,7 +10,7 @@ keeps an answer that the cheap models agree on and escalates only when they do n
 
 ```python
 panel = sf.Fanout([A, B, C]) >> sf.SimilarityVote(
-    embedding_model="openai/text-embedding-3-small",
+    embedding_model="text-embedding-3-small",
     threshold=0.85,
 )
 recipe = sf.Cascade(panel, sf.escalate_if(sf.agreement() < 1.0), LARGE)
@@ -52,14 +52,14 @@ report = sf.evaluate(recipe, benchmark="...", limit=20)
 
 **The delta:** a new public step, a new internal reducer node, one new source and one new operation kind
 (`similarity`) in the compiled Candidate, one new context key in the combine call, a new capability
-requirement, a check of the embedding model id, and the rebuild of the step from a url4 text.
+requirement, and the rebuild of the step from a url4 text.
 
 ### 2.2 The step `[stated ans:Q8]`
 
 ```python
 sf.SimilarityVote(
     *,
-    embedding_model: str,              # necessary; a model id of the Engine's embedding model list
+    embedding_model: str,              # necessary; the model name of the embedding server
     threshold: float,                  # necessary; 0 < threshold <= 1            [stated ans:Q12]
     over: str | sf.Extract = "whole",  # the text to embed                         [stated ans:Q14]
     normalize: str | None = <the default normalizer of sf.Vote>,                 # [proposed]
@@ -106,12 +106,6 @@ sf.SimilarityVote(
   no `similarity_mode@1`, when the author calls `sf.evaluate`, then the SDK refuses before it registers a Run
   and before a paid call, with the existing capability or catalogue message.
   `[existing packages/screamingface/src/screamingface/_engine/capabilities.py:121]`
-- **ST-S7 the embedding model id is not known.** `[proposed]` H×M
-  Given an Engine whose embedding model list does not have the id, then the SDK refuses before it registers a
-  Run. The message names the id and lists the ids that the Engine serves.
-- **ST-S8 the model list is not available.** `[stated ans:Q7]` M×M
-  Given a local Engine whose server has no model list, then the SDK does not refuse; the Engine checks the id
-  at the first call (`prd/similarity-call.md` SC-S11).
 - **ST-S9 no chat probe for the embedding model.** `[implied]` H×M
   Given a Candidate with a similarity vote, then `Candidate.models` does not contain the embedding model id,
   the model preflight sends no chat request to it, and the Candidate has the id in a separate field
@@ -141,6 +135,9 @@ sf.SimilarityVote(
   The README has one section with the cascade of §1, the meaning of the threshold, the statement that a
   correct threshold depends on the model and on the answer shape, and how to read the similarity numbers in
   the Case view to choose it. The CHANGELOG has one line.
+- **The model id is not checked before the Run.** `[stated ans:Q22]` Version 1 has no model list. A model id
+  that the server does not have fails the first Case with `embedding_model_unknown`
+  (`prd/similarity-call.md` SC-S11). The ids ST-S7 and ST-S8 were the model list checks; they are not used.
 - **Cancel, resume, concurrent variants.** No new behavior: the step is one more reducer in a Candidate, and a
   Run has the same cancel and resume rules as before. `[existing packages/screamingface/src/screamingface/runs.py:66]`
 
@@ -152,10 +149,10 @@ sf.SimilarityVote(
   `[existing packages/screamingface/src/screamingface/_evaluation/operators.py:34]`
 - **Compatibility:** a recipe with no similarity vote compiles to the same bytes as before this feature.
   `[implied]`
-- **Engine release first:** the Engine and the embeddings service are on the fleet before the SDK release that
-  has the step. `[proposed]`
-- **Engine routes that the SDK reads:** `GET /v1/embedding-models` (new; `contracts.md` §C6),
-  `GET /v1/capabilities`, `GET /v1/operators`.
+- **Engine release first:** the Engine release, with the URL of the embedding server in each runner, is on
+  the fleet before the SDK release that has the step. `[proposed]`
+- **Engine routes that the SDK reads:** `GET /v1/capabilities` and `GET /v1/operators`. The SDK reads no model
+  list. The Engine checks the model id at the first call (`prd/similarity-call.md` SC-S11). `[stated ans:Q22]`
 
 ## 5. Out of scope
 
@@ -174,7 +171,7 @@ sf.SimilarityVote(
 1. **Steven Kolawole's answers.** The ticket says "Consult Steven as the design takes shape". The owner has
    not yet sent him the three questions: which text he compares, which benchmarks and embedding model he uses,
    and how many members must agree. The spec does not depend on the answers (each is a parameter of the
-   recipe), but they select the first model in the model table.
+   recipe), but they select the server and the model name.
 
 ## 7. TDD plan
 
@@ -185,7 +182,6 @@ round trip and the display hooks. The reason: a refusal that comes too late cost
 | # | Test (RED) | Level | Source | Risk | GREEN note |
 |---|-----------|-------|--------|------|-----------|
 | ST-1 | an Engine with no `similarity-vote-v1` capability is refused before `POST /runs` (ST-S6) | unit | [proposed] | H×M | `capabilities_for` returns the id for the kind `similarity` |
-| ST-2 | an unknown embedding model id is refused before `POST /runs`, with the served ids in the message (ST-S7) | unit | [proposed] | H×M | read `/v1/embedding-models` in the preflight |
 | ST-3 | the embedding model is not in `Candidate.models` and gets no chat probe (ST-S9) | unit | [implied] | H×M | a separate `embedding_models` field |
 | ST-4 | no threshold, a bool, 0, 1.5, NaN are refused; 1 and 0.01 are accepted (ST-S5) | unit | [stated ans:Q12] | H×H | validation in `__init__` |
 | ST-5 | `weights=` is refused with the message that names `sf.Vote` (ST-S5) | unit | [stated ans:Q13] | M×H | an explicit keyword trap |
@@ -197,10 +193,9 @@ round trip and the display hooks. The reason: a refusal that comes too late cost
 | ST-11 | url4 → recipe → url4 gives the same bytes (ST-S11) | unit | [implied] | M×M | `rebuild.py` + the topology node |
 | ST-12 | two compiles give the same bytes (ST-S12) | unit | [existing packages/screamingface/src/screamingface/_evaluation/candidate.py:137] | M×M | no counter that survives a compile |
 | ST-13 | the operations are in the order members, similarity, combine, with the kind `similarity`, and the compiled operation list has it (ST-S13, ST-S4) | unit | [existing packages/screamingface/src/screamingface/_evaluation/topology.py:169] | M×M | a new role in `_operation_shape` |
-| ST-14 | a model list that is not available does not refuse the run (ST-S8) | unit | [stated ans:Q7] | M×M | treat "no list" as "not checked" |
 | ST-20 | with `capture=True`, the Run request has the same capture fields as for a recipe with `sf.Vote`, and the required capabilities do not get a frozen-copy id (ST-S14) | unit | [stated ans:Q11] | M×M | no new branch in the capability rule |
 | ST-15 | `over="benchmark"` is refused (ST-S15) | unit | [proposed] | M×L | validation in `__init__` |
 | ST-16 | a recipe with only `sf.Vote` compiles to the same bytes as before (CHAR) | unit | [implied] | M×M | characterization: passes today |
 | ST-17 | `sf.SimilarityVote` is in `__all__` and in the public surface snapshot (ST-S16) | unit | [existing packages/screamingface/tests/public_surface_snapshot.json:1] | M×H | export + snapshot update (pinned file) |
 | ST-18 | the README example compiles (ST-S17) | unit | [stated prompt] | M×M | the documentation test of the SDK |
-| ST-19 | kind cluster: the cascade of §1 on a few Cases keeps on agreement and escalates on no agreement (ST-S3) | E2E | [stated prompt] | H×M | the full path with the `fake` backend |
+| ST-19 | kind cluster: the cascade of §1 on a few Cases keeps on agreement and escalates on no agreement (ST-S3) | E2E | [stated prompt] | H×M | the full path with a stub embedding server |

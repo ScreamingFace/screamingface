@@ -127,7 +127,7 @@ sort rows by score, largest first; the sort is stable
 - **OP-S17 the result does not depend on hash order.** `[existing docs/spec/2026-09-30-e4a-deterministic-combine/test-plan.md:16]` M×L
   Given the same input under different `PYTHONHASHSEED` values, then the output bytes are the same.
 - **OP-S18 the evidence shows the groups.** `[stated ans:Q15]` M×H
-  When the combine call succeeds, then the evidence has the key `similarity` with the model, the revision, the
+  When the combine call succeeds, then the evidence has the key `similarity` with the model, the
   dimensions, the threshold, the members, the matrix and the groups, and `groups[k]` is equal to
   `tally[k].holders`.
 - **OP-S19 the catalogue serves the operator.** `[existing apps/screamingface-engine/src/screamingface_engine/combine/registry.py]` M×M
