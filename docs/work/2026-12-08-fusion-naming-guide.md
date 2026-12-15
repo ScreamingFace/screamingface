@@ -90,3 +90,9 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
     lost their coach code (`Loop DeMn-Gp V1` became `Loop DeMn V1`; two `GeSl` loops that differ
     only in coach now share `Loop GeSl V1`), leaving 137 names. The judge proposal became
     `PanelJudge 5xGe V1`, nested `(HaGe-Judge)`.
+  - Review round 3 again reproduced every name from the README alone. Fixes: the rule is worded
+    as "models that write an answer or a draft of one" (panelists' text is not the final answer
+    either; the outcome is unchanged); the recipe key now records every detail model (route
+    selector, `Rank` scorer or signal, loop coach); the V wording states the order sets first
+    appear, which is Kevin's rule since an older late set is flagged, not renumbered; a
+    catch-all makes any unnamed shape pending.

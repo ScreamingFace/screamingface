@@ -30,7 +30,7 @@ never renumbered.
 | Word | Meaning |
 | --- | --- |
 | Recipe | How the entry is built: which models run, in which role, and how their answers are combined. Stored with every score. |
-| Slot | A place for a model whose text can become the answer: a panelist, the synthesizer, a route branch, a pipeline stage or a loop member. A model that only chooses or coaches (a route's selector, a `Rank` scorer, a loop's coach, a judge) is not a slot: it is a detail. |
+| Slot | A place for a model that writes an answer or a draft of one: a panelist, the synthesizer, a route branch, a pipeline stage or a loop member. A model that only chooses, scores or coaches (a route's selector, a `Rank` scorer, a loop's coach, a judge) is not a slot: it is a detail. |
 | Panel | The models that each answer the question. |
 | Aggregator | What turns the panel's answers into one: a synthesizer model, `Vote` or `Pick`, and in a sub-fusion also `Rank`. |
 | Sub-fusion | A panel with its own aggregator, used inside a bigger recipe. Written in parentheses. |
@@ -53,10 +53,11 @@ Opus 5.5 as the synthesizer.
 
 ## What changes the name
 
-A name lists only the models whose text can become the answer. Two things change it: the
+A name lists only the models that write an answer or a draft of one. Two things change it: the
 recipe's shape (the method, which slot each model sits in, and the nesting) and the identity of
 those models (which model families, as codes, and which version of each, as the V). Nothing
-else does. A model that only chooses or coaches, and never writes the answer, is a detail.
+else does. A model that only chooses, scores or coaches is a detail: it returns a choice, a
+score or hints, never answer text.
 
 | Difference between two entries | Same name? | Where it is recorded |
 | --- | --- | --- |
@@ -68,7 +69,7 @@ else does. A model that only chooses or coaches, and never writes the answer, is
 | A different snapshot, e.g. DeepSeek V4 Pro 0423 → 0813 | Yes | Details |
 | Different prompts (panel or synthesizer) | Yes | Details |
 | Different effort, temperature, rounds or gate settings | Yes | Details |
-| A different model that only chooses or coaches (route selector, `Rank` scorer, loop coach, judge) | Yes | Details |
+| A different model that only chooses, scores or coaches (route selector, `Rank` scorer, loop coach, judge) | Yes | Details |
 
 So several entries on one board can share a name. Each stays its own row, ranked on its own
 score. Readers tell them apart by opening the entry's details.
@@ -108,10 +109,12 @@ entries for the proposed ones. It is a record, not a rule input; clashes follow 
 
 ## Versions
 
-- V counts version sets within one prefix, across all boards, ordered by model versions,
-  never by submission date. V1 is the first set of versions; a later set takes the next V only
-  if it is newer (next point), otherwise it waits (see "Known gap"). Approved names are never
-  renumbered.
+- V counts version sets within one prefix, across all boards. Vs are given in the order
+  version sets first appear: the first set is V1. A later set takes the next V only if it is
+  newer than the current highest V by the `version` column (next point); a submission date
+  never makes a set newer. Otherwise it waits (see "Known gap"). Approved names are never
+  renumbered. This is Kevin's rule: his "V1 is the oldest set" holds because an older set that
+  arrives later is flagged, not renumbered.
 - A new set is compared with the highest existing V of its prefix, slot by slot, by the
   `version` column of the table: as numbers, part by part (`5.10` is newer than `5.9`). The
   set takes the next V when at least one member is newer and none is older.
@@ -135,8 +138,8 @@ entries for the proposed ones. It is a record, not a rule input; clashes follow 
 
 The method names the outermost layer. Any panelist or synthesizer slot can hold a sub-fusion in
 parentheses, written `<panel>-<aggregator>`; the aggregator is a code, `Vote`, `Pick` or
-`Rank`. `Rank` has a model score the panel's answers and keeps the best few for the next
-stage. It only appears in a sub-fusion (on prod, always a pipeline stage); as the outermost
+`Rank`. `Rank` scores the panel's answers, with a model or with a number such as cost, and
+keeps the best few for the next stage. It only appears in a sub-fusion (on prod, always a pipeline stage); as the outermost
 aggregator it has no method word yet, so the entry is "name pending". A synthesizer that is itself a sub-fusion covers draft-then-review
 chains too: `Mn-(Mn-Mn)` is Ministral drafting, then Ministral reviewing with Ministral writing
 the answer.
@@ -163,7 +166,7 @@ gets no fusion name.
 | A pipeline with one stage | 53 | Name the stage, e.g. `PanelSynth FaHyAs-Ca V1` | The wrapper adds nothing. 21 of these are routes or pending entries and are counted in those rows too. |
 | Panel, then a model | 8 | `Pipeline (HaGe-Rank)>Ge V1` | Stages joined by `>`. `Rank` keeps the panel's best answers for the next stage, as scored by a model; like `Vote` and `Pick` it is an aggregator (see "Nesting"). The scoring model never writes the answer, so it is a detail. |
 | Route (provisional) | 26 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one branch. Branches are separated by `\|`, in the order the gate tries them: its panel, then its `then` branch, then its `otherwise` branch last (so a gate with both a panel and a `then` model has three). A `then` that only passes the panel's answer on (`step`) is not a branch, and a gate with no `otherwise` abstains. A voting panel first means "use the panel when it agrees". `Abstain` names a branch that gives no answer; any other empty branch (e.g. `fail_closed`) has no rule yet and makes the entry "name pending". A selector model that decides which branch a question takes never writes the answer, so it is a detail. |
-| Corrective loop | 4 | `Loop DeMn V1` | The members draft answers and the benchmark checks each draft. A coach model guides revisions and picks among drafts that pass; it never writes an answer, so it is a detail. A one-member corrective loop reads like a self-corrective one. |
+| Corrective loop | 4 | `Loop DeMn V1` | The members draft answers and the benchmark checks each draft. A coach model guides revisions and picks among drafts that pass; it never writes an answer, so it is a detail. |
 | Self-corrective loop | 5 | `Loop Mn V1` | One model drafts, the benchmark checks, and the model revises its own answer |
 | Judge aggregator | 17 | Proposed: `PanelJudge 5xGe V1`; nested `(HaGe-Judge)` | A model picks one answer and passes it on unchanged; the picking model is a detail. In 9 entries it is the last step; in 8 it sits inside a sub-fusion. "Name pending" until the method word is approved. |
 
@@ -188,6 +191,8 @@ the submitted name, which can be wrong.
    temperature, rounds, gate settings and the submitted name.
 6. Open a PR adding the registry row.
 
+Any shape, aggregator or branch not named in this guide makes the entry "name pending".
+
 "Name pending" never blocks a score. The entry shows under its submitted name until the name is
 settled.
 
@@ -208,14 +213,17 @@ model), are not composed and are left out.
 | `status` | `approved` (a lineup Kevin named on 2026-12-07; four had a tier or size descriptor, now dropped), `proposed` (new in this PR, or using a proposed code or the supplement) or `pending` (no name yet) |
 | `note` | For a renamed lineup, its earlier name. For a `pending` row, the reason and the entry (`board/spec_id`). |
 
-Several rows can share a `display_name`: lineups that differ only in tier, size or snapshot.
+Several rows can share a `display_name`: lineups that differ only in tier, size, snapshot, or
+a model that only chooses, scores or coaches.
 A `pending` row stands for one entry, not a lineup, so the same lineup can have several pending
 rows; it is never served as a name.
 
 **Recipe format.** `fusion[<panel> -> <aggregator>]`, where the panel is model IDs and
 sub-fusions joined by ` + `, and the aggregator is a model ID, a sub-fusion, `vote`, `pick` or
-`rank(<scoring model>)`. `pipeline[<stage> > <stage>]`, `route[<branch> | <branch>]` with `abstain` for an
-empty branch, `loop[<members>; coach <model>]` and `loop[<model>]`. Models and sub-fusions are in
+`rank(<scoring model or signal>)`. `pipeline[<stage> > <stage>]`, `route[<branch> | <branch>]`
+with `abstain` for an empty branch and `; selector <model>` when a selector picks the branch,
+`loop[<members>; coach <model>]` and `loop[<model>]`. Models that only choose, score or coach
+are in the recipe even though they are not in the name, so every row is one exact lineup. Models and sub-fusions are in
 the same order as in the name, so two entries with the same models in a different order have
 the same recipe.
 
@@ -252,7 +260,7 @@ the same recipe.
   `Route Gl|(NePh-Gl) V1`, which also broke the order rule (Phi is `microsoft`, before
   `nvidia`). Its entry (`inspect-pubmedqa/cure_pubmedqa_glm_primary`) nests gates four deep, so
   it is "name pending" now; with a yes it would be `Route Gl|(PhNe-Gl) V1`. That name leaves out
-  two `fail_closed` branches and a one-member pick, which the rules would otherwise have to
+  four `fail_closed` branches and a one-member pick, which the rules would otherwise have to
   name.
 - **One code covers a family's tiers**, so Flash and Pro lineups share one V order. Kevin's
   approved names already do this: `PanelSynth DeQwGl-Gl V1` is DeepSeek V4 Pro + Qwen3.8 2.4T +
