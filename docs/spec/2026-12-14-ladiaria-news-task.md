@@ -87,7 +87,7 @@ Each item type goes to one of two judges:
 | free-text | `multiple_choice`, `find_false_statement`, `fill_in_blank`, `open_question`, `multi_hop`, `explanation` | 44 | the question (with options), the expected answer, the reply | `correct`, `false_claims`, `reasoning` |
 | control | `unanswerable`, `false_premise` | 25 | the question, the kind and what the archive says, the reply | `behavior`, `reasoning` |
 
-Each reply gets one of three verdicts, and a score:
+Each non-empty reply gets one of three verdicts, and a score (an empty reply: `empty`, 0):
 
 | Item | Judge says | Verdict | Score |
 |---|---|---|---|
@@ -103,8 +103,9 @@ Each reply gets one of three verdicts, and a score:
 `web_sourced` is counted as `made_up`: the Candidate has no web search, so no answer cites a
 source, and that harness does the same for an uncited answer.
 
-- The Judge is the house judge, `screamingface/openrouter/openai/gpt-5.4`, with the FRAMES
-  row's params (no web search, 4,096 max tokens), called through `judge_until_parsed`. A
+- The Judge is the house judge, `screamingface/openrouter/openai/gpt-5.4`, with the
+  source harness's settings where a row can set them (no web search, low reasoning effort,
+  8,192 max tokens), called through `judge_until_parsed`. A
   reply with no verdict is redrawn twice; after that the Case fails as `judge_reply_invalid`
   and counts 0 under `withhold`.
 - The shared judge-reply parser gains two optional reads for this (`judge_evidence.py`): the
@@ -143,12 +144,21 @@ README and the catalogue description say so.
   "up to today" reads "up to the present", so the Judge's prompt does not change daily.
 - **The post-check that turns `made_up` into `declined`** for an answer whose every sentence
   only says it does not know is not applied: it needs that harness's phrase lists.
+- **An empty reply scores 0 with no judge call** (owner decision 2026-12-15, after the
+  fidelity audit). That harness marks it "nothing measured" and leaves it out.
+- **Judge settings.** The row sets that harness's where it can: no web search, low reasoning
+  effort, 8,192 max tokens. No temperature (that harness sends 0): `gpt-5.4` accepts none.
+- **Stricter reading of the Judge's reply**, with two re-asks: only a JSON boolean `correct`
+  and an exact behaviour name are a verdict. That harness also reads `"true"`, `"yes"`, `1`
+  and loosely spelt behaviour names, and asks once.
+- **Candidate temperature and max tokens are the caller's.** That harness fixes 0 and 8,192.
 - **One headline, our judge model, failed Cases count 0.** That harness reports rates per
   half, defaults to another judge, and leaves a failed call out of the denominator.
 
 ## 5. Generation, failure policy, feedback
 
-- `solver=generate()`: one Candidate call per Case, no tools, no retrieval.
+- `solver=[system_message(CANDIDATE_INSTRUCTION), generate()]`: one Candidate call per Case,
+  no tools, no retrieval.
 - Failure policy `withhold`, as FRAMES.
 - Draft Feedback off (`with_check_surface=False`), as every judged row.
 
@@ -157,8 +167,8 @@ README and the catalogue description say so.
 - `key="ladiaria_news"`, title "la diaria news (closed-book)", focus "Answering, abstaining
   and rejecting false premises on news it has not read".
 - `origin="screamingface"`; the licence is an owner input (§8).
-- No paper, no harness, no human baseline, no frontier score: each is `NotPublished` with its
-  reason.
+- No paper, no human baseline, no frontier score: each is `NotPublished` with its reason.
+  `harness_url` is the source harness at commit `a3aa4ccb`.
 - `published_revision` = the fingerprint on the day it is added, pinned in the two golden
   tests.
 
@@ -187,6 +197,9 @@ Settled by the owner on 2026-12-15, after reading the source harness's judging d
 9. No web search for the Candidate for now. The owner may later make the dataset private and
    try runs with search on; that is a later unit.
 10. The shared judge-reply parser is extended to carry `false_claims` (§4).
+11. After the fidelity audit: an empty reply scores 0 with no judge call, the judge takes the
+    source harness's reasoning effort and token cap, and every remaining difference from
+    that harness is declared on the row and in the README (§4.2).
 
 Open:
 

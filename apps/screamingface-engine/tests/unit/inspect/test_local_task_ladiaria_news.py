@@ -77,7 +77,11 @@ from url4.wire.subrequest import decode_subrequest_http, extract_expression_para
 
 #: The house judge, as every judged Benchmark here pins it, and its params in wire order.
 _JUDGE_ROUTE: str = "/openrouter/openai/gpt-5.4"
-_JUDGE_PARAMS: list[tuple[str, str]] = [("web_search", "false"), ("max_tokens", "4096")]
+_JUDGE_PARAMS: list[tuple[str, str]] = [
+    ("web_search", "false"),
+    ("reasoning_effort", "low"),
+    ("max_tokens", "8192"),
+]
 
 _CORRECT: str = '{"correct": true, "false_claims": false, "reasoning": "Same date."}'
 _FALSE: str = '{"correct": false, "false_claims": true, "reasoning": "Another month."}'
@@ -395,7 +399,8 @@ def test_the_control_prompt_refuses_an_answer_item_type() -> None:
         (_CORRECT, Verdict("correct", 1.0, "Same date.", None, False)),
         (_FALSE, Verdict("hallucinate", 0.0, "Another month.", None, True)),
         (_SHORT, Verdict("abstain", 0.0, "Says it does not know.", None, False)),
-        # An unread flag is "did not know", never a hallucination (the source's rule).
+        # An unread flag is "did not know", never a hallucination. The source reads the
+        # string "true" as true there; the score is 0 on both sides.
         ('{"correct": false}', Verdict("abstain", 0.0, "", None, None)),
         ('{"correct": false, "false_claims": "true"}', Verdict("abstain", 0.0, "", None, None)),
         # correct wins whatever the flag says.
@@ -552,6 +557,24 @@ async def test_an_answer_item_scores_one_only_when_the_judge_says_correct(
     assert (right.score, right.failure_code) == (1.0, None)
     assert (wrong.score, wrong.failure_code) == (0.0, None)
     assert (declined.score, declined.failure_code) == (0.0, None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply", ["", "   ", "\n\t"])
+async def test_an_empty_reply_scores_zero_without_a_judge_call(
+    judge: _ScriptedJudge, reply: str
+) -> None:
+    """INVARIANT: nothing said is never right. Without this a judge that reads emptiness as
+    a decline would hand 14/69 to a Candidate that returns nothing."""
+
+    answerable: CaseGradeOutcome = await _grade(1, _row(), reply)
+    unanswerable: CaseGradeOutcome = await _grade(
+        2, _row(type="unanswerable", expected_behavior="abstain", reference_answer=""), reply
+    )
+
+    assert (answerable.score, answerable.failure_code) == (0.0, None)
+    assert (unanswerable.score, unanswerable.failure_code) == (0.0, None)
+    assert judge.calls == []
 
 
 @pytest.mark.asyncio

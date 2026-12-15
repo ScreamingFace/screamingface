@@ -25,8 +25,9 @@ Execution order, as the importer and the Engine see it:
        - a control item (unanswerable, false premise) goes to the control judge, which
          names the reply's behaviour: declined, corrected, web_sourced or made_up.
        `verdict_of` turns that into one of three verdicts (correct, abstain, hallucinate)
-       and the Case's score, 1.0 when the reply did what the item expects. A reply with no
-       verdict is redrawn twice, then the Case fails as `judge_reply_invalid`. The headline
+       and the Case's score, 1.0 when the reply did what the item expects. An empty reply
+       scores 0.0 with no judge call. A judge reply with no verdict is redrawn twice, then
+       the Case fails as `judge_reply_invalid`. The headline
        is the mean over all selected Cases: a failed Case counts 0 (`withhold`).
 
 INVARIANT: the Judge never answers the question. It is shown the expected answer, or what
@@ -34,7 +35,7 @@ the archive says, and decides only how the Candidate's reply stands against it.
 
 References:
     - Dataset: https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark (its card
-      states the scoring rule per item type; it ships no prompt and no harness)
+      states the scoring rule per item type; it ships no prompt)
     - The harness that wrote the dataset, whose prompts and verdicts these are:
       https://github.com/OpenMined/syft-space/blob/a3aa4ccb10c228d85872514fb0377e0683dfb263/packages/benchmark/docs/05-judging.md
     - Spec: docs/spec/2026-12-14-ladiaria-news-task.md
@@ -97,7 +98,8 @@ _REASONS: dict[str, str] = {
 
 #: The free-text judge's reply. INVARIANT: only a REAL JSON boolean `correct` counts
 #: (statuses=None); a string "true" or a 1 is no verdict, so it is redrawn. `false_claims`
-#: is a flag: unread, it rides as None and the verdict is abstain, as in the source harness.
+#: is a flag: unread, it rides as None and the verdict is abstain. The source harness also
+#: reads "true", "yes" and 1 as true there; the score is 0 either way.
 FREE_TEXT_FORMAT = JudgeReplyFormat(
     schema="screamingface.ladiaria-news-free-text.v2",
     status_field="correct",
@@ -107,6 +109,9 @@ FREE_TEXT_FORMAT = JudgeReplyFormat(
     explanation_field="reasoning",
     flag_fields=("false_claims",),
 )
+
+#: The explanation on an empty reply's Score, which no judge saw.
+EMPTY_REPLY_NOTE: str = "empty reply: scored 0 without a judge call"
 
 #: The control judge's four behaviours, as its prompt names them.
 BEHAVIOURS: tuple[str, ...] = ("declined", "corrected", "web_sourced", "made_up")
@@ -268,8 +273,8 @@ def parse_free_text(reply: str) -> Verdict | None:
     """The free-text judge's reply as a verdict, or None for no verdict (it is redrawn).
 
     correct → correct, 1.0. Not correct with `false_claims` true → hallucinate. Not correct
-    otherwise, an unread flag included → abstain (the source's ``free_text_verdict``).
-    Never raises on a malformed reply.
+    otherwise, an unread flag included → abstain (the source's ``free_text_verdict``, read
+    on real JSON booleans only). Never raises on a malformed reply.
     """
 
     fields: dict[str, object] | None = _payload(reply, FREE_TEXT_FORMAT)
@@ -380,7 +385,8 @@ def ladiaria_judge(judge_model: str = JUDGE_MODEL) -> Scorer:
 
     Returns:
         The inspect scorer. Its Score's value is 1.0 or 0.0, its explanation the Judge's,
-        and its metadata carries the three-way verdict.
+        and its metadata carries the verdict: correct, abstain or hallucinate, or ``empty``
+        for a reply with no text.
 
     Raises:
         KeyError: the Sample lacks a grading fact (a broken Case, never "nothing to grade").
@@ -389,13 +395,31 @@ def ladiaria_judge(judge_model: str = JUDGE_MODEL) -> Scorer:
     async def score(state: TaskState, target: Target) -> Score:
         facts: dict[str, Any] = state.metadata
         item_type: str = facts["type"]
+        reply: str = state.output.completion
+        if not reply.strip():
+            # WHY no judge call: nothing was said, so nothing can be right. A judge may read
+            # emptiness as a decline, which would earn 14/69 for returning nothing (fidelity
+            # audit, owner decision 2026-12-15). The source harness leaves such a reply out
+            # of its denominator; here it counts 0.
+            return Score(
+                value=0.0,
+                explanation=EMPTY_REPLY_NOTE,
+                metadata={
+                    "type": item_type,
+                    "expected_behavior": facts["expected_behavior"],
+                    "verdict": "empty",
+                    "behavior": None,
+                    "false_claims": None,
+                    "judge_redraws": 0,
+                },
+            )
         parse: Callable[[str], Verdict | None] = (
             control_parser(item_type) if JUDGE_BY_TYPE[item_type] == "control" else parse_free_text
         )
         judge: Any = get_model(judge_model)
         judged: JudgedItem[Verdict] = await judge_until_parsed(
             judge,
-            judge_messages(facts, state.output.completion),
+            judge_messages(facts, reply),
             parse,
             item=f"case {state.sample_id}",
         )
