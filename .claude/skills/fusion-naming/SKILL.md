@@ -19,8 +19,9 @@ only points there and lists the mistakes that are easy to make.
 - **Name from the recipe, never from the submitted name.** Submitted names are often wrong
   (one says Opus where the recipe synthesizes with Astra).
 - **Only the recipe's shape and the models' identity change the name.** Shape is the method,
-  the slots and the nesting; identity is the codes and the V. Tier, size, snapshot, prompts,
-  effort and temperature go to the entry's details. Two entries on one board can share a name;
+  the slots and the nesting; identity is the codes and the V. A name lists only models whose
+  text can become the answer: a selector, `Rank` scorer, loop coach or judge is a detail, like
+  tier, size, snapshot, prompts, effort and temperature. Two entries on one board can share a name;
   they stay two rows.
 - **The display name never replaces `spec_id`.** Ranking is keyed on `(spec_id,
   benchmark_revision)`, and `spec_id` is part of every history URL.

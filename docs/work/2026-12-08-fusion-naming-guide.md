@@ -85,3 +85,8 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
     with a model, now kept in the recipe key as `rank(<model>)`; Route came from Kevin's guide as
     provisional; the V wording now follows Kevin's "order by model release, never by submission
     date". Hand-written names and near-identical repeats were added as open points.
+  - Owner decision (2026-12-15): a name lists only the models whose text can become the answer.
+    A route selector, `Rank` scorer, loop coach or judge is a detail. The 4 corrective loops
+    lost their coach code (`Loop DeMn-Gp V1` became `Loop DeMn V1`; two `GeSl` loops that differ
+    only in coach now share `Loop GeSl V1`), leaving 137 names. The judge proposal became
+    `PanelJudge 5xGe V1`, nested `(HaGe-Judge)`.
