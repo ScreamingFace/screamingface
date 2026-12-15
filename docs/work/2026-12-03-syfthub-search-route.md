@@ -461,5 +461,33 @@ owner on 2026-12-05). Plan: `docs/plan/2026-12-05-syfthub-search-route.md`. Work
     - Lesson: the inspect lane is a CI lane that the stack card does not run (its suites skip
       without the extra). It has the memory tests for each Case. Run it by hand after a change
       in the url4 executor or the iteration nodes.
+  - PR `#2375`, code review round (2026-12-15, on the owner's word "yeah, do all of them"):
+    the review read the full diff at head `17de3c527` and gave nine findings. Spec D18 has
+    the rules (owner decision A32). Each fix has a test that failed first.
+    - 1, payment: the SDK pays on each 402 challenge of the Space, with the caller's token,
+      and does not read the listed price. `OriginGuardTransport` now refuses the pay route of
+      the Hub with no request (`SyftHubPaymentRefused`, reason "not free"). A zero budget on
+      the SDK session was not used: a currency with no cap always pays.
+    - 2, web search cache: no change. Spec N8 has the reason.
+    - 3, run stop: rule 1b of `refused_key_stop.py` now reads the failure code of the Case. A
+      Case that fails for a different reason after a tolerated refusal does not stop the run.
+    - 4, token lifetime: `forget_ended_credentials` in `runs/store_core.py` sets the column to
+      NULL when a Run has no live Candidate. `settle` and `stop` call it in their transaction;
+      `reconcile` calls it for all Runs (App start and each hour), for a Candidate that ended
+      as `lost`. The token stays plain text while it is in the row. No migration.
+    - 5, host with the default port: `SyftHubSettings.credential` finds the token for
+      `hub.example.org:443` on an https Hub.
+    - 6, `chat.endpoint()`: the endpoint headers of a source recipe have `URL4-Auth-Token`;
+      with no connection the call raises before a request. The test of PD43 for `endpoint()`
+      is replaced (the test file is new in this PR).
+    - 7, bad Hub URL: a bad port or a host that is not ASCII fails at load.
+    - 8, `AigatewayWorld.aclose`: an `AsyncExitStack` closes each client also when one close
+      fails.
+    - 9, member labels: a probe showed that a recipe object cannot make a producer that is
+      not a source and is in two members; URL4 text written by hand can. The D-c rule is now
+      only for a source operation, with a test on a graph made by hand.
+    - Checks: with the Engine sources of `17de3c527`, 21 of the new Engine tests fail; with
+      the pay guard removed, its 4 tests fail. The Postgres parameters of the Run store tests
+      did not run on this machine (no Docker); CI runs them.
   - Not done: the kind walkthrough and one live call (owner's word needed); hosted egress
     (owner roadmap item).

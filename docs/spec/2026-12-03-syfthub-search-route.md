@@ -37,6 +37,10 @@ are closed by the owner's decision A30 of the same day. The older points that we
 the build of D16 (N13, N20, part (a) of N22) are closed by the owner's decision A31 of
 2026-12-11. Section 10 has no open point.
 
+Amended on 2026-12-15 (revision 9), on the owner's decision A32, after a code review of PR
+`#2375`: the client of the route cannot pay, the run stop reads the failure code of the Case,
+the token leaves the Run row when the Run ends, and five small corrections (D18). D18 is built.
+
 ## 1. Problem
 
 A url4 expression can call models, combine steps and benchmark steps. It cannot query a data
@@ -91,6 +95,7 @@ Out of scope (owner): payment policies. A source that is not free is not queried
 | A29 | The client gets the Hub host with no Engine change: it has the default `syfthub.openmined.org` and a setting ("for point 2 - go with the alternative", 2026-12-10). | D17.1, N25 |
 | A30 | The points from the build of D17 keep what the build does ("for all points, go with the recommended version", 2026-12-10): a `sf.Fanout` with a quorum, an optional member or a `sf.Gate` member makes one Hub call for each member; equal query models at one input share one call; the client keeps its copy of the URL4 walk, and one walk in the `url4` package is a follow-up item after this epic; the two rules for "a request that can read a source" stay; the small behaviors of N32 stay; hand-written URL4 text that calls the route is refused before a request when the Client has no connection. | N28 to N32 |
 | A31 | The answer of A30 is also the answer for the older points that were open after the build of D16 ("yes, it covers them too", 2026-12-11). Each point keeps what the build does: the names `fetch` and `syfthub-source-v1` are final (N13); a `sf.Fanout` that has the same source value two times as a direct member is refused (N20); the forms of N22 part (a) stay permitted; the stop of a run names the credential when a credential refusal and a different failure occur together (U8, finding F5); the Engine does not check that a fleet that advertises `syfthub-source-v1` has the Space setting (U8, finding F12); the header module of the client stays in `_inference` (U10, finding F9); the Helm chart of the Engine gets no value for `URL4_CLOUD_ADVERTISED_CAPABILITIES` in this epic (U11, finding F10). | N13, N20, N22 |
+| A32 | Each finding of the code review of PR `#2375` gets a fix ("yeah, do all of them", 2026-12-15). The finding about the web search cache needs no change: N8 has the reason. | D18 |
 
 ## 3. Goals and non-goals
 
@@ -377,6 +382,7 @@ D6.5 The path in the Engine. One reader at the REST boundary parses the header. 
 `RequestScope.source_credentials` (host to credential), separate from `identity_headers` (F7),
 carries it to the handler. In the run child, the scope is built from the run environment, as
 for the email (`job_env.py`, `runner/main.py::request_scope_from_env`).
+Revision 9: the token is in the Run row only until the Run ends (D18.3).
 
 - Why the control plane has a part: it is the HTTP server. The runner pulls work from the queue
   and never sees the HTTP request. Today the control plane drops each header except
@@ -454,6 +460,8 @@ The adapter refuses a source that is not free before the search (`Source.free`).
 source, the SDK makes no wallet call (checked by run with `FakeHub`). WHY the check is
 necessary: for a paid source, the SDK can pay from the caller's wallet with the caller's token.
 The route records no cost, and the run cost stays exact, as for the combine route.
+Revision 9: the check of `Source.free` is not sufficient, and the client of the route refuses
+the pay route of the Hub (D18.1).
 
 ### D12. Configuration
 
@@ -604,7 +612,7 @@ failed with `syfthub_credential_missing`.
   - `sf.evaluate` does not take the keyword. A benchmark run with a source needs a recipe
     object for the source and the token on `POST /runs` from the client. This is a later unit.
   - `chat.endpoint()` does not change. A caller that uses a different OpenAI client adds the
-    header by hand, as before.
+    header by hand, as before. Revision 9: D18.6 replaces this rule.
   - Revision 7: D16 designs the two parts above (`recipe.chat` and `sf.evaluate`).
   - The client does not refuse a plain `http` Engine address for a call with a token. The owner
     rule "no unasked hardening" applies. The token is plain text on each hop of D6 by decision.
@@ -906,7 +914,7 @@ Facts, measured on the build of revision 7 on 2026-12-10 with an offline compile
   `sf.connect("syfthub", api_key=...)`.
 - **No change.** `replay=` sends no header. `capture=True` with a data source is refused
   (D16.5). `chat.endpoint()` does not change: a caller that uses a different OpenAI client adds
-  the header by hand.
+  the header by hand. Revision 9: D18.6 replaces this rule.
 - **Later, a design of its own.** aigateway keeps the token, as it keeps a model key. The code
   of the user does not change then.
 - **Not in v1.** A row in the connection panel of a notebook, more than one Hub, a check of
@@ -1008,6 +1016,76 @@ answer = sf.Model("openrouter/c", context=[news, esa])
   removal of `source_tokens`, and the docs.
 - Engine, `OME-2155`: no change of production code (A29). One test of the form of D17.3, and
   the README text.
+
+### D18. Changes after the code review of 2026-12-15
+
+Owner decision A32. Built on 2026-12-15. The review read the full diff of PR `#2375`.
+
+#### D18.1 The client of the route cannot pay (replaces a part of D11)
+
+- **Fact.** The SDK answers each Space reply of 402 with a payment challenge: it calls
+  `POST /wallet/pay` on the Hub with the caller's token. It does not read the listed price of
+  the source. The SDK also reads the source two times, so the price can change after the
+  check of `Source.free`.
+- **Rule.** The transport of the route (`OriginGuardTransport`) refuses each request to the pay
+  route of the Hub, with no request sent. The route answers `syfthub_source_unavailable` with
+  the reason "not free", permanent.
+- **WHY not a zero budget on the SDK session.** The SDK budget is one cap for each currency. A
+  currency with no cap always pays.
+- The check of `Source.free` stays: it refuses a paid source before the search.
+
+#### D18.2 The run stop reads the failure code of the Case (changes D16.6, plan PD29)
+
+- A benchmark run stops on a credential refusal only when the Case fails with one of the two
+  credential codes of the route.
+- **WHY.** A recipe can tolerate a failed source. The Case can then fail for a different
+  reason (a model timeout, for example). Before this change the run stopped with the message
+  of the token, and the real cause was hidden.
+- A Case that answers after a tolerated refusal does not stop the run, as before.
+
+#### D18.3 The token leaves the Run row when the Run ends (adds to D6.5)
+
+- **Fact.** Only the start of a Candidate reads the column. Each Candidate is made with its
+  Run, and a terminal Candidate never moves again.
+- **Rule.** When the last live Candidate of a Run ends, the Engine sets the column to NULL: in
+  the write of the outcome, and in a stop that ends each Candidate. The hourly sweep
+  (`reconcile`) does the same for each Run with no live Candidate. This is for a Candidate that
+  ended as `lost`, which gets no outcome.
+- The token is plain text while it is in the row (N5). This rule changes only its lifetime.
+- **Not in this rule.** The queue message and the run environment of a Candidate. They hold
+  the token for the life of that Candidate.
+
+#### D18.4 The Hub host with the default port
+
+- The caller can write the Hub host with the default port of the Hub scheme
+  (`hub.example.org:443`). The Engine reads it as the same Hub. Only the Engine knows the
+  scheme, so the Engine removes the port when it looks for the token.
+
+#### D18.5 The Hub URL and the Space URL are checked at load
+
+- A port that is not a port number, and a host with a letter that is not ASCII, fail when the
+  world configuration is read. Before, they failed at the first call of the route.
+
+#### D18.6 `chat.endpoint()` gives the header (replaces the rule of D15 and D17.1)
+
+- For a model that reads a SyftHub source, the `headers` of the endpoint have
+  `URL4-Auth-Token` with the token of the connected client. The text form of the endpoint
+  hides each header value, as before.
+- With no connection, `endpoint()` raises the same error as a chat call, before a request.
+- **WHY.** The other OpenAI client sends each call itself. Without the header each call fails
+  at the Engine with `syfthub_credential_missing`, and `endpoint()` gave no warning.
+
+#### D18.7 Small corrections
+
+- The world closes its three HTTP clients also when one close fails.
+- The D-c rule of the member labels (a member always owns its own producer operation) is only
+  for a source operation. Each other operation keeps the rule of before D-c, so the Case view
+  of a report with no source does not change. A recipe object cannot make the other form;
+  URL4 text written by hand can.
+
+#### Not in D18
+
+- The web search cache (N8). Its key has the caller's account.
 
 ## 6. Blockers
 
