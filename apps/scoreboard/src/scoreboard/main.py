@@ -15,7 +15,7 @@ from .db import close_db, init_db
 from .gateway_copy_claims import build_copy_claims
 from .logs import configure as configure_logging
 from .portal import register_portal
-from .routes import baseline_history, catalog, health, leaderboard, revisions, scores
+from .routes import baseline_history, catalog, health, leaderboard, owner, revisions, scores
 from .scores.baseline_store import BaselineStore
 from .scores.store import ScoreStore
 from .validation import safe_request_validation_handler
@@ -231,7 +231,7 @@ def create_app(
         )
 
     # WHY order matters: routes match in registration order, which this tuple keeps unchanged.
-    for module in (health, leaderboard, revisions, baseline_history, catalog, scores):
+    for module in (health, leaderboard, revisions, baseline_history, catalog, scores, owner):
         app.include_router(module.router)
     register_portal(app, settings)
     return app

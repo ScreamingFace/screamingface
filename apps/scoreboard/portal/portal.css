@@ -1022,3 +1022,5 @@ td.col-authors { white-space: nowrap; }
 /* Native details remains usable before enhancement and with JavaScript disabled. */
 .compact-text:not([data-compact-ready]) { display: inline-block; white-space: normal; }
 .compact-text:not([data-compact-ready]) .compact-text__details[open] { display: block; }
+
+.variant-note { display: block; margin-top: var(--space-1); overflow-wrap: anywhere; white-space: normal; }

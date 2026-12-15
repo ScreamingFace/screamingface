@@ -49,7 +49,9 @@
       ? window.SFRevisionSelector.listedRevision(revisions, s.benchmark_revision)
       : null;
     if (listed && !listed.current) tr.className = "revision-older";
-    tr.appendChild(P.el("td", null, P.formatDate(s.submitted_at)));
+    var when = P.el("td", null, P.formatDate(s.submitted_at));
+    if (s.variant_note) when.appendChild(P.el("span", "variant-note meta", s.variant_note));
+    tr.appendChild(when);
     tr.appendChild(revisionCell(s, benchmarkId, revisions));
     tr.appendChild(P.el("td", "cell-wrap", P.formatSubmitter(s.submitted_by)));
     var authorsTd = P.el("td", "cell-wrap");
@@ -95,30 +97,31 @@
     }
   }
 
-  function renderRunLink(contentNode, regionNode, specId, latestId) {
-    P.fetchJson("/v1/public/scores/" + encodeURIComponent(latestId)).then(
+  function renderRunLink(contentNode, regionNode, specId, latest) {
+    function showMenu(score) {
+      P.clear(regionNode);
+      var paperUrl = score && P.httpUrlOrNull(score.paper_url);
+      var entry = {
+        spec_id: specId,
+        // History includes derived submitter credit when the score has no explicit authors.
+        authors: (score && score.authors) || latest.authors,
+        paper_url: paperUrl ? score.paper_url : null,
+        paper_url_unavailable: !score || (!!score.paper_url && !paperUrl),
+        url4_expression: score && score.url4_expression,
+        pinned_cache: score && score.capture_status === "complete" ? score.frozen_copy_id : null,
+      };
+      regionNode.appendChild(window.SFRunMenu.createControl(entry, true, latest.id));
+      regionNode.hidden = false;
+    }
+    P.fetchJson("/v1/public/scores/" + encodeURIComponent(latest.id)).then(
       function (score) {
         renderPaperLink(contentNode, score);
         renderMetadataEdited(contentNode, score);
-        if (score && score.url4_expression) {
-          P.clear(regionNode);
-          // Match the ranked list: only fully captured public runs offer replay.
-          var entry = {
-            spec_id: specId,
-            url4_expression: score.url4_expression,
-            pinned_cache: score.capture_status === "complete" ? score.frozen_copy_id : null,
-          };
-          regionNode.appendChild(window.SFRunMenu.createControl(entry, true));
-          regionNode.hidden = false;
-        } else {
-          regionNode.hidden = true;
-        }
+        showMenu(score);
       },
       function () {
-        // Hide the button and show a quiet note rather than a hard error.
-        P.clear(regionNode);
-        regionNode.appendChild(P.el("p", "quiet", "Run link unavailable for the latest run."));
-        regionNode.hidden = false;
+        // Editing needs only the score ID already supplied by the scoped history read.
+        showMenu(null);
       }
     );
   }
@@ -207,7 +210,7 @@
         contentNode.hidden = false;
 
         // Newest submission is submissions[0] (backend orders newest-first).
-        renderRunLink(contentNode, document.getElementById("run-region"), specId, submissions[0].id);
+        renderRunLink(contentNode, document.getElementById("run-region"), specId, submissions[0]);
       },
       function (err) {
         P.showError(statusNode, P.describeError(err, {

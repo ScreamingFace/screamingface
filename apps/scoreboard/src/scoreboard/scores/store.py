@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, NamedTuple, cast
@@ -53,6 +53,7 @@ from .schemas import (
     ScoreSchema,
     ScoreSubmission,
     SpecHistoryRow,
+    StaffScoreExport,
     Visibility,
 )
 
@@ -192,6 +193,7 @@ def _score_to_schema(model: Score) -> ScoreSchema:
         url4_expression=model.url4_expression,
         submitted_by=model.submitted_by,
         authors=_resolved_authors(model.authors, model.submitted_by),
+        variant_note=model.variant_note,
         paper_url=model.paper_url,
         metadata_updated_at=model.metadata_updated_at,
         authors_metadata=model.authors_metadata,
@@ -239,6 +241,15 @@ def _score_to_schema(model: Score) -> ScoreSchema:
     )
 
 
+def _staff_export_score(model: Score) -> StaffScoreExport:
+    return StaffScoreExport(**dict(_score_to_schema(model)), withdrawn_at=model.withdrawn_at)
+
+
+def _metadata_revision(metadata: object) -> str | None:
+    candidate = metadata.get("benchmark_revision") if isinstance(metadata, dict) else None
+    return candidate if isinstance(candidate, str) and candidate else None
+
+
 def _resolve_benchmark_revision(submission: ScoreSubmission) -> str | None:
     # WHY: the deployed Client sends the Engine benchmark revision nested in the free-form
     # `metadata` dict, not as a typed field (packages/screamingface/.../leaderboards.py).
@@ -247,12 +258,7 @@ def _resolve_benchmark_revision(submission: ScoreSubmission) -> str | None:
     # when usable and metadata is the fallback (OME-775 D5).
     # INVARIANT: this reads metadata, it never mutates or strips it — the payload is stored
     # exactly as sent.
-    if submission.benchmark_revision:
-        return submission.benchmark_revision
-    candidate = (submission.metadata or {}).get("benchmark_revision")
-    # INVARIANT: metadata is client-supplied and unvalidated, so a non-string or empty value
-    # is absent input, never an error.
-    return candidate if isinstance(candidate, str) and candidate else None
+    return submission.benchmark_revision or _metadata_revision(submission.metadata)
 
 
 def _derived_providers(submission: ScoreSubmission) -> list[str]:
@@ -285,6 +291,7 @@ def _derived_providers(submission: ScoreSubmission) -> list[str]:
 # reads these off the locked row to report what the row HOLDS after a replay, so a field that can
 # be written but is missing here would be answered from a pre-lock read instead.
 _REPLAY_FIELDS: tuple[str, ...] = (
+    "variant_note",
     "authors",
     "paper_url",
     "authors_metadata",
@@ -306,6 +313,7 @@ _REPLAY_FIELDS: tuple[str, ...] = (
 # it stamps `enriched_at`. Authors, paper link and metadata are display-only and never move a row
 # in time, and neither does the frozen copy (OME-1307): the frontier reads none of its fields.
 _ENRICHING_FIELDS: frozenset[str] = frozenset(_REPLAY_FIELDS) - {
+    "variant_note",
     "authors",
     "paper_url",
     "authors_metadata",
@@ -322,7 +330,13 @@ _ENRICHING_FIELDS: frozenset[str] = frozenset(_REPLAY_FIELDS) - {
 # two the edit log records. A change to either, from a PATCH or from a same-owner resubmit, dates
 # the row (`metadata_updated_at`) and writes one `ScoreMetadataEvent`.
 # OME-1596 adds the two metadata objects: display-only like the others, and logged the same way.
-_METADATA_FIELDS: tuple[str, ...] = ("authors", "paper_url", "authors_metadata", "paper_metadata")
+_METADATA_FIELDS: tuple[str, ...] = (
+    "authors",
+    "paper_url",
+    "authors_metadata",
+    "paper_metadata",
+    "variant_note",
+)
 
 
 class CreditMetadataInvalid(Exception):
@@ -467,6 +481,8 @@ async def _log_metadata_event(
         source=source,
         old_authors=locked.authors,
         new_authors=changes.get("authors", locked.authors),
+        old_variant_note=locked.variant_note,
+        new_variant_note=changes.get("variant_note", locked.variant_note),
         old_paper_url=locked.paper_url,
         new_paper_url=changes.get("paper_url", locked.paper_url),
         old_authors_metadata=locked.authors_metadata,
@@ -517,6 +533,18 @@ def _credit_metadata_replay(submission: ScoreSubmission) -> dict[str, object]:
     return updates
 
 
+def _replayed_provenance(submission: ScoreSubmission, existing: Score) -> dict[str, object]:
+    if submission.metadata is None:
+        return {}
+    updates: dict[str, object] = {"metadata": submission.metadata}
+    if (
+        existing.variant_note is not None
+        and classify_candidate_kind(submission.metadata) != "fusion"
+    ):
+        updates["variant_note"] = None
+    return updates
+
+
 def _replay_updates(submission: ScoreSubmission, existing: Score) -> dict[str, object]:
     """The ONLY fields a replay of an existing recipe may correct on the stored row.
 
@@ -543,8 +571,7 @@ def _replay_updates(submission: ScoreSubmission, existing: Score) -> dict[str, o
     if submission.paper_url is not None:
         updates["paper_url"] = submission.paper_url
     updates.update(_credit_metadata_replay(submission))
-    if submission.metadata is not None:
-        updates["metadata"] = submission.metadata
+    updates.update(_replayed_provenance(submission, existing))
     # FEATURE: OME-1181 — how a row submitted before OME-1180 ever becomes classifiable.
     # Without this a submitter who re-runs is deduplicated to their old row and the routes are
     # discarded, leaving the board a permanent population the openness statistic cannot read.
@@ -608,6 +635,15 @@ def _replay_updates(submission: ScoreSubmission, existing: Score) -> dict[str, o
         updates["run_cost_status"] = "complete"
     # FEATURE: OME-1307 — the frozen copy of the run, fill-only (see the helper's invariants).
     updates.update(_frozen_copy_fills(submission, existing))
+    return updates
+
+
+def _authorized_replay_updates(
+    submission: ScoreSubmission, locked: Score, *, verified_owner: bool
+) -> dict[str, object]:
+    updates = _replay_updates(submission, locked)
+    if "variant_note" in updates and not verified_owner:
+        raise VariantNoteRequiresIdentity
     return updates
 
 
@@ -730,17 +766,40 @@ def _content_hash(submission: ScoreSubmission, *, per_submitter: bool = False) -
         # INVARIANT: public boards are NOT affected. OME-391's identity-is-the-recipe rule stays
         # exactly as it was there — splitting it would let anyone resubmit an existing public
         # recipe under their own name and duplicate the board.
-        # AIDEV-NOTE: a benchmark that later changes visibility invalidates its stored hashes for
-        # future resubmissions, so a resubmitted old recipe creates a second row. Bounded, and
-        # the same no-backfill trade-off OME-775 recorded for benchmark_revision.
+        # A visibility change can give an active recipe a second row under the other hash.
+        # Before inserting, submit checks the owner's previous hash for a withdrawal.
         identity["submitted_by"] = submission.submitted_by
         # AIDEV-NOTE: defaults to False so this stays the OME-391 recipe hash for every existing
         # caller. `submit()` is the one production call site and resolves the flag from the
         # benchmark itself, so a new call site cannot silently opt a private board back into
         # cross-participant collapse by forgetting an argument — it would have to route around
         # submit() entirely.
+    return _recipe_digest(identity)
+
+
+def _recipe_digest(identity: Mapping[str, object]) -> str:
     encoded = json.dumps(identity, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _has_legacy_digest(row: Score, submission: ScoreSubmission, revision: str | None) -> bool:
+    if row.content_hash is None:
+        return True
+
+    # Binary-era writers hashed the canonical ratio even when they stored a rounded accuracy.
+    # The correct count belonged to the old row and is optional on today's retry.
+    identity: dict[str, object] = {
+        "benchmark_id": submission.benchmark_id,
+        "spec_id": submission.spec_id,
+        "url4_expression": submission.url4_expression,
+        "total_questions": submission.total_questions,
+        "correct_questions": row.correct_questions,
+        "accuracy": cast(int, row.correct_questions) / submission.total_questions,
+        "ran_with_providers": submission.ran_with_providers,
+    }
+    pre_revision_hash = _recipe_digest(identity)
+    identity["benchmark_revision"] = revision
+    return row.content_hash in (pre_revision_hash, _recipe_digest(identity))
 
 
 def _decode_raw_column(name: str, raw: object) -> object:
@@ -903,6 +962,17 @@ class PrivateBoardRequiresIdentity(Exception):
     only reading once does.
     """
 
+    detail = (
+        "submissions to a private benchmark require a verified identity; this "
+        "deployment runs with authentication disabled"
+    )
+
+
+class VariantNoteRequiresIdentity(Exception):
+    """Only a verified owner may clear the note when a replay changes candidate kind."""
+
+    detail = "Editing a variant note requires verified sign-in."
+
 
 def _mapping_is_ours(stored_key: str, linked: IdempotencyKey) -> bool:
     """Whether a mapping in a RESERVED namespace was written by this code.
@@ -1015,6 +1085,22 @@ async def _copy_held_elsewhere(
     return await holders.exists()
 
 
+class ScoreWithdrawn(Exception):
+    """An identical submission has been withdrawn and cannot be replayed."""
+
+
+def _require_active_score(score: Score | None) -> None:
+    if score is not None and score.withdrawn_at is not None:
+        raise ScoreWithdrawn
+
+
+def _active_replay_row(locked: Score | None) -> Score:
+    if locked is None:
+        raise ConcurrentScoreUpdate("deduplicated score changed while updating metadata")
+    _require_active_score(locked)
+    return locked
+
+
 class ConcurrentScoreUpdate(Exception):
     """A deduplicated row changed identity while its provenance was being corrected.
 
@@ -1080,6 +1166,7 @@ def _build_leaderboard_query(
             scores.submitted_by,
             scores.authors,
             scores.authors_metadata,
+            scores.variant_note,
             scores.verified_by_screamingface,
             scores.url4_expression,
             scores.run_cost_usd,
@@ -1088,6 +1175,7 @@ def _build_leaderboard_query(
             scores.cache_saved_cost_archive_usd,
             row_number,
         )
+        .where(scores.withdrawn_at.isnull())
         .where(scores.benchmark_id == benchmark_id)
     )
     if registered_revision is not None:
@@ -1126,6 +1214,7 @@ def _build_leaderboard_query(
             ranked.submitted_by,
             ranked.authors,
             ranked.authors_metadata,
+            ranked.variant_note,
             ranked.verified_by_screamingface,
             ranked.url4_expression,
             ranked.run_cost_usd,
@@ -1179,6 +1268,7 @@ def _build_pareto_inputs_query(
             scores.cache_saved_cost_archive_usd,
             row_number,
         )
+        .where(scores.withdrawn_at.isnull())
         .where(scores.benchmark_id == benchmark_id)
     )
     if registered_revision is not None:
@@ -1227,6 +1317,7 @@ def _build_history_inputs_query(
             scores.submitted_at,
             scores.enriched_at,
         )
+        .where(scores.withdrawn_at.isnull())
         .where(scores.benchmark_id == benchmark_id)
         .where(scores.benchmark_revision == registered_revision)
     )
@@ -1259,6 +1350,7 @@ _HISTORY_COLUMNS: tuple[str, ...] = (
     "submitted_by",
     "authors",
     "authors_metadata",
+    "variant_note",
     "verified_by_screamingface",
     "run_cost_usd",
     "run_cost_status",
@@ -1277,6 +1369,7 @@ _OWNED_COLUMNS: tuple[str, ...] = (
     "submitted_by",
     "authors",
     "authors_metadata",
+    "variant_note",
     "verified_by_screamingface",
     "url4_expression",
     "run_cost_usd",
@@ -1298,7 +1391,7 @@ async def _served_submission_rows(
     # malformed amount. Read only the served columns, then use the ranking decoder.
     scores = Score.get_table()
     query = Query.from_(scores).select(*(scores[name] for name in columns))
-    query = query.where(scores.benchmark_id == benchmark_id)
+    query = query.where(scores.withdrawn_at.isnull()).where(scores.benchmark_id == benchmark_id)
     if owner is not None:
         query = query.where(scores.submitted_by == owner)
     if spec_id is not None:
@@ -1435,15 +1528,7 @@ class ScoreStore:
             if linked is not None and _mapping_is_ours(idempotency_key, linked):
                 return linked.score
 
-        existing = await Score.get_or_none(content_hash=content_hash)
-        if existing is not None and idempotency_key is not None:
-            # INVARIANT: a content-hash hit with an idempotency_key attached must
-            # bind that key to the found score NOW. Without this, the key stays
-            # unbound and a later, unrelated submission reusing it would silently
-            # rebind it to different content — breaking "the same key always
-            # replays the same original result" (found in PR review, OME-391 / C28).
-            await self._bind_idempotency_key(idempotency_key, existing, now_ts)
-        return existing
+        return await Score.get_or_none(content_hash=content_hash)
 
     async def _resolve_owned(
         self,
@@ -1453,6 +1538,7 @@ class ScoreStore:
         per_submitter: bool,
         submitted_by: str | None,
         identity_verified: bool,
+        resolved: Score | None = None,
     ) -> tuple[Score | None, Score | None]:
         # INVARIANT (OME-894): a KEY-resolved row is returned only when this caller may READ it.
         # `_scoped_idempotency_key` reserves the server-owned namespaces going forward, and `0009`
@@ -1467,7 +1553,7 @@ class ScoreStore:
         # primitive for the pre-insert check and the IntegrityError handler, and its signature is
         # pinned by a prior test. The ownership rule belongs to the private-board caller anyway,
         # not to key resolution in general.
-        existing = await self._resolve_existing(idempotency_key, content_hash)
+        existing = resolved or await self._resolve_existing(idempotency_key, content_hash)
         if existing is None:
             return None, None
         # INVARIANT: PRIVACY IS DECIDED FIRST, and a private target is refused outright — the
@@ -1538,18 +1624,79 @@ class ScoreStore:
             return score
         return None
 
+    async def _check_previous_hash(
+        self, connection: Any, submission: ScoreSubmission, previous_hash: str
+    ) -> None:
+        # A board flip changes recipe identity. Inspect only this verified submitter's row.
+        # Lock even an active match so that a withdrawal already in flight is observed.
+        previous = await (
+            Score.filter(content_hash=previous_hash, submitted_by=submission.submitted_by)
+            .using_db(connection)
+            .select_for_update(no_key=True)
+            .only("withdrawn_at")
+            .first()
+        )
+        _require_active_score(previous)
+
+    async def _check_legacy_withdrawals(self, connection: Any, submission: ScoreSubmission) -> None:
+        revision = _resolve_benchmark_revision(submission)
+        # Both supported databases index (benchmark_id, spec_id). The other recipe fields
+        # narrow the candidates before any row lock. NULL revision may carry legacy metadata.
+        candidates = await (
+            Score.filter(
+                Q(content_hash__isnull=True) | Q(correct_questions__not_isnull=True),
+                Q(benchmark_revision__isnull=True) | Q(benchmark_revision=revision),
+                benchmark_id=submission.benchmark_id,
+                spec_id=submission.spec_id,
+                submitted_by=submission.submitted_by,
+                url4_expression=submission.url4_expression,
+                score=submission.score,
+                total_questions=submission.total_questions,
+            )
+            .using_db(connection)
+            .only("id", "content_hash", "correct_questions")
+        )
+        for candidate in candidates:
+            if not _has_legacy_digest(candidate, submission, revision):
+                continue
+            rows = Score.filter(id=candidate.id).using_db(connection)
+            # Lock before checking withdrawal, even for an active pre-hash row. Read only the
+            # timestamp here: malformed SQLite JSON on an active row cannot block insertion.
+            retained = await rows.select_for_update(no_key=True).only("withdrawn_at").first()
+            if retained is None or retained.withdrawn_at is None:
+                continue
+            if await self._matches_legacy_fields(rows, submission, revision):
+                raise ScoreWithdrawn
+
+    async def _matches_legacy_fields(
+        self, rows: QuerySet[Score], submission: ScoreSubmission, revision: str | None
+    ) -> bool:
+        row = await rows.only("benchmark_revision", "ran_with_providers").get()
+        if row.ran_with_providers != submission.ran_with_providers:
+            return False
+        stored_revision = row.benchmark_revision
+        if not stored_revision:
+            # Only pre-revision rows need the optional revision from historical JSON. For
+            # those rows corrupt metadata must fail closed if the provider list also matches.
+            stored_revision = _metadata_revision((await rows.only("metadata").get()).metadata)
+        return stored_revision == revision
+
     async def _insert_new_score(
         self,
         connection: Any,
         *,
         submission: ScoreSubmission,
         content_hash: str,
+        previous_hash: str | None,
         stored_key: str | None,
         refused: Score | None,
         now_ts: datetime,
         expires_at: datetime,
     ) -> Score:
         """Write the row and bind its idempotency key, inside the caller's transaction."""
+        if previous_hash is not None:
+            await self._check_previous_hash(connection, submission, previous_hash)
+            await self._check_legacy_withdrawals(connection, submission)
         if stored_key is not None:
             # Clear only what this request is entitled to clear: an EXPIRED mapping, or the exact
             # row `_resolve_owned` observed and refused.
@@ -1602,6 +1749,49 @@ class ScoreStore:
                 scheme=KEY_SCHEME,
             )
         return score
+
+    async def _confirm_replayable_with_key(
+        self,
+        existing: Score,
+        submission: ScoreSubmission,
+        *,
+        content_hash: str,
+        replay_key: str | None,
+        per_submitter: bool,
+        identity_verified: bool,
+    ) -> Score | None:
+        """Settle a racing retry key before editing or acknowledging a content match."""
+        claim_key = replay_key is not None and existing.content_hash == content_hash
+        transaction = (
+            in_transaction(connection_name=DEFAULT_CONNECTION) if claim_key else nullcontext()
+        )
+        async with transaction as connection:
+            if claim_key and replay_key is not None:
+                await self._revalidate_visibility(
+                    submission.benchmark_id, per_submitter, connection=connection, lock=True
+                )
+                winner = await self._reserve_replay_key(replay_key, existing, connection)
+                # Reuse the normal owner/scope check even when a different board won a global
+                # key. A missing/deleted or unreadable winner takes the usual content fallback.
+                matched, _ = await self._resolve_owned(
+                    replay_key,
+                    content_hash,
+                    per_submitter=per_submitter,
+                    submitted_by=submission.submitted_by,
+                    identity_verified=identity_verified,
+                    resolved=winner,
+                )
+                if matched is None:
+                    return None
+                existing = matched
+            confirmed = await self._confirm_replayable(
+                existing,
+                submission,
+                content_hash=content_hash,
+                per_submitter=per_submitter,
+                identity_verified=identity_verified,
+            )
+            return confirmed
 
     async def _confirm_replayable(
         self,
@@ -1690,6 +1880,7 @@ class ScoreStore:
                     connection,
                     score_id=existing.id,
                     content_hash=content_hash,
+                    verified_owner=identity_verified,
                 )
         except IntegrityError:
             # The only unique rule a replay's fills can break is one copy, one score (OME-1596):
@@ -1717,9 +1908,10 @@ class ScoreStore:
                 Score.filter(id=score_id)
                 .using_db(connection)
                 .select_for_update(no_key=True)
-                .only("id")
+                .only("id", "withdrawn_at")
                 .first()
             )
+        _require_active_score(row)
         return row is not None
 
     async def _apply_replay_updates(
@@ -1729,6 +1921,7 @@ class ScoreStore:
         *,
         score_id: Any,
         content_hash: str,
+        verified_owner: bool,
     ) -> dict[str, object]:
         """Decide and write the replay's corrections against the LOCKED row. Returns what it holds.
 
@@ -1756,12 +1949,8 @@ class ScoreStore:
             submitted_by=submission.submitted_by,
             connection=connection,
         ).first()
-        if locked is None:
-            # The row's immutable identity changing would violate the model contract. Refuse
-            # instead of returning an in-memory correction the database did not accept.
-            raise ConcurrentScoreUpdate("deduplicated score changed while updating metadata")
-
-        updates = _replay_updates(submission, locked)
+        locked = _active_replay_row(locked)
+        updates = _authorized_replay_updates(submission, locked, verified_owner=verified_owner)
         _settle_authors_metadata(updates, locked)
         _validate_proposed_paper_metadata(updates, locked)
         if updates.get("frozen_copy_id") is not None:
@@ -1884,8 +2073,12 @@ class ScoreStore:
                 benchmark_id, expect_private, connection=connection, lock=True
             )
             locked = await self.metadata_row_query(score_id, connection=connection).first()
-            if locked is None:
+            if locked is None or locked.withdrawn_at is not None:
                 return None
+            if "variant_note" in changes and classify_candidate_kind(locked.metadata) != "fusion":
+                raise CreditMetadataInvalid(
+                    [MetadataProblem(("variant_note",), "only fusions can have a variant note")]
+                )
             proposed = _patch_proposal(changes)
             _settle_authors_metadata(proposed, locked)
             _validate_proposed_paper_metadata(proposed, locked)
@@ -1945,6 +2138,8 @@ class ScoreStore:
             await self._revalidate_visibility(
                 benchmark_id, expect_private, connection=connection, lock=True
             )
+            source = await self.metadata_row_query(score_id, connection=connection).first()
+            _require_active_score(source)
             row = await ScoreReproduction.create(
                 using_db=connection,
                 score_id=score_id,
@@ -1989,6 +2184,8 @@ class ScoreStore:
                 expect_private=expect_private,
             )
             created = True
+        except ScoreWithdrawn:
+            return None
         except IntegrityError:
             existing = await ScoreReproduction.get_or_none(
                 score_id=score_id, run_id=submission.run_id
@@ -2017,6 +2214,10 @@ class ScoreStore:
         """
         async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
             await self._revalidate_visibility(benchmark_id, False, connection=connection, lock=True)
+            source = await self.metadata_row_query(
+                kwargs["regraded_from_id"], connection=connection
+            ).first()
+            _require_active_score(source)
             row = await Score.create(using_db=connection, **kwargs)
         return row
 
@@ -2092,14 +2293,18 @@ class ScoreStore:
         # Stage 3 and 4.
         try:
             row: Score = await self._insert_regrade(submission.benchmark_id, kwargs)
+        except ScoreWithdrawn:
+            return None
         except IntegrityError:
             # Fresh reads outside the failed transaction, which PostgreSQL has already aborted.
             existing: Score | None = (
                 await Score.filter(regraded_from_id=source.pk, benchmark_revision=revision)
-                .only("id")
+                .only("id", "withdrawn_at")
                 .first()
             )
             if existing is not None:
+                if existing.withdrawn_at is not None:
+                    raise RegradeResultOnBoard(str(source.pk)) from None
                 raise SourceAlreadyRegraded(existing.id) from None
             if await Score.exists(content_hash=content_hash):
                 raise RegradeResultOnBoard(str(source.pk)) from None
@@ -2157,7 +2362,7 @@ class ScoreStore:
         for unknown and private copies. This is an initial filter, not a visibility lock:
         the route must recheck visibility immediately before serializing the public response.
         """
-        score = await Score.get_or_none(frozen_copy_id=frozen_copy_id)
+        score = await Score.get_or_none(frozen_copy_id=frozen_copy_id, withdrawn_at__isnull=True)
         if score is None or await self._links_to_a_private_board(score):
             return None
         return score
@@ -2212,32 +2417,43 @@ class ScoreStore:
         # served. Unreachable behind the RESTRICT foreign key, kept so it cannot become reachable.
         return benchmark is None or benchmark.visibility == "private"
 
-    async def _bind_idempotency_key(
-        self,
-        idempotency_key: str,
-        score: Score,
-        now_ts: datetime,
-    ) -> None:
-        # Any stale (expired) row for this key is cleared first so it can be rebound
-        # cleanly. IntegrityError on create means a concurrent request already won
-        # this exact bind — the desired end state (key bound to this score) holds
-        # either way, so it's safe to ignore.
-        try:
-            async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
-                await (
-                    IdempotencyKey.filter(key=idempotency_key, expires_at__lte=now_ts)
-                    .using_db(connection)
-                    .delete()
-                )
-                await IdempotencyKey.create(
-                    using_db=connection,
-                    key=idempotency_key,
-                    score=score,
-                    expires_at=now_ts + IDEMPOTENCY_TTL,
-                    scheme=KEY_SCHEME,
-                )
-        except IntegrityError:
-            pass
+    async def _reserve_replay_key(
+        self, key: str, candidate: Score, connection: Any
+    ) -> Score | None:
+        # The request board is locked. Its deletion and score purge therefore either finished
+        # before this transaction, or must wait. Don't create a foreign key to a deleted score.
+        if not await Score.filter(id=candidate.id).using_db(connection).exists():
+            return None
+        keys = IdempotencyKey.filter(key=key).using_db(connection).select_for_update()
+        binding = await keys.first()
+        if binding is None:
+            # Different boards can concurrently claim the same public key. Wait for the unique
+            # constraint, then lock the actual winner, whether our insert won or lost.
+            await IdempotencyKey.bulk_create(
+                [
+                    IdempotencyKey(
+                        key=key,
+                        score=candidate,
+                        expires_at=datetime.now(UTC) + IDEMPOTENCY_TTL,
+                        scheme=KEY_SCHEME,
+                    )
+                ],
+                using_db=connection,
+                ignore_conflicts=True,
+            )
+            binding = await keys.first()
+        if binding is None:
+            raise ConcurrentScoreUpdate("retry key was removed while binding it")
+        now = datetime.now(UTC)
+        if binding.expires_at <= now:
+            await (
+                IdempotencyKey.filter(key=key)
+                .using_db(connection)
+                .update(score=candidate, expires_at=now + IDEMPOTENCY_TTL, scheme=KEY_SCHEME)
+            )
+        elif _mapping_is_ours(key, binding):
+            candidate = await binding.score
+        return candidate
 
     async def submit(
         self,
@@ -2283,13 +2499,11 @@ class ScoreStore:
             identity_verified=identity_verified,
         )
         if existing is not None:
-            # Detection, not prevention: nothing is being written here, but the row was chosen
-            # under a view of `visibility` that may since have changed, so returning it would be
-            # answering a question we no longer know the rules for.
-            confirmed = await self._confirm_replayable(
+            confirmed = await self._confirm_replayable_with_key(
                 existing,
                 submission,
                 content_hash=content_hash,
+                replay_key=stored_key if refused is None else None,
                 per_submitter=per_submitter,
                 identity_verified=identity_verified,
             )
@@ -2314,6 +2528,11 @@ class ScoreStore:
                     connection,
                     submission=submission,
                     content_hash=content_hash,
+                    previous_hash=(
+                        _content_hash(submission, per_submitter=not per_submitter)
+                        if identity_verified and submission.submitted_by is not None
+                        else None
+                    ),
                     stored_key=stored_key,
                     refused=refused,
                     now_ts=now_ts,
@@ -2326,7 +2545,7 @@ class ScoreStore:
             # INVARIANT: the SCOPED key, matching the pre-insert lookup above. Using the raw key
             # here re-opened the cross-participant leak this ticket closed, for exactly the
             # concurrent case this branch exists to handle (found in review of PR #719).
-            existing, _ = await self._resolve_owned(
+            existing, refused = await self._resolve_owned(
                 stored_key,
                 content_hash,
                 per_submitter=per_submitter,
@@ -2344,10 +2563,11 @@ class ScoreStore:
             # flip is the likeliest reason nothing resolved here, since the privacy gate stops the
             # winner's row being readable once the board is private (review of PR #719).
             if existing is not None:
-                confirmed = await self._confirm_replayable(
+                confirmed = await self._confirm_replayable_with_key(
                     existing,
                     submission,
                     content_hash=content_hash,
+                    replay_key=stored_key if refused is None else None,
                     per_submitter=per_submitter,
                     identity_verified=identity_verified,
                 )
@@ -2377,7 +2597,11 @@ class ScoreStore:
             key=stored_key,
             expires_at__gt=now_ts,
         ).prefetch_related("score")
-        if linked is None or await self._links_to_a_private_board(linked.score):
+        if (
+            linked is None
+            or linked.score.withdrawn_at is not None
+            or await self._links_to_a_private_board(linked.score)
+        ):
             return None
         return _score_to_schema(linked.score)
 
@@ -2533,16 +2757,15 @@ class ScoreStore:
         benchmark_id: str,
         *,
         using_db: BaseDBAsyncClient | None = None,
-    ) -> list[ScoreSchema]:
-        """Every Score row for a benchmark, chronologically — unlike `leaderboard()`
-        (best-per-spec only), this is what OME-323's frontier trend needs: the full
-        submission history across all specs, deliberately benchmark-wide (spec §6's
-        frontier-scope resolution).
-        """
-        rows = await (
-            Score.filter(benchmark_id=benchmark_id).using_db(using_db).order_by("submitted_at")
-        )
-        return [_score_to_schema(score) for score in rows]
+        lock_rows: bool = False,
+    ) -> list[StaffScoreExport]:
+        """Every submission in the staff export, including retained withdrawals."""
+        query = Score.filter(benchmark_id=benchmark_id).using_db(using_db).order_by("submitted_at")
+        if lock_rows:
+            # The purge already holds the board lock against inserts. Row locks also serialize
+            # withdrawal and every other score edit with the digest comparison and deletion.
+            query = query.select_for_update()
+        return [_staff_export_score(score) for score in await query]
 
     async def models_for_score_ids(self, score_ids: Sequence[str]) -> dict[str, list[str] | None]:
         """Declared model routes for a given set of score ids, read in chunks.

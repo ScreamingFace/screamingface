@@ -54,6 +54,7 @@ def _ranked_candidates() -> QueryBuilder:
     )
     ranked = (
         Query.from_(scores)
+        .where(scores.withdrawn_at.isnull())
         .join(benchmarks)
         .on(scores.benchmark_id == benchmarks.id)
         .where(benchmarks.revision.isnull() | (scores.benchmark_revision == benchmarks.revision))

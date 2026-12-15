@@ -148,27 +148,9 @@
     return button;
   }
 
-  function createMenu(entry, showReproduce, tag, className) {
-    var cell = P.el(tag, className);
-    if (!entry.url4_expression) { cell.textContent = P.EM_DASH; return cell; }
-    var id = "run-menu-" + (++nextId);
-    var trigger = P.el("button", "btn run-menu-trigger", "Run");
-    trigger.type = "button";
-    trigger.setAttribute("aria-expanded", "false");
-    trigger.setAttribute("aria-controls", id);
-    trigger.setAttribute("aria-label", "Run " + entry.spec_id);
-    var panel = P.el("div", "run-menu-panel");
-    panel.id = id;
-    panel.setAttribute("role", "group");
-    panel.setAttribute("aria-label", "Run options for " + entry.spec_id);
-    var native = typeof panel.showPopover === "function";
-    if (native) panel.setAttribute("popover", "manual");
-    else panel.hidden = true;
-    var manual = manualCopy(panel, id);
+  function addRecipeActions(actions, entry, showReproduce, manual, id) {
     var cache = L.reproduceCache(entry, showReproduce);
     var reason = showReproduce ? "Not captured" : "Replay unavailable";
-    var actions = P.el("div", "run-menu-actions");
-    panel.appendChild(actions);
     var python = copyPython(entry, cache, reason, manual.result);
     actions.appendChild(actionSection("Replay eval", cache !== null
       ? "Check recorded answers"
@@ -192,6 +174,41 @@
     agent.className = "run-menu-agent-copy";
     actions.appendChild(actionSection("Use a coding agent", "Fresh eval · may incur costs",
       agent, prompt, "prompt", id + "-agent-description"));
+  }
+
+  function createMenu(entry, showReproduce, tag, className, latestScoreId) {
+    var cell = P.el(tag, className);
+    var editCode = latestScoreId && L.editSnippet(latestScoreId, entry.authors, entry.paper_url, entry.paper_url_unavailable);
+    if (!entry.url4_expression && !editCode) {
+      cell.textContent = P.EM_DASH;
+      return cell;
+    }
+    var id = "run-menu-" + (++nextId);
+    var trigger = P.el("button", "btn run-menu-trigger", "Run");
+    trigger.type = "button";
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-controls", id);
+    trigger.setAttribute("aria-label", "Run " + entry.spec_id);
+    var panel = P.el("div", "run-menu-panel");
+    panel.id = id;
+    panel.setAttribute("role", "group");
+    panel.setAttribute("aria-label", "Run options for " + entry.spec_id);
+    var native = typeof panel.showPopover === "function";
+    if (native) panel.setAttribute("popover", "manual");
+    else panel.hidden = true;
+    var manual = manualCopy(panel, id);
+    var actions = P.el("div", "run-menu-actions");
+    panel.appendChild(actions);
+    if (entry.url4_expression) addRecipeActions(actions, entry, showReproduce, manual, id);
+    if (editCode) {
+      var edit = P.createCopyButton(latestScoreId, editCode, {
+        compact: true, label: "Copy edit code", copiedLabel: "Copied",
+        ariaLabel: "Copy edit code for submission " + latestScoreId, onResult: manual.result,
+      });
+      edit.className = "run-menu-copy";
+      actions.appendChild(actionSection("Edit submission", "Update credits or paper details for the latest run",
+        edit, editCode, "Python", id + "-edit-description"));
+    }
     panel.appendChild(manual.feedback);
     panel.appendChild(manual.field);
     var docs = P.link("run-menu-docs", clientDocs, "Client setup docs ↗");
@@ -199,12 +216,14 @@
     docs.setAttribute("rel", "noopener noreferrer");
     var footer = P.el("div", "run-menu-footer");
     footer.appendChild(docs);
-    var raw = P.createCopyButton(entry.spec_id, entry.url4_expression, {
-      compact: true, label: "Copy raw url4", ariaLabel: "Copy raw url4 for " + entry.spec_id,
-      copiedLabel: "Copied", onResult: manual.result,
-    });
-    raw.className = "run-menu-raw";
-    footer.appendChild(raw);
+    if (entry.url4_expression) {
+      var raw = P.createCopyButton(entry.spec_id, entry.url4_expression, {
+        compact: true, label: "Copy raw url4", ariaLabel: "Copy raw url4 for " + entry.spec_id,
+        copiedLabel: "Copied", onResult: manual.result,
+      });
+      raw.className = "run-menu-raw";
+      footer.appendChild(raw);
+    }
     panel.appendChild(footer);
     cell.appendChild(trigger);
     cell.appendChild(panel);
@@ -281,8 +300,8 @@
     return createMenu(entry, showReproduce, "td", "col-run");
   }
 
-  function createControl(entry, showReproduce) {
-    return createMenu(entry, showReproduce, "div", "run-menu");
+  function createControl(entry, showReproduce, latestScoreId) {
+    return createMenu(entry, showReproduce, "div", "run-menu", latestScoreId);
   }
 
   window.SFRunMenu = { createCell: createCell, createControl: createControl, close: close };
