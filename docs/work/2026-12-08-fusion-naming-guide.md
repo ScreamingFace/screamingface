@@ -96,3 +96,8 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
     selector, `Rank` scorer or signal, loop coach); the V wording states the order sets first
     appear, which is Kevin's rule since an older late set is flagged, not renumbered; a
     catch-all makes any unnamed shape pending.
+  - Review round 4 again reproduced every name. Fixes: gate branches are `then` then
+    `otherwise` (a `step` branch is the panel), a vote or pick that calls models is pending,
+    same-day V ties go oldest version first; none changes a prod name. The review page's save
+    code was rewritten: it re-reads before each write, merges field by field and never writes
+    before the stored answers load (checked in jsdom against 8 scenarios).

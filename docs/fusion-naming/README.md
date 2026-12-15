@@ -110,7 +110,8 @@ entries for the proposed ones. It is a record, not a rule input; clashes follow 
 ## Versions
 
 - V counts version sets within one prefix, across all boards. Vs are given in the order
-  version sets first appear: the first set is V1. A later set takes the next V only if it is
+  version sets first appear (by first submission day; sets first seen on the same day go
+  oldest version first): the first set is V1. A later set takes the next V only if it is
   newer than the current highest V by the `version` column (next point); a submission date
   never makes a set newer. Otherwise it waits (see "Known gap"). Approved names are never
   renumbered. This is Kevin's rule: his "V1 is the oldest set" holds because an older set that
@@ -134,15 +135,19 @@ entries for the proposed ones. It is a record, not a rule input; clashes follow 
 | `PanelVote` | Majority vote, no model; the synth slot is dropped | `PanelVote 3xGe V1` |
 | `PanelPick` | A rule picks one answer, no model | `PanelPick SoGeGp V1` |
 
+A `vote` or `pick` that calls models (a fallback writer or judge, or repeated samples of a
+member) has no rule yet and makes the entry "name pending". None is on prod.
+
 ### Nesting
 
 The method names the outermost layer. Any panelist or synthesizer slot can hold a sub-fusion in
 parentheses, written `<panel>-<aggregator>`; the aggregator is a code, `Vote`, `Pick` or
 `Rank`. `Rank` scores the panel's answers, with a model or with a number such as cost, and
-keeps the best few for the next stage. It only appears in a sub-fusion (on prod, always a pipeline stage); as the outermost
-aggregator it has no method word yet, so the entry is "name pending". A synthesizer that is itself a sub-fusion covers draft-then-review
-chains too: `Mn-(Mn-Mn)` is Ministral drafting, then Ministral reviewing with Ministral writing
-the answer.
+keeps the best few for the next stage. The engine only accepts it in a pipeline stage that
+another stage follows.
+
+A synthesizer that is itself a sub-fusion covers draft-then-review chains too: `Mn-(Mn-Mn)` is
+Ministral drafting, then Ministral reviewing with Ministral writing the answer.
 Single models come first, then sub-fusions sorted by their written text, character by
 character (`(3x…` before `(So…`), and by their model IDs when the text is the same. One V covers every model at every level:
 `PanelSynth Ge-(So-Gp) V1`, `PanelSynth (3xGe-Ge)(SoGeGp-Ge)(SoGeGp-Vote)-Ge V1`.
@@ -165,7 +170,7 @@ gets no fusion name.
 | --- | --- | --- | --- |
 | A pipeline with one stage | 53 | Name the stage, e.g. `PanelSynth FaHyAs-Ca V1` | The wrapper adds nothing. 21 of these are routes or pending entries and are counted in those rows too. |
 | Panel, then a model | 8 | `Pipeline (HaGe-Rank)>Ge V1` | Stages joined by `>`. `Rank` keeps the panel's best answers for the next stage, as scored by a model; like `Vote` and `Pick` it is an aggregator (see "Nesting"). The scoring model never writes the answer, so it is a detail. |
-| Route (provisional) | 26 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one branch. Branches are separated by `\|`, in the order the gate tries them: its panel, then its `then` branch, then its `otherwise` branch last (so a gate with both a panel and a `then` model has three). A `then` that only passes the panel's answer on (`step`) is not a branch, and a gate with no `otherwise` abstains. A voting panel first means "use the panel when it agrees". `Abstain` names a branch that gives no answer; any other empty branch (e.g. `fail_closed`) has no rule yet and makes the entry "name pending". A selector model that decides which branch a question takes never writes the answer, so it is a detail. |
+| Route (provisional) | 26 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one of two branches: `then` when its condition holds, `otherwise` when it does not. They are written in that order, separated by `\|`. A branch that is `step` is the gate's panel answering, written as the panel; a panel gate with no `then` behaves as `then: step`, and a gate with no `otherwise` abstains. So a voting panel first means "use the panel when it agrees". A panel that neither branch uses only feeds the condition; that shape has no rule yet and makes the entry "name pending". `Abstain` names a branch that gives no answer; any other empty branch (e.g. `fail_closed`) has no rule yet and makes the entry "name pending". A selector model that decides which branch a question takes never writes the answer, so it is a detail. |
 | Corrective loop | 4 | `Loop DeMn V1` | The members draft answers and the benchmark checks each draft. A coach model guides revisions and picks among drafts that pass; it never writes an answer, so it is a detail. |
 | Self-corrective loop | 5 | `Loop Mn V1` | One model drafts, the benchmark checks, and the model revises its own answer |
 | Judge aggregator | 17 | Proposed: `PanelJudge 5xGe V1`; nested `(HaGe-Judge)` | A model picks one answer and passes it on unchanged; the picking model is a detail. In 9 entries it is the last step; in 8 it sits inside a sub-fusion. "Name pending" until the method word is approved. |
@@ -220,8 +225,8 @@ rows; it is never served as a name.
 
 **Recipe format.** `fusion[<panel> -> <aggregator>]`, where the panel is model IDs and
 sub-fusions joined by ` + `, and the aggregator is a model ID, a sub-fusion, `vote`, `pick` or
-`rank(<scoring model or signal>)`. `pipeline[<stage> > <stage>]`, `route[<branch> | <branch>]`
-with `abstain` for an empty branch and `; selector <model>` when a selector picks the branch,
+`rank(<scoring model>)` or `rank(signal <name>)`. `pipeline[<stage> > <stage>]`, `route[<branch> | <branch>]`
+with `abstain` for an empty branch and `; selector <model>` when a selector model picks the branch,
 `loop[<members>; coach <model>]` and `loop[<model>]`. Models that only choose, score or coach
 are in the recipe even though they are not in the name, so every row is one exact lineup. Models and sub-fusions are in
 the same order as in the name, so two entries with the same models in a different order have
