@@ -883,7 +883,8 @@ REGRADE_SCORE_RESPONSES: dict[int | str, dict[str, Any]] = {
             "(`ExistingRegradeResponse`): the source already has its re-grade at this revision, "
             "and this names it. "
             "`{code: already_on_board}`: this exact result is already on "
-            "the board at that revision. A string `detail`: the board's visibility changed "
+            "the board at that revision. `{code: regrade_blocked_by_withdrawal}`: a withdrawal "
+            "permanently blocks this re-grade. A string `detail`: the board's visibility changed "
             "mid-request; retry."
         ),
     },
@@ -1000,6 +1001,10 @@ _REGRADE_CONFLICTS: dict[type[Exception], tuple[str, str]] = {
         "already_on_board",
         "this exact result is already on the board at that revision",
     ),
+    ScoreWithdrawn: (
+        "regrade_blocked_by_withdrawal",
+        "a withdrawal permanently blocks this re-grade at this revision",
+    ),
 }
 
 
@@ -1051,9 +1056,9 @@ async def regrade_score(
     `unknown_score`), another benchmark (422 `different_benchmark`), another Case count (422
     `different_case_count`), not the registered revision or the source's own (409
     `not_current_revision`), then a second re-grade of one source at the same revision (409
-    `already_regraded` naming `existing_score_id`, from the unique index, not a pre-read). A later
-    revision may re-grade the same source again. The first three run before the body is
-    validated.
+    `already_regraded` naming the active `existing_score_id`). A withdrawn row reserving the
+    source and revision or the exact result returns 409 `regrade_blocked_by_withdrawal`.
+    A later revision may re-grade the same source again. The first three run before body validation.
     """
     # INVARIANT: identity-scoped on every answer: each refusal depends on who asked.
     response.headers.update(PRIVATE_CACHE_HEADERS)
@@ -1065,6 +1070,7 @@ async def regrade_score(
         RegradeNotCurrent,
         SourceAlreadyRegraded,
         RegradeResultOnBoard,
+        ScoreWithdrawn,
         BenchmarkVisibilityChanged,
     ) as exc:
         raise _regrade_store_refusal(exc) from exc
