@@ -66,7 +66,7 @@ async def test_same_legacy_result_cannot_be_republished(
     retry = dict(payload, metadata={}, benchmark_revision="dataset-a")
     del retry["correct_questions"]
     response = await client.post("/v1/scores", json=retry, headers=_as(ALICE))
-    assert response.status_code == 409
+    assert response.status_code == 410
     assert await Score.all().count() == 1
 
 

@@ -759,7 +759,7 @@ async def test_confirmed_withdrawal_keeps_record_and_promotes_next_run(client: A
     history = await client.get("/v1/leaderboard/hle/history", params={"spec_id": "spec-1"})
     assert [row["id"] for row in history.json()["submissions"]] == [other]
     replay = await client.post("/v1/scores", json=_payload(), headers=_as(ALICE))
-    assert replay.status_code == 409
+    assert replay.status_code == 410
     assert await Score.all().count() == 2
     homepage = (await client.get("/v1/homepage")).json()
     assert homepage["totals"]["submissions"] == 1

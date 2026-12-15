@@ -224,6 +224,8 @@ jobs:
             tests/unit/test_submission_metadata_review.py \
             tests/unit/scores/test_read_snapshot_postgres.py \
             tests/unit/test_unreadable_served_costs.py \
+            tests/unit/test_submission_retry_key_winner.py \
+            tests/unit/test_withdrawal_schema_downgrade.py \
             tests/unit/test_owner_management_review.py \
             tests/unit/test_withdrawal_legacy_identity.py \
             tests/unit/test_withdrawal_retries.py \

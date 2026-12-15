@@ -1538,6 +1538,7 @@ class ScoreStore:
         per_submitter: bool,
         submitted_by: str | None,
         identity_verified: bool,
+        resolved: Score | None = None,
     ) -> tuple[Score | None, Score | None]:
         # INVARIANT (OME-894): a KEY-resolved row is returned only when this caller may READ it.
         # `_scoped_idempotency_key` reserves the server-owned namespaces going forward, and `0009`
@@ -1552,7 +1553,7 @@ class ScoreStore:
         # primitive for the pre-insert check and the IntegrityError handler, and its signature is
         # pinned by a prior test. The ownership rule belongs to the private-board caller anyway,
         # not to key resolution in general.
-        existing = await self._resolve_existing(idempotency_key, content_hash)
+        existing = resolved or await self._resolve_existing(idempotency_key, content_hash)
         if existing is None:
             return None, None
         # INVARIANT: PRIVACY IS DECIDED FIRST, and a private target is refused outright — the
@@ -1664,12 +1665,21 @@ class ScoreStore:
             retained = await rows.select_for_update(no_key=True).only("withdrawn_at").first()
             if retained is None or retained.withdrawn_at is None:
                 continue
-            row = await rows.only("benchmark_revision", "metadata", "ran_with_providers").get()
-            if (
-                row.ran_with_providers == submission.ran_with_providers
-                and (row.benchmark_revision or _metadata_revision(row.metadata)) == revision
-            ):
+            if await self._matches_legacy_fields(rows, submission, revision):
                 raise ScoreWithdrawn
+
+    async def _matches_legacy_fields(
+        self, rows: QuerySet[Score], submission: ScoreSubmission, revision: str | None
+    ) -> bool:
+        row = await rows.only("benchmark_revision", "ran_with_providers").get()
+        if row.ran_with_providers != submission.ran_with_providers:
+            return False
+        stored_revision = row.benchmark_revision
+        if not stored_revision:
+            # Only pre-revision rows need the optional revision from historical JSON. For
+            # those rows corrupt metadata must fail closed if the provider list also matches.
+            stored_revision = _metadata_revision((await rows.only("metadata").get()).metadata)
+        return stored_revision == revision
 
     async def _insert_new_score(
         self,
@@ -1750,22 +1760,30 @@ class ScoreStore:
         per_submitter: bool,
         identity_verified: bool,
     ) -> Score | None:
-        """Bind a fresh retry key only if the matching content can still be replayed."""
-        bind_key = (
-            replay_key is not None
-            and existing.content_hash == content_hash
-            and not await IdempotencyKey.exists(key=replay_key, expires_at__gt=datetime.now(UTC))
-        )
+        """Settle a racing retry key before editing or acknowledging a content match."""
+        claim_key = replay_key is not None and existing.content_hash == content_hash
         transaction = (
-            in_transaction(connection_name=DEFAULT_CONNECTION) if bind_key else nullcontext()
+            in_transaction(connection_name=DEFAULT_CONNECTION) if claim_key else nullcontext()
         )
         async with transaction as connection:
-            if bind_key:
-                # The matching hash includes the benchmark. Lock its board first, as insert
-                # does, and retain the replay's score-row lock through the key write.
+            if claim_key and replay_key is not None:
                 await self._revalidate_visibility(
                     submission.benchmark_id, per_submitter, connection=connection, lock=True
                 )
+                winner = await self._reserve_replay_key(replay_key, existing, connection)
+                # Reuse the normal owner/scope check even when a different board won a global
+                # key. A missing/deleted or unreadable winner takes the usual content fallback.
+                matched, _ = await self._resolve_owned(
+                    replay_key,
+                    content_hash,
+                    per_submitter=per_submitter,
+                    submitted_by=submission.submitted_by,
+                    identity_verified=identity_verified,
+                    resolved=winner,
+                )
+                if matched is None:
+                    return None
+                existing = matched
             confirmed = await self._confirm_replayable(
                 existing,
                 submission,
@@ -1773,8 +1791,6 @@ class ScoreStore:
                 per_submitter=per_submitter,
                 identity_verified=identity_verified,
             )
-            if confirmed is not None and bind_key and replay_key is not None:
-                await self._bind_idempotency_key(replay_key, confirmed, datetime.now(UTC))
             return confirmed
 
     async def _confirm_replayable(
@@ -2401,32 +2417,43 @@ class ScoreStore:
         # served. Unreachable behind the RESTRICT foreign key, kept so it cannot become reachable.
         return benchmark is None or benchmark.visibility == "private"
 
-    async def _bind_idempotency_key(
-        self,
-        idempotency_key: str,
-        score: Score,
-        now_ts: datetime,
-    ) -> None:
-        # Any stale (expired) row for this key is cleared first so it can be rebound
-        # cleanly. IntegrityError on create means a concurrent request already won
-        # this exact bind — the desired end state (key bound to this score) holds
-        # either way, so it's safe to ignore.
-        try:
-            async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
-                await (
-                    IdempotencyKey.filter(key=idempotency_key, expires_at__lte=now_ts)
-                    .using_db(connection)
-                    .delete()
-                )
-                await IdempotencyKey.create(
-                    using_db=connection,
-                    key=idempotency_key,
-                    score=score,
-                    expires_at=now_ts + IDEMPOTENCY_TTL,
-                    scheme=KEY_SCHEME,
-                )
-        except IntegrityError:
-            pass
+    async def _reserve_replay_key(
+        self, key: str, candidate: Score, connection: Any
+    ) -> Score | None:
+        # The request board is locked. Its deletion and score purge therefore either finished
+        # before this transaction, or must wait. Don't create a foreign key to a deleted score.
+        if not await Score.filter(id=candidate.id).using_db(connection).exists():
+            return None
+        keys = IdempotencyKey.filter(key=key).using_db(connection).select_for_update()
+        binding = await keys.first()
+        if binding is None:
+            # Different boards can concurrently claim the same public key. Wait for the unique
+            # constraint, then lock the actual winner, whether our insert won or lost.
+            await IdempotencyKey.bulk_create(
+                [
+                    IdempotencyKey(
+                        key=key,
+                        score=candidate,
+                        expires_at=datetime.now(UTC) + IDEMPOTENCY_TTL,
+                        scheme=KEY_SCHEME,
+                    )
+                ],
+                using_db=connection,
+                ignore_conflicts=True,
+            )
+            binding = await keys.first()
+        if binding is None:
+            raise ConcurrentScoreUpdate("retry key was removed while binding it")
+        now = datetime.now(UTC)
+        if binding.expires_at <= now:
+            await (
+                IdempotencyKey.filter(key=key)
+                .using_db(connection)
+                .update(score=candidate, expires_at=now + IDEMPOTENCY_TTL, scheme=KEY_SCHEME)
+            )
+        elif _mapping_is_ours(key, binding):
+            candidate = await binding.score
+        return candidate
 
     async def submit(
         self,
