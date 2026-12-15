@@ -100,11 +100,13 @@
   function renderRunLink(contentNode, regionNode, specId, latest) {
     function showMenu(score) {
       P.clear(regionNode);
+      var paperUrl = score && P.httpUrlOrNull(score.paper_url);
       var entry = {
         spec_id: specId,
         // History includes derived submitter credit when the score has no explicit authors.
         authors: (score && score.authors) || latest.authors,
-        paper_url: score && P.httpUrlOrNull(score.paper_url) ? score.paper_url : null,
+        paper_url: paperUrl ? score.paper_url : null,
+        paper_url_unavailable: !score || (!!score.paper_url && !paperUrl),
         url4_expression: score && score.url4_expression,
         pinned_cache: score && score.capture_status === "complete" ? score.frozen_copy_id : null,
       };

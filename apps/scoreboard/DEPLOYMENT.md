@@ -161,7 +161,7 @@ Disable seeding with `--set seedBenchmarks.enabled=false`.
 
 ### Deleting scores from a public board
 
-There is no delete route. To remove named scores, run the operator module inside the scoreboard
+Owner withdrawal keeps the row. For permanent removal of named scores, run the operator module inside the scoreboard
 pod. It changes nothing without `--yes`, nothing unless the selection matches exactly `--expect`,
 and nothing unless the selection still hashes to the backup you reviewed.
 
@@ -441,7 +441,11 @@ kubectl -n "$NAMESPACE" exec "deploy/$DEPLOYMENT" -- \
     --yes
 ```
 
-The purge locks that exact benchmark, re-reads every submission, and deletes its scores,
+Staff JSONL includes `withdrawn_at` on retained withdrawals, with the original confirmation time.
+A withdrawal after export changes the digest. Export and review the current records before
+confirming a purge. Active rows keep their existing export format.
+
+The purge locks that exact benchmark and its score rows, re-reads every submission, and deletes its scores,
 idempotency mappings, and benchmark in one transaction. A new submission changes the digest and
 refuses the purge without deleting anything. It also refuses an unknown/public board or one with a
 baseline. Preserve the export; it contains participant identities and there is no automatic

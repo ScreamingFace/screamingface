@@ -121,7 +121,7 @@ async function renderSpecPage(score, specId = "spec-1") {
     fetch: async (url) => {
       requests.push(new URL(url, PAGE));
       const key = url.replace("https://board.test", "");
-      if (!(key in bodies)) return { ok: false, status: 404, text: async () => "" };
+      if (!(key in bodies) || bodies[key] === null) return { ok: false, status: 404, text: async () => "" };
       return { ok: true, status: 200, text: async () => JSON.stringify(bodies[key]) };
     },
     location: {
@@ -241,4 +241,19 @@ test("complete capture without a frozen copy keeps replay unavailable", async ()
   const replay = descendants(ids["run-region"]).find(n => n.attrs?.["aria-label"] === "Copy replay code for spec-1");
   assert.ok(replay);
   assert.equal(replay.disabled, true);
+});
+
+
+test("unreadable public detail leaves an explicit paper URL prompt in the edit preview", async () => {
+  const { ids, requests, writes } = await renderSpecPage(null);
+  const nodes = descendants(ids["run-region"]);
+  const preview = nodes.find(n => n.attrs?.["aria-label"] === "Full Python for Edit submission").textContent;
+  assert.ok(preview.includes("Saved paper URL unavailable"));
+  assert.ok(preview.includes('paper_url=input("New paper URL: ")'));
+  assert.ok(!preview.includes("example.org/your-paper"));
+  assert.ok(preview.includes(SCORE_ID));
+  nodes.find(n => n.attrs?.["aria-label"] === "Copy edit code for submission " + SCORE_ID).fire("click");
+  await Promise.resolve();
+  assert.equal(writes.at(-1), preview);
+  assert.equal(requests.filter(u => u.pathname.startsWith("/v1/scores/")).length, 0);
 });

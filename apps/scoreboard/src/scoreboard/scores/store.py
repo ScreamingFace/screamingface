@@ -53,6 +53,7 @@ from .schemas import (
     ScoreSchema,
     ScoreSubmission,
     SpecHistoryRow,
+    StaffScoreExport,
     Visibility,
 )
 
@@ -238,6 +239,10 @@ def _score_to_schema(model: Score) -> ScoreSchema:
         # FEATURE: OME-1909 — the re-grade link. `regraded_by` stays off every DTO (an email).
         regraded_from=cast("UUID | None", getattr(model, "regraded_from_id")),
     )
+
+
+def _staff_export_score(model: Score) -> StaffScoreExport:
+    return StaffScoreExport(**dict(_score_to_schema(model)), withdrawn_at=model.withdrawn_at)
 
 
 def _metadata_revision(metadata: object) -> str | None:
@@ -633,6 +638,15 @@ def _replay_updates(submission: ScoreSubmission, existing: Score) -> dict[str, o
     return updates
 
 
+def _authorized_replay_updates(
+    submission: ScoreSubmission, locked: Score, *, verified_owner: bool
+) -> dict[str, object]:
+    updates = _replay_updates(submission, locked)
+    if "variant_note" in updates and not verified_owner:
+        raise VariantNoteRequiresIdentity
+    return updates
+
+
 def _resolved_authors(authors: list[str] | None, submitted_by: str | None) -> list[str] | None:
     """The backwards-compatible author credit shown for one stored submission."""
     if authors is not None:
@@ -768,12 +782,7 @@ def _recipe_digest(identity: Mapping[str, object]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def _matches_legacy_recipe(row: Score, submission: ScoreSubmission, revision: str | None) -> bool:
-    # SQL has already matched the owner, benchmark, spec, exact URL4, numeric score and count.
-    # Compare decoded lists so provider order matters on both SQLite and PostgreSQL.
-    stored_revision = row.benchmark_revision or _metadata_revision(row.metadata)
-    if row.ran_with_providers != submission.ran_with_providers or stored_revision != revision:
-        return False
+def _has_legacy_digest(row: Score, submission: ScoreSubmission, revision: str | None) -> bool:
     if row.content_hash is None:
         return True
 
@@ -952,6 +961,17 @@ class PrivateBoardRequiresIdentity(Exception):
     claim under private-board rules (review of PR #719). A third read would not have closed it;
     only reading once does.
     """
+
+    detail = (
+        "submissions to a private benchmark require a verified identity; this "
+        "deployment runs with authentication disabled"
+    )
+
+
+class VariantNoteRequiresIdentity(Exception):
+    """Only a verified owner may clear the note when a replay changes candidate kind."""
+
+    detail = "Editing a variant note requires verified sign-in."
 
 
 def _mapping_is_ours(stored_key: str, linked: IdempotencyKey) -> bool:
@@ -1633,26 +1653,23 @@ class ScoreStore:
                 total_questions=submission.total_questions,
             )
             .using_db(connection)
-            .only(
-                "id",
-                "benchmark_revision",
-                "metadata",
-                "ran_with_providers",
-                "content_hash",
-                "correct_questions",
-            )
+            .only("id", "content_hash", "correct_questions")
         )
         for candidate in candidates:
-            if _matches_legacy_recipe(candidate, submission, revision):
-                # Include active matches: waiting on the row observes an in-flight withdrawal.
-                row = await (
-                    Score.filter(id=candidate.id)
-                    .using_db(connection)
-                    .select_for_update(no_key=True)
-                    .only("withdrawn_at")
-                    .first()
-                )
-                _require_active_score(row)
+            if not _has_legacy_digest(candidate, submission, revision):
+                continue
+            rows = Score.filter(id=candidate.id).using_db(connection)
+            # Lock before checking withdrawal, even for an active pre-hash row. Read only the
+            # timestamp here: malformed SQLite JSON on an active row cannot block insertion.
+            retained = await rows.select_for_update(no_key=True).only("withdrawn_at").first()
+            if retained is None or retained.withdrawn_at is None:
+                continue
+            row = await rows.only("benchmark_revision", "metadata", "ran_with_providers").get()
+            if (
+                row.ran_with_providers == submission.ran_with_providers
+                and (row.benchmark_revision or _metadata_revision(row.metadata)) == revision
+            ):
+                raise ScoreWithdrawn
 
     async def _insert_new_score(
         self,
@@ -1847,6 +1864,7 @@ class ScoreStore:
                     connection,
                     score_id=existing.id,
                     content_hash=content_hash,
+                    verified_owner=identity_verified,
                 )
         except IntegrityError:
             # The only unique rule a replay's fills can break is one copy, one score (OME-1596):
@@ -1887,6 +1905,7 @@ class ScoreStore:
         *,
         score_id: Any,
         content_hash: str,
+        verified_owner: bool,
     ) -> dict[str, object]:
         """Decide and write the replay's corrections against the LOCKED row. Returns what it holds.
 
@@ -1915,7 +1934,7 @@ class ScoreStore:
             connection=connection,
         ).first()
         locked = _active_replay_row(locked)
-        updates = _replay_updates(submission, locked)
+        updates = _authorized_replay_updates(submission, locked, verified_owner=verified_owner)
         _settle_authors_metadata(updates, locked)
         _validate_proposed_paper_metadata(updates, locked)
         if updates.get("frozen_copy_id") is not None:
@@ -2711,16 +2730,15 @@ class ScoreStore:
         benchmark_id: str,
         *,
         using_db: BaseDBAsyncClient | None = None,
-    ) -> list[ScoreSchema]:
-        """Every Score row for a benchmark, chronologically — unlike `leaderboard()`
-        (best-per-spec only), this is what OME-323's frontier trend needs: the full
-        submission history across all specs, deliberately benchmark-wide (spec §6's
-        frontier-scope resolution).
-        """
-        rows = await (
-            Score.filter(benchmark_id=benchmark_id).using_db(using_db).order_by("submitted_at")
-        )
-        return [_score_to_schema(score) for score in rows]
+        lock_rows: bool = False,
+    ) -> list[StaffScoreExport]:
+        """Every submission in the staff export, including retained withdrawals."""
+        query = Score.filter(benchmark_id=benchmark_id).using_db(using_db).order_by("submitted_at")
+        if lock_rows:
+            # The purge already holds the board lock against inserts. Row locks also serialize
+            # withdrawal and every other score edit with the digest comparison and deletion.
+            query = query.select_for_update()
+        return [_staff_export_score(score) for score in await query]
 
     async def models_for_score_ids(self, score_ids: Sequence[str]) -> dict[str, list[str] | None]:
         """Declared model routes for a given set of score ids, read in chunks.

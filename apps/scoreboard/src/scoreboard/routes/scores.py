@@ -74,6 +74,7 @@ from scoreboard.scores.store import (
     ScoreStore,
     ScoreWithdrawn,
     SourceAlreadyRegraded,
+    VariantNoteRequiresIdentity,
 )
 
 router = APIRouter(prefix="/v1", tags=["scores"], route_class=MetadataValidationRoute)
@@ -144,7 +145,10 @@ SUBMIT_SCORE_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
     status.HTTP_403_FORBIDDEN: {
         "model": MessageErrorResponse,
-        "description": "Caller's peer network is not trusted to present identity headers.",
+        "description": (
+            "Untrusted identity header, unverified private submission, or unverified replay "
+            "that would clear the owner's variant note."
+        ),
     },
     status.HTTP_404_NOT_FOUND: {
         "model": FieldErrorResponse,
@@ -430,13 +434,10 @@ async def submit_score(
             ) from exc
         except (CreditMetadataInvalid, FrozenCopyClaimed, ScoreWithdrawn) as exc:
             raise _submission_refusal(exc) from exc
-        except PrivateBoardRequiresIdentity as exc:
+        except (PrivateBoardRequiresIdentity, VariantNoteRequiresIdentity) as exc:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    "submissions to a private benchmark require a verified identity; this "
-                    "deployment runs with authentication disabled"
-                ),
+                detail=exc.detail,
             ) from exc
         if not outcome.created:
             # WHY: a single atomic submit() call — not a separate pre-check plus a
@@ -695,7 +696,7 @@ async def patch_score(
     if "variant_note" in patch.model_fields_set and not identity_is_verified(
         request.app.state.settings.auth_mode
     ):
-        raise HTTPException(403, "Editing a variant note requires verified sign-in.")
+        raise HTTPException(403, VariantNoteRequiresIdentity.detail)
     score, private = await _load_owned_score(request, score_id, identity)
     if private:
         # Identity-scoped, so it must not be shared-cacheable (as `get_score` does for the board).
