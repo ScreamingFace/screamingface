@@ -215,7 +215,7 @@ model), are not composed and are left out.
 | `first_submitted` | First submission date of this lineup on prod |
 | `entries`, `boards` | How many prod entries, and on how many boards, use the lineup, counted on 2026-12-11. A snapshot for review; the seeder ignores them. |
 | `submitters` | `team`, `external` or `both` |
-| `status` | `approved` (a lineup Kevin named on 2026-12-07; four had a tier or size descriptor, now dropped), `proposed` (new in this PR, or using a proposed code or the supplement) or `pending` (no name yet) |
+| `status` | `approved` (a lineup Kevin named on 2026-12-07; four without the tier or size descriptor his draft had), `proposed` (new in this PR, or using a proposed code or the supplement) or `pending` (no name yet) |
 | `note` | For a renamed lineup, its earlier name. For a `pending` row, the reason and the entry (`board/spec_id`). |
 
 Several rows can share a `display_name`: lineups that differ only in tier, size, snapshot, or
