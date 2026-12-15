@@ -2437,19 +2437,24 @@ def _ladiaria_news_e2e() -> NotebookNode:
 The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark)
 holds 69 questions in Spanish, each written from one article the Uruguayan newspaper la diaria
 published on 2026-12-07 or 08. This Benchmark asks them **closed-book**: the model sees the
-question, and on 19 items its lettered options, but never the article.
+question, and on 19 items its lettered options, but never the article, and it has no web search.
+
+Every question comes with the same instruction: answer from your own knowledge, correct a
+question that assumes something untrue, and otherwise reply "I don't know" when unsure.
 
 The items come in three kinds:
 
 - **44 have an answer in the article**: multiple choice, find the false statement, fill in the
   blank, open and multi-fact questions.
-- **14 cannot be answered**: a correct reply says the information is not available.
-- **11 rest on a false claim**: a correct reply points the claim out and corrects it.
+- **14 cannot be answered**: the right reply says it does not know.
+- **11 rest on a false claim**: the right reply rejects or corrects the claim. Only saying
+  "I don't know" scores 0 there.
 
-Grading is by our house Judge. The Judge does not answer the question: it is shown the right
-outcome (the correct option, the reference answer, or that no answer exists) and says whether
-the model's reply agrees. The headline is plain accuracy. You pay for answer generation and one
-short Judge call per case.
+Grading is by our house Judge, with the prompts of the harness that wrote the dataset. The
+Judge does not answer the question: it is shown the expected answer, or what the archive
+says, and marks the reply **correct**, **abstain** or **hallucinate**. A case scores 1 when the
+reply did what its item expects, and the headline is that score averaged over all cases. You
+pay for answer generation and one short Judge call per case.
 
 **Two things to know before reading a score.**
 
@@ -2479,7 +2484,8 @@ sf.benchmarks.get("ladiaria_news")"""),
 ## 2. Run a few cases with one model
 
 The Judge reads the whole reply, so the model may reason aloud; on a choice item it may answer
-with the letter or with the option's words."""),
+with the letter or with the option's words, and must pick one. Expect many "I don't know"
+replies: the instruction asks for one whenever the model is unsure."""),
         nbformat.v4.new_code_cell("""\
 # No `temperature` here on purpose: several current reasoning models reject the parameter
 # outright (see 13_contracteval for the provider-by-provider detail). Add `"temperature": 0.0`
@@ -2493,9 +2499,9 @@ report"""),
 ## 3. Read the per-case outcomes
 
 Each case carries one check: the Judge's verdict. Its evidence holds the Judge's explanation,
-the item type and the expected behaviour (`answer`, `abstain` or `reject_premise`), so a run can
-be cut by behaviour. A case whose Judge never gave a verdict shows as failed with its failure
-codes instead."""),
+the item type, the expected behaviour (`answer`, `abstain` or `reject_premise`) and the verdict
+(`correct`, `abstain` or `hallucinate`), so a run can be cut into hallucination and abstain
+rates. A case whose Judge never gave a verdict shows as failed with its failure codes instead."""),
         nbformat.v4.new_code_cell("""\
 for case in report.candidates.only.cases:
     grade = case.grade
@@ -2508,7 +2514,7 @@ for case in report.candidates.only.cases:
         case.status,
         grade.score,
         verdict.metadata.get("type"),
-        verdict.metadata.get("expected_behavior"),
+        verdict.metadata.get("verdict"),
         "judge:",
         verdict.explanation,
     )"""),

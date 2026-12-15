@@ -52,13 +52,41 @@ with the reference answer. Spec:
 - `origin="screamingface"`; licence Apache-2.0 for now (the card says `other`).
 - Filed as `OME-2188` under epic `OME-2161` at the owner's request, before PR-open.
 
+## Second iteration (2026-12-15): the source harness's prompts and verdicts
+
+The owner shared the judging document of the harness that wrote the dataset
+(`OpenMined/syft-space` at `a3aa4ccb`, `packages/benchmark/docs/05-judging.md`) and asked for
+scoring as close to it as the dataset allows. Owner decisions, 2026-12-15:
+
+- the Candidate's instruction and both judge prompts are that harness's, as listed to the
+  owner and approved before implementation;
+- the headline stays right behaviour over all 69 Cases;
+- a bare decline on a false-premise item scores 0, as the dataset card asks;
+- no web search for the Candidate for now;
+- the shared judge-reply parser is extended to carry `false_claims`.
+
+Planned changes: `local_tasks/ladiaria_news/prompts.py` and `ladiaria_news.py` (two judges,
+three verdicts, the system message), `benchmarks/shared_grading/judge_evidence.py` (a named
+explanation field, yes/no flags), the Task tests, a new
+`tests/unit/test_shared_grading_judge_evidence_fields.py`, the two rows, the README, the
+spec, the Fidelity Record and the two revision literals.
+
+Test plan: prompt constants pinned by hash against the source's bytes; the judge messages per
+item type; each verdict and its score per item type; a reply with no verdict redrawn, then the
+Case failing by name; the parser's new reads, and that a dialect naming neither is unchanged.
+
 ## Outcome (fill at the end — required before COMMIT)
 
 - **Actual files:** as planned, plus four tables the plan did not name
   (`answer_formats/_judged.py`, `test_failure_policy_rows.py`, `test_benchmark_declaration.py`,
   `test_inspect_imported_benchmarks.py`), `packages/screamingface/README.md`, the notebook
   `examples/27_ladiaria_news.ipynb` and the mirror `docs/tasks/2026-12-14-OME-2188-ladiaria-news-task.md`.
-- **Commits:** none yet (waiting for the owner's word).
+- **Commits:** `7ecf4affb` (first iteration, 2026-12-14); the second iteration follows it on
+  the same branch (2026-12-15), with the refreshed Fidelity Record in a commit of its own.
+- **Gates, second iteration:** `run_gates.py screamingface-engine --base 19f8e9f0f` all green:
+  inspect lane 4,359 passed, 4 skipped; full gate 15,295 passed, 772 skipped, coverage
+  96.76%; notebook check clean. Revision `5d9b60c92d965e82`. The owner re-approved the
+  re-pinned literal in the two revision tables on 2026-12-15.
 - **Gates:** on the final state: ruff check and format clean; pyright 0 errors; layering OK;
   inspect lane 4,336 passed, 4 skipped; full gate 15,275 passed, 772 skipped, coverage
   96.76%; notebook check clean; Fidelity Record fresh, verdict `not-comparable`, at
