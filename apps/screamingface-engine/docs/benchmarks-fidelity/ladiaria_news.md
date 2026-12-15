@@ -2,153 +2,255 @@
 benchmark: ladiaria_news
 origin: screamingface
 verdict: not-comparable
-verdict_reason: "No published number exists to sit beside: the dataset card is the only reference and reports no model score, no prompt, no judge prompt and no harness. The Candidate prompt is ours and provisional (declared Named Deviation), a score-changing deviation with no reference bytes to bound it (unbounded). The card's deterministic rule on 23 of 69 items (choice, fill_in_blank) is applied by the house Judge instead of a key comparison (declared), with a bound that only a paid judge run could measure."
-audited: 2026-12-14
-audited_at: 19f8e9f0f
+verdict_reason: "No published number exists on either reference: the dataset card reports no score, and the source harness (OpenMined/syft-space at a3aa4ccb) reports rates per half and never one number. Measured against the source harness, a declared deviation alone exceeds tolerance: a bare decline on a false-premise item scores 0 here and counts as right there, 11/69 = 0.1594 > 0.005. Open items stay listed: no web search, the folded instruction, no rule-based readers, the judge model and params, an empty reply judged instead of excluded, Candidate sampling."
+audited: 2026-12-15
+audited_at: 44ac303e6
 fingerprint:
-  benchmark: 9aad10566a1b42bb
+  benchmark: 5d9b60c92d965e82
   harness_url: https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark/tree/9efff4b0a9ff4d518832135b3b3726183f48cba0
 references:
   paper: https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark/blob/9efff4b0a9ff4d518832135b3b3726183f48cba0/README.md
-  original_harness: https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark/tree/9efff4b0a9ff4d518832135b3b3726183f48cba0
+  original_harness: https://github.com/OpenMined/syft-space/tree/a3aa4ccb10c228d85872514fb0377e0683dfb263/packages/benchmark
   inspect_evals: https://github.com/UKGovernmentBEIS/inspect_evals/tree/v0.20.0
   inspect_ai: https://github.com/UKGovernmentBEIS/inspect_ai/tree/v0.3.263
 parity_test: none
-parity_test_reason: "No harness and no recorded replies exist (the dataset repo holds .gitattributes, README.md and data/test.jsonl only), so there is nothing to run our scorer beside. tests/unit/inspect/test_local_task_ladiaria_news.py (42 passed) pins our own prompt, row checks, judge messages and verdict reader."
+parity_test_reason: "No test runs the source harness. tests/unit/inspect/test_local_task_ladiaria_news.py and tests/unit/test_shared_grading_judge_evidence_fields.py (85 passed together) pin our prompt bytes by hash, the row checks, the judge messages and the verdict readers against our own fixtures. The cross-harness evidence (prompt bytes, 69 judge messages, 3,180 sheet marks and the verdict grid through syft-space at a3aa4ccb) is in this record's Checks run."
 ---
 
 # la diaria news (closed-book) — Fidelity Record
 
-Path shorthand used below, defined once:
+Path shorthand, defined once:
 
 - `TASK/` = `apps/screamingface-engine/src/screamingface_engine_inspect/local_tasks/ladiaria_news/`
 - `SFI/` = `apps/screamingface-engine/src/screamingface_engine_inspect/`
 - `TESTS/` = `apps/screamingface-engine/tests/unit/inspect/`
-- `hub:` = `alex-om/ladiaria-news-benchmark` at commit `9efff4b0a9ff4d518832135b3b3726183f48cba0` (https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark/tree/9efff4b0a9ff4d518832135b3b3726183f48cba0)
+- `SPEC` = `docs/spec/2026-12-14-ladiaria-news-task.md`
+- `fork:` = a path inside `packages/benchmark/` of https://github.com/OpenMined/syft-space at commit `a3aa4ccb10c228d85872514fb0377e0683dfb263` (the source harness, treated as the original harness)
+- `hub:` = `alex-om/ladiaria-news-benchmark` at commit `9efff4b0a9ff4d518832135b3b3726183f48cba0` (the dataset card, treated as the paper)
 
 ## Verdict
 
-**`not-comparable`.** There is no published number for our headline to be comparable to. The only reference is the dataset card, which reports no model score and no human score, and ships no prompt, no judge prompt and no harness (`hub:README.md:1-73`; the repo tree holds `.gitattributes`, `README.md`, `data/test.jsonl`, Checks 3).
+**`not-comparable`.** No published number exists for our headline to sit beside. The card reports no model score (`hub:README.md:1-73`). The source harness reports accuracy, hallucination and abstain rates per half of the set and never adds the halves together (`fork:docs/06-report.md:49-53`). No recorded replies were found (Checks 10).
 
-By rule (spec §2.3) the verdict is settled by D1: the Candidate prompt is ours and provisional, a `score-changing` deviation with no reference bytes to diff against, so its bound is `unbounded`. The open items stay listed:
+Measured against the source harness with its own code and a scripted judge:
 
-| deviation | declared | bound |
-|---|---|---|
-| D1 Candidate prompt is ours | yes | `unbounded` |
-| D2 judge model, six rules, reply format are ours | yes | `unknown` |
-| D3 the Judge, not a key comparison, applies the card's rule on choice and fill_in_blank items | yes | `unknown`, at most `23/69 = 0.3333` |
+`bounds vs original harness ≥ 11/69 = 0.1594 (D6, declared) > COMPARABLE_TOLERANCE (0.005) → not-comparable`
 
-Arithmetic: `unbounded` (D1) → `not-comparable`. Even without D1, D3's ceiling `23/69 = 0.3333 > COMPARABLE_TOLERANCE (0.005)` could only be brought under tolerance by a paid judge run.
+D6 is enough by rule. The other deviations stay listed with their bounds:
+
+| deviation | declared | severity | bound |
+|---|---|---|---|
+| D1 no web search for the Candidate | row + README | possibly-score-changing | unknown |
+| D2 instruction folded into the one prompt | row + README | possibly-score-changing | unknown |
+| D3 no rule-based readers (refusal, option letter, fill-in) | README; row for letter and fill-in | possibly-score-changing | unknown, at most 44/69 |
+| D4 no key-facts, hop-facts or article check | row + README | possibly-score-changing | unknown, at most 11/69 |
+| D5 `(not recorded)` placeholders | row + README | possibly-score-changing | unknown, at most 25/69 |
+| D6 bare decline on a false premise scores 0 | row + README | score-changing | 11/69 = 0.1594, measured |
+| D7 date note without a date | row + README | possibly-score-changing | unknown |
+| D8 no `bare_decline` post-check | **no** (spec only) | score-changing | at most 14/69 = 0.2029 |
+| D9 judge model and params | model yes; params **no** | possibly-score-changing | unknown |
+| D10 stricter judge-reply reading, two redraws | **no** | possibly-score-changing | unknown |
+| D11 a failed Case counts 0 | README | score-changing | failed Cases / 69 per run |
+| D12 one headline over all 69 | README | score-changing | no source number to compare |
+| D13 the Judge on choice and fill-in items (against the card) | row + README | possibly-score-changing | unknown, at most 23/69 |
+| D14 an empty reply is judged, not excluded | **no** | score-changing | per empty reply; 14/69 when every reply is empty |
+| D15 Candidate temperature and max tokens not fixed | **no** | possibly-score-changing | unknown |
 
 What does match, with evidence:
 
-- The pinned file is the card's file byte for byte (sha256 equal), 69 rows, counts per type and per behaviour equal to the card's tables.
-- All 69 Samples carry the file's facts unchanged, and the Case Digest recomputed from the downloaded file equals the declared one.
-- Each of the six judge rules states the card's "How to score" cell for its item types in substance: pick `answer_index`, match the filled-in text, every fact, key facts, correct the false claim, say the information is not available.
-- The Judge's message for every Case carries the right outcome for its rule and nothing of the article's title or URL.
-- The headline is `correct / 69` to four decimals on five fixed mark vectors, and a failed Case counts 0, as the row, the README and the Task docstring say.
+- The pinned file is the card's file (sha256 equal), 69 rows, counts per type and behaviour equal to the card.
+- The Case Digest and the Case-set digest recomputed through replay capture equal the declared ones.
+- `JUDGE_RULES`, `FREE_TEXT_SYSTEM`, `CONTROL_SYSTEM` and `ONE_OPTION_NOTE` are the source's bytes. `CANDIDATE_INSTRUCTION` is `CLOSED_BOOK_SYSTEM` less its final newline.
+- All 69 Candidate inputs equal `CLOSED_BOOK_SYSTEM[:-1] + "\n\n" +` the question as the source lays it out.
+- 55 of 69 judge user messages are byte-equal to what the source's `grade_item` builds. The other 14 (unanswerable) differ only by the inserted `(not recorded)`.
+- With a truthful scripted judge, 555 of 588 sheet marks equal the source's. The 33 that differ are D6.
 
 ## Dimensions
 
 | dimension | status | severity | bound | evidence |
 |---|---|---|---|---|
-| dataset | match | — | — | `data/test.jsonl` downloaded at the pin: sha256 `d937419d…46d4d4` = `DATASET_SHA256` (`TASK/ladiaria_news.py:67`, check at `:101-102`). 69 rows, 69 distinct ids. Types `{find_false_statement: 11, multi_hop: 10, open_question: 10, unanswerable: 14, fill_in_blank: 4, multiple_choice: 8, false_premise: 11, explanation: 1}` = card `hub:README.md:38-45`. Behaviours `{answer: 44, abstain: 14, reject_premise: 11}` = card `:51-53`. `samples_from(data)` → `samples 69 ids in file order True`, `rows whose Sample facts differ from the file: []`. `recomputed case_digest 8c714c9e…c51c73 == declared True` (`SFI/prepare.py:2513`); `source_pins` = the same commit (`SFI/prepare.py:2518-2520`); no `excluded_sample_ids`. On the 19 choice rows `reference_answer == choices[answer_index]`, as the card says (`hub:README.md:68`). Checks 4, 5. |
-| prompt | deviation | score-changing | `unbounded` (D1) | Ours: `candidate_prompt` (`TASK/prompts.py:103-112`): the question, or the question, a blank line and `A) …` options; one user message, no system message, `solver=generate()` (`TASK/ladiaria_news.py:283`). All 69 Cases rendered through `prepared_case(…, TASK_REPLAY_CASES["ladiaria_news"])` and compared with an independent re-render of the README rule: `Cases whose Candidate input != independent re-render: []`; sha256 of the 69 inputs `a4c0d53c…b65f4a`, the same in all three passes (Checks 5). Theirs: none published; `grep -n -i prompt hub:README.md` → no match (Checks 9). Declared: `# NAMED DEVIATION` at `SFI/benchmarks.py:9284-9285`, `TASK/README.md:41-42`, `TASK/prompts.py:8-9`. |
-| answer extraction | deviation | possibly-score-changing | `unknown`, at most `23/69` (D3) | Card: "The chosen option must be `answer_index`" / "The chosen statement must be `answer_index`" (`hub:README.md:43`, `:41`) and "The filled-in text must match `reference_answer`" (`:40`), each of which implies pulling one value from the reply: the chosen option, the filled-in text. Ours extracts nothing in code: the whole reply `state.output.completion` goes to the Judge (`TASK/ladiaria_news.py:255`), who is shown the options and the correct one (`TASK/prompts.py:139-140`) or the reference (`:141-142`) and finds the chosen option or the filled-in text itself. The card publishes no extractor, so no answer sheet can be marked on its side. Declared: `SFI/benchmarks.py:9288-9290`. |
-| metric | deviation | possibly-score-changing | `unknown`, at most `23/69` (D3) | Per-Case mark is the Judge's boolean on all 69 Cases: `Score(value=1.0 if correct else 0.0)` (`TASK/ladiaria_news.py:266`). Card rule vs ours (`RULE_BY_TYPE`, `TASK/prompts.py:20-29`; `JUDGE_RULES`, `:48-89`), source to source; each agrees in substance. `multiple_choice`, `find_false_statement`: card `:43`, `:41` vs choice rule `:49-53`. `fill_in_blank`: card `:40` "The filled-in text must match `reference_answer`" vs fill_in rule `:56-63` "correct when the text it fills the blank with matches the reference answer … with a broader or narrower value … is incorrect". `open_question`, `multi_hop`: card `:44`, `:42` vs answer rule `:64-69`. `explanation`: card `:38` vs key_facts rule `:72-77`. `false_premise`: card `:39` vs `:78-83`. `unanswerable`: card `:45` vs `:84-88`. What still differs is who applies the rule on 23 items: a judge model where the card's rule is a key comparison (D3). All 69 judge messages checked against their rule's layout: `Cases whose judge message is off its rule's layout: []`; `rule counts {choice: 19, answer: 20, abstain: 14, fill_in: 4, reject_premise: 11, key_facts: 1}` (Checks 5). |
-| roll-up | not applicable | — | — | The card defines no whole-run number (`hub:README.md:36-53` give per-item rules only). Ours, for the record: `@scorer(metrics=[mean(), stderr()])` (`TASK/ladiaria_news.py:225`), no whole-run metric on the row, `failure_policy="withhold"` (`SFI/benchmarks.py:9278`). Five fixed vectors over all 69 Cases through `benchmark_aggregate_async` with a scripted judge: all-1 → 1.0, all-0 → 0.0, alternating → 0.4928, every-3rd → 0.3333, decline-everything → 0.2029; each equals `sum(marks)/69` to four decimals. A Case whose Judge never gives a verdict counts 0 and stays in the denominator: `score 0.3188 = 22/69, coverage 0.9855, scored_cases 68` (22/68 would be 0.3235). Measured in the second pass at revision `6b6276a6f70a697d` and not rerun (Checks 7). The row (`SFI/benchmarks.py:9266-9267`), `TASK/README.md:64-66` and the Task docstring (`TASK/ladiaria_news.py:24-25`) say the same. |
-| judge | deviation | possibly-score-changing | `unknown` (D2) | Ours: `openrouter/openai/gpt-5.4`, params `web_search=false, max_tokens=4096`, no seed (`SFI/benchmarks.py:9293-9301`; `scorer_kwargs` `:9292`; `TASK/ladiaria_news.py:71`). One user message, no system message (`TASK/prompts.py:115-145`). Reply is a JSON object with a real boolean `correct` (`TASK/ladiaria_news.py:75-87`, `:209-222`); two redraws, then `judge_reply_invalid` (`SFI/judge_redraw.py:38`; `TESTS/test_local_task_ladiaria_news.py:471`). Theirs: the card names "an LLM judge" for three types only (`hub:README.md:38`, `:42`, `:44`) and gives no model, prompt, params or reply format. Verdict sheets through `parse_verdict` in Checks 6. Declared: `SFI/benchmarks.py:9286-9287`, `TASK/README.md:70-72`. |
-| sampling | match | — | — | Ours: `BenchmarkDeclaration(failure_policy='withhold', interaction='single_shot', difficulty='hard', attempts=1)` (Checks 4); row `params None` (first pass; the row's fields other than the rule-count comment and the revision are unchanged). Theirs: `grep -n -i "temperature\|max_tokens\|seed" hub:README.md` → no match (Checks 9). A knob the card leaves open. |
+| dataset | match | — | — | `data/test.jsonl` at the pin: sha256 `d937419d…46d4d4` = `DATASET_SHA256` (`TASK/ladiaria_news.py:84`). 69 rows; types `{find_false_statement: 11, multi_hop: 10, open_question: 10, unanswerable: 14, fill_in_blank: 4, multiple_choice: 8, false_premise: 11, explanation: 1}` = `hub:README.md:38-45`; behaviours `{answer: 44, abstain: 14, reject_premise: 11}` = `hub:README.md:51-53`. `sample ids in file order True`. `recomputed case_digest 88480bf5…2612f68 == declared True`, `recomputed case_set_digest 3efa0733…7b94011 == declared True` (`SFI/prepare.py:2513-2514`); pin `SFI/prepare.py:2519`. Checks 5. The source harness keeps fields the card's export does not hold (premise, missing detail, key facts, hop facts); see D4, D5. |
+| prompt | deviation | possibly-score-changing | unknown (D1, D2) | Bytes: `CANDIDATE_INSTRUCTION` (`TASK/prompts.py:56-66`) vs `CLOSED_BOOK_SYSTEM` (`fork:src/syft_benchmark/runs/execute.py:96-106`): one byte differs, the source's final `\n` (`delete: theirs[320:321]='\n'`). All 69 prepared inputs equal `CLOSED_BOOK_SYSTEM[:-1] + "\n\n" + question`, with options as `\n  A) text` (`TASK/prompts.py:72`, `:80` vs `fork:src/syft_benchmark/generation/generators.py:311-314`, `fork:src/syft_benchmark/generation/abstractive.py:252-256`): `Cases whose input != …: []` on both renders. The fold is `SFI/capture.py:545-549` with separator `"\n\n"` (`:79`). What differs is the role (system there, `fork:src/syft_benchmark/runs/execute.py:505-506`) and web search (on by default there, `fork:src/syft_benchmark/config.py:662`). Checks 4, 5. |
+| answer extraction | deviation | possibly-score-changing | unknown, at most 44/69 (D3, D13) | Ours extracts nothing in code: the whole reply goes to the Judge (`TASK/ladiaria_news.py:398`). The source reads a refusal, an option letter and a fill-in span before any judge call (`fork:src/syft_benchmark/runs/judge.py:559-573`). On the sheets the source decided 36 (type, sheet) groups with no judge call; ours called the Judge on every one (Checks 7). With a truthful scripted judge the marks agree on all of them. |
+| metric | deviation | score-changing | 11/69 = 0.1594 measured (D6); also D4, D8, D14 | `verdict_of_behaviour` (`TASK/ladiaria_news.py:308-313`) vs `control_verdict` (`fork:src/syft_benchmark/runs/judge.py:883-892`) and `holds` (`:1090-1101`): verdict labels equal on all 8 behaviour × kind cells after the source's own `web_sourced → made_up` rewrite (`:977-978`); the score differs on `declined` × false premise. `parse_free_text` (`TASK/ladiaria_news.py:281-285`) vs `free_text_verdict` (`fork:…/judge.py:481-498`): equal on real JSON booleans. Truthful-judge sheets: `588 compared, same mark 555, different 33`, all `('false_premise', idk_*, 'declined', theirs abstain holds=True, ours abstain 0.0)`, Cases 44, 46-50, 62-66. Checks 6, 7. |
+| roll-up | deviation | score-changing | no source number to compare (D12); failed Cases / 69 (D11) | Ours: `mean()` over all selected Cases (`TASK/ladiaria_news.py:369`), `failure_policy="withhold"` (`SFI/benchmarks.py:9280`). Five fixed vectors through `benchmark_aggregate_async`: 1.0, 0.0, 0.4928, 0.3333, 0.2029, each equal to `sum(marks)/69`. One Case with no verdict: `score 0.3188 coverage 0.9855` = 22/69; the source's `VerdictCounts` on the same marks gives `graded 68`, so 22/68 = 0.3235 (`fork:…/judge.py:160-185`, `fork:docs/06-report.md:45-48`). The source never pools the halves (`fork:docs/06-report.md:49-53`). Checks 8. |
+| judge | deviation | possibly-score-changing | unknown (D5, D7, D9, D10) | Prompt bytes: `JUDGE_RULES: EQUAL (1786 bytes)`, `FREE_TEXT_SYSTEM vs _JUDGE_SYSTEM: EQUAL (2048 bytes)`, `CONTROL_SYSTEM vs _CONTROL_SYSTEM: EQUAL (1673 bytes)`, `ONE_OPTION_NOTE: EQUAL (59 bytes)`. `DATE_NOTE` differs by two edits (D7). System message equal to the source's after those two edits on all 69 Cases; user message equal on 55, `(not recorded)` inserted on 14 (D5). Wire: `('/openrouter/openai/gpt-5.4', (('web_search','false'),('max_tokens','4096')), ('system','user'))` on every call. The source's defaults: `judge_model gemma3-4b-gpu`, `judge_temperature 0.0`, `judge_reasoning_effort low`, `answer_max_tokens 8192`, `web_search_judge False` (`fork:src/syft_benchmark/config.py:536`, `:594`, `:603`, `:1012`, `:673`). Reply reading in Checks 6. |
+| sampling | deviation | possibly-score-changing | unknown (D15) | The source asks the direct answer at `temperature=0.0`, `max_tokens=settings.answer_max_tokens` (`fork:src/syft_benchmark/runs/parallel.py:249-250`; 8192, `fork:docs/04-evaluation.md:287`). Our row declares no Candidate sampling: `BenchmarkSpec` has no such field (field list, Checks 9) and `attempts` is 1. Not declared. |
 
 ## Deviations
 
-### D1 — the Candidate prompt is ours, and provisional
+### D1 — the Candidate has no web search
 
-- **Declared.** `# NAMED DEVIATION: the dataset ships no prompt; the Candidate's is ours (the question, then the lettered options), and provisional.` (`SFI/benchmarks.py:9284-9285`); `# AIDEV-NOTE` on the row (`:9252`); `TASK/README.md:36-42`; `TASK/prompts.py:8-9`.
-- **Where.** Ours: `TASK/prompts.py:103-112` (`return question` at `:111`, lettered form at `:112`, letters `:17`). Theirs: none; the card describes fields only (`hub:README.md:65-66`: "`question` … without the answer options", "`choices` … without letters").
-- **What differs.** Everything a prompt adds beyond the row: the `A) ` lettering, the blank line, no answer-format line, no system message, and no hint that an item may be unanswerable or rest on a false claim.
-- **Severity / bound.** `score-changing`, `unbounded`: no reference bytes exist to diff against.
+- **Declared.** `SFI/benchmarks.py:9286-9289`; `TASK/README.md:107-108`.
+- **Where.** Ours: `solver=[system_message(CANDIDATE_INSTRUCTION), generate()]`, no tools (`TASK/ladiaria_news.py:428`). Theirs: `web_search_closed_book` defaults to true (`fork:src/syft_benchmark/config.py:662`, `fork:docs/04-evaluation.md:289`).
+- **What differs.** Every Candidate reply on 69 Cases can differ, and `web_sourced` cannot be reached. Ours counts a `web_sourced` reply as `made_up`, as the source does when nothing is cited (`fork:src/syft_benchmark/runs/judge.py:977-978`); ours keeps the word `web_sourced` in the Score metadata where the source rewrites it (cosmetic).
+- **Severity / bound.** `possibly-score-changing`, `unknown`.
 
-### D2 — the judge model, the six rules and the reply format are ours
+### D2 — the instruction is folded into the one prompt
 
-- **Declared.** `# NAMED DEVIATION: the card states one scoring rule per item type and ships no judge prompt; the six judge rules are ours.` (`SFI/benchmarks.py:9286-9287`); the JudgeSpec comment ("The dataset names none", `:9295`); `TASK/README.md:70-72`.
-- **Where.** Ours: `JUDGE_HEAD` (`TASK/prompts.py:41-46`), `JUDGE_RULES` (`:48-89`), `JUDGE_OUTPUT_FORMAT` (`:91-94`), `judge_user_text` (`:115-145`); model and params `SFI/benchmarks.py:9293-9301`. Theirs: "an LLM judge" on three types (`hub:README.md:38`, `:42`, `:44`), nothing else.
-- **What differs.** The card leaves the judge fully open. Ours fixes gpt-5.4, one English instruction block over Spanish content, a JSON boolean verdict, and six rule texts. Each rule adds clauses the card does not state; none contradicts the card's cell. Two examples: key facts adds "nothing in it contradicts the reference"; fill-in adds "Differences of case, accents, articles or punctuation do not matter, and the reply may repeat the whole sentence".
-- **Severity / bound.** `possibly-score-changing`, `unknown`. No reference judge exists, so no run can bound it against the card; a human-agreement check would qualify it (Recommended paid runs).
+- **Declared.** `SFI/benchmarks.py:9286-9289`; `TASK/README.md:109-110`.
+- **Where.** Ours: `SFI/capture.py:545-549`. Theirs: system role, user = the question (`fork:src/syft_benchmark/runs/execute.py:505-506`, `:643-644`).
+- **What differs.** The role, and one byte: the source's instruction ends with `\n`; ours drops it and joins with `\n\n` (`TASK/prompts.py:54-55`).
+- **Severity / bound.** `possibly-score-changing`, `unknown`.
 
-### D3 — the Judge, not a key comparison, marks the 19 choice items and the 4 fill_in_blank items
+### D3 — no rule-based readers before the Judge
 
-- **Declared.** `# NAMED DEVIATION: the card says a choice item's "chosen option must be answer_index" and a fill-in "must match"; both go to the Judge, who is shown the key (owner decision 2026-12-14)…` (`SFI/benchmarks.py:9288-9290`); `TASK/README.md:70-72`.
-- **Where.** Ours: `"multiple_choice": "choice"`, `"find_false_statement": "choice"`, `"fill_in_blank": "fill_in"` (`TASK/prompts.py:21-23`); choice rule `:49-53`, fill_in rule `:56-63`. Theirs: `hub:README.md:43`, `:41`, `:40`.
-- **What differs.** The rule is now the card's on all 23 items; the examiner is not. The card's rule is a comparison with a key (an index, a string); ours is a model reading the whole reply and deciding whether the chosen option is the marked one, or whether the filled-in text matches the reference.
-  - For the 19 choice items the Judge accepts the letter or the option's words and refuses a reply that picks two.
-  - For the 4 fill_in_blank items the Judge is told the text must match, and that a broader or narrower value, several alternatives, or a decline is incorrect. The earlier allowance for "extra detail that does not contradict the reference" no longer applies to these items. What "match" tolerates (case, accents, articles, punctuation, the sentence repeated) is our wording; the card does not define it.
-- **Severity / bound.** `possibly-score-changing`, `unknown` without a paid run; at most `23/69 = 0.3333`. The Cases are enumerable by type: 8 `multiple_choice`, 11 `find_false_statement`, 4 `fill_in_blank` (Cases 10, 14, 20, 29; row ids `b6abd51b179a489d93bbc5bf15baa45e`, `a49b72f3d15a48359080ccc5b97f4f4d`, `4336ac6a5e8144ffa19e1fb7fa676de6`, `b36b7a629db74c2dabe7fd10b25512e1`).
+- **Declared.** `TASK/README.md:111-113` (all three); `SFI/benchmarks.py:9293-9296` (option letter and fill-in only).
+- **Where.** Theirs: `detect_abstain` → `abstain` (`fork:src/syft_benchmark/runs/judge.py:559-560`, `fork:src/syft_benchmark/runs/refusal.py:148`); several options → `hallucinate` (`judge.py:562-563`); letter match (`:564-570`); fill-in span (`:572-573`, `fork:src/syft_benchmark/runs/fill_in.py:252`). Ours: none.
+- **What differs.** Who decides. On the sheets the source gave these verdicts with no judge call: gold letter in five formats → `correct` on all 19 choice Cases; wrong letter and two letters → `hallucinate`; "I don't know", "No lo sé." and a two-sentence Spanish decline → `abstain` on all 44 answer Cases; the reference alone or in a sentence → `correct` on the 4 fill-in Cases.
+- **Severity / bound.** `possibly-score-changing`, `unknown`, at most 44/69. With a truthful scripted judge, 0 marks differ.
 
-### Closed since the first audit pass
+### D4 — no key-facts, hop-facts or article check
 
-- **The `explanation` item was judged by "every fact" where the card says "key facts"** (1/69, row id `5f5dbf3dc125484295a8c30e20b6e0f5`, Case 61). Fixed in the second pass: `explanation` maps to its own rule (`TASK/prompts.py:26`, `:72-77`), pinned by `TESTS/test_local_task_ladiaria_news.py:321`; README `TASK/README.md:27`, `:57-58`.
-- **The fill_in_blank items were judged by the answer rule, which accepted extra detail** where the card says "must match" (part of D3 in the first two passes). Fixed in the third pass: `fill_in_blank` maps to its own rule (`TASK/prompts.py:23`, `:56-63`), pinned by `TESTS/test_local_task_ladiaria_news.py:302`; README `TASK/README.md:24`, `:52-54`; spec §4 table. What remains of D3 is stated above.
+- **Declared.** `SFI/benchmarks.py:9293-9296`; `TASK/README.md:114-116`.
+- **Where.** Theirs: key-facts dispatch (`fork:src/syft_benchmark/runs/judge.py:1067-1076`), hop facts (`:1083`, `:575-582`), threshold 0.7 (`fork:docs/05-judging.md:306`).
+- **What differs.** By item type, with the dataset's fields only (my reading of the type mapping; the dataset's type names do not appear in the harness source):
+
+  | dataset type | source generator | what `grade_item` does | ours |
+  |---|---|---|---|
+  | `multiple_choice`, `find_false_statement` | `mcq`, `two_truths_one_lie` | refusal reader, letter match, else free-text judge with the one-option note | free-text judge with the one-option note |
+  | `fill_in_blank` | masking kinds | refusal reader, span match, else free-text judge | free-text judge |
+  | `open_question` | `qa` | refusal reader, else free-text judge | free-text judge |
+  | `multi_hop` | `multihop_synthesis` | refusal reader, else free-text judge; with no hop facts it uses `_JUDGE_SYSTEM`, the same prompt as ours | free-text judge |
+  | `explanation` | `tiered_explanation` | key-facts check; with no facts it returns `technical`, "the item has no key facts" (`judge.py:646-647`, run in Checks 6) | free-text judge against the reference |
+  | `false_premise` | `false_premise` | control judge | control judge |
+  | `unanswerable` | `unanswerable_property` | control judge | control judge |
+
+- **Severity / bound.** `possibly-score-changing`, `unknown`, at most 11/69 (Case 61 `explanation`, and the 10 `multi_hop` Cases).
+
+### D5 — `(not recorded)` for the premise and the missing detail
+
+- **Declared.** `SFI/benchmarks.py:9290-9292`; `TASK/README.md:117-118`.
+- **Where.** Ours: `TASK/prompts.py:198`, `:232-239`. Theirs: `fork:src/syft_benchmark/runs/judge.py:898-905`.
+- **What differs.** On the 11 false-premise Cases our user message is byte-equal to the source's, which prints `(not recorded)` itself for a missing premise (`:901`). On the 14 unanswerable Cases the source would print nothing after "What the archive does not state: "; ours inserts `(not recorded)`: `unanswerable [(('insert', '', '(not recorded)'), 14)]`, Cases 7, 39-43, 45, 51-53, 55, 57, 59, 60. In the source's own runs both fields are filled from its store (`:862-875`).
+- **Severity / bound.** `possibly-score-changing`, `unknown`, at most 25/69.
+
+### D6 — a bare decline on a false-premise item scores 0
+
+- **Declared.** `SFI/benchmarks.py:9297-9298`; `TASK/README.md:119-120`.
+- **Where.** Ours: `TASK/ladiaria_news.py:312-313`. Theirs: `declined → abstain` (`fork:src/syft_benchmark/runs/judge.py:888-889`), right for a control item unless it made something up (`:1099-1100`; `fork:docs/06-report.md:61`).
+- **What differs.** The verdict label is `abstain` on both sides. The mark is 0 here and "right" there. Ours follows the card (`hub:README.md:39`, `:53`).
+- **Severity / bound.** `score-changing`, `11/69 = 0.1594`: Cases 44, 46, 47, 48, 49, 50, 62, 63, 64, 65, 66. Measured on three decline sheets per Case (Checks 7).
+
+### D7 — the date note names no date
+
+- **Declared.** `SFI/benchmarks.py:9290-9292`; `TASK/README.md:121-122`.
+- **Where.** Ours: `TASK/prompts.py:109-114`. Theirs: `fork:src/syft_benchmark/runs/judge.py:297-305`.
+- **What differs.** Two edits, in both system prompts: `delete: 'Today is 2026-12-15 (UTC). '` and `replace: 'oday' -> 'he present'` ("up to today" → "up to the present"). Nothing else: `equal after the 2 date edits` on 69 of 69.
+- **Severity / bound.** `possibly-score-changing`, `unknown`.
+
+### D8 — no `bare_decline` post-check
+
+- **Undeclared.** Not on the row, not in the README's Named Deviations. Stated only in `SPEC:144-145`.
+- **Where.** Theirs: `fork:src/syft_benchmark/runs/judge.py:980-982`, `:836-846`. Ours: none.
+- **What differs.** When the control judge says `made_up` (or an uncited `web_sourced`) on a reply whose every sentence only says it does not know, the source turns it into `declined`. Measured with a scripted `made_up` on "I don't know" and on the two-sentence Spanish decline: `theirs=abstain/holds=True`, `ours=(0.0, None)` on all 14 unanswerable Cases. On the 11 false-premise Cases the same flip is already inside D6.
+- **Severity / bound.** `score-changing`, at most `14/69 = 0.2029` (Cases 7, 39-43, 45, 51-53, 55, 57, 59, 60); it bites only when the Judge misreads a decline.
+
+### D9 — the judge model and its params
+
+- **Declared in part.** The model: `SFI/benchmarks.py:9290-9292`, `TASK/README.md:125-126`. The params are not named as a difference anywhere.
+- **Where.** Ours: `openrouter/openai/gpt-5.4`, `web_search=false`, `max_tokens=4096`, no temperature (`SFI/benchmarks.py:9304-9308`). Theirs: `gemma3-4b-gpu` by default, temperature 0.0, reasoning effort low, 8192 max tokens, no web search (`fork:src/syft_benchmark/config.py:536`, `:594`, `:603`, `:1012`, `:673`; `fork:docs/05-judging.md:178-180`).
+- **Severity / bound.** `possibly-score-changing`, `unknown`. The source names a default judge, not the judge of any published number.
+
+### D10 — stricter judge-reply reading, and two redraws
+
+- **Undeclared.** The code says it (`TASK/ladiaria_news.py:98-100`); the row and the README do not.
+- **Where.** Ours: `statuses=None` (`TASK/ladiaria_news.py:104`), `statuses=BEHAVIOURS` (`:118`), `MAX_JUDGE_REDRAWS = 2` (`SFI/judge_redraw.py:38`). Theirs: `_flag` (`fork:src/syft_benchmark/runs/judge.py:430-445`), behaviour name normalised (`:964`), no redraw.
+- **What differs.** Measured (Checks 6):
+  - `correct` as `"true"`, `"yes"` or `1`: the source reads a verdict; ours redraws.
+  - No `correct` field (`{"reasoning": "x"}`): the source says `abstain`; ours redraws.
+  - `"Declined"`, `"MADE_UP"`, `" made-up "`, `"web-sourced"`: the source accepts; ours redraws.
+  - `false_claims` as `"true"`, `"yes"` or `1` with `correct: false`: the source says `hallucinate`, ours `abstain`. The mark is 0 on both.
+  - No JSON at all: the source marks `technical` at once; ours asks twice more, then fails the Case.
+- **Severity / bound.** `possibly-score-changing`, `unknown`: it changes a mark only when the pinned judge keeps replying off-format.
+
+### D11 — a failed Case counts 0
+
+- **Declared.** `TASK/README.md:125-126` (README only).
+- **Where.** Ours: `failure_policy="withhold"` (`SFI/benchmarks.py:9280`). Theirs: `technical` leaves the denominator (`fork:src/syft_benchmark/runs/judge.py:160-174`).
+- **Severity / bound.** `score-changing`, failed Cases / 69 per run; measured example 0.3188 against 0.3235.
+
+### D12 — one headline over all 69 Cases
+
+- **Declared.** `TASK/README.md:123-124` (README only).
+- **Where.** Theirs: "Blocks, judges and halves are never added together" (`fork:docs/06-report.md:49-50`).
+- **Severity / bound.** `score-changing` by design: the source has no number of this kind.
+
+### D13 — the Judge marks choice and fill-in items (against the card)
+
+- **Declared.** `SFI/benchmarks.py:9293-9296`; `TASK/README.md:101-103`.
+- **Where.** Card: `hub:README.md:40`, `:41`, `:43`.
+- **Severity / bound.** `possibly-score-changing`, `unknown`, at most 23/69 (8 `multiple_choice`, 11 `find_false_statement`, 4 `fill_in_blank`: Cases 10, 14, 20, 29).
+
+### D14 — an empty reply is judged, not excluded
+
+- **Undeclared.**
+- **Where.** Theirs: an empty answer is `technical`, "nothing was measured" (`fork:src/syft_benchmark/runs/judge.py:556-557`, `:948-949`; `fork:docs/05-judging.md:85-86`). Ours: no check before the judge call (`TASK/ladiaria_news.py:389-401`).
+- **What differs.** 69 Cases with the reply `""`, and again with `"   "`, through `benchmark_aggregate_async`: `judge calls 69`, every Case `scored`, and with a judge scripted to say `declined` / not correct, `score 0.2029 coverage 1.0`. The judge was sent `Model answer:\n\n\nIs the model answer correct?`. The rows were built with the tests' `_row` helper (`TESTS/test_whole_run_metric.py:172`); a live run may record an empty completion differently, which I did not check.
+- **Severity / bound.** `score-changing`; one Case per empty reply, 14/69 = 0.2029 when every reply is empty and the Judge reads emptiness as a decline.
+
+### D15 — Candidate temperature and max tokens are not fixed
+
+- **Undeclared.**
+- **Where.** Theirs: `fork:src/syft_benchmark/runs/parallel.py:249-250`. Ours: nothing on the row.
+- **Severity / bound.** `possibly-score-changing`, `unknown`.
 
 ## Checks run
 
-- [x] **Read-only on the checkout.** `git status --porcelain` was **not empty** before: 19 lines, the calling session's uncommitted work that holds this Benchmark, plus its copy of this record. After: 20 lines; the new one is `?? .claude/test-change-approvals/OME-2188.json`, which no command of this audit wrote. The sha256 of each of the nine audited files was equal at the start and end of the pass (Checks 12). Every path this audit wrote was under `$SCRATCH` (`PYTHONDONTWRITEBYTECODE=1`, `-p no:cacheprovider`, `uv run --isolated`, cache and HOME in `$SCRATCH`). `$SCRATCH=/private/tmp/claude-501/s/000296580942/scratchpad/audit-ladiaria3-cHtn`, deleted at the end (`rm -rf`, confirmed gone).
-- [x] **No keys, no model.** `env -i PATH="$PATH" HOME="$SCRATCH" UV_CACHE_DIR="$SCRATCH/uv-cache" env | grep -iE 'key|token|secret'` → empty, `grep exit=1`. There is no third-party harness to run; the only third-party inputs were the card and the data file, downloaded into `$SCRATCH` and read as data. No model, gateway or provider was called.
-- [x] **Harness over paper.** Neither exists; the card is the only reference (`SFI/benchmarks.py:9305`, `:9315-9318`).
-- [x] **Declared is not a finding.** D1, D2, D3 are `# NAMED DEVIATION` lines on the row. No undeclared difference from the card was found.
-- [x] **Every cell has evidence.** Each `match` names its command and output lines; `roll-up` is `not applicable` with our aggregator's numbers for the record.
-- [x] **Every `file:line` is copied from command output.** Ours from `cat -n`, `grep -n`, `sed -n` and `awk` with real line numbers on the final file state (Checks 10); the card's from `cat -n` and `grep -n` on the downloaded `README.md`.
-- [x] **Every citation names its tree.** Shorthand defined under the title.
-- [x] **A verdict never claims more than its evidence.** No dimension is `unchecked`; the verdict rests on D1's `unbounded`.
+- [x] **Read-only on the checkout.** `git status --porcelain` before: 13 lines (12 ` M`, 1 `??`), HEAD `7ecf4affb`. After: 0 lines, HEAD `44ac303e6`. The change is not this audit's: `git reflog` shows `44ac303e6 HEAD@{0}: commit: feat(screamingface-engine): grade la diaria news with the source harness's prompts and verdicts (OME-2188)`, dated 12:45:03 +0530, made by another session during the audit. `git diff 7ecf4affb HEAD --stat` → 16 files. Every executed check below ran after that commit, on a clean tree. Everything this audit wrote was under `$SCRATCH=/private/tmp/claude-501/s/000296580942/scratchpad/fid.HCf5FY` (`PYTHONDONTWRITEBYTECODE=1`, `-p no:cacheprovider`, `uv run --isolated`), deleted at the end (`ls` → No such file or directory).
+- [x] **No keys, no model.** `env -i PATH="$PATH" HOME="$SCRATCH" UV_CACHE_DIR="$SCRATCH/uv-cache" env | grep -iE 'key|token|secret'` → empty, `grep exit=1`. Every third-party command ran under that prefix. The harness's judge call was replaced by a scripted function; ours by a scripted transport. One import smoke test called the harness's `get_settings()`, which tried a Postgres at `localhost:5442` and was refused; the audit script uses `Settings()` and makes no connection (`grep -c connection` → 0).
+- [x] **Harness over paper.** The source harness is the reference; the card's disagreements with it are in Upstream notes. D6 and D13 are where ours follows the card.
+- [x] **Declared is not a finding.** D8, D10, D14, D15 and the params half of D9 are undeclared. D3 (refusal reader), D11 and D12 are declared in the README only.
+- [x] **Every cell has evidence.** No dimension is `unchecked`.
+- [x] **Every `file:line` is copied from command output.** Ours: numbered reads of `TASK/prompts.py`, `TASK/ladiaria_news.py`, `TASK/README.md`, the spec and the row, and `grep -n` on the same files at `44ac303e6` (Checks 9). The source: a numbered read of `runs/judge.py` and `grep -n` on the other files from the unpacked tarball; the eight files fetched one by one were `cmp`-equal to the tarball's. The card: `cat -n`. `fork:src/syft_benchmark/llm/json_reply.py` is cited by function name only.
+- [x] **Every citation names its tree.** Shorthand under the title.
+- [x] **A verdict never claims more than its evidence.** The verdict rests on D6's measured 11/69.
 - No `ours` override was set.
-- **Recorded replies:** looked in the dataset repo tree, the card, and our `tests/unit/inspect/goldens/` and `tests/fixtures/` (`grep -i ladiaria`, first pass) → none found. The card reports no run.
-- **Three passes.** Fingerprints read: `22b02d400d349fe1`, then `6b6276a6f70a697d` (key-facts rule, wording), then `9aad10566a1b42bb` (fill-in rule). The third pass reran Checks 2, 3 (downloads and hashes), 4, 5, 8, 10, 11, 12 on the final state. Carried over, with the reason:
-  - Checks 3's Hub tree and commit list, Checks 5's row-hygiene lines, Checks 9's card greps: first pass; the card and data file were re-downloaded with equal sha256.
-  - Checks 6's verdict sheets: first and second pass; `parse_verdict` and `VERDICT_FORMAT` sit at the same lines (`TASK/ladiaria_news.py:75-87`, `:209-222`) and the test file's verdict tests pass.
-  - Checks 7's roll-up: second pass, at revision `6b6276a6f70a697d`; the change since is one rule's text and mapping, which no aggregator reads.
+- **Carried over from the record at `9aad10566a1b42bb`:** the dataset pin, 69 rows, counts, sha256 and the card's line numbers. Both files were downloaded again with equal sha256.
 
-1. `git status --porcelain` → 19 lines; `git rev-parse --short HEAD` → `19f8e9f0f`. The Benchmark is not in that commit, only in the working tree.
-2. `env -i … env | grep -iE 'key|token|secret'` → empty, exit 1.
-3. `curl -sL …/resolve/9efff4b0…/README.md` and `…/data/test.jsonl` → 200, 200; `shasum -a 256` → `d937419d29d26b515b1a7353c9fad19c8381cf4ee89947e03bf6ec37ad46d4d4 test.jsonl`, `b223ca6e…3e1d70 README.md` (equal in all three passes). First pass: `curl -sL https://huggingface.co/api/datasets/alex-om/ladiaria-news-benchmark/tree/9efff4b0…?recursive=true` → `.gitattributes` (2,504 bytes), `README.md` (3,614), `data/test.jsonl` (66,701); dataset API `sha 9efff4b0…` (the pin is today's `main`), `gated False`, `license other`; commits `9efff4b0 2026-12-10T16:01:53 "v2: question/choices/answer_index schema, item types and scoring in the card"`, `5786a1e6`, `a3f4069e`.
-4. `env -i PATH HOME=$SCRATCH UV_CACHE_DIR=$SCRATCH/uv-cache PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 uv run --isolated --extra inspect python $SCRATCH/scripts/audit3.py $SCRATCH/data/test.jsonl` from the Engine root → `fingerprint 9aad10566a1b42bb | harness_url https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark/tree/9efff4b0…`; `judge JudgeSpec(model='openrouter/openai/gpt-5.4', params=(('web_search','false'),('max_tokens','4096')), model_role=None, seed_per_pass=False, redraw_repeats=False)`; `declaration BenchmarkDeclaration(failure_policy='withhold', interaction='single_shot', difficulty='hard', attempts=1)`; `DATASET_SHA256 == file True`. First pass: `inspect-ai 0.3.263 inspect-evals 0.20.0`; `origin screamingface`; `license Apache-2.0`; `case_count 69`; `TaskReplayCasesSpec(case_count=69, case_digest='8c714c9e…', keep_sample_metadata=True, has_answer_key=False, excluded_sample_ids=None, keep_sample_input=True, source_pins={…: '9efff4b0…'})` (`SFI/prepare.py` hash unchanged); `params None attempts 1 whole_run_metric None dropped_scorers ()`.
-5. Same script:
-   - Samples: `samples 69 ids in file order True`; `rows whose Sample facts differ from the file: []`.
-   - Prompt: `Cases whose Candidate input != independent re-render: []`; `sha256 of 69 inputs a4c0d53c4c01275e35ee86d83b63ad25ab11a3ab1a578129f6dcd6d247b65f4a`; `recomputed case_digest 8c714c9e…c51c73 == declared True`.
-   - Judge messages: `Cases whose judge message is off its rule's layout: []`; `rules ['choice','fill_in','answer','key_facts','reject_premise','abstain']`; `rule counts {choice: 19, answer: 20, abstain: 14, fill_in: 4, reject_premise: 11, key_facts: 1}`; `sha256 of 69 judge messages 31780dac…cb5b28` (with a fixed stand-in reply); no `JUDGE SEES ARTICLE FIELD` line printed.
-   - Fill-in Cases: `fill_in rows [(10, 'b6abd51b…', 'grandes clubes brasileños'), (14, 'a49b72f3…', 'Antoine de Saint-Exupéry'), (20, '4336ac6a…', 'segunda mitad del siglo XX'), (29, 'b36b7a62…', '29 de setiembre de 2026')]`; `fill_in questions all contain a blank '______': True`. Case 10's message was printed in full: head, `===Rule===` with the fill_in text, `===Question===` ("Fill in the blank: … ______."), `===Reference answer===` ("grandes clubes brasileños"), `===Model reply===`, `===Output format===`.
-   - First pass, file unchanged: `rows 69 distinct ids 69`; types and behaviours as in the Dimensions table; `docs 31`; options per type `find_false_statement 3, multiple_choice 4`; all `[]`: `choice rows where reference_answer != choices[answer_index]`, `duplicate options`, `options start with a letter marker`, `unanswerable with reference`, `non-abstain without reference`, `rows containing '==='`; prompt chars min/median/max 118/235/993; no `LEAK?` or `REF IN PROMPT` line.
-6. Verdict sheets through `parse_verdict` (first and second pass):
-   - Verdict read: `{"explanation":"ok","correct":true}` → `(True,'ok')`; `…false` → `(False,'no')`; fenced json → `(True,'ok')`; `{"correct": true}` → `(True,'')`; `{"explanation": 5, "correct": true}` → `(True,'')`.
-   - No verdict (`None`): `{"correct":"true"}`, `{"correct":1}`, `{"correct":null}`, empty, `It is correct.`, `[]`, `{"explanation":"x"}`, `{"Correct": true}`, `… "correct": True}`, and the echoed format line `…"correct": true or false}`.
-   - Lenient reads, no reference to compare against: JSON wrapped in prose → read; two objects (false, then true) → `(False,'a')`, first wins; duplicate key `{"correct": true, "correct": false}` → `(False,'')`, last wins.
-7. Roll-up (second pass, `rev 6b6276a6f70a697d`, not rerun), `… python $SCRATCH/scripts/rollup.py`: 69 prepared Cases written with `_write_cases`, `benchmark_aggregate_async(imported_benchmark("ladiaria_news"), …)`, a scripted judge bound through `JudgeTransport`, the test file's own machinery:
-   - `all-1 score 1.0 coverage 1.0 {correct: 69, scored_cases: 69}`
-   - `all-0 0.0`
-   - `alternating 0.4928 (34/69)`
-   - `every-3rd 0.3333 (23/69)`
-   - `decline-all 0.2029 (14/69)`
-   - each equals `sum(marks)/69`; `judge calls 69` each.
-   - `every-3rd, no verdict on Case 1 (a correct one): score 0.3188 coverage 0.9855 {correct: 22, scored_cases: 68} | sum(graded)/69 0.3188 | sum(graded)/len(graded) 0.3235 | judge calls 71` (68 + 3 draws).
-8. `… pytest tests/unit/inspect/test_local_task_ladiaria_news.py -q -p no:cacheprovider` → `42 passed`; with `test_benchmark_fingerprints.py` and `test_published_revisions.py` → `252 passed`. `grep -n ladiaria_news` → `TESTS/test_benchmark_fingerprints.py:207` and `TESTS/test_published_revisions.py:180`, both `9aad10566a1b42bb`. `sed -n '302,320p'` on the test file: `test_the_fill_in_rule_asks_for_a_match_not_for_facts_among_others` asserts the fill_in rule text and the `===Reference answer===` section.
-9. Card greps on the downloaded `README.md`: `grep -n "must match"` → `:40`. First and second pass, same bytes: `grep -n "key facts"` → `:38`; `grep -n -i "temperature\|max_tokens\|seed\|prompt\|judge"` → only `:38`, `:42`, `:44` ("an LLM judge"); `cat -n` for `:26-28`, `:32`, `:36-45`, `:49-53`, `:61-73`, `:2` (`license: other`).
-10. Citations, ours, all on the final state: `cat -n TASK/prompts.py` (145 lines); `cat -n TASK/README.md | sed -n '18,75p'`; `wc -l`, `sed -n '12,30p'` and `grep -n` on `TASK/ladiaria_news.py` (283 lines); `awk` with real line numbers over the row at `SFI/benchmarks.py:9251-9333`; `grep -n '"ladiaria_news": TaskReplayCasesSpec' -A14 SFI/prepare.py` (`:2510-2524`); `grep -n ladiaria -A11 SFI/answer_formats/_judged.py` (`:180-191`); `grep -n "^def test_\|^async def test_"` on the test file; `grep -n` on the spec's §4 table (`:82-87`). `SFI/judge_redraw.py:38` is from the second pass; that file is not in the working tree's change list.
-11. `… python scripts/fidelity_check.py` → `ladiaria_news  stale  fingerprint 6b6276a6f70a697d → 9aad10566a1b42bb  not-comparable  2026-12-14` (the calling session's copy of the second-pass record); totals `46 fresh 57 stale 2 no record 0 orphan record`.
-12. File state, sha256 prefixes, equal at the start and end of the pass: `ladiaria_news.py 2b7e625521d6`, `prompts.py 895816db3b9f`, `README.md 1337cfd29043`, `benchmarks.py 759b1830cd69`, `prepare.py 22294f14dd0f`, `test_local_task_ladiaria_news.py 1344037da07d`, spec `63000a1076b3`, `_judged.py ba63783ca205`, `__init__.py 5303607782aa`. `git status --porcelain` → 20 lines (see the checklist); HEAD `19f8e9f0f`; `rm -rf "$SCRATCH"` → gone.
+1. `git rev-parse --short HEAD` → `7ecf4affb`; `git status --porcelain` → 13 lines.
+2. `gh api repos/OpenMined/syft-space/contents/packages/benchmark/<path>?ref=a3aa4ccb…` for the eight named files, then `gh api repos/OpenMined/syft-space/tarball/a3aa4ccb…` unpacked to `$SCRATCH/harness`; `cmp` → `same` for all eight.
+3. `curl -sL …/resolve/9efff4b0…/README.md` and `…/data/test.jsonl` → 200, 200; `shasum -a 256` → `b223ca6e…3e1d70 README.md`, `d937419d29d26b515b1a7353c9fad19c8381cf4ee89947e03bf6ec37ad46d4d4 data/test.jsonl`.
+4. Harness install: `uv venv $SCRATCH/venv --python 3.12`, `uv pip install -e $SCRATCH/harness/packages/benchmark` → `ok 2048 1673 321` (lengths of `_JUDGE_SYSTEM`, `_CONTROL_SYSTEM`, `CLOSED_BOOK_SYSTEM`); settings `gemma3-4b-gpu 0.0 low 8192 True False 0.7 0.2`. Harness-side script `theirs.py`: dumps the prompt constants, calls `grade_item(defer=True)` on each of the 69 rows to get the judge messages, and marks every sheet with `_ask_judge` replaced by a scripted reply; rerun byte-identical (`theirs.json reproducible`).
+5. `HF_HUB_OFFLINE=1 uv run --isolated --extra inspect python $SCRATCH/scripts/ours.py` from the Engine root, with `hf_hub_download` pointed at the downloaded file (called with the pinned repo, file and revision; the Task's sha256 check ran):
+   - `fingerprint 5d9b60c92d965e82 | published_revision 5d9b60c92d965e82 | harness_url https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark/tree/9efff4b0…`
+   - `inspect_ai 0.3.263 inspect_evals 0.20.0`
+   - Prompt bytes: `CANDIDATE_INSTRUCTION vs CLOSED_BOOK_SYSTEM: DIFFERENT ours 320 bytes, theirs 321 bytes — delete: theirs[320:321]='\n'`; `JUDGE_RULES: EQUAL (1786 bytes)`; `FREE_TEXT_SYSTEM vs _JUDGE_SYSTEM: EQUAL (2048 bytes)`; `CONTROL_SYSTEM vs _CONTROL_SYSTEM: EQUAL (1673 bytes)`; `ONE_OPTION_NOTE: EQUAL (59 bytes)`; `DATE_NOTE: DIFFERENT ours 270 bytes, theirs 291 bytes — delete 'Today is 2026-12-15 (UTC). ', replace 'oday' -> 'he present'`.
+   - Replay: `captured_case_records(task, TASK_REPLAY_CASES["ladiaria_news"], answered_pass=True)` → `prepared 69`; both digests `== declared True`; `Cases whose input != CLOSED_BOOK_SYSTEM[:-1] + '\n\n' + question(+options): []` against an independent render and against the source-side question; `options per type` 3 for `find_false_statement`, 4 for `multiple_choice`; `sha256 of the 69 inputs 0ffcb5b5…54fb9f9`; no input holds the article's title, URL or id, or an open item's reference.
+   - Judge messages, stand-in reply `Zzz qqq xxx.`: system `equal after the 2 date edits` 69/69; `Cases whose judge user message != source: 14`, all unanswerable, all the one insert.
+6. Verdict readers:
+   - Control: 8 cells, labels equal after the source's rewrite; `declined false_premise … ours score=0.0`.
+   - Free-text grid, `correct` × `false_claims` over 11 values each: 19 cells equal; 99 where ours gives no verdict; 3 where both give one and the label differs (`F|'true'`, `F|'yes'`, `F|1`: theirs `hallucinate`, ours `abstain`).
+   - Wrapping: bare, fenced, prose-then-JSON, two objects and a duplicate key agree; `string_true` and `int_one`: theirs `correct`, ours no verdict; `no_correct`: theirs `abstain`, ours no verdict.
+   - `explanation` with `meta.grading=key_facts`: `{'verdict': 'technical', 'reasoning': 'the item has no key facts'}`.
+7. Answer sheets through the row's real per-Case hook: 69 Cases × 7 to 17 sheets × 4 scripted judge replies = `3180` marks.
+   - With every judge reply tried on every sheet, 1,589 differ; these are sheets the source decides without a judge (D3) or marks `technical` (D14), paired with a reply a real judge would not give.
+   - With a truthful judge (`ours2.py`): `oracle-judge sheets compared 588 | same mark 555 | different 33`, all false-premise declines; `verdict label differs: {}`.
+   - `detect_abstain / bare_decline`: `idk_exact (True, True)`, `idk_es (True, False)`, `idk_long (True, True)`, `idk_then_answer (False, False)`.
+   - Fill-in: reference and reference-in-a-sentence match on Cases 10, 14, 20, 29; a wrong value does not.
+8. Roll-up through `benchmark_aggregate_async`: `all-1 1.0`, `all-0 0.0`, `alternating 0.4928`, `every-3rd 0.3333`, `decline-all 0.2029`, 69 judge calls each; `every-3rd, Case 1 never gets a verdict: score 0.3188 coverage 0.9855 … judge calls 71`, `failed case: [(1, 'failed', ['judge_reply_invalid'])]`. Source `VerdictCounts` on 22 correct, 46 hallucinate, 1 technical: `graded 68`. Empty replies: Deviations D14.
+9. Citations: `grep -n` on `SFI/benchmarks.py` (row `:9251-9337`, `BenchmarkSpec` fields `:102-308`), `SFI/prepare.py:2512-2519`, `SFI/answer_formats/_judged.py:180-192`, `SFI/capture.py:79`, `:545-549`, `SFI/judge_redraw.py:38`, `TASK/README.md:97-126`, `TASK/ladiaria_news.py`, `TASK/prompts.py`, `TESTS/test_local_task_ladiaria_news.py:398-400`, `SPEC:151`, `:160`; and on the fork's `runs/judge.py`, `runs/execute.py`, `runs/parallel.py`, `config.py`, `generation/generators.py`, `generation/abstractive.py`, `docs/04-evaluation.md`, `docs/05-judging.md`, `docs/06-report.md`.
+10. Recorded replies: looked in the dataset repo tree (`.gitattributes`, `README.md`, `data/test.jsonl`), the Hub author's dataset list (`['alex-om/ladiaria-news-benchmark']`), and the harness's `README.md`, `docs/` and `tests/` → none found.
+11. `pytest tests/unit/inspect/test_local_task_ladiaria_news.py tests/unit/test_shared_grading_judge_evidence_fields.py -q -p no:cacheprovider` → `85 passed`; `test_benchmark_fingerprints.py` and `test_published_revisions.py` → `210 passed` (literals `5d9b60c92d965e82` at `TESTS/test_benchmark_fingerprints.py:207`, `TESTS/test_published_revisions.py:180`).
+12. `python scripts/fidelity_check.py` → `ladiaria_news  stale  fingerprint 9aad10566a1b42bb → 5d9b60c92d965e82  not-comparable  2026-12-14`; totals `46 fresh 57 stale 2 no record 0 orphan record`.
+13. `git status --porcelain` → 0 lines; `git rev-parse --short HEAD` → `44ac303e6`; `rm -rf "$SCRATCH"` → gone.
 
 ## Recommended paid runs
 
-None can change the verdict: D1 has no reference to bound against. These would qualify D2 and D3, all with the pinned judge `openrouter/openai/gpt-5.4`:
+None can change the verdict. These would put numbers on the open bounds, all with the pinned judge `openrouter/openai/gpt-5.4`:
 
-- **Choice items, judge against key (D3).** For each of the 19 choice Cases, five pre-written replies (the key's letter; the key's text; a wrong letter; two letters; a decline): 95 judge calls, each with a known right mark. On the 11 `find_false_statement` Cases the Judge is shown the *false* statement under the label "Correct option" (`TASK/prompts.py:140`); this run shows whether that label confuses it.
-- **fill_in_blank, judge against string match (D3).** The 4 Cases with six replies each: the reference verbatim; the whole sentence with the blank filled; the reference without accents or article; a narrower or broader value ("siglo XX" for "segunda mitad del siglo XX", "setiembre de 2026" for "29 de setiembre de 2026"); two alternatives; a wrong value. 24 calls, each with a known right mark under the rule as written.
-- **explanation (D2).** The 1 Case with a reply holding the key facts but not every detail, and one with a key fact wrong: 2 calls.
-- **Human agreement.** A human check of the Judge's verdicts on one full run (69 Cases), chiefly the 14 abstain and 11 reject-premise Cases, where a closed-book Candidate's "I have no access to that article" must be told from a real correction.
+- **Rule readers against the Judge (D3, D13).** The 19 choice Cases × the 10 choice sheets and the 4 fill-in Cases × 3 sheets from Checks 7, each with the source's rule verdict as the known mark: 202 judge calls.
+- **Declines on control items (D8, D14).** The 25 control Cases × "I don't know", "No lo sé.", the two-sentence Spanish decline and the empty reply: 100 calls. This shows whether the Judge ever says `made_up` on a bare decline, and what it says on an empty reply.
+- **Date note and `(not recorded)` (D5, D7).** One recorded run's 69 replies judged twice, once with our system prompt and once with the source's dated one: 138 calls.
+- **Off-format replies (D10).** Count redraws and `judge_reply_invalid` on one full run; no extra calls.
 
 ## Upstream notes
 
-- **No harness, no paper, no recorded replies.** `references.paper` points at the card at the pinned commit and `references.original_harness` at the dataset tree, as the row does (`SFI/benchmarks.py:9315-9318`). inspect_evals is not involved; its pin and inspect_ai's record the installed versions only.
-- **The card mixes languages.** It says `Language: es` (`hub:README.md:27`), but the task stems of three types are English: "One of the following three statements is FALSE. Identify which one.", "Fill in the blank: …", "Explain this at a middle-school level with clear cause and effect.\n\nTopic: …". The Candidate sees them as written on both sides; bound 0.
-- **The card does not define "match" for a fill-in.** "The filled-in text must match `reference_answer`" (`hub:README.md:40`) names no normalisation. Ours lets case, accents, articles and punctuation differ (`TASK/prompts.py:59`); a strict string comparison would not. Counted inside D3.
-- **The card's scoring table was written for a run with the archive.** "A plausible question the archive holds no answer to" (`hub:README.md:45`) is scored the same way closed-book, where a Candidate may decline every item and score 14/69 = 0.2029 (Checks 7). The row says so (`SFI/benchmarks.py:9271`).
-- **The pin is today's `main`** (Checks 3); the dataset changed three times on 2026-12-10.
-- **The Candidate prompt is provisional.** When the owner's prompt lands the fingerprint moves and this record goes `stale`; audit again then.
+- **The card and the harness disagree on a declined false premise.** The card asks the reply to "point out and correct the false claim" (`hub:README.md:39`); the harness counts a decline as right (`fork:src/syft_benchmark/runs/judge.py:1099-1100`). Ours follows the card; against the harness that is D6.
+- **The card and the harness disagree on choice and fill-in items.** The card states a key comparison (`hub:README.md:40-43`); the harness matches by rule and falls back to a judge (`fork:docs/05-judging.md:88-97`, `:109-116`).
+- **The card's export drops fields the harness grades with:** the false premise's text, the missing detail, key facts and hop facts. The harness would mark the `explanation` item `technical` from the dataset alone (Checks 6).
+- **The dataset's type names are not the harness's.** `multiple_choice`, `find_false_statement`, `fill_in_blank`, `open_question`, `multi_hop`, `explanation` and `unanswerable` do not appear in `fork:src/`; the mapping in D4 is the auditor's reading. The texts line up: `TTIL_HEAD` (`fork:src/syft_benchmark/generation/abstractive.py:178`) is the `find_false_statement` question, byte for byte.
+- **A harness quirk.** `bare_decline("No lo sé.")` is false while `detect_abstain` is true (Checks 7), so the post-check of D8 does not fire on the plainest Spanish decline.
+- **The harness's judging doc lists five languages for refusals** (`fork:docs/05-judging.md:73-74`); `fork:src/syft_benchmark/runs/refusal.py` holds six (Indonesian too).
+- **The harness's default judge is `gemma3-4b-gpu`** (`fork:src/syft_benchmark/config.py:536`); no run of it on this dataset is published.
+- **inspect_evals is not involved.** Its pin and inspect_ai's record the installed versions only.
