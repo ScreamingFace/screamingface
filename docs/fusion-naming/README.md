@@ -10,8 +10,8 @@ in `OME-2145`.
 The display name is only a label. It never replaces the entry's `spec_id`, which stays its
 identity: ranking, history and links do not change.
 
-Author: Kevin McDonough (guide of 2026-12-07, discussed in #scream-sota). Kevin's answers of
-2026-12-07 and the engineering supplement for pipelines, routes and loops are folded in below.
+Author: Kevin McDonough (guide of 2026-12-07, discussed in #scream-sota). It includes Kevin's
+answers of 2026-12-07 and a supplement for pipelines, routes and loops.
 Tracked in `OME-2144`.
 
 | File | What it holds |
@@ -110,12 +110,12 @@ entries for the proposed ones. It is a record, not a rule input; clashes follow 
 ## Versions
 
 - V counts version sets within one prefix, across all boards. Vs are given in the order
-  version sets first appear (by first submission day; sets first seen on the same day go
-  oldest version first): the first set is V1. A later set takes the next V only if it is
-  newer than the current highest V by the `version` column (next point); a submission date
-  never makes a set newer. Otherwise it waits (see "Known gap"). Approved names are never
-  renumbered. This is Kevin's rule: his "V1 is the oldest set" holds because an older set that
-  arrives later is flagged, not renumbered.
+  version sets first appear (by first submission day; sets first seen on the same day are
+  taken in order of their versions, compared slot by slot from the first slot): the first set
+  is V1. A later set takes the next V only if it is newer than the current highest V by the
+  `version` column (next point); a submission date never makes a set newer. Otherwise it waits
+  (see "Known gap"). Approved names are never renumbered. This is Kevin's rule: his "V1 is the
+  oldest set" holds because an older set that arrives later is flagged, not renumbered.
 - A new set is compared with the highest existing V of its prefix, slot by slot, by the
   `version` column of the table: as numbers, part by part (`5.10` is newer than `5.9`). The
   set takes the next V when at least one member is newer and none is older.
@@ -152,7 +152,7 @@ Single models come first, then sub-fusions sorted by their written text, charact
 character (`(3x…` before `(So…`), and by their model IDs when the text is the same. One V covers every model at every level:
 `PanelSynth Ge-(So-Gp) V1`, `PanelSynth (3xGe-Ge)(SoGeGp-Ge)(SoGeGp-Vote)-Ge V1`.
 
-### Supplement: pipelines, routes and loops (proposed, 2026-12-08)
+### Supplement: pipelines, routes and loops (proposed)
 
 Kevin's 2026-12-07 guide named `Route` as provisional, with one example. The other shapes here
 were not in it, and the Route rules below are new. Counts are entries on prod on 2026-12-11;
@@ -169,9 +169,9 @@ gets no fusion name.
 
 | Shape | Entries | Name | Reads as |
 | --- | --- | --- | --- |
-| A pipeline with one stage | 53 | Name the stage, e.g. `PanelSynth FaHyAs-Ca V1` | The wrapper adds nothing. 21 of these are routes or pending entries and are counted in those rows too. |
+| A pipeline with one stage | 53 composed entries (8 more wrap a single model) | Name the stage, e.g. `PanelSynth FaHyAs-Ca V1` | The wrapper adds nothing. 21 of these are routes or pending entries and are counted in those rows too. |
 | Panel, then a model | 8 | `Pipeline (HaGe-Rank)>Ge V1` | Stages joined by `>`. `Rank` keeps the panel's best answers for the next stage, as scored by a model; like `Vote` and `Pick` it is an aggregator (see "Nesting"). The scoring model never writes the answer, so it is a detail. |
-| Route (provisional) | 26 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one of two branches: `then` when its condition holds, `otherwise` when it does not. They are written in that order, separated by `\|`. A branch that is `step` is the gate's panel answering, written as the panel; a panel gate with no `then` behaves as `then: step`, and a gate with no `otherwise` abstains. So a voting panel first means "use the panel when it agrees". A panel that neither branch uses only feeds the condition; that shape has no rule yet and makes the entry "name pending". `Abstain` names a branch that gives no answer; any other empty branch (e.g. `fail_closed`) has no rule yet and makes the entry "name pending". A selector model that decides which branch a question takes never writes the answer, so it is a detail. |
+| Route (provisional) | 26 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one of two branches: `then` when its condition holds, `otherwise` when it does not. They are written in that order, separated by `\|`. A branch that is `step` is the gate's panel answering, written as the panel; the recipe always records both branches. So a voting panel first means "use the panel when it agrees". A panel that neither branch uses only feeds the condition, and a branch that is a second step over the panel's members (stored as a fusion over them) reuses it; neither shape has a rule yet, and each makes the entry "name pending". `Abstain` names a branch that gives no answer; any other empty branch (e.g. `fail_closed`) has no rule yet and makes the entry "name pending". A selector model that decides which branch a question takes never writes the answer, so it is a detail. |
 | Corrective loop | 4 | `Loop DeMn V1` | The members draft answers and the benchmark checks each draft. A coach model guides revisions and picks among drafts that pass; it never writes an answer, so it is a detail. |
 | Self-corrective loop | 5 | `Loop Mn V1` | One model drafts, the benchmark checks, and the model revises its own answer |
 | Judge aggregator | 17 | Proposed: `PanelJudge 5xGe V1`; nested `(HaGe-Judge)` | A model picks one answer and passes it on unchanged; the picking model is a detail. In 9 entries it is the last step; in 8 it sits inside a sub-fusion. "Name pending" until the method word is approved. |

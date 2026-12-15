@@ -105,3 +105,7 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
     unwrapped only when it calls no model, a `Rank` scored by a signal is pending, a model's ID
     comes from its binding's route, route conditions are details (with an open point), and the
     review page describes each route by its real condition.
+  - Review round 6 again reproduced every name and recipe key. Fixes: the recipe always records
+    both gate branches, a branch that is a second step over the gate's panel is pending, the
+    same-day V order is stated exactly, and the review page reads each gate's condition from
+    its own spec and keeps answers safe across devices with skewed clocks.
