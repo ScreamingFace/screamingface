@@ -30,9 +30,9 @@ never renumbered.
 | Word | Meaning |
 | --- | --- |
 | Recipe | How the entry is built: which models run, in which role, and how their answers are combined. Stored with every score. |
-| Slot | A place for a model in the recipe: a panelist, the synthesizer, a route branch or a pipeline stage. |
+| Slot | A place for a model in the recipe: a panelist, the synthesizer, a route branch, a pipeline stage, a loop member or a loop judge. A route's selector model is not a slot: it is a detail. |
 | Panel | The models that each answer the question. |
-| Aggregator | What turns the panel's answers into one: a synthesizer model, `Vote` or `Pick`. |
+| Aggregator | What turns the panel's answers into one: a synthesizer model, `Vote` or `Pick`, and inside a pipeline `Rank`. |
 | Sub-fusion | A panel with its own aggregator, used inside a bigger recipe. Written in parentheses. |
 | Prefix | Everything in a name before ` V`, e.g. `PanelSynth FaArAs-Op`. |
 
@@ -76,8 +76,7 @@ score. Readers tell them apart by opening the entry's details.
 A descriptor such as `(Flash)` or `(Budget)` is rare. It is added only when the whole entry is
 built for one purpose, for example every model in it is a Flash model, or it is a budget
 lineup. The naming code never adds one. A person proposes it in a PR, and Irina and Kevin decide
-case by case. Example (hypothetical): a panel of three Gemini Flash models with a Flash
-synthesizer, built as the cheap lineup, could be `PanelSynth 3xGe-Ge V1 (Flash)`.
+case by case. No entry carries one yet.
 
 ## Abbreviations
 
@@ -94,18 +93,23 @@ synthesizer, built as the cheap lineup, could be `PanelSynth 3xGe-Ge V1 (Flash)`
   is `Mn` because Mistral holds `Mi`; Sol is `Sl` because Sonnet holds `So`; Neon is `Nn`
   because Nemotron holds `Ne`.
 - **Order.** Panelists sort by the provider's name as OpenRouter spells it (`anthropic`,
-  `google`, `microsoft`, `nvidia`, `openai` and so on), then by code, then by version.
+  `google`, `microsoft`, `nvidia`, `openai` and so on), then by code, then by version, then by
+  model ID (so Ministral 14B comes before Ministral 3B in the recipe).
 - **Repeats.** The same model ID used twice is written twice (`OpOp`). The same model ID used
   three or more times is written `<N>x`, e.g. `5xGe`. Different model IDs are written one by
   one, even with the same code: Ministral 3B + 14B is `MnMn`, and Fable 5.1 + 5.2 is `FaFa`.
 
 The codes in use are in `abbreviation-table.csv`. Rows with `code_status = proposed` are new
-in the PR that adds them and become `approved` when it merges.
+in the PR that adds them and become `approved` when it merges. `code_first_seen` is the first
+submission that used the code: among the team's entries for Kevin's codes, among all prod
+entries for the proposed ones. It is a record, not a rule input; clashes follow the rule above.
 
 ## Versions
 
-- V counts version sets within one prefix, across all boards. Models are ordered by model
-  release, never by submission date. V1 is the first set of model versions seen.
+- V counts version sets within one prefix, across all boards. The order of V comes from the
+  models' versions, never from submission dates. V1 is the first set of versions named; each
+  later set must be newer, or it waits (see "Known gap"). Approved names are never
+  renumbered.
 - A new set is compared with the highest existing V of its prefix, slot by slot, by the
   `version` column of the table: as numbers, part by part (`5.10` is newer than `5.9`). The
   set takes the next V when at least one member is newer and none is older.
@@ -128,7 +132,10 @@ in the PR that adds them and become `approved` when it merges.
 ### Nesting
 
 The method names the outermost layer. Any panelist or synthesizer slot can hold a sub-fusion in
-parentheses, written `<panel>-<aggregator>`; the aggregator is a code, `Vote` or `Pick`.
+parentheses, written `<panel>-<aggregator>`; the aggregator is a code, `Vote`, `Pick` or
+(inside a pipeline) `Rank`. A synthesizer that is itself a sub-fusion covers draft-then-review
+chains too: `Mn-(Mn-Mn)` is Ministral drafting, then Ministral reviewing with Ministral writing
+the answer.
 Single models come first, then sub-fusions sorted by their written text, character by
 character (`(3x…` before `(So…`). One V covers every model at every level:
 `PanelSynth Ge-(So-Gp) V1`, `PanelSynth (3xGe-Ge)(SoGeGp-Ge)(SoGeGp-Vote)-Ge V1`.
@@ -138,25 +145,32 @@ character (`(3x…` before `(So…`). One V covers every model at every level:
 These shapes are on the leaderboard but were not in the 2026-12-07 guide. Counts are entries
 on prod on 2026-12-11; nearly all come from outside submitters.
 
+Two wrappers add nothing to a name and are dropped at every level, not only the outermost: a
+pipeline with one stage, and a "vote" over one model. A vote over one model is a confidence or
+fallback check on that model, not agreement between models, so it is named as the model.
+`Route De|Op V1` is DeepSeek V4.1 Flash, with Opus 5.5 answering when DeepSeek's check fails.
+An entry that is one model after this unwrapping is a single-model entry and gets no fusion
+name.
+
 | Shape | Entries | Name | Reads as |
 | --- | --- | --- | --- |
-| A pipeline with one stage | 53 | Name the stage, e.g. `PanelSynth FaHyAs-Ca V1` | The wrapper adds nothing |
+| A pipeline with one stage | 53 | Name the stage, e.g. `PanelSynth FaHyAs-Ca V1` | The wrapper adds nothing. 21 of these are routes or pending entries and are counted in those rows too. |
 | Panel, then a model | 8 | `Pipeline (HaGe-Rank)>Ge V1` | Stages joined by `>`. `Rank` orders the panel's answers for the next stage; like `Vote` and `Pick` it is an aggregator, used only inside a pipeline. |
-| Route (provisional) | 25 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one branch. Branches are separated by `\|`, in the order the gate tries them. A voting panel first means "use the panel when it agrees". `Abstain` names a branch that gives no answer. |
+| Route (provisional) | 26 | `Route (DeGp-Vote)\|Op V1`, `Route (HyAs-Ca)\|Abstain V1` | A gate sends each question down one branch. Branches are separated by `\|`: the gate's panel or `then` branch first, its `otherwise` branch last. A voting panel of two or more models first means "use the panel when it agrees". `Abstain` names a branch that gives no answer. A selector model that decides which branch a question takes is a detail, not part of the name. |
 | Corrective loop | 4 | `Loop DeMn-Gp V1` | Members, then the judge in the synth slot |
 | Self-corrective loop | 5 | `Loop Mn V1` | One model revising its own answer |
 | Judge aggregator | 17 | To decide | "Name pending" until a rule is added |
 
 A shape nested deeper than these names read well (a gate inside a gate, or a gate inside a
-panel) gets "name pending". On 2026-12-11 that is 2 entries.
+panel) gets "name pending". On 2026-12-11 that is 1 entry.
 
 ## Naming process
 
 The same steps name a new entry and translate an existing one. Work from the recipe, never from
 the submitted name, which can be wrong.
 
-1. Set the method from the outermost layer. A pipeline with one stage is not a layer: name its
-   stage.
+1. Drop the wrappers that add nothing, at every level (see the supplement), then set the
+   method from the outermost layer.
 2. Look up each model in `abbreviation-table.csv`. A model with no row makes the entry "name
    pending" until a PR adds it.
 3. Order the panel, apply repeats and the multiplier, and nest sub-fusions.
@@ -173,21 +187,23 @@ settled.
 ## The registry
 
 `name-registry.csv` is built from a prod pull of every submitter's entries (2026-12-11). Single
-model entries, and one-stage pipelines around a single model, are not composed and are left out.
+model entries, and wrappers around a single model (a one-stage pipeline or a vote over one
+model), are not composed and are left out.
 
 | Column | Holds |
 | --- | --- |
 | `display_name` | The name. Empty when the status is `pending`. |
 | `method` | The method word |
-| `recipe` | The lineup with exact model IDs, in name order (format below). This is the row's key: one row per recipe. |
+| `recipe` | The lineup with exact model IDs, in name order (format below). For named rows this is the key: one row per recipe. Empty for `pending` rows. |
 | `first_submitted` | First submission date of this lineup on prod |
 | `entries`, `boards` | How many prod entries, and on how many boards, use the lineup, counted on 2026-12-11. A snapshot for review; the seeder ignores them. |
 | `submitters` | `team`, `external` or `both` |
-| `status` | `approved` (Kevin's registry of 2026-12-07), `proposed` (new in this PR, or using a proposed code or the supplement) or `pending` (no name yet) |
+| `status` | `approved` (a lineup Kevin named on 2026-12-07; four had a tier descriptor, now dropped), `proposed` (new in this PR, or using a proposed code or the supplement) or `pending` (no name yet) |
 | `note` | For a renamed lineup, its earlier name. For a `pending` row, the reason and the entry (`board/spec_id`). |
 
 Several rows can share a `display_name`: lineups that differ only in tier, size or snapshot.
-A `pending` row is never served as a name.
+A `pending` row stands for one entry, not a lineup, so the same lineup can have several pending
+rows; it is never served as a name.
 
 **Recipe format.** `fusion[<panel> -> <aggregator>]`, where the panel is model IDs and
 sub-fusions joined by ` + `, and the aggregator is a model ID, a sub-fusion, `vote`, `pick` or
@@ -201,7 +217,7 @@ the same recipe.
 | Submitted name (board) | Display name | Recipe |
 | --- | --- | --- |
 | `fable_plus_gpt` (DRACO 3-Pass) | `PanelSynth FaGp-Op V1` | Fable 5 + GPT-5.5 → Opus 4.8 |
-| `trio_argon_synth` (48 boards) | `PanelSynth OpArAs-Ar V1` | Opus 5.5 + Argon + Astra → Argon |
+| `trio_argon_synth` (47 boards) | `PanelSynth OpArAs-Ar V1` | Opus 5.5 + Argon + Astra → Argon |
 | `astra6+fable52+argon4_opus55-synth` (MMMU MC) | `PanelSynth FaArAs-Op V2` | Fable 5.2 + Argon + Astra → Opus 5.5; V1 used Fable 5.1 |
 | `astra6pro+fable52+argon4_argon4-synth` (MMMU MC) | `PanelSynth FaArAs-Ar V2` | Fable 5.2 + Argon + Astra Pro → Argon; the tier is a detail |
 | `aug_2026_trio` (HealthBench) | `PanelSynth OpKiSl-Op V1` | Opus 5 + Kimi K3 + GPT-5.6 Sol → Opus 5 |
@@ -220,8 +236,15 @@ the same recipe.
   the stage separator `>` and the branch name `Abstain`.
 - **Judge aggregator:** 17 entries, all from outside submitters, wait for a rule.
 - **Kevin's Route example** `Route Gl|(NePh-Gl) V1` broke the order rule (Phi is `microsoft`,
-  before `nvidia`). Its entry (`inspect-pubmedqa/cure_pubmedqa_glm_primary`) nests gates three
+  before `nvidia`). Its entry (`inspect-pubmedqa/cure_pubmedqa_glm_primary`) nests gates four
   deep, so it is now "name pending".
+- **`Ge` covers both Gemini Flash and Pro.** Tiers are details, so Flash and Pro lineups share
+  one V order: three Gemini 3.5 Flash models with a Flash synthesizer would be V2 of
+  `PanelSynth 3xGe-Ge` (today V1 is three Gemini 3.1 Pro), and three Gemini 3 Flash would be
+  "name pending" (older than 3.1). A descriptor could separate them; to decide.
+- **Routes whose branches name the same models** differ only in prompts, so the name shows the
+  same lineup twice: `Route (FaNnAsQw-Nn)|(FaNnAsQw-Nn) V1`, `Route (HyAs-Nn)|(HyAs-Nn) V1`.
+  Correct under the rules, but a reader learns little from it.
 - **Glossary:** `CONTEXT.md` defines a Fusion as members followed by one synthesizer, while
   `PanelVote`, `PanelPick`, `Route` and `Loop` names cover shapes without one. This PR adds
   "Fusion Display Name" there and says it names every composed Candidate shown as a fusion on

@@ -68,3 +68,10 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
     all submitters are renamed), one row per recipe with members in name order: 304 composed
     entries, 165 rows, 140 names; 55 approved, 91 proposed, 19 pending (17 `judge` aggregator,
     2 nested gates). Two new models under existing codes were added to the table.
+  - A fourth independent review (2026-12-15) re-derived every name from the raw recipes and
+    matched the registry exactly. With the owner's approval it led to: a vote over one model is
+    named as that model (3 entries became single-model and left the registry; one gate-in-panel
+    entry got a name), wrappers are dropped at every level, the selector model is a detail, the
+    colliding Flash descriptor example was removed and the `Ge` Flash/Pro V order is an open
+    point. Registry now: 301 composed entries, 162 rows, 138 names; 55 approved, 89 proposed,
+    18 pending.

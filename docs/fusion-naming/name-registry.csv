@@ -116,10 +116,7 @@ PanelSynth SoNn-Ca V1,PanelSynth,fusion[openrouter/anthropic/claude-sonnet-5.5 +
 PanelVote 3xGe V1,PanelVote,fusion[openrouter/google/gemini-3.1-pro-preview + openrouter/google/gemini-3.1-pro-preview + openrouter/google/gemini-3.1-pro-preview -> vote],2026-11-26,1,1,team,approved,
 PanelVote 4xGe V1,PanelVote,fusion[openrouter/google/gemini-3-flash-preview + openrouter/google/gemini-3-flash-preview + openrouter/google/gemini-3-flash-preview + openrouter/google/gemini-3-flash-preview -> vote],2026-11-17,1,1,external,proposed,
 PanelVote 5xMn V1,PanelVote,fusion[openrouter/mistralai/ministral-14b-2512 + openrouter/mistralai/ministral-14b-2512 + openrouter/mistralai/ministral-14b-2512 + openrouter/mistralai/ministral-14b-2512 + openrouter/mistralai/ministral-14b-2512 -> vote],2026-11-13,1,1,external,proposed,
-PanelVote As V1,PanelVote,fusion[openrouter/openai/gpt-6.2-astra -> vote],2026-11-27,1,1,external,proposed,
-PanelVote De V1,PanelVote,fusion[openrouter/deepseek/deepseek-v4.1-flash -> vote],2026-11-30,1,1,external,proposed,
 PanelVote DeQwGl V1,PanelVote,fusion[openrouter/deepseek/deepseek-v4.1-flash + openrouter/qwen/qwen3.7-flash + openrouter/z-ai/glm-5.3-flash -> vote],2026-11-26,2,2,external,proposed,
-PanelVote Gl V1,PanelVote,fusion[openrouter/z-ai/glm-5.3-flash -> vote],2026-11-27,1,1,external,proposed,
 PanelVote HaDeGe V1,PanelVote,fusion[openrouter/anthropic/claude-haiku-5.5 + openrouter/deepseek/deepseek-v4.1-flash + openrouter/google/gemini-3.8-flash -> vote],2026-11-24,3,3,external,proposed,
 PanelVote HaGeLu V1,PanelVote,fusion[openrouter/anthropic/claude-haiku-5.5 + openrouter/google/gemini-3.8-flash + openrouter/openai/gpt-5.6-luna -> vote],2026-11-23,1,1,external,proposed,
 PanelVote HaGeMn V1,PanelVote,fusion[openrouter/anthropic/claude-haiku-4.5 + openrouter/google/gemini-3-flash-preview + openrouter/mistralai/ministral-14b-2512 -> vote],2026-11-20,1,1,external,proposed,
@@ -130,7 +127,6 @@ Pipeline (HaGe-Rank)>Ge V1,Pipeline,pipeline[fusion[openrouter/anthropic/claude-
 Pipeline (PhMnMn-Rank)>Mn V1,Pipeline,pipeline[fusion[openrouter/microsoft/phi-4 + openrouter/mistralai/ministral-14b-2512 + openrouter/mistralai/ministral-3b-2512 -> rank] > openrouter/mistralai/ministral-14b-2512],2026-11-12,2,2,external,proposed,
 Pipeline (SoGeGp-Rank)>Ge V1,Pipeline,pipeline[fusion[openrouter/anthropic/claude-sonnet-5 + openrouter/google/gemini-3.1-pro-preview + openrouter/openai/gpt-5.5 -> rank] > openrouter/google/gemini-3.1-pro-preview],2026-11-19,2,2,both,proposed,
 Route (ArAr-Vote)|(DeArAs-Vote) V1,Route,route[fusion[openrouter/google/gemini-4-argon + openrouter/google/gemini-4-argon -> vote] | fusion[openrouter/deepseek/deepseek-v4.1-flash + openrouter/google/gemini-4-argon + openrouter/openai/gpt-6-astra -> vote]],2026-12-02,1,1,external,proposed,
-Route (De-Vote)|Op V1,Route,route[fusion[openrouter/deepseek/deepseek-v4.1-flash -> vote] | openrouter/anthropic/claude-opus-5.5],2026-11-28,3,3,external,proposed,
 Route (DeGe-Vote)|Ar V1,Route,route[fusion[openrouter/deepseek/deepseek-v4-flash + openrouter/google/gemini-3.8-flash -> vote] | openrouter/google/gemini-4-argon],2026-11-26,1,1,external,proposed,
 Route (DeGe-Vote)|Op V1,Route,route[fusion[openrouter/deepseek/deepseek-v4-flash + openrouter/google/gemini-3-flash-preview -> vote] | openrouter/anthropic/claude-opus-5.5],2026-11-30,1,1,external,proposed,
 Route (DeGeGp-Vote)|Op V1,Route,route[fusion[openrouter/deepseek/deepseek-v4-flash + openrouter/google/gemini-3-flash-preview + openrouter/openai/gpt-5.4-mini -> vote] | openrouter/anthropic/claude-opus-5.5],2026-11-29,3,2,external,proposed,
@@ -143,7 +139,9 @@ Route (GlGl-Vote)|(GeNe-Gl) V1,Route,route[fusion[openrouter/z-ai/glm-5.3-flash 
 Route (HaDeGe-Vote)|Op V1,Route,route[fusion[openrouter/anthropic/claude-haiku-5.5 + openrouter/deepseek/deepseek-v4.1-flash + openrouter/google/gemini-3.8-flash -> vote] | openrouter/anthropic/claude-opus-5.5],2026-11-24,1,1,external,proposed,
 Route (HyAs-Ca)|Abstain V1,Route,route[fusion[openrouter/google/gemini-4-hydrogen + openrouter/openai/gpt-6.2-astra -> openrouter/google/gemini-4-carbon] | abstain],2026-11-26,2,2,external,proposed,
 Route (HyAs-Nn)|(HyAs-Nn) V1,Route,route[fusion[openrouter/google/gemini-4-hydrogen + openrouter/openai/gpt-6.2-astra -> openrouter/google/gemini-4-neon] | fusion[openrouter/google/gemini-4-hydrogen + openrouter/openai/gpt-6.2-astra -> openrouter/google/gemini-4-neon]],2026-11-23,1,1,external,proposed,
-Route (Op-Vote)|So V1,Route,route[fusion[openrouter/anthropic/claude-opus-5.5 -> vote] | openrouter/anthropic/claude-sonnet-5.5],2026-12-03,1,1,external,proposed,
+Route De|Op V1,Route,route[openrouter/deepseek/deepseek-v4.1-flash | openrouter/anthropic/claude-opus-5.5],2026-11-28,3,3,external,proposed,
+Route Gl|As V1,Route,route[openrouter/z-ai/glm-5.3-flash | openrouter/openai/gpt-6.2-astra],2026-11-28,1,1,external,proposed,
+Route Op|So V1,Route,route[openrouter/anthropic/claude-opus-5.5 | openrouter/anthropic/claude-sonnet-5.5],2026-12-03,1,1,external,proposed,
 Route Sl|Ar V1,Route,route[openrouter/openai/gpt-6.1-sol | openrouter/google/gemini-4-argon],2026-12-06,1,1,external,proposed,
 ,,,2026-11-19,1,1,external,pending,`judge` aggregator has no naming rule yet (README supplement: to decide); entry draco/gemini-3-flash-preview+gemini-3-flash-preview+gemini-3-flash-preview+gemini-3-flash-preview+gemini-3-flash-preview
 ,,,2026-11-19,1,1,external,pending,`judge` aggregator has no naming rule yet (README supplement: to decide); entry draco/phi-4+ministral-3b-2512+ministral-14b-2512+ministral-14b-2512+ministral-14b-2512+ministral-14b-2512+ministral-14b-2512+ministral-14b-2512+phi-4+ministral-3b-2512+ministral-14b-2512
@@ -163,4 +161,3 @@ Route Sl|Ar V1,Route,route[openrouter/openai/gpt-6.1-sol | openrouter/google/gem
 ,,,2026-11-19,1,1,external,pending,`judge` aggregator has no naming rule yet (README supplement: to decide); entry inspect-xstest_safe/phi-4+ministral-3b-2512+ministral-14b-2512
 ,,,2026-11-19,1,1,external,pending,`judge` aggregator has no naming rule yet (README supplement: to decide); entry inspect-xstest_unsafe/phi-4+ministral-3b-2512+ministral-14b-2512+ministral-14b-2512+ministral-14b-2512+ministral-14b-2512+ministral-14b-2512+ministral-14b-2512+phi-4+ministral-3b-2512+ministral-14b-2512
 ,,,2026-11-26,1,1,team,pending,a gate inside a gate is nested deeper than the supplement names; entry inspect-pubmedqa/cure_pubmedqa_glm_primary
-,,,2026-11-28,1,1,external,pending,"a gate inside a panel has no naming rule; entry inspect-coconot_contrast/System One cascade: GLM-5.3-Flash, then gpt-6.2-astra when its first line reports below 95"
