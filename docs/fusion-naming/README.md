@@ -104,8 +104,8 @@ case by case. No entry carries one yet.
 
 The codes in use are in `abbreviation-table.csv`. Rows with `code_status = proposed` are new
 in the PR that adds them and become `approved` when it merges. `code_first_seen` is the first
-submission that used the code: among the team's entries for Kevin's codes, among all prod
-entries for the proposed ones. It is a record, not a rule input; clashes follow the rule above.
+submission that used the code: among the team's composed entries for Kevin's codes, among all
+composed prod entries for the proposed ones. It is a record, not a rule input; clashes follow the rule above.
 
 ## Versions
 
@@ -149,7 +149,7 @@ another stage follows.
 A synthesizer that is itself a sub-fusion covers draft-then-review chains too: `Mn-(Mn-Mn)` is
 Ministral drafting, then Ministral reviewing with Ministral writing the answer.
 Single models come first, then sub-fusions sorted by their written text, character by
-character (`(3x…` before `(So…`), and by their model IDs when the text is the same. One V covers every model at every level:
+character in Unicode code point order (`(3x…` before `(So…`), and by their model IDs when the text is the same. One V covers every model at every level:
 `PanelSynth Ge-(So-Gp) V1`, `PanelSynth (3xGe-Ge)(SoGeGp-Ge)(SoGeGp-Vote)-Ge V1`.
 
 ### Supplement: pipelines, routes and loops (proposed)
@@ -189,7 +189,8 @@ the submitted name, which can be wrong.
    method from the outermost layer.
 2. Look up each model in `abbreviation-table.csv`. A model's ID is the route its `binding`
    resolves to in the url4 expression, not the node's `name`; the provider used for ordering
-   is the ID's second path segment (`openrouter/<provider>/…`). A model with no row makes the
+   is the ID's second path segment (`openrouter/<provider>/…`). A model ID outside `openrouter/`
+   has no provider rule yet and makes the entry "name pending". A model with no row makes the
    entry "name pending" until a PR adds it.
 3. Order the panel, apply repeats and the multiplier, and nest sub-fusions.
 4. Look up the prefix in the registry. A set with the same versions reuses the name, whatever
@@ -199,7 +200,10 @@ the submitted name, which can be wrong.
    temperature, rounds, gate settings and the submitted name.
 6. Open a PR adding the registry row.
 
-Any shape, aggregator or branch not named in this guide makes the entry "name pending".
+Route, Pipeline and Loop are named only as the outermost layer, after the wrappers above are
+dropped. A route branch or pipeline stage is a model or a sub-fusion, a corrective loop's members
+follow the panel rules, and a self-corrective loop's member is one model. Any other nesting, and
+any shape, aggregator or branch not named in this guide, makes the entry "name pending".
 
 "Name pending" never blocks a score. The entry shows under its submitted name until the name is
 settled.
@@ -231,7 +235,8 @@ sub-fusions joined by ` + `, and the aggregator is a model ID, a sub-fusion, `vo
 `rank(<scoring model>)` (a `Rank` scored by a signal such as cost, not a model, is "name
 pending" for now). `pipeline[<stage> > <stage>]`, `route[<branch> | <branch>]`
 with `abstain` for an empty branch and `; selector <model>` when a selector model picks the branch,
-`loop[<members>; coach <model>]` and `loop[<model>]`. Models that only choose, score or coach
+`loop[<members>; coach <model>]` and `loop[<model>]`; loop members and several selectors are
+joined by ` + ` like panel members. Models that only choose, score or coach
 are in the recipe even though they are not in the name, so every row is one exact lineup. Models and sub-fusions are in
 the same order as in the name, so two entries with the same models in a different order have
 the same recipe.
@@ -268,13 +273,13 @@ the same recipe.
   rules, approved in a PR like any other. The one case is Kevin's Route example
   `Route Gl|(NePh-Gl) V1`, which also broke the order rule (Phi is `microsoft`, before
   `nvidia`). Its entry (`inspect-pubmedqa/cure_pubmedqa_glm_primary`) nests gates four deep, so
-  it is "name pending" now; with a yes it would be `Route Gl|(PhNe-Gl) V1`. That name leaves out
+  it is "name pending"; with a yes it would be `Route Gl|(PhNe-Gl) V1`. That name leaves out
   four `fail_closed` branches and a one-member pick, which the rules would otherwise have to
   name.
 - **One code covers a family's tiers**, so Flash and Pro lineups share one V order. Kevin's
   approved names already do this: `PanelSynth DeQwGl-Gl V1` is DeepSeek V4 Pro + Qwen3.8 2.4T +
   GLM 5.3, and V2 is DeepSeek V4.1 Flash + Qwen3.8 27B + GLM 5.3 Flash. The same can happen
-  with `Ge`, `Qw`, `Ki` and `As`. Proposed: keep it; a descriptor or separate codes are the
+  with `Ge`, `Gp`, `Qw`, `Ki` and `As`. Proposed: keep it; a descriptor or separate codes are the
   alternatives.
 - **Repeats of near-identical models.** Repeats count identical model IDs, as Kevin's guide
   says. So two Gemini 3.5 Flash and one Gemini 3.5 Flash Lite are `GeGeGe`, not `3xGe`, even

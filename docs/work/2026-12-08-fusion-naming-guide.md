@@ -109,3 +109,7 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
     both gate branches, a branch that is a second step over the gate's panel is pending, the
     same-day V order is stated exactly, and the review page reads each gate's condition from
     its own spec and keeps answers safe across devices with skewed clocks.
+  - Review round 7 again reproduced every registry row. Fixes: Route, Pipeline and Loop are named
+    only as the outermost layer, a model ID outside `openrouter/` is pending, `code_first_seen`
+    counts composed entries, sub-fusions sort by code point, `Gp` joins the tier-spanning codes,
+    and the review page keeps focus in a row comment while a save completes.
