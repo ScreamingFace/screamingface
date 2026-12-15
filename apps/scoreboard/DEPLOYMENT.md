@@ -259,7 +259,11 @@ Before rolling back, follow [Private boards and rollback](#private-boards-and-ro
 The procedure checks the target image, writer configuration and stored data before any older
 replica accepts traffic.
 
-Helm rollback does not roll back database schema migrations. Keep migrations forward-compatible where possible.
+Helm rollback does not roll back database schema migrations. For a separate Tortoise schema
+downgrade below migration 0030, stop and drain all withdrawal and note writers before migrating.
+Migration 0030 refuses reversal when any withdrawn score remains. Keep that schema or select a
+compatible target so the withdrawal timestamp survives. An allowed downgrade drops the note
+columns as well. Keep writers closed until their schema is available again. Keep migrations forward-compatible where possible.
 
 ### Breaking migrations and multi-replica rollouts
 

@@ -154,6 +154,10 @@ SUBMIT_SCORE_RESPONSES: dict[int | str, dict[str, Any]] = {
         "model": FieldErrorResponse,
         "description": "Unknown benchmark_id.",
     },
+    status.HTTP_410_GONE: {
+        "model": MessageErrorResponse,
+        "description": "This submission was withdrawn. The refusal is permanent.",
+    },
     422: {
         "model": CodedErrorResponse | ValidationErrorResponse,
         "description": (
@@ -307,7 +311,7 @@ def _submission_refusal(
     same kind of answer, a request that cannot be stored as sent.
     """
     if isinstance(exc, ScoreWithdrawn):
-        return HTTPException(409, "this submission was withdrawn")
+        return HTTPException(status.HTTP_410_GONE, "this submission was withdrawn")
     if isinstance(exc, CreditMetadataInvalid):
         return _invalid_credit_metadata(exc)
     return HTTPException(

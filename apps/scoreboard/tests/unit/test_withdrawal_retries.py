@@ -33,10 +33,10 @@ async def test_rejected_retry_leaves_fresh_key_available(client: AsyncClient) ->
     await _withdraw(client, original.json()["id"])
     fresh = {**_as(ALICE), "Idempotency-Key": "new"}
     rejected = await client.post("/v1/scores", json=_payload(), headers=fresh)
-    assert rejected.status_code == 409
+    assert rejected.status_code == 410
     assert not await IdempotencyKey.exists(key="new")
     other = _payload(spec_id="another")
-    assert (await client.post("/v1/scores", json=other, headers=headers)).status_code == 409
+    assert (await client.post("/v1/scores", json=other, headers=headers)).status_code == 410
     assert (await client.post("/v1/scores", json=other, headers=fresh)).status_code == 201
 
 
@@ -50,7 +50,7 @@ async def test_same_owner_retry_remains_withdrawn_after_visibility_change(
     await _withdraw(client, original.json()["id"])
     await Benchmark.filter(id="hle").update(visibility=after)
     rejected = await client.post("/v1/scores", json=_payload(), headers=headers)
-    assert rejected.status_code == 409
+    assert rejected.status_code == 410
     assert await Score.all().count() == 1
     # Another participant can run this recipe; the owner can submit a different result.
     assert (await client.post("/v1/scores", json=_payload(), headers=_as(BOB))).status_code == 201
@@ -109,6 +109,6 @@ async def test_retry_waits_for_inflight_withdrawal_without_consuming_its_key(
         await locked.wait()
         fresh = {**_as(ALICE), "Idempotency-Key": "fresh"}
         response = await client.post("/v1/scores", json=_payload(), headers=fresh)
-    assert response.status_code == 409
+    assert response.status_code == 410
     assert await IdempotencyKey.all().count() == 0
     assert await Score.all().count() == 1
