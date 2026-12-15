@@ -68,7 +68,7 @@ score or hints, never answer text.
 | A different size, e.g. Qwen3.8 27B → 2.4T-A95B | Yes | Details |
 | A different snapshot, e.g. DeepSeek V4 Pro 0423 → 0813 | Yes | Details |
 | Different prompts (panel or synthesizer) | Yes | Details |
-| Different effort, temperature, rounds or gate settings | Yes | Details |
+| Different effort, temperature, rounds or gate settings, including what decides a route's branch (agreement, a confidence score, an answer being given, a keyword rule) | Yes | Details |
 | A different model that only chooses, scores or coaches (route selector, `Rank` scorer, loop coach, judge) | Yes | Details |
 
 So several entries on one board can share a name. Each stays its own row, ranked on its own
@@ -83,8 +83,8 @@ case by case. No entry carries one yet.
 
 ## Abbreviations
 
-- **Name part.** Use the model name where one exists (Argon `Ar`, Astra `As`, Opus `Op`, Sol
-  `Sl`), otherwise the family name (Gemini `Ge`, GPT `Gp`, Qwen `Qw`). Take its first two
+- **Name part.** Use the model name where one exists (Fable `Fa`, Argon `Ar`, Astra `As`,
+  Opus `Op`), otherwise the family name (Gemini `Ge`, GPT `Gp`, Qwen `Qw`). Take its first two
   letters. Which word is the name part is a judgment call, so it is decided in the PR that adds
   the code. `abbreviation-table.csv` is the authority.
 - **Not in the code:** tiers (e.g. Pro, Flash, Lite, Mini, Max, Prime, Lightning, Plus, Tiny,
@@ -159,7 +159,8 @@ were not in it, and the Route rules below are new. Counts are entries on prod on
 nearly all come from outside submitters.
 
 Two wrappers add nothing to a name and are dropped at every level, not only the outermost: a
-pipeline with one stage, and a "vote" over one member. A vote over one member is a confidence
+pipeline with one stage, and a "vote" over one member that calls no model (no fallback writer,
+judge or samples). Such a vote over one member is a confidence
 or fallback check on that member, not agreement between members, so it is named as the member.
 The member is usually one model: `Route De|Op V1` is DeepSeek V4.1 Flash, with Opus 5.5
 answering when DeepSeek's check fails. It can also be a whole route: `Route Gl|As V1` is a vote
@@ -186,8 +187,10 @@ the submitted name, which can be wrong.
 
 1. Drop the wrappers that add nothing, at every level (see the supplement), then set the
    method from the outermost layer.
-2. Look up each model in `abbreviation-table.csv`. A model with no row makes the entry "name
-   pending" until a PR adds it.
+2. Look up each model in `abbreviation-table.csv`. A model's ID is the route its `binding`
+   resolves to in the url4 expression, not the node's `name`; the provider used for ordering
+   is the ID's second path segment (`openrouter/<provider>/…`). A model with no row makes the
+   entry "name pending" until a PR adds it.
 3. Order the panel, apply repeats and the multiplier, and nest sub-fusions.
 4. Look up the prefix in the registry. A set with the same versions reuses the name, whatever
    the tiers, sizes, snapshots or prompts. A newer version set takes the next V. A new prefix
@@ -225,7 +228,8 @@ rows; it is never served as a name.
 
 **Recipe format.** `fusion[<panel> -> <aggregator>]`, where the panel is model IDs and
 sub-fusions joined by ` + `, and the aggregator is a model ID, a sub-fusion, `vote`, `pick` or
-`rank(<scoring model>)` or `rank(signal <name>)`. `pipeline[<stage> > <stage>]`, `route[<branch> | <branch>]`
+`rank(<scoring model>)` (a `Rank` scored by a signal such as cost, not a model, is "name
+pending" for now). `pipeline[<stage> > <stage>]`, `route[<branch> | <branch>]`
 with `abstain` for an empty branch and `; selector <model>` when a selector model picks the branch,
 `loop[<members>; coach <model>]` and `loop[<model>]`. Models that only choose, score or coach
 are in the recipe even though they are not in the name, so every row is one exact lineup. Models and sub-fusions are in
@@ -277,9 +281,12 @@ the same recipe.
   though tier is a detail elsewhere. A run of repeats followed by another model with the same
   code (`3xGe` then `Ge`) would print as `3xGeGe`, which reads like 3 × `GeGe`. No prod entry
   has either case; decide when one appears.
-- **Routes whose branches name the same models** differ only in prompts, so the name shows the
+- **Routes whose branches name the same models** differ only in prompts and settings, so the name shows the
   same lineup twice: `Route (FaNnAsQw-Nn)|(FaNnAsQw-Nn) V1`, `Route (HyAs-Nn)|(HyAs-Nn) V1`.
   Correct under the rules, but a reader learns little from it.
+- **Route conditions are details.** Two routes over the same models get the same name whether a
+  vote, a confidence score, an answer being given or a keyword rule picks the branch. Correct
+  under the rules; a condition word could be added if readers need it.
 - **Glossary:** `CONTEXT.md` defines a Fusion as members followed by one synthesizer, while
   `PanelVote`, `PanelPick`, `Route` and `Loop` names cover shapes without one. This PR adds
   "Fusion Display Name" there and says it names every composed Candidate shown as a fusion on

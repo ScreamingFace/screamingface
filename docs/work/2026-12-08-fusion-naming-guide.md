@@ -101,3 +101,7 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
     same-day V ties go oldest version first; none changes a prod name. The review page's save
     code was rewritten: it re-reads before each write, merges field by field and never writes
     before the stored answers load (checked in jsdom against 8 scenarios).
+  - Review round 5 again reproduced every name and recipe key. Fixes: a one-member vote is
+    unwrapped only when it calls no model, a `Rank` scored by a signal is pending, a model's ID
+    comes from its binding's route, route conditions are details (with an open point), and the
+    review page describes each route by its real condition.
