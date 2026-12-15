@@ -536,6 +536,7 @@
     model.folds.forEach(function (fold) {
       var details = P.el("details", "board-overview__fold");
       details.setAttribute("name", OVERVIEW_FOLD_GROUP);
+      details.setAttribute("data-overview-kind", fold.kind);
       var summary = P.el("summary");
       summary.appendChild(P.el("span", "board-overview__title", fold.title));
       summary.appendChild(P.el("span", "board-overview__hint", fold.hint));
@@ -566,6 +567,9 @@
       else foldNode.classList.remove(OVERVIEW_CLASS);
     }
     renderOverview(overviewNode, model);
+    if (window.SFBenchmarkCitation) {
+      window.SFBenchmarkCitation.render(benchmark, overviewNode, document.getElementById("benchmark-citation"));
+    }
   }
 
   function setBenchmarkCrumb(crumbNode, name) {
@@ -667,6 +671,9 @@
     // that fails, must not leave the previous revision's numbers under the new selection.
     function clearBoard() {
       displayedRevision = null;
+      if (window.SFBenchmarkCitation) {
+        window.SFBenchmarkCitation.render(null, overviewNode, document.getElementById("benchmark-citation"));
+      }
       setRevisionNote(null);
       window.SFRunMenu.close();
       if (generation > 1) {
