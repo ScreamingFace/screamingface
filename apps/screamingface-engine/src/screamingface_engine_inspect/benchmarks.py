@@ -9354,11 +9354,13 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         paper_url=NotPublished(
             reason="the dataset has no paper; its card and its source harness are the references"
         ),
-        authors="OpenMined, 2026",
+        # Owner decision 2026-12-16: OpenMined wrote the items, la diaria published the articles
+        # they are written from; both are credited.
+        authors="OpenMined and la diaria, 2026",
         citation=(
             "@misc{openmined2026ladiarianews,\n"
             "  title        = {la diaria news benchmark},\n"
-            "  author       = {{OpenMined}},\n"
+            "  author       = {{OpenMined} and {la diaria}},\n"
             "  year         = {2026},\n"
             "  howpublished = {\\url{https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark}}\n"
             "}"
