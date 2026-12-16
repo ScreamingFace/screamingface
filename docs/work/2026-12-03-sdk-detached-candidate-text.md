@@ -1,9 +1,9 @@
 ---
 ticket: OME-2129
 stack: screamingface
-status: in_progress   # planned | in_progress | done | blocked
+status: done   # planned | in_progress | done | blocked
 started: 2026-12-03
-finished:
+finished: 2026-12-07
 ---
 
 # sdk-detached-candidate-text — the Client SDK text for a detached Run's Candidate deadline
@@ -71,3 +71,14 @@ plan and its spec are on the Engine branch `OME-2085-detached-candidate-deadline
   - The new test covers the real path: the Engine stores a `worker_lost` Candidate with a bare
     `error_code` and no record (traced in `worker/supervisor.py` `_publish_terminal` and
     `runs/store.py` `settle`), which is the branch the test runs. No test was added.
+
+## Close (2026-12-14)
+
+- **PR:** #2306, merged 2026-12-07 as `55d0f64b6` (`Refs: OME-2129`). The PR opened after the
+  Engine's deploy path opened (OpenMined/infrastructure#2692), on the owner's word.
+- **Gates at push:** `run_gates.py screamingface` green after the rebase on main (one CHANGELOG
+  conflict, both entries kept). The first push attempts failed on a load-sensitive timing test
+  while another session ran gates on the same machine; it passed alone, and the next push was green.
+- **Deploy:** the Engine with `OME-2085` (#2283) runs on dev (`main-19f8e9f`), staging and prod
+  (`main-4169f44`) on 2026-12-14, so the text is true for the hosted Engine.
+- **Linear:** `OME-2129` Done, with the close comment.

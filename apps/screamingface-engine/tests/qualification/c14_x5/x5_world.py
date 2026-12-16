@@ -16,6 +16,7 @@ import nats
 from nats.aio.client import DEFAULT_RECONNECT_TIME_WAIT, Client
 from nats.js.api import RawStreamMsg, StorageType, StreamConfig
 from x5_nats_server import NatsServer
+from x5_pg_profiles import derived_exact_claim_age_s
 from x5_proxy import FaultProxy
 
 from screamingface_engine.runner_queue import (
@@ -33,7 +34,7 @@ class Profile:
     duplicate_window_s: float = DEFAULT_DUPLICATE_WINDOW_S
     ack_wait_s: float = DEFAULT_ACK_WAIT_S
     topic_claim_budget_s: float = DEFAULT_CLAIM_BUDGET_S
-    claims_max_age_s: float = 86_400.0
+    claims_max_age_s: float = field(default_factory=derived_exact_claim_age_s)
 
     @property
     def u2_cut_s(self) -> float:

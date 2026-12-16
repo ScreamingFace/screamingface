@@ -335,6 +335,36 @@ uses the Engine's configured defaults. Benchmarks may still impose explicit exec
 their own URL4 protocol. Transport, routing, tool, and Benchmark-policy fields remain unavailable
 through Candidate `params`.
 
+A `params` dict can be shared by several Models, and each of them sends all of it. When the
+catalogue marks one of those parameters unsupported for one route, the free parameter preflight
+refuses the whole Candidate with `sf.PlanningError` (code `unsupported_model_parameter`) before any
+model is called. Give that Model the dict without the parameter. For example, a DRACO 3-Pass panel
+whose `openrouter/openai/gpt-5.5` route refuses `temperature`:
+
+```python
+PARAMS = {"max_tokens": 32768, "temperature": 0.0}
+# The same params without `temperature`, for the one route whose provider refuses it.
+NO_TEMPERATURE = {name: value for name, value in PARAMS.items() if name != "temperature"}
+
+draco_panel = sf.Fanout(
+    [
+        sf.Model("openrouter/deepseek/deepseek-v4-pro", params=PARAMS),
+        sf.Model("openrouter/openai/gpt-5.5", params=NO_TEMPERATURE),
+    ],
+    name="draco-panel",
+) >> sf.Synthesize(sf.Model("openrouter/moonshotai/kimi-k3", params=PARAMS))
+
+report = sf.evaluate(draco_panel, benchmark="draco-3pass", limit=1)
+```
+
+Leaving `temperature` out is a different request from `temperature: 0`, so the gateway never
+serves the `gpt-5.5` call an answer cached for the request that set `temperature`. That does not
+make its answer new: the gateway may serve an answer already cached for the request without
+`temperature`, for example from an earlier run of this block. The `deepseek-v4-pro` call, whose
+inputs do not change, sends the same request as in a panel that gives every Model `PARAMS`. The
+synthesizer's URL4 call does not change either, but its input carries the `gpt-5.5` answer, so
+its request can change whenever that answer does, and so can the final answer that is graded.
+
 ### Quorum and failed members
 
 A `sf.Fanout` requires every member by default (`quorum="all"`). Mark individual members
@@ -392,16 +422,19 @@ propagation for these compositions.
 vote over them counts `n` real answers and not one cached answer `n` times:
 
 ```python
-candidate = sf.Fanout(sf.samples("openrouter/openai/gpt-5.5", 5, temperature=0.7)) >> sf.Vote(
-    over="last_number", normalize="numeric"
-)
+def sampled_vote(route: str) -> sf.Recipe:
+    # `route` must take `seed`, and `temperature` too, because the samples set both.
+    return sf.Fanout(sf.samples(route, 5, temperature=0.7)) >> sf.Vote(
+        over="last_number", normalize="numeric"
+    )
 ```
 
 Seeds default to `0` through `n - 1`; pass `seeds=[...]` (unique ints) to choose them. `prompts=[...]`
 gives member `i` its own prompt (for example one per language), `temperature=` and `params=` apply
 to every member, and a `sf.Model` as the first argument is the base whose prompt and params the
-samples inherit. A model whose provider does not accept `seed` fails with `sf.PlanningError` (code
-`unsupported_model_parameter`) before the run starts and before any model is called. The SDK emits
+samples inherit. A model whose provider does not accept `seed`, or a parameter you pass such as
+`temperature`, fails with `sf.PlanningError` (code `unsupported_model_parameter`) before the run
+starts and before any model is called. The SDK emits
 `sf.DuplicateMembersWarning` when a block that ends in a reducer has two members that send the
 same request, because the gateway may serve them from one cached answer. The warning fires for
 every reducer step.
@@ -2373,9 +2406,9 @@ queued the Candidate, or after the Run's `deadline`: that Candidate fails with t
 reports `queue_expired` for this case, so code that reads `queue_expired` must also read
 `worker_lost`.
 
-Known limit: when the Engine sends Case files (pictures, PDFs) by reference, the gateway keeps them
-for 16 hours 20 minutes after the Candidate's first upload, so a longer Candidate with such files
-can fail after that time.
+Case files (pictures, PDFs) do not limit how long a Candidate can run. When the Engine sends them
+by reference, the gateway keeps them for 16 hours 20 minutes after an upload; after that time the
+Engine uploads a file again when a call needs it.
 
 A `Run` is a snapshot: `refresh()`, `progress()` and `wait()` read the Engine again. An unknown
 id, or another person's, raises `KeyError`. `run.report()` builds the Report from the Engine,

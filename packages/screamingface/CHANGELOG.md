@@ -8,6 +8,10 @@
   Step wrote in its reasoning channel, and `None` when the model sent none, the answer came from a
   reducer, or the Engine is older than this field. The streamed `ChatDelta` gains the same field.
   The reasoning is not sent back to the model when you append the message to the next request.
+* The local leaderboard seed carries a Benchmark's `overview` (its description as a summary
+  sentence, facts and titled sections) when the Engine catalogue serves one, so a local
+  leaderboard page shows the same overview as the hosted one (OME-2159). No public API changes.
+
 * `sf.Model(..., params={"web_search": False})` turns web search off for that model, as the chat
   guide describes. `sf.Judge` and `FieldRule.model` take the same opt-out in their `params`. Before,
   the SDK refused every `web_search` value, so a chat call built from `sf.Model` could not opt out
@@ -22,8 +26,7 @@
 
 * A detached Run's Candidates run until the Run's `deadline` (up to 7 days), not for 16 hours at
   most. This needs an Engine with that change; an older Engine still ends a Candidate after
-  16 hours. Known limit: when the Engine sends Case files by reference, the gateway keeps them for
-  16 hours 20 minutes after the Candidate's first upload.
+  16 hours.
 * The Engine has a new failure code, `worker_lost`, for every kind of run: a Candidate lost its
   worker, and the Engine found this more than 16 hours after it queued the Candidate or after the
   Run's `deadline`, so it does not start the Candidate again. An older Engine reports

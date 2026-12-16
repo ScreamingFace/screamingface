@@ -1,13 +1,13 @@
 ---
 id: OME-2012
 linear_url: https://linear.app/openmined/issue/OME-2012
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [screamingface-engine, agentic, autonomous]
 parent: OME-1299
 created: 2026-11-24
-closed:
+closed: 2026-12-09
 ---
 
 # Add BRIGHT reranking as a local inspect Task scored by nDCG@10
