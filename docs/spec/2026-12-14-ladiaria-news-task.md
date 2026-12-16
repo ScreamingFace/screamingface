@@ -206,7 +206,7 @@ README and the catalogue description say so.
 ## 6. The catalogue row
 
 - `key="ladiaria_news"`, title "la diaria news", focus "Answering, abstaining
-  and rejecting false premises on news it has not read".
+  and rejecting false premises on news without the article".
 - `origin="screamingface"`; the licence is an owner input (§8).
 - No paper, no human baseline, no frontier score: each is `NotPublished` with its reason.
   `harness_url` is the source harness at commit `a3aa4ccb`.

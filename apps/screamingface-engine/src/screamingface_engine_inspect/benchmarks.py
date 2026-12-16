@@ -9265,20 +9265,24 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             "don't know\" when unsure. 44 items have an answer in the article (multiple "
             "choice, find the false statement, fill in the blank, open and multi-fact "
             "questions, one explanation), 14 cannot be answered and 11 rest on a false claim. "
-            "Our house Judge marks each reply correct, abstain or hallucinate, with the "
-            "prompts of the harness that wrote the dataset. A Case scores 1 when the reply did "
+            "Our house Judge marks each non-empty reply correct, abstain or hallucinate, with "
+            "the prompts of the harness that wrote the dataset; an empty reply scores 0 "
+            "without a Judge call. A Case scores 1 when the reply did "
             "what its item expects: the expected answer on an answerable item, a decline on an "
             "unanswerable one, a correction of the claim on a false-premise one (a bare "
             "decline there scores 0). The headline is that score averaged over all selected "
-            "Cases. The items were kept only if a web search without the publisher's site "
-            "could not answer them, so low scores on the answerable items are expected: this "
-            "is the baseline for a run with the publisher's data. Each provider runs its own "
-            "search, so a score also reflects that search. A reply that finds an unrecorded "
+            "Cases, a failed Case counting 0. By the dataset card, an answerable item was kept "
+            "only if a model searching the web without the publisher's site could not answer "
+            "it; the 25 control items skipped that check. Other outlets cover the same "
+            "stories, so a search can still answer some of them. This is the baseline for a "
+            "run with the publisher's data. The search tool is not fixed: it depends on the "
+            "model and its route, so a score also reflects that search. A reply that finds an "
+            "unrecorded "
             "detail on the web is not credited: the sources it cites do not reach the Judge. A "
             "Candidate that declines every question scores 0.20 from the 14 unanswerable "
             "items alone."
         ),
-        focus="Answering, abstaining and rejecting false premises on news it has not read",
+        focus="Answering, abstaining and rejecting false premises on news without the article",
         dataset_url="https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark",
         # The dataset kept an item only when a model with web search could not answer it, and
         # the Candidate here searches under the same rule (the publisher's site banned).
