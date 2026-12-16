@@ -22,8 +22,9 @@ Tracked in `OME-2144`.
 
 **How it changes.** This directory is the source of truth. Each of these lands through a
 GitHub PR, with Irina and Kevin as reviewers: a rule change, a new model code, a new method
-word, a descriptor, and a new registry name. Codes never change once merged. An approved name is
-never renumbered.
+word, a descriptor, and a new registry name. What is merged here is approved; there is no
+separate approval state. Codes never change once merged, and a name in the registry is never
+renumbered.
 
 ## Words used here
 
@@ -91,7 +92,7 @@ case by case. No entry carries one yet.
   Instruct, Large, including preview status such as `Flash Preview`), sizes (27B, 2.4T-A95B)
   and snapshot dates (0813, 2512). They are the `tier`, `size` and `snapshot` columns of
   `abbreviation-table.csv` and go to the entry's details.
-- **Clashes.** A code that is already approved keeps its letters. A newly added name part
+- **Clashes.** A code already in the table keeps its letters. A newly added name part
   whose two letters are taken uses its first letter plus its next unused consonant. Ministral
   is `Mn` because Mistral holds `Mi`; Sol is `Sl` because Sonnet holds `So`; Neon is `Nn`
   because Nemotron holds `Ne`.
@@ -102,11 +103,9 @@ case by case. No entry carries one yet.
   three or more times is written `<N>x`, e.g. `5xGe`. Different model IDs are written one by
   one, even with the same code: Ministral 3B + 14B is `MnMn`, and Fable 5.1 + 5.2 is `FaFa`.
 
-The codes in use are in `abbreviation-table.csv`. Rows with `code_status = proposed` await
-approval in an open PR; the PR sets each code Kevin and Irina accept to `approved` before it
-merges. `code_first_seen` is the first
-submission that used the code: among the team's composed entries for Kevin's codes, among all
-composed prod entries for the proposed ones. It is a record, not a rule input; clashes follow the rule above.
+The codes in use are in `abbreviation-table.csv`. `code_first_seen` is the first submission
+that used the code: among the team's composed entries for the codes in Kevin's 2026-12-07 table,
+among all composed prod entries for the codes added with this guide. It is a record, not a rule input; clashes follow the rule above.
 
 ## Versions
 
@@ -115,7 +114,7 @@ composed prod entries for the proposed ones. It is a record, not a rule input; c
   is named as it arrives and no name already given changes): the first set
   is V1. A later set takes the next V only if it is newer than the current highest V by the
   `version` column (next point); a submission date never makes a set newer. Otherwise it waits
-  (see "Known gap"). Approved names are never renumbered. This is Kevin's rule: his "V1 is the
+  (see "Known gap"). Registry names are never renumbered. This is Kevin's rule: his "V1 is the
   oldest set" holds because an older set that arrives later is flagged, not renumbered.
 - A new set is compared with the highest existing V of its prefix, slot by slot, by the
   `version` column of the table: as numbers, part by part (`5.10` is newer than `5.9`). The
@@ -225,20 +224,19 @@ model), are not composed and are left out.
 
 | Column | Holds |
 | --- | --- |
-| `display_name` | The name. Empty when the status is `pending`. |
+| `display_name` | The name. Empty for a `pending` row: an entry with no name yet. |
 | `method` | The method word |
 | `recipe` | The lineup with exact model IDs, in name order (format below). For named rows this is the key: one row per recipe. Empty for `pending` rows. |
 | `first_submitted` | First submission date of this lineup on prod |
 | `entries`, `boards` | How many prod entries, and on how many boards, use the lineup, counted on 2026-12-11. A snapshot for review; the seeder ignores them. |
 | `submitters` | `team`, `external` or `both` |
-| `status` | `approved` (a lineup Kevin named on 2026-12-07; four without the tier or size descriptor his draft had), `proposed` (awaiting approval in an open PR: a new name, a new lineup under an existing name, or one using a proposed code or the supplement) or `pending` (no name yet) |
 | `note` | For a renamed lineup, its earlier name. For a `pending` row, the reason and the entry (`board/spec_id`). |
 
 Several rows can share a `display_name`: lineups that differ only in tier, size, snapshot, or
 a model that only chooses, scores or coaches.
 A `pending` row stands for one entry, not a lineup, so the same lineup can have several pending
-rows; it is never served as a name. Only `approved` rows are served: before a PR merges, it
-sets each `proposed` row Kevin and Irina accept to `approved` and leaves the rest out.
+rows; it is never served as a name. Every named row is served. A name Kevin and Irina do not
+accept is left out of the PR, so it never takes a V.
 
 **Recipe format.** `fusion[<panel> -> <aggregator>]`, where the panel is model IDs and
 sub-fusions joined by ` + `, and the aggregator is a model ID, a sub-fusion, `vote`, `pick` or
@@ -287,7 +285,7 @@ the same recipe.
   four `fail_closed` branches and a one-member pick, which the rules would otherwise have to
   name.
 - **One code covers a family's tiers**, so Flash and Pro lineups share one V order. Kevin's
-  approved names already do this: `PanelSynth DeQwGl-Gl V1` is DeepSeek V4 Pro + Qwen3.8 2.4T +
+  names already do this: `PanelSynth DeQwGl-Gl V1` is DeepSeek V4 Pro + Qwen3.8 2.4T +
   GLM 5.3, and V2 is DeepSeek V4.1 Flash + Qwen3.8 27B + GLM 5.3 Flash. The same can happen
   with `Ge`, `Gp`, `Qw`, `Ki` and `As`. Proposed: keep it; a descriptor or separate codes are the
   alternatives.
@@ -298,10 +296,6 @@ the same recipe.
   has either case; decide when one appears. Repeats also mean a newer version is not always
   the next V: upgrading one member of `PanelVote 3xGe V1` gives `GeGeGe`, a new prefix that
   starts at V1. None on prod.
-- **Which rows count toward V numbers.** Only `approved` rows are served, but `proposed` rows in
-  open PRs also hold V numbers, and a rejected row could leave a gap (`PanelSynth OpArAs-As` has
-  V1 approved and V2 proposed). Proposed: V numbering counts `approved` and `proposed` rows, and
-  a rejected row stays in the registry as `pending` with the reason, so its V is never reused.
 - **Routes whose branches name the same models** differ only in prompts and settings, so the name shows the
   same lineup twice: `Route (FaNnAsQw-Nn)|(FaNnAsQw-Nn) V1`, `Route (HyAs-Nn)|(HyAs-Nn) V1`.
   Correct under the rules, but a reader learns little from it.

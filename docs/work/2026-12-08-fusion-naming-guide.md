@@ -124,3 +124,8 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
     (UTC) so entries can be named one at a time, the Rank and narrow-step wording matches the
     engine, a root `router` is pending, and two open points were added (repeats versus V, and
     which rows count toward V numbers).
+  - Owner decision (2026-12-16): what is merged in the repo is approved, with no separate
+    approval state. The `status` and `code_status` columns are dropped; a name or code Kevin and
+    Irina do not accept is left out of the PR. This removes the open point on which rows count
+    toward V numbers. The review page still marks Kevin's names and new names, computed from
+    his draft rather than from a column.

@@ -12,7 +12,7 @@ only points there and lists the mistakes that are easy to make.
 | --- | --- |
 | `docs/fusion-naming/README.md` | The rules: structure, codes, versions, methods, supplement, open points |
 | `docs/fusion-naming/abbreviation-table.csv` | Model ID → code, version, tier, size, snapshot, release date |
-| `docs/fusion-naming/name-registry.csv` | Every lineup on prod with its name and status (`approved`, `proposed`, `pending`) |
+| `docs/fusion-naming/name-registry.csv` | Every lineup on prod with its name; a row with no name is an entry still pending |
 
 ## Rules that are easy to get wrong
 
@@ -31,10 +31,10 @@ only points there and lists the mistakes that are easy to make.
   than the highest V or newer in one slot and older in another (a set that has a V reuses it), a `judge` aggregator, or a
   shape the guide does not cover makes the entry "name pending". The code never adds a
   descriptor such as `(Flash)`; a person proposes it. The fix is a GitHub PR to `docs/fusion-naming/`, reviewed by Irina and Kevin.
-- **Only `approved` rows are served as names.** A PR sets each `proposed` code and row Kevin
-  and Irina accept to `approved` before it merges.
-- **Codes never change once merged, and approved names are never renumbered.** A new code
-  follows the clash rule in the README: an approved code keeps its letters.
+- **What is merged is approved.** Every named row is served; there is no separate approval
+  state. A name or code Kevin and Irina do not accept is left out of the PR.
+- **Codes never change once merged, and registry names are never renumbered.** A new code
+  follows the clash rule in the README: a code already in the table keeps its letters.
 
 ## Where the code lives
 
