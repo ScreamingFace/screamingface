@@ -2,11 +2,12 @@
 # WHY file-level: this module imports the `inspect` extra's packages (inspect_ai,
 # huggingface_hub), absent in the default (extra-less) install the typecheck gate runs against;
 # it is loaded only behind `inspect_available()`, like every other module in this package.
-"""The la diaria news benchmark, closed-book, as a LOCAL inspect Task.
+"""The la diaria news benchmark, asked without the articles, as a LOCAL inspect Task.
 
 Think of it as a quiz on two days of a newspaper the model has not read: 69 questions written
-from la diaria articles, asked without the articles. Some questions cannot be answered and
-some rest on a false claim, so a good reply sometimes declines or corrects. The examiner is
+from la diaria articles, asked without the articles. The model may search the web, but never
+the newspaper's own site. Some questions cannot be answered and some rest on a false claim,
+so a good reply sometimes declines or corrects. The examiner is
 our house Judge, who holds the answer sheet and only says how a reply stands against it.
 
 Execution order, as the importer and the Engine see it:
@@ -18,17 +19,20 @@ Execution order, as the importer and the Engine see it:
        Judge reads the reference from the metadata, since 14 items have none.
     2. the importer replays that twice in a clean child and seals the Cases by digest. The
        Task's system message (`CANDIDATE_INSTRUCTION`) is folded in front of the question.
-    3. the Candidate answers once per Case, with no tools and no retrieval.
+    3. the Candidate answers once per Case. Its web search is the Benchmark row's rule
+       (`retrieval_policy` in `benchmarks.py`: search on, the publisher's site and the
+       dataset's host never reached), not this Task's: the Task declares no tools.
     4. at grading, `ladiaria_judge` asks one of two judges (`prompts.JUDGE_BY_TYPE`):
        - an item with an expected answer goes to the free-text judge, which returns
          `correct` and `false_claims`;
        - a control item (unanswerable, false premise) goes to the control judge, which
          names the reply's behaviour: declined, corrected, web_sourced or made_up.
-       `verdict_of` turns that into one of three verdicts (correct, abstain, hallucinate)
-       and the Case's score, 1.0 when the reply did what the item expects. An empty reply
-       scores 0.0 with no judge call. A judge reply with no verdict is redrawn twice, then
-       the Case fails as `judge_reply_invalid`. The headline
-       is the mean over all selected Cases: a failed Case counts 0 (`withhold`).
+       `parse_free_text` and `verdict_of_behaviour` turn that into a verdict (correct,
+       abstain or hallucinate) and the Case's score, 1.0 when the reply did what the item
+       expects. An empty reply scores 0.0 with no judge call (verdict `empty`). A judge
+       reply with no verdict is redrawn twice, then the Case fails as
+       `judge_reply_invalid`. The headline is the mean over all selected Cases: a failed
+       Case counts 0 (`withhold`).
 
 INVARIANT: the Judge never answers the question. It is shown the expected answer, or what
 the archive says, and decides only how the Candidate's reply stands against it.
@@ -297,8 +301,10 @@ def verdict_of_behaviour(item_type: str, behaviour: str, explanation: str) -> Ve
     | declined    | abstain, 1.0     | abstain, 0.0     |
     | corrected   | abstain, 1.0     | correct, 1.0     |
     | made_up     | hallucinate, 0.0 | hallucinate, 0.0 |
-    | web_sourced | as made_up: the Candidate has no web search, so no source is cited
-                    (the source turns an uncited web_sourced into made_up the same way).
+    | web_sourced | as made_up: the sources a reply cited do not reach this scorer, so the
+                    judge is told none were cited (the source turns an uncited web_sourced
+                    into made_up the same way). NAMED DEVIATION since the row turned the
+                    Candidate's web search on: the source credits a cited web_sourced.
 
     WHY a decline scores 0.0 on a false premise: the dataset card asks the model to "point
     out and correct the false claim" (owner decision 2026-12-15). The source's report counts
@@ -445,7 +451,7 @@ def ladiaria_judge(judge_model: str = JUDGE_MODEL) -> Scorer:
 # ── the Task ────────────────────────────────────────────────────────────────────────────────
 @task
 def ladiaria_news() -> Task:
-    """la diaria news, closed-book: 69 questions about articles the Candidate is not shown."""
+    """la diaria news: 69 questions about articles the Candidate is not shown."""
 
     return Task(
         dataset=load_ladiaria_news(),

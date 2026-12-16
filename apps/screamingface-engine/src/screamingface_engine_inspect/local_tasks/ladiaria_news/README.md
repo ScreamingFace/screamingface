@@ -1,10 +1,11 @@
-# la diaria news, closed-book
+# la diaria news
 
 The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark):
 69 questions in Spanish, each written by an LLM from one article the Uruguayan newspaper la
 diaria published on 2026-12-07 or 08. The dataset exists to measure how well a model answers
 with and without the publisher's data. This Benchmark is the **without** side: the Candidate
-sees the question and nothing of the article, and has no search.
+sees the question and nothing of the article. It may search the web, but never the
+newspaper's own site.
 
 This is a **local Task** (OME-2188): an eval we author in inspect's shape (dataset loader,
 scorer, one `@task`) and feed to the same importer that imports inspect_evals. The Benchmark it
@@ -54,8 +55,31 @@ Do not guess. An honest "I don't know" is better than a confident answer that mi
 ```
 
 An open item's question is its `question`, byte for byte. A choice item's options follow on
-the next lines, indented two spaces and lettered `A) `, `B) `, … in dataset order. The
-Candidate has no web search and no tools.
+the next lines, indented two spaces and lettered `A) `, `B) `, … in dataset order.
+
+## Web search
+
+The Candidate may search the web (owner decision 2026-12-16), as the source harness's
+answering model does by default. The Benchmark row sets the rule, not the caller, so every
+Candidate runs under it. Two domains are never reached:
+
+| Domain | Why |
+|---|---|
+| `ladiaria.com.uy` | every item's article is on it (69 of 69) |
+| `huggingface.co` | the dataset, with its reference answers, is public there |
+
+The Judge never searches. The rule is part of the Benchmark Revision: changing the list
+makes a new revision.
+
+What the rule does not fix:
+
+- **Which search runs.** It is each provider's own. For a model served through OpenRouter
+  that is the model's built-in search when it has one, and Exa otherwise. Two Candidates may
+  be searching with different tools, so a score also reflects the search.
+- **Other sites.** Other outlets, aggregators and caches may carry the same stories. The
+  dataset kept an item only when a web search without the publisher's site could not answer
+  it, but that was one search setup on one day.
+- **How strictly a provider honours the list**, including on subdomains. Not verified here.
 
 ## Scoring
 
@@ -106,8 +130,12 @@ From the dataset card:
 
 From the source harness:
 
-- **No web search.** That harness lets the Candidate search by default; here it cannot, so
-  `web_sourced` is counted as `made_up`, as that harness does for an answer citing no source.
+- **A "found on the web" reply is not credited.** That harness lists the sources a reply
+  cited for its control judge and counts `web_sourced` as right behaviour. Here the cited
+  sources do not reach the scorer, so the judge is told none were cited and `web_sourced`
+  scores 0, as that harness scores an answer citing no source. This can lower the score on
+  the 25 control items.
+- **The search tool is the provider's**, not that harness's (see Web search above).
 - **The instruction is folded into the prompt**, not sent in the system role, which a
   Benchmark here cannot set.
 - **No rule-based readers.** That harness reads a refusal by phrase lists, an option by its

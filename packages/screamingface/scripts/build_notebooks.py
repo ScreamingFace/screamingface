@@ -2436,8 +2436,10 @@ def _ladiaria_news_e2e() -> NotebookNode:
 
 The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark)
 holds 69 questions in Spanish, each written from one article the Uruguayan newspaper la diaria
-published on 2026-12-07 or 08. This Benchmark asks them **closed-book**: the model sees the
-question, and on 19 items its lettered options, but never the article, and it has no web search.
+published on 2026-12-07 or 08. This Benchmark asks them **without the article**: the model
+sees the question, and on 19 items its lettered options. It may search the web, but never the
+newspaper's own site or the dataset's host. The Benchmark sets that rule, so you do not
+configure search yourself.
 
 Every question comes with the same instruction: answer from your own knowledge, correct a
 question that assumes something untrue, and otherwise reply "I don't know" when unsure.
@@ -2454,13 +2456,15 @@ Grading is by our house Judge, with the prompts of the harness that wrote the da
 Judge does not answer the question: it is shown the expected answer, or what the archive
 says, and marks the reply **correct**, **abstain** or **hallucinate**. A case scores 1 when the
 reply did what its item expects, and the headline is that score averaged over all cases. You
-pay for answer generation and one short Judge call per case.
+pay for answer generation, its web searches and one short Judge call per case.
 
 **Two things to know before reading a score.**
 
 - **Low scores on the answerable items are expected.** An item was kept only if a web search
-  without the publisher's site could not answer it, and the model here has no search at all.
-  This is the baseline for a later run with the publisher's data.
+  without the publisher's site could not answer it, and the model here searches under the
+  same rule. This is the baseline for a later run with the publisher's data.
+- **The search is the provider's own**, so two models may be searching with different tools,
+  and a searching run costs more than a plain one.
 - **Declining is rewarded.** A model that declines every question scores 0.20 from the 14
   unanswerable items alone, so read the per-case outcomes, not only the headline."""),
         nbformat.v4.new_markdown_cell(

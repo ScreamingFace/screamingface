@@ -84,6 +84,39 @@ tokens; no temperature, which `gpt-5.4` refuses); the missing refusal post-check
 other differences are declared on the row and in the README; `harness_url` points at the
 source harness. Revision `de0116d0d032f465`.
 
+### First paid run; the date note considered and dropped (2026-12-15 / 16)
+
+The owner ran all 69 Cases on a VM with Gemini 3 Flash at revision `de0116d0d032f465`:
+headline 0.1594, 0 failed, 0 judge re-asks, Candidate cost $0.29. Read Case by Case:
+
+- About half the replies took "December 2026" for the future and "corrected" the date.
+- The judge knew the key on every `find_false_statement` item (0 of 11 was the model's doing).
+- Cases 22 and 67 picked the keyed option and scored 0 for an added wrong claim.
+- Cases 40 and 57 gave near-identical "2026 is the future" replies; one was `made_up`, one
+  `declined`.
+- 7 of the 8 credited false-premise replies rejected a premise other than the false one.
+
+A date note for the Candidate's instruction was built and audited (revision
+`9ab17db81d2f8c7a`), then dropped before commit. Owner decision 2026-12-16: the instruction
+stays the source harness's text unchanged: a model that answers from stale data is failing
+fairly. The run's report and a patch of the dropped batch are kept outside the repo.
+
+### Web search on (2026-12-16)
+
+A second Benchmark with search on was specified, then set aside: the owner chose ONE
+Benchmark, `ladiaria_news`, with web search on for the Candidate, and gave the blocked
+domains `ladiaria.com.uy` and `huggingface.co`. The row declares the retrieval policy
+`ladiaria-news/web`; the prompt, the judges and the Cases do not change (same Case Digest).
+The title drops "(closed-book)". New Named Deviations: a `web_sourced` reply is not credited
+(cited sources do not reach the scorer), and the search tool is each provider's own.
+Revision `ae6845c86ed37ac4`. The Gemini run above was made with search off at
+`de0116d0d032f465` and stays an informal reference only.
+
+Known limits left open: the control rows are noisy while a model rejects the date (the
+false-premise credit and the Case 40 / 57 inconsistency above); the judge-side fixes (credit
+a correction only when it matches the reference; the chosen option alone deciding a choice
+item) are deferred.
+
 ## Outcome (fill at the end — required before COMMIT)
 
 - **Actual files:** as planned, plus four tables the plan did not name

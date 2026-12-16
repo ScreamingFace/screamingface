@@ -197,7 +197,8 @@ ONE_OPTION_NOTE: str = "An answer that picks more than one option is not correct
 #: missing detail. The source prints the same words for a premise it has no record of.
 NOT_RECORDED: str = "(not recorded)"
 
-#: The Candidate has no web search, so no answer cites a source (the source's own words).
+#: The sources a reply cited do not reach the scorer, so the control judge is always told
+#: this (the source's own words for an answer that cited nothing).
 NO_SOURCES: str = "none: the answer cited no web sources"
 
 
