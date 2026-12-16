@@ -2480,8 +2480,8 @@ screamingface status""",
         nbformat.v4.new_markdown_cell("""\
 ## 1. Read the Benchmark's card
 
-`ladiaria_news` is a Benchmark we author ourselves (origin `screamingface`). The card carries
-the pinned dataset and the Judge the Benchmark pins."""),
+`ladiaria_news` is PrivateBench News (origin `screamingface`), with la diaria as one of its
+sources. The card carries the pinned dataset and the Judge the Benchmark pins."""),
         nbformat.v4.new_code_cell("""\
 sf.benchmarks.get("ladiaria_news")"""),
         nbformat.v4.new_markdown_cell("""\

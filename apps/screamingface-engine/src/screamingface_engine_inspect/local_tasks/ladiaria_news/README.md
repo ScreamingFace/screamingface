@@ -7,9 +7,9 @@ with and without the publisher's data. This Benchmark is the **without** side: t
 sees the question and nothing of the article. It may search the web, and the search is
 asked to leave out the newspaper's own site.
 
-This is a **local Task** (OME-2188): an eval we author in inspect's shape (dataset loader,
-scorer, one `@task`) and feed to the same importer that imports inspect_evals. The Benchmark it
-produces is ours (`origin="screamingface"`).
+This is a **local Task** (OME-2188): an eval written in inspect's shape (dataset loader,
+scorer, one `@task`) and fed to the same importer that imports inspect_evals. Its origin is
+`screamingface`, and la diaria is one of its sources.
 
 ## Dataset
 
