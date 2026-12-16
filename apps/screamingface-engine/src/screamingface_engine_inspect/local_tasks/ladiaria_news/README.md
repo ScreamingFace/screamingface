@@ -1,6 +1,6 @@
-# la diaria news
+# PrivateBench News
 
-The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark):
+One of its sources, and the only one so far, is la diaria. The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark):
 69 questions in Spanish, each written by an LLM from one article the Uruguayan newspaper la
 diaria published on 2026-12-07 or 08. The dataset exists to measure how well a model answers
 with and without the publisher's data. This Benchmark is the **without** side: the Candidate
