@@ -144,3 +144,10 @@ PR 1 — Engine (built 2026-12-08, local commit; not pushed, no PR yet):
   - Not verified: the changed workflows run only on main and on a release tag, so neither ran
     before merge. That the deployment automation ignores `build-*` tags on GHCR is assumed
     (it lives outside this repo); the staging tag never goes to ACR.
+- 2026-12-16: main merged into the branch (43feaadae). Three additive conflicts, both sides kept: the
+  changelog entry, and main's `overview` field (OME-2159) next to `case_ids` in
+  `benchmarks.py` and `single_shot.py`. No test file was hand-edited: all 61 changed test files
+  are verbatim from main or from the branch. Local gates on the merge commit: append-only check,
+  ruff check, ruff format, pyright, layering, pytest with coverage, all green.
+  - Not verified locally: the benchmark image build (SeqQA 600 Cases, no id-table mismatch);
+    that is the PR's CI image job.
