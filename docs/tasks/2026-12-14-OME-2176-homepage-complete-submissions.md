@@ -1,12 +1,12 @@
 ---
 id: OME-2176
 linear_url: https://linear.app/openmined/issue/OME-2176
-status: In Progress
+status: Done
 type: bug
 priority: P2
 labels: [bug, scoreboard, human]
 created: 2026-12-09
-closed:
+closed: 2026-12-16
 ---
 
 # Incomplete submissions appear in Latest submissions
