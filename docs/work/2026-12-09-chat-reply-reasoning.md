@@ -78,6 +78,18 @@ cannot read. Design: the OME-2160 ticket.
   (2) Pushed back: a spilled chat result is readable by any valid token, not only its caller,
   but the answer text already takes that path; binding stored chat results to the caller is its
   own change. (3) The two edited Engine tests are added to the owner-approved manifest.
+- **Review round 4 (PR reviewer, 15 Dec):** (1) a source on the Final Step's route that is not a
+  numbered binding (`other:/prov/a(...)` beside `model_1:/prov/a(...)`) lent its reasoning to
+  `model_1`'s answer. The collector now counts every finished call with the Final Step's
+  identity and keeps nothing when there are two, replacing last-answer-wins. (2) The retention
+  wording is corrected: the collector lives for the turn, but a reply over 512 KiB stays in the
+  result store for the 48-hour artifact TTL; the public guide says so, and the storage policy
+  stays its own change. (3) The reply parser takes the first reasoning field that holds text, so
+  a blank or non-text `reasoning_content` no longer hides `reasoning` or turns a
+  reasoning-only reply into `aigateway_bad_response`. (4) The reasoning is cut once, when the
+  turn fits its result, so the marker counts the original text and the bytes really kept, and
+  a room too small for any text drops the reasoning. Each fix has a test that fails on the code
+  before it.
 - **Deviations:** the tools path keeps its reasoning on `FinalCall` rather than the collector
   (that collector already exists per turn). The SDK `to_dict` writes `reasoning` only when set,
   so existing dicts keep their keys. Cache hits checked live (below).

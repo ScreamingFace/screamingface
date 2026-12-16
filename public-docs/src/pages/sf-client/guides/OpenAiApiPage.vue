@@ -358,7 +358,10 @@ const errorEnvelope = `{
       request, the Engine drops its <code>reasoning</code> key before the model call, so the
       reasoning is never sent back to the model and billed again. A reasoning longer than 1 MiB
       keeps its first and last 512 KiB, with a marker between them that says how many bytes were
-      cut.
+      cut, and it is cut further when the answer and the reasoning together would be over 8 MiB;
+      the answer is never cut. A reply whose answer and reasoning together are over 512 KiB is
+      kept in the Engine's result store, as a long answer is, and deleted after 48 hours by
+      default.
     </p>
 
     <h3>Streaming</h3>

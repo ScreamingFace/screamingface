@@ -57,7 +57,8 @@ from screamingface_engine.world.chat_reasoning import (
     fit_reasoning_to_result_limit,
     record_step_reasoning,
 )
-from screamingface_engine.world.model_response import parse_choice
+from screamingface_engine.world.errors import RunnerRequestError
+from screamingface_engine.world.model_response import parse_choice, raise_if_unusable
 from url4 import RelExpr, expr, render, src, text
 
 MODEL = "prov/a"
@@ -229,7 +230,7 @@ async def test_reasoning_over_the_cap_keeps_both_ends_and_logs_only_its_size(
     assert result.reasoning == (
         "S" * 524_288
         + "\n\n[… 1,051,424 bytes of reasoning cut here: "
-        + "2,100,000 bytes in total, 1 MiB kept …]\n\n"
+        + "2,100,000 bytes in total, 1,048,576 bytes kept …]\n\n"
         + "E" * 524_288
     )
     lines = [r.getMessage() for r in caplog.records if r.name == _LOGGER]
@@ -252,7 +253,7 @@ def test_a_cut_inside_a_character_drops_the_half_character_and_counts_exactly() 
         "x"
         + "é" * 262_143
         + "\n\n[… 151,428 bytes of reasoning cut here: "
-        + "1,200,002 bytes in total, 1 MiB kept …]\n\n"
+        + "1,200,002 bytes in total, 1,048,574 bytes kept …]\n\n"
         + "é" * 262_143
         + "y"
     )
@@ -490,9 +491,9 @@ async def test_a_fusion_turn_holds_only_the_final_steps_reasoning(
     assert result.reasoning == THINKING
 
 
-def test_a_later_answer_of_the_final_step_replaces_its_reasoning() -> None:
-    """When the Final Step answers twice, the reply carries the second answer, so it must carry
-    the second answer's reasoning too, never the first's."""
+def test_two_calls_with_the_final_steps_identity_keep_no_reasoning() -> None:
+    """Review round 4: the identity is only a route and its params, so a second call on it cannot
+    be told apart from the Final Step's; the collector keeps nothing rather than guess."""
     target = ("/prov/a", ())
     collector = StepReasonings(target)
 
@@ -500,7 +501,18 @@ def test_a_later_answer_of_the_final_step_replaces_its_reasoning() -> None:
     collector.add(("/prov/b", ()), "another step's thoughts")
     collector.add(target, "second thoughts")
 
-    assert collector.reasoning == "second thoughts"
+    assert collector.reasoning is None
+    assert len(collector) == 0
+
+
+def test_one_call_with_the_final_steps_identity_keeps_its_reasoning() -> None:
+    target = ("/prov/a", ())
+    collector = StepReasonings(target)
+
+    collector.add(("/prov/b", ()), "another step's thoughts")
+    collector.add(target, "first thoughts")
+
+    assert collector.reasoning == "first thoughts"
     assert len(collector) == 1
 
 
@@ -608,3 +620,139 @@ async def test_reasoning_in_the_client_history_is_not_sent_to_the_provider() -> 
 def test_the_dropped_key_is_the_reply_field() -> None:
     """The key the final step drops is the field the reply writes, so the two cannot drift."""
     assert RETURNED_REASONING_KEY in ResponseMessage.model_fields
+
+
+# --- review round 4 ------------------------------------------------------------------------------
+
+
+class OrderedThinkingGateway:
+    """A stub gateway whose n-th reply carries the n-th answer and the n-th reasoning, so two calls
+    to the same model can be told apart."""
+
+    def __init__(self, answers: list[str], notes: list[str]) -> None:
+        self.inner = Gateway({MODEL: lambda _sent: answers[len(self.inner.seen) - 1]})
+        self.replies = self.inner.replies
+        self.notes = notes
+
+    @property
+    def seen(self) -> list[dict[str, Any]]:
+        return self.inner.seen
+
+    async def handle(self, request: httpx.Request) -> httpx.Response:
+        response = await self.inner.handle(request)
+        data: dict[str, Any] = response.json()
+        data["choices"][0]["message"]["reasoning"] = self.notes[len(self.inner.seen) - 1]
+        return httpx.Response(200, headers={"X-AIGW-Cache": "miss"}, json=data)
+
+
+# The review's recipe: `other` is not a numbered binding, so `model_1` is the only claimant of
+# `/prov/a`, yet `other` calls `/prov/a` too, after `model_1` (it reads `$model_1`).
+SHARED_ROUTE_RECIPE = (
+    "(model_1:0.0:/prov/a($input)!'FIRST_TAG', other:0.0:/prov/a($model_1)!'LAST_TAG')!'$model_1'"
+)
+
+
+@pytest.mark.asyncio
+async def test_a_second_call_on_the_final_steps_route_returns_no_reasoning_on_either_reply() -> (
+    None
+):
+    """Review round 4, item 1: the reply carried `model_1`'s answer with `other`'s reasoning. Now
+    the turn returns no reasoning, and so do the plain and the streamed reply built from it."""
+    gateway = OrderedThinkingGateway(["answerA", "answerB"], ["noteA", "noteB"])
+    store, _ = chat_store()
+    ref, reader = ingest_chat_input(store, MESSAGES)
+    async with chat_world(gateway) as node:  # type: ignore[arg-type]
+        result = await run_turn(node, SHARED_ROUTE_RECIPE, ref, reader)
+
+    assert len(gateway.seen) == 2  # both calls ran
+    assert result.content == "answerA"
+    assert result.reasoning is None
+    plain = await post(chat_app(answered(result)).app, body())
+    assert plain.json()["choices"][0]["message"]["reasoning"] is None
+    streamed = await post(chat_app(answered(result)).app, stream_body())
+    deltas = [
+        p["choices"][0]["delta"]
+        for p in data_payloads(streamed.content)
+        if isinstance(p, dict) and p.get("choices")
+    ]
+    assert all("reasoning" not in delta for delta in deltas)
+
+
+@pytest.mark.parametrize("first", ["   ", ["a", "list"], 42])
+def test_a_blank_or_non_text_reasoning_content_does_not_hide_the_reasoning_field(
+    first: object,
+) -> None:
+    """Review round 4, item 3: the first field present won even when it held no text."""
+    data = {
+        "choices": [
+            {
+                "message": {"content": "4", "reasoning_content": first, "reasoning": THINKING},
+                "finish_reason": "stop",
+            }
+        ]
+    }
+
+    choice = parse_choice(data)
+
+    assert choice.reasoning == THINKING
+    assert choice.has_reasoning is True
+
+
+def test_a_reasoning_only_reply_behind_a_blank_field_is_empty_content_not_malformed() -> None:
+    """Review round 4, item 3: with `content` null, the blank `reasoning_content` made the reply
+    read as malformed (`aigateway_bad_response`) instead of reasoning-only."""
+    data = {
+        "choices": [
+            {
+                "message": {"content": None, "reasoning_content": "   ", "reasoning": "valid"},
+                "finish_reason": "stop",
+            }
+        ]
+    }
+
+    with pytest.raises(RunnerRequestError) as caught:
+        raise_if_unusable(parse_choice(data))
+
+    assert caught.value.code == "model_empty_content"
+
+
+def test_a_room_too_small_for_any_text_drops_the_reasoning() -> None:
+    """Review round 4, item 4: 999 bytes with 85 bytes of room gave a marker claiming 1 byte kept
+    and no text at all. When no byte of the text fits, there is no reasoning."""
+    assert capped_reasoning("x" * 999, json_room=85) is None
+
+
+def test_a_cut_to_a_small_room_counts_the_bytes_really_kept() -> None:
+    text_in = "S" * 500 + "E" * 499  # 999 bytes
+
+    capped = capped_reasoning(text_in, json_room=300)
+
+    assert capped is not None and len(capped.encode("utf-8")) + 2 <= 300
+    head, _, tail = capped.partition("\n\n[… ")
+    tail = tail.split(" …]\n\n")[1]
+    kept = len(head) + len(tail)
+    assert kept > 0
+    assert head == "S" * len(head) and tail == "E" * len(tail)
+    assert (
+        f"{999 - kept:,} bytes of reasoning cut here: 999 bytes in total, {kept:,} bytes kept"
+        in (capped)
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_over_cap_reasoning_fitted_to_a_small_room_names_the_original_total(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review round 4, item 4: the turn trimmed a long reasoning to 1 MiB when it collected it,
+    then cut that again to fit the result, and the second marker named the 1 MiB text as the
+    total. There is now one cut, counted against the original 2,100,000 bytes."""
+    monkeypatch.setattr(chat_result_module, "CHAT_RESULT_MAX_BYTES", 5_000)
+    huge = "S" * 1_050_000 + "E" * 1_050_000
+
+    result = await _turn(one_model_recipe(MODEL), {MODEL: "4"}, {MODEL: huge})
+
+    assert result.content == "4"
+    assert len(encode_chat_result(result)) <= 5_000
+    assert result.reasoning is not None
+    assert result.reasoning.count("bytes of reasoning cut here") == 1
+    assert "bytes of reasoning cut here: 2,100,000 bytes in total" in result.reasoning
