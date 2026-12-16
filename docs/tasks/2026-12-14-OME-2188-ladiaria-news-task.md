@@ -10,12 +10,14 @@ created: 2026-12-14
 closed:
 ---
 
-# Add the la diaria news benchmark as a closed-book local inspect Task
+# Add the la diaria news benchmark as a local inspect Task with web search
 
 Alex's news benchmark (`alex-om/ladiaria-news-benchmark`, 69 questions in Spanish written from
 la diaria articles) as the Benchmark `ladiaria_news`. The Candidate sees the question and its
-options, never the article; the house Judge is shown the right outcome and says whether the
-reply agrees. The headline is accuracy.
+options, never the article. It may search the web, with `ladiaria.com.uy` and `huggingface.co`
+excluded (owner decision 2026-12-16). The house Judge is shown the right outcome and marks the
+reply correct, abstain or hallucinate. The headline is the share of Cases where the reply did
+what its item expects.
 
 - Spec: `docs/spec/2026-12-14-ladiaria-news-task.md`
 - Plan: `docs/plan/2026-12-14-ladiaria-news-task.md`
