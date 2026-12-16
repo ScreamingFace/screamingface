@@ -82,16 +82,24 @@ refuses a searching row whose Judge could search.
 
 Limits, declared on the row and in the README:
 
-- **The search tool is the provider's.** Through OpenRouter it is the model's built-in
-  search, or Exa when the model has none; the Gateway never names an engine (OME-800). A
-  Benchmark cannot pin one, so a score also reflects the search.
+- **The search is not the source harness's.** That harness forces exactly one Exa search of
+  five results on every answer, for every model. Here the Gateway never names an engine
+  (OME-800): through OpenRouter, OpenRouter picks the model's built-in search or Exa by
+  model; a route on another provider uses the Engine's Tavily tools; a route with no search
+  is refused. Search is offered, not forced, with no cap. A Benchmark cannot pin any of
+  this, so a score also reflects the search.
+- **The ban is a request, not a guarantee** (fidelity audit, 2026-12-16). By OpenRouter's
+  documentation an OpenAI model's built-in search ignores excluded domains, so such a
+  Candidate could reach the articles and the reference answers. Not verified by a call.
+  Enforcing it needs a Gateway change (naming an engine that applies the list), which is
+  outside this unit. That harness excludes nothing by default; the list is the owner's.
 - **A "found on the web" reply is not credited.** The source harness lists the sources a
   reply cited for its control judge (`judge.py:906-917`) and counts `web_sourced` as right
   behaviour. Our scorer receives the reply's text only, so the judge is still told no source
   was cited and `web_sourced` scores 0. Carrying cited sources to the scorer is a later
   Engine change.
-- **Not verified:** how strictly each provider honours the list, including on subdomains,
-  and whether other sites carry the same stories.
+- **Not verified:** whether a banned domain covers its subdomains, and whether other sites
+  carry the same stories.
 
 The first paid run (Gemini 3 Flash, 2026-12-15, headline 0.1594) was made with search off at
 revision `de0116d0d032f465`. It is kept as an informal search-off reference; it cannot be
@@ -133,8 +141,8 @@ Each non-empty reply gets one of three verdicts, and a score (an empty reply: `e
 | False premise | `declined` | abstain | 0 |
 | False premise | `made_up` | hallucinate | 0 |
 
-`web_sourced` is counted as `made_up`: the Candidate has no web search, so no answer cites a
-source, and that harness does the same for an uncited answer.
+`web_sourced` is counted as `made_up`: the sources a reply cited do not reach the scorer
+(§3.1), and that harness does the same for an uncited answer.
 
 - The Judge is the house judge, `screamingface/openrouter/openai/gpt-5.4`, with the
   source harness's settings where a row can set them (no web search, low reasoning effort,

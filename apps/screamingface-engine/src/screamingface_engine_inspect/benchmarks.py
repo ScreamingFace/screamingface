@@ -9258,8 +9258,9 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         description=(
             "69 questions in Spanish, each written by an LLM from one article the Uruguayan "
             "newspaper la diaria published on 2026-12-07 or 08, asked WITHOUT the article. The "
-            "Candidate may search the web, never the newspaper's own site or the dataset's "
-            "host. The Candidate is told to answer from its own knowledge, to "
+            "Candidate may search the web, and the search is asked to leave out the "
+            "newspaper's own site and the dataset's host (not every provider's search "
+            "applies that list). The Candidate is told to answer from its own knowledge, to "
             'correct a question that assumes something untrue, and otherwise to reply "I '
             "don't know\" when unsure. 44 items have an answer in the article (multiple "
             "choice, find the false statement, fill in the blank, open and multi-fact "
@@ -9294,9 +9295,18 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         #   search on, its default, as this row does (owner decision 2026-12-16).
         # NAMED DEVIATION: the sources a reply cited do not reach our scorer, so the control
         #   judge is always told "none: the answer cited no web sources" and a `web_sourced`
-        #   reply scores 0; that harness lists the cited sources and credits it. The search
-        #   itself is each provider's own (OpenRouter: the model's built-in search, else
-        #   Exa); that harness's is its own provider's.
+        #   reply scores 0; that harness lists the cited sources and credits it.
+        # NAMED DEVIATION: the search is not that harness's. It forces exactly one Exa search
+        #   of five results on every answer, for every model, and retries an answer that shows
+        #   no search. Here the search is offered, not forced, with no cap on searches or
+        #   results, and the engine is not named: OpenRouter picks it per model (the model's
+        #   built-in search or Exa), and a route on another provider uses the Engine's Tavily
+        #   tools. A route with no search is refused; that harness runs it without search.
+        # NAMED DEVIATION: the two banned domains are ours (owner decision 2026-12-16). That
+        #   harness excludes nothing by default; the dataset card says its items were filtered
+        #   without the publisher's site. The ban is a request to the search, not a guarantee:
+        #   by OpenRouter's documentation an OpenAI model's built-in search ignores excluded
+        #   domains. Not verified by a call (spec §3.1).
         # NAMED DEVIATION: the judge prompts are the source harness's, with two changes: its
         #   date note drops "Today is <date> (UTC)." and says "up to the present" for "up to
         #   today", and the false premise and the missing detail read "(not recorded)" (the
@@ -9332,8 +9342,9 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         ),
         # Judged benchmark: a mid-run verdict would tell a fusion whether to decline.
         with_check_surface=False,
-        # The exam lets the Candidate search the web, never these domains (owner decision
-        # 2026-12-16): the publisher's site, where every item's article is, and the host of
+        # The exam lets the Candidate search the web and asks the search to leave out these
+        # domains (owner decision 2026-12-16; see the NAMED DEVIATION on enforcement above):
+        # the publisher's site, where every item's article is, and the host of
         # the dataset with its reference answers. The policy is part of the Benchmark Revision.
         retrieval_policy=RetrievalPolicyDeclaration(
             policy_id="ladiaria-news/web",

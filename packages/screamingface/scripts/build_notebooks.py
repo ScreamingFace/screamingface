@@ -2437,9 +2437,9 @@ def _ladiaria_news_e2e() -> NotebookNode:
 The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark)
 holds 69 questions in Spanish, each written from one article the Uruguayan newspaper la diaria
 published on 2026-12-07 or 08. This Benchmark asks them **without the article**: the model
-sees the question, and on 19 items its lettered options. It may search the web, but never the
-newspaper's own site or the dataset's host. The Benchmark sets that rule, so you do not
-configure search yourself.
+sees the question, and on 19 items its lettered options. It may search the web, and the search
+is asked to leave out the newspaper's own site and the dataset's host (not every provider's
+search applies that list). The Benchmark sets that rule, so you do not configure search yourself.
 
 Every question comes with the same instruction: answer from your own knowledge, correct a
 question that assumes something untrue, and otherwise reply "I don't know" when unsure.
