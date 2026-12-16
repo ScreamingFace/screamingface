@@ -9269,7 +9269,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             "don't know\" when unsure. 44 items have an answer in the article (multiple "
             "choice, find the false statement, fill in the blank, open and multi-fact "
             "questions, one explanation), 14 cannot be answered and 11 rest on a false claim. "
-            "Our house Judge marks each non-empty reply correct, abstain or hallucinate, with "
+            "The Judge marks each non-empty reply correct, abstain or hallucinate, with "
             "the prompts of the harness that wrote the dataset; an empty reply scores 0 "
             "without a Judge call. A Case scores 1 when the reply did "
             "what its item expects: the expected answer on an answerable item, a decline on an "
