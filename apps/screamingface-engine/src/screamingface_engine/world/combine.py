@@ -15,6 +15,11 @@ INVARIANT: an abstain is a normal output (the empty text, or the empty selection
 Rank or Filter; ``finish_reason`` "stop") and is recorded like any answer; ``NoVotes`` never
 reaches this module.
 INVARIANT: a failed step records no evidence (EV-E1); the handler is sync pure CPU work.
+INVARIANT (Router C4): a call with a string ``binding`` and no ``phase`` records one call outcome,
+``answered`` with its output (also ``""``) or ``failed`` with the combine code, permanent. A
+Router's Vote synthesis also carries ``router_floor=router_N``: it is checked and claimed before
+the core runs, the core gets ``binding`` alone, the record keeps both, and the claim's receipt
+links the outcome and the evidence (`world/router_vote.py`).
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ import logging
 from collections.abc import Mapping
 
 from screamingface_engine.combine.endpoint import COMBINE_ROUTE, PendingCombine, run_combine_call
+from screamingface_engine.combine.evidence import CombineEvidence
 from screamingface_engine.combine.ports import (
     REPLY_LOGPROB_KEYS,
     CallFingerprint,
@@ -37,6 +43,12 @@ from screamingface_engine.operation_calls import (
     provider_calls_by_fingerprint,
     record_combine_call,
     record_pending_combine_call,
+)
+from screamingface_engine.operation_provenance import CallOutcome, CallStatus, record_call_outcome
+from screamingface_engine.world.router_vote import (
+    CheckedVoteSynthesis,
+    check_vote_synthesis,
+    finish_vote_synthesis,
 )
 from url4.core.errors import ResolutionError
 from url4.peer.server import Request, Url4Node
@@ -67,23 +79,54 @@ class CombineRoute:
         return self._registry
 
     def __call__(self, request: Request) -> str:
+        source = dict(request.params)
+        # INVARIANT (C4): the claim comes first; a refusal records nothing and runs no operator.
+        checked = check_vote_synthesis(source, request.context, request.intent)
         try:
             outcome = run_combine_call(
                 self._registry,
-                request.params,
+                source if checked is None else checked.egress_params,
                 request.context,
                 request.intent,
                 accounting=_read_member_accounting,
             )
         except CombineError as exc:
+            _ended(_bound(source, "failed", code=exc.code), checked, None)
             raise ResolutionError(str(exc), code=exc.code, permanent=True) from exc
         if isinstance(outcome, PendingCombine):
             # E4c lazy fallback: a decision call on the fallback branch is not an answer; DECIDE
             # reads its gate record by the call's binding (branch-core D11).
-            record_pending_combine_call(COMBINE_ROUTE, request.params, outcome.record, outcome.kept)
+            record_pending_combine_call(COMBINE_ROUTE, source, outcome.record, outcome.kept)
             return ""
-        record_combine_call(COMBINE_ROUTE, request.params, outcome.output, outcome.evidence)
+        record_combine_call(COMBINE_ROUTE, source, outcome.output, outcome.evidence)
+        _ended(_bound(source, "answered", outcome.output), checked, outcome.evidence)
         return outcome.output
+
+
+def _bound(
+    params: Mapping[str, str], status: CallStatus, output: str = "", code: str | None = None
+) -> CallOutcome | None:
+    """The terminal outcome of a bound call; None without a string binding or with a `phase`.
+
+    WHY no outcome for `phase=decide`: the E4c deferred decision call is not the call its binding
+    names an answer for (DECIDE reads its gate record), and a Router synthesis never carries one.
+    """
+    binding = params.get("binding")
+    if not isinstance(binding, str) or "phase" in params:
+        return None
+    return CallOutcome(binding, COMBINE_ROUTE, status, output, code, True if code else None)
+
+
+def _ended(
+    outcome: CallOutcome | None,
+    checked: CheckedVoteSynthesis | None,
+    evidence: CombineEvidence | None,
+) -> None:
+    if outcome is None:
+        return
+    record_call_outcome(outcome)
+    if checked is not None:
+        finish_vote_synthesis(checked, outcome, evidence)
 
 
 def _read_member_accounting(sources: MemberSources) -> dict[str, dict[str, float | None]]:

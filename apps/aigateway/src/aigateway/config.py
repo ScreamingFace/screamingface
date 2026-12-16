@@ -228,10 +228,17 @@ class Settings(BaseSettings):
     )
     # FEATURE (OME-1970, PR 4): how long the files of one run stay usable after the run's first
     # upload. The gateway knows no run deadline, so it takes its own.
-    # WHY 58,800 s (16 h + 1 h): the Engine ends every run 16 h after it starts
-    # (`job_deadline_s=57600` in the Engine's config), and its run capability lives 16 h + 1 h
-    # (`capability_lifetime_s=58_800`) to cover the time a run waits in the queue; a file is kept
-    # exactly as long as the run that uploaded it could still be calling.
+    # WHY 58,800 s (16 h + 20 min): the same number as the Engine's run capability lifetime
+    # (`capability_lifetime_s=58_800`: the 16 h job deadline, `job_deadline_s=57600`, plus 20 min
+    # of slack), so the files of an attached run outlive the run. An older text here said
+    # "16 h + 1 h", which was a wrong sum.
+    # AIDEV-NOTE (OME-2130): this is NOT a limit on the length of a run. A Candidate of a detached
+    # Run runs up to 7 days (OME-2085) and meets this expiry about each 16 h 20 min: its next call
+    # gets 503 `blob_unknown` before any spend, the Engine uploads the file again and repeats the
+    # call, and that upload starts a new lifetime (`MediaStore.put`; pinned by
+    # `test_an_expired_scope_starts_a_new_lifetime_when_its_run_uploads_again`). Owner decision
+    # 2026-12-14: keep this number; do not raise it for a long run and do not take a lifetime from
+    # the caller (docs/spec/2026-12-14-run-file-lifetime-detached-candidate.md).
     blob_scope_ttl_seconds: int = Field(
         default=58_800, gt=0, validation_alias="AIGW_BLOB_SCOPE_TTL_SECONDS"
     )

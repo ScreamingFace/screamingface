@@ -166,9 +166,8 @@ def _with_synthesis_params(url4: str) -> str:
     )
 
 
-# INVARIANT: both readers refuse the held Vote, default, and synthesis parameter variants.
+# INVARIANT: both readers refuse the held Vote and synthesis-parameter variants.
 HELD: dict[str, tuple[Callable[[str], str], str, str]] = {
-    "default": (_with_default, "selects all candidates", "check_router_select"),
     "vote": (_with_vote, "has an invalid Router definition", "check_router_admit"),
     "synthesis_params": (_with_synthesis_params, "selects all candidates", "check_router_select"),
 }
@@ -261,7 +260,7 @@ def test_a_synthesis_that_reads_the_panel_is_refused_by_the_recompile(
 
 @pytest.mark.parametrize("decoder", sorted(DECODERS))
 @pytest.mark.parametrize("mode", sorted(HELD))
-def test_a_held_mode_of_the_ga_candidate_is_refused_by_its_rule(
+def test_a_refused_variant_of_the_ga_candidate_is_refused_by_its_rule(
     case: str, mode: str, decoder: str
 ) -> None:
     mutate, part, site = HELD[mode]

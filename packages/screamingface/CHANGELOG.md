@@ -4,6 +4,17 @@
 
 ### Added
 
+* The local leaderboard seed carries a Benchmark's `overview` (its description as a summary
+  sentence, facts and titled sections) when the Engine catalogue serves one, so a local
+  leaderboard page shows the same overview as the hosted one (OME-2159). No public API changes.
+
+* `sf.Model(..., params={"web_search": False})` turns web search off for that model, as the chat
+  guide describes. `sf.Judge` and `FieldRule.model` take the same opt-out in their `params`. Before,
+  the SDK refused every `web_search` value, so a chat call built from `sf.Model` could not opt out
+  of the search that OpenRouter routes run by default. `True` and the other search parameters stay
+  reserved for Benchmark and Engine execution. Benchmark preflight accepts the opt-out on routes
+  whose Gateway contract has no `web_search` parameter.
+
 * `Client.route_answer(profile, input)` accepts an authored `sf.Router` and returns a typed
   `RouterAnswer`. Set `capture=True` to get frozen-copy metadata, or pass `pinned_cache` to
   replay that copy without making a live provider call. Inline Router calls do not register
@@ -11,8 +22,7 @@
 
 * A detached Run's Candidates run until the Run's `deadline` (up to 7 days), not for 16 hours at
   most. This needs an Engine with that change; an older Engine still ends a Candidate after
-  16 hours. Known limit: when the Engine sends Case files by reference, the gateway keeps them for
-  16 hours 20 minutes after the Candidate's first upload.
+  16 hours.
 * The Engine has a new failure code, `worker_lost`, for every kind of run: a Candidate lost its
   worker, and the Engine found this more than 16 hours after it queued the Candidate or after the
   Run's `deadline`, so it does not start the Candidate again. An older Engine reports
@@ -247,6 +257,16 @@
   later release. Exported reports keep the `run_id` key.
 
 ### Fixes
+
+* `sf.agreement()` counts a member that timed out or gave an answer that cannot be read as a vote
+  against the winner (OME-2182). Before, such a member was left out of the count, so one readable
+  answer out of three gave agreement 1.0, and `sf.escalate_if(sf.agreement() < 0.8)` did not
+  escalate. Now it gives 1/3, also after a `sf.Filter` or `sf.Rank` step. In a weighted vote, a
+  failed member counts with its weight, or with the mean weight of the members that voted when it
+  has no usable weight (for example a timeout in `sf.Vote(weights=sf.signal(...))`). A member
+  that a skip-Gate did not select, or that a narrow step left out, is not counted. This needs an
+  Engine with the same change; the SDK only reads the number. A gated vote that passed before can
+  now take its fallback, so a replay of an older frozen copy can miss that call.
 
 * A provider-connection error now says which address to set when the SF Engine redirects plain HTTP to HTTPS (`OME-2090`). With `engine_url="http://fusion.staging.screamingface.ai"`, `sf.connect()` showed only `SF Engine provider connection failed with HTTP 301`. The error now has the hint `The SF Engine redirected to https://fusion.staging.screamingface.ai. Set `engine_url` to that address.`, in the Connections panel and on `ProviderConnectionError.hint`. The hint is given only for a redirect from `http` to `https` on the same host. The SDK still does not follow redirects, and the message, the code (`connection_engine_error`) and the status are unchanged.
 

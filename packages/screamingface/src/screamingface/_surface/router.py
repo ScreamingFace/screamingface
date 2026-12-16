@@ -111,8 +111,9 @@ class Router(Recipe):
 
     ``candidates`` maps each label to ``{"model": route or sf.Model, "description": text}``, in
     the order the report shows them. ``default`` answers when no candidate is selected; left
-    out, the Case abstains. ``select="all"`` (with ``synthesizer`` and ``quorum``) is authored
-    but not run by this SDK yet. ``name`` defaults to ``"router"``.
+    out, the Case abstains. With ``select="all", quorum="all"``, an authored default runs only when
+    DECIDE takes the default outcome; selected members still go to ``synthesizer``. ``name``
+    defaults to ``"router"``.
     """
 
     classifier: Classifier

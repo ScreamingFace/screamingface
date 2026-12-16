@@ -36,7 +36,7 @@ from .board_content import leaderboard_page
 from .page_data import fill
 from .routes.leaderboard import RevisionParam, get_leaderboard
 from .scores.catalog import BenchmarkSummary, list_benchmark_summaries
-from .scores.models import Benchmark
+from .scores.models import Benchmark, BenchmarkRevision
 
 # WHY a constant: canonical and og:url must name the production host on every deployment, so a
 # dev, staging or preview copy points search engines at production instead of at itself. The
@@ -126,7 +126,7 @@ class BoardShell:
         """The shell with its generic head, kept out of the index."""
         return _put(_HEAD_END, f"  {NOINDEX}\n", self.markup)
 
-    def describing(self, board: BenchmarkSummary) -> str:
+    def describing(self, board: BenchmarkSummary, lead: str | None) -> str:
         name = board.display_name
         title = html.escape(board_title(name))
         description = html.escape(board_description(name, board.focus))
@@ -143,7 +143,7 @@ class BoardShell:
         markup = _put(_HEADING, html.escape(name), markup)
         # WHY description alone: benchmark.js writes exactly this into the same node, so the
         # page reads the same before and after the script runs.
-        markup = _put(_LEAD, html.escape(board.description or ""), markup)
+        markup = _put(_LEAD, html.escape(lead or ""), markup)
         return _put(_HEAD_END, "".join(f"  {tag}\n" for tag in head), markup)
 
 
@@ -234,6 +234,13 @@ async def _populated_board(
     try:
         revision = _page_revision(revision)
         with _available_store():
+            # WHY: read prose before get_leaderboard's final privacy check. Use its returned
+            # revision below, since a concurrent deploy may change what Latest means.
+            notes = dict(
+                await BenchmarkRevision.filter(benchmark_id=board.id).values_list(
+                    "revision", "note"
+                )
+            )
             result = await get_leaderboard(board.id, request, Response(), None, revision=revision)
     except HTTPException as exc:
         if exc.status_code != 404 or not revision:
@@ -246,7 +253,12 @@ async def _populated_board(
     # a mid-read privacy change. Use that result; no await may follow it before HTML is sent.
     if result.scoped_to_caller:
         return HTMLResponse(shell.undescribed(), headers=NO_STORE)
-    markup = leaderboard_page(shell.describing(board), result, revision)
+    markup = leaderboard_page(
+        shell.describing(board, result.benchmark.description),
+        result,
+        revision,
+        revision_note=notes.get(result.benchmark.revision),
+    )
     return HTMLResponse(markup, headers=NO_STORE)
 
 

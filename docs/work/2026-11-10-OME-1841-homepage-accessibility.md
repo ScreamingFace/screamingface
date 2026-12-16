@@ -1,9 +1,9 @@
 ---
 ticket: OME-1841
 stack: scoreboard
-status: in_progress
+status: done
 started: 2026-11-10
-finished:
+finished: 2026-11-12
 ---
 
 # OME-1841 — Homepage readability and keyboard access
@@ -76,3 +76,14 @@ controls retain 2px rings; generic links on all four other pages keep their prio
 browser focus treatment. Both viewport/theme screenshot pairs inspected.
 The original browser behavior checks and full scoreboard gates pass; mirror and
 diff checks pass. No existing tests or approval manifest needed changing.
+
+## Status reconciliation — 13 December
+
+PR #1730 merged on 12 November as `bc951ce61e3ecf72bae3c2954c1c41eb319992f4`
+(`fix(scoreboard): improve homepage readability and keyboard access`). Checked
+the ticket's scope and discussion against the merged PR and current main. Theme
+selection, focus, text/target sizing, landmarks and paging changes remain present.
+Current theme-init and catalog-accessibility Node suites passed (7 tests).
+Earlier browser measurements above are historical evidence, not a fresh production
+audit. The brand gold-text token remains explicitly outside this ticket.
+Reconcile stale Linear and task-mirror statuses to Done; no product changes.

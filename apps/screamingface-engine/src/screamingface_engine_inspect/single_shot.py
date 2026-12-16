@@ -73,6 +73,7 @@ from screamingface_engine.benchmarks.grading_endpoints import (
     positive_case_id,
 )
 from screamingface_engine.benchmarks.grading_endpoints import benchmark_unavailable as _unavailable
+from screamingface_engine.benchmarks.overview import BenchmarkOverview
 from screamingface_engine.benchmarks.phases import observe_phase
 from screamingface_engine.benchmarks.protocol import (
     EVALUATION_PROTOCOL_REVISION,
@@ -484,6 +485,7 @@ def single_shot_benchmark(
     regradable_from: tuple[str, ...] = (),
     previous_revisions: tuple[str, ...] = (),
     revision_notes: tuple[tuple[str, str], ...] = (),
+    overview: BenchmarkOverview | None = None,
     case_ids: CaseIdSource | None = None,
     **provenance: Unpack[ProvenanceFields],
 ) -> ImportedBenchmark:
@@ -585,6 +587,9 @@ def single_shot_benchmark(
         revision_notes: one short line per revision on what changed, keyed by the current or a
             previous id (OME-2001); ``Benchmark`` refuses any other id. Published in the
             catalog; NOT hashed into the revision.
+        overview: the description's facts as a summary sentence, facts and titled sections
+            (OME-2159), already carrying its answer format. Published in the catalog only
+            when set; NOT hashed into the revision.
         case_ids: the dataset-id lookup (OME-1821), the committed table bound to the row's
             Case Digest; passed to ``Benchmark.case_ids``. NOT hashed into the revision and
             never on the wire.
@@ -734,6 +739,7 @@ def single_shot_benchmark(
         regradable_from=regradable_from,
         previous_revisions=previous_revisions,
         revision_notes=revision_notes,
+        overview=overview,
         # FEATURE: dataset ids to Case ids (OME-1821); a port like `install`, not identity.
         case_ids=case_ids,
         **provenance,

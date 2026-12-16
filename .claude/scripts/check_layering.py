@@ -16,7 +16,7 @@ One image ships two modes, and the whole point of that shape is a rule about wha
                                                 import NOTHING from the run half.
 
   Control plane: app · rest · ws · auth · catalog · connections · config · metrics · ops · reaper
-                 unclaimed · schemas · adapters.factory  (FastAPI, uvicorn)
+                 unclaimed · lost_runs · schemas · adapters.factory  (FastAPI, uvicorn)
                  · runs  (the Run registry, OME-1785)
   Run mode:      runner.executor (the url4 engine) · runner.main
   Worker:        worker (the claim loop, the supervisor, the exec wrapper)
@@ -97,6 +97,9 @@ CONTROL_PLANE = {
     # WHY named for the same reason as `reaper`: the unclaimed-run warner polls WS subscribers
     # and sends notices from the serving process; left unlisted it would be a shared leaf.
     "unclaimed",
+    # WHY named for the same reason as `reaper` (OME-2058): the lost-run sweep fails runs from
+    # the serving process; left unlisted it would be a shared leaf a Runner Job could import.
+    "lost_runs",
     # WHY named for the same reason as `reaper`: the runner-demand sampler reads every bucket's
     # queue consumer from the serving process and serves `/runner-demand` to the KEDA scaler; left
     # unlisted it would be a shared leaf a Runner Job could import.

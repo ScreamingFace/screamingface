@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2176",
+  "branch": "OME-2176-homepage-complete-submissions",
+  "approver": "Filip Boltuzic",
+  "date": "2026-12-14",
+  "reason": "Owner requested implementing OME-2176: incomplete benchmark runs must leave Latest submissions. The prior test explicitly expected a one-case run on a ten-case benchmark in that list. Update only its recent-row membership and dependent rank, New best, cost-index and submitter assertions to require the next complete run instead. Totals, holder, public identity and historical-row assertions remain. New regression coverage verifies count boundaries, four-slot refill and revision-specific case counts. This is the test contract transition required by the authorized bug fix.",
+  "files": {
+    "apps/scoreboard/tests/unit/test_homepage_activity.py": {
+      "base_blob": "e786232097134cf49a2f28566e399d7a7c416cc6",
+      "approved_blob": "8a567b18ad7ed64a1530d521c0549767ca8c9e77"
+    }
+  }
+}

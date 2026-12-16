@@ -156,4 +156,16 @@ STAND_IN_METADATA: dict[str, dict[str, object]] = {
     "futurex_past_study": {"level": 1, "ground_truth": ["A"]},
     # BTF-3: the scorer reads the resolution (1 = Yes) from the metadata, not the target.
     "btf3": {"outcome": 1},
+    # OME-2123: ZebraLogic's scorer reads the answer grid from the metadata, not the target;
+    # a real Case's smallest grid is 2 houses by 2 traits.
+    "zebralogic": {
+        "size": "2*2",
+        "solution": {
+            "header": ["House", "Name", "Drink"],
+            "rows": [["1", "a", "b"], ["2", "c", "d"]],
+        },
+    },
+    # BRIGHT reranking: the scorer maps the reply's passage numbers to these document ids and
+    # the headline groups by subject.
+    "bright_rerank": {"task": "biology", "doc_ids": ["doc-a", "doc-b", "doc-c"]},
 }

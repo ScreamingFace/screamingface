@@ -15,7 +15,6 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from x5_fence import (
-    CapabilityBase,
     ClaimGrant,
     ClaimRefusal,
     PreparedKind,
@@ -23,6 +22,7 @@ from x5_fence import (
     VerifiedInput,
 )
 from x5_fence_controls import QualificationFence
+from x5_fence_protocol import M2Fence
 from x5_oracles import ChildDisposition, child_disposition
 
 from screamingface_engine import job_env
@@ -88,8 +88,8 @@ class ChildExecution:
 
     def __init__(
         self,
-        fence: QualificationFence,
-        capability: CapabilityBase,
+        fence: M2Fence,
+        capability: Any,
         stream: InMemoryEventStream,
         *,
         worker: str,
@@ -109,7 +109,7 @@ class ChildExecution:
             return await self._refused(topic, begun)
         return await self._read(topic, begun)
 
-    async def _read(self, topic: str, grant: ClaimGrant) -> int:
+    async def _read(self, topic: str, grant: Any) -> int:
         read = await self.fence.release(grant, self.binding, PreparedKind.DEFINITION)
         if isinstance(read, ClaimRefusal):
             return await self._refused(topic, read)

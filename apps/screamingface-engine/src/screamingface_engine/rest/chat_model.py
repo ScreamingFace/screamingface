@@ -4,12 +4,15 @@ CC-S1: a value that starts with "(" after white space is a URL4; it runs as buil
 recipe check (owner answer Q6). Any other value is a gateway model id: it becomes the one-model
 recipe (plan D4), and the model-parameters lookup must know it. A positive lookup is kept for
 60 s for the same caller and id; a "not known" answer is never kept.
+
+FEATURE (B1): a standalone Router root (`$router_N_block`) runs as built only when it is the one
+canonical C15 block of its Router and the Engine advertises `router-v1`.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 
 from screamingface_engine.catalog.port import (
     CatalogError,
@@ -18,12 +21,16 @@ from screamingface_engine.catalog.port import (
     ModelParameterSource,
 )
 from screamingface_engine.chat.recipe import (
+    CheckedRecipe,
     RecipeRefusal,
     check_recipe,
     is_recipe_value,
     one_model_recipe,
 )
+from screamingface_engine.config import ROUTER_CAPABILITY_ID
 from screamingface_engine.rest.chat_errors import ChatError
+from screamingface_engine.world.errors import RunnerRequestError
+from screamingface_engine.world.gateway_endpoints import inspect_router_declarations, is_router_root
 from screamingface_engine.world.models.registry import decode_route_id
 
 __all__ = [
@@ -37,6 +44,10 @@ __all__ = [
 MODEL_LOOKUP_TTL_S = 60.0
 CATALOG_RETRY_AFTER_S = 5
 _MAX_ENTRIES = 4096
+_ROUTER_FORM_MESSAGE = "the recipe root is not the block of the Router that it names"
+_ROUTER_OFF_MESSAGE = "this Engine does not run a Router recipe"
+_ROUTER_DEFINITION_MESSAGE = "the Router of the recipe has no valid definition"
+_ROUTER_ALONE_MESSAGE = "a Router recipe runs one Router, and this one declares more"
 
 type _Key = tuple[str, str]
 
@@ -89,22 +100,57 @@ async def recipe_for(
     source: ModelParameterSource | None,
     cache: ModelLookupCache,
     traceparent: str | None,
+    advertised_capabilities: Collection[str] = (),
 ) -> str:
-    """The recipe the run evaluates for `model`, or the ChatError of the refusal."""
+    """The recipe the run evaluates for `model`, or the ChatError of the refusal.
+
+    `advertised_capabilities` are the Engine's own, as GET /v1/capabilities states them now; a
+    caller that gives none is dormant, so a Router root is refused (B1).
+    """
     if is_recipe_value(model):
-        return _checked_recipe(model)
+        return _checked_recipe(model, advertised_capabilities)
     recipe = _one_model(model)
     await _look_up(model, identity, source, cache, traceparent)
     return recipe
 
 
-def _checked_recipe(model: str) -> str:
+def _checked_recipe(model: str, capabilities: Collection[str]) -> str:
     """CC-S13 to CC-S15; the URL4 runs as the client sent it."""
     try:
-        check_recipe(model, with_tools=False)
+        checked = check_recipe(model, with_tools=False)
     except RecipeRefusal as exc:
-        raise ChatError(400, exc.code, exc.message, param="model") from None
+        raise _refused(exc.code, exc.message) from None
+    if checked.router_binding is not None:
+        _check_router_root(model, checked, checked.router_binding, capabilities)
     return model
+
+
+def _check_router_root(
+    model: str, checked: CheckedRecipe, binding: str, capabilities: Collection[str]
+) -> None:
+    """B1: the root's form, then `router-v1`, then exactly one valid C9 declaration (its own).
+
+    WHY each request reads the capabilities: an endpoint handed out before a withdrawal must not
+    outlive it (C12 rollback); the SDK's own capability read is only a snapshot.
+    INVARIANT: each refusal comes before the input write, so no blob, run or provider call exists.
+    """
+    if not is_router_root(checked.root, binding):
+        raise _refused("recipe_invalid", _ROUTER_FORM_MESSAGE)
+    if ROUTER_CAPABILITY_ID not in capabilities:
+        raise _refused("recipe_not_supported", _ROUTER_OFF_MESSAGE)
+    try:
+        declarations = inspect_router_declarations(model, chat=True)
+    except RunnerRequestError:
+        raise _refused("recipe_invalid", _ROUTER_DEFINITION_MESSAGE) from None
+    declaration = declarations.by_binding.get(binding)
+    if declaration is None or declaration.revision is None:
+        raise _refused("recipe_invalid", _ROUTER_DEFINITION_MESSAGE)
+    if len(declarations) != 1:
+        raise _refused("recipe_not_supported", _ROUTER_ALONE_MESSAGE)
+
+
+def _refused(code: str, message: str) -> ChatError:
+    return ChatError(400, code, message, param="model")
 
 
 def _one_model(model: str) -> str:

@@ -51,8 +51,7 @@ their url4 model ensembles transparently" `[stated prompt]`.
   shutdown grace is 45 s, sized for the 30 s hold
   `[existing apps/screamingface-engine/deploy/helm/values.yaml:559]`.
 - Per-caller in-flight cap: 24 runs `[existing E/runner_queue.py:127]`.
-- The final forms of a Candidate URL4 are `$model_N`, `$synthesis_N`, `$gate_N_block` and
-  `$loop_candidate` `[existing packages/screamingface/src/screamingface/_operation_bindings.py:22]`.
+- The ordinary final forms of a Candidate URL4 are $model_N, $synthesis_N, $gate_N_block and $loop_candidate [existing packages/screamingface/src/screamingface/_operation_bindings.py:25]. In addition, a standalone canonical Router root ($router_N_block, one-based ASCII [existing packages/screamingface/src/screamingface/_operation_bindings.py:40]) is accepted without tools when router_N_block is a unique root Expression whose intent is $router_N with direct router_N JOIN and literal router_N_admit sources, the C9 declaration scan binds exactly router_N with a valid definition (no nested Routers), and the Engine advertises router-v1.
 - A corrective loop needs the check surface of a Benchmark
   `[existing packages/screamingface/src/screamingface/_evaluation/candidate.py:139]`.
 
@@ -138,7 +137,7 @@ All errors use the OpenAI envelope `{"error": {"message", "type", "param", "code
 | CC-S34 | the media type of `Content-Type` is not `application/json` (parameters such as `charset` are ignored) | 415 `unsupported_media_type`, before the body is read. This stops a cross-site "simple" POST from a web page | [proposed — review 1] |
 | CC-S11 | body is not JSON, or a field has the wrong type, or `messages` is empty | 400 `invalid_request` with `param` | [proposed] |
 | CC-S12 | `model` is not a URL4 and the model-parameters lookup does not know the id | 404 `model_not_found` | [stated ans:Q16] |
-| CC-S13 | `model` starts as a URL4 and does not parse, or its final form is unknown: the root intent is not one of the final forms, or it names a binding that has no source in the recipe. This is the FORM of the root, with tools and with no tools. A root that names a real step which the check cannot classify is not this case: with no tools it runs as built, and with tools it is [tool-calls](tool-calls.md) TC-S9 `[proposed — build review of U2]` | 400 `recipe_invalid` | [implied] |
+| CC-S13 | `model` starts as a URL4 and does not parse, or its final form is unknown: the root intent is not one of the final forms (ordinary final forms or canonical standalone `$router_N_block`), it names a binding with no source in the recipe, or a `$router_N_block` root fails canonical AST or C9 declaration binding (`router_N` missing or without a valid `definition`). This is the FORM of the root, with tools and with no tools. A canonical `$router_N_block` when `router-v1` is not advertised or with nested Router declarations (`len(declarations) > 1`) returns 400 `recipe_not_supported` (`param: "model"`, 0 blobs, 0 runs). A root that names a real step which the check cannot classify is not `recipe_invalid`: with no tools it runs as built, and with tools it is [tool-calls](tool-calls.md) TC-S9 `[proposed]` | 400 `recipe_invalid` (or `recipe_not_supported` for unadvertised `router-v1` / nested Router) | [implied] |
 | CC-S14 | the recipe has a corrective loop (`$loop_candidate`), at the root or at any depth, Gate bodies included `[proposed — build review of U2]` | 400 `recipe_not_supported` | [implied] |
 | CC-S15 | `model` is a benchmark-linked expression (it has an embedded `candidate` source) | 400 `recipe_invalid`, the message tells the user to send the Candidate URL4 | [proposed] |
 | CC-S16 | `n` > 1, `logprobs: true` or an audio modality | 400 `unsupported_parameter` | [proposed] (overview P4) |

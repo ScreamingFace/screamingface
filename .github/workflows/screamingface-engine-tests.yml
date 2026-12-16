@@ -352,6 +352,9 @@ jobs:
             tests/integration/test_runner_slots_nats.py \
             tests/integration/test_run_queue_reconcile_nats.py \
             tests/integration/test_max_deliveries_advisory_nats.py \
+            tests/integration/test_lost_runs_nats.py \
+            tests/integration/test_lost_runs_probe_blip_nats.py \
+            tests/integration/test_lost_runs_recreated_consumer_nats.py \
             tests/integration/test_run_queue_held_past_max_age_nats.py \
             tests/integration/test_run_queue_max_age_update_nats.py
       # A skip here means the probe did not find the broker and the job proved nothing.
@@ -372,6 +375,9 @@ jobs:
             tests/integration/test_runner_slots_nats.py \
             tests/integration/test_run_queue_reconcile_nats.py \
             tests/integration/test_max_deliveries_advisory_nats.py \
+            tests/integration/test_lost_runs_nats.py \
+            tests/integration/test_lost_runs_probe_blip_nats.py \
+            tests/integration/test_lost_runs_recreated_consumer_nats.py \
             tests/integration/test_run_queue_held_past_max_age_nats.py \
             tests/integration/test_run_queue_max_age_update_nats.py \
             | tee result.txt

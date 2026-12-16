@@ -22,7 +22,7 @@ from _router_fixtures import DATA
 from _router_mutations import ADMIT, BLOCK, _named, _top, with_body
 from test_router_capability_chat import CHAT, _Engine, _outcomes
 from test_router_chat_placement import _FORMS, _MODES, _TWINS, _refused_before_any_request
-from test_router_subset_metadata import HELD
+from test_router_subset_metadata import HELD, _with_default
 from url4 import Expression, Iteration, RelExpr, Source, Text, build, iterate
 
 from screamingface._evaluation.capability_requirements import _router_below_root
@@ -207,6 +207,17 @@ def test_chat_does_not_send_a_root_subset_in_a_held_mode(
     mutate, _, _ = HELD[mode]
 
     (outcome,) = _outcomes(engine, [form(mutate(_ga()))], "create", asynchronous=False)
+
+    _refused_before_any_request(outcome, engine)
+
+
+@_FORMS
+def test_chat_does_not_send_a_default_declaration_without_its_source(
+    form: Callable[[str], str],
+) -> None:
+    engine = _Engine(document(ROUTER_ID))
+
+    (outcome,) = _outcomes(engine, [form(_with_default(_ga()))], "create", asynchronous=False)
 
     _refused_before_any_request(outcome, engine)
 

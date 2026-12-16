@@ -1,0 +1,37 @@
+{
+  "issue": "OME-2080",
+  "branch": "OME-2080-c14-linux-amd64",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-12",
+  "reason": "Run the existing X5 worker scenarios against both the in-memory and PostgreSQL claim fences while preserving the original in-memory checks.",
+  "files": {
+    "apps/screamingface-engine/tests/qualification/c14_x5/test_x5_claim.py": {
+      "base_blob": "67868047ad06bec7a286a01c5b4db248bc8fe5ce",
+      "approved_blob": "8dea12fa6d92c3a22e5375a87679b5d968324874"
+    },
+    "apps/screamingface-engine/tests/qualification/c14_x5/test_x5_expiry_drain.py": {
+      "base_blob": "dd9ea628cacd2c13c3baeabba4c4b5bd3b358c8e",
+      "approved_blob": "ffc8e510add59772ab3f697ed035c670f3559df4"
+    },
+    "apps/screamingface-engine/tests/qualification/c14_x5/test_x5_partition.py": {
+      "base_blob": "1708166a5e0027e0749d68169faad913fc713b6a",
+      "approved_blob": "e992efe3c79d3930d475499c12a6c3e818e67c7a"
+    },
+    "apps/screamingface-engine/tests/qualification/c14_x5/test_x5_publish.py": {
+      "base_blob": "b1e1927d069417edc37c51402c7c924b99d5fb33",
+      "approved_blob": "e6af4261afec645014fb4df75ea6b4db4f7f6fbb"
+    },
+    "apps/screamingface-engine/tests/qualification/c14_x5/x5_child.py": {
+      "base_blob": "23f716d2ed1022ac007c94018ca161d15cd5bc1a",
+      "approved_blob": "4f76ce93e4d413230d59f5006864512ae6272481"
+    },
+    "apps/screamingface-engine/tests/qualification/c14_x5/x5_worker.py": {
+      "base_blob": "5c4576e4f6c53b2d5ae860f857992f4456a77f0f",
+      "approved_blob": "2765d6c69dc124ab753dc4e2bc5f57a2492b5f4e"
+    },
+    "apps/screamingface-engine/tests/qualification/c14_x5/x5_world.py": {
+      "base_blob": "e5906c04361fbcfd95a366847898ee7f0b850953",
+      "approved_blob": "112cbcda855bbe6bb43bdb804b3b093e0df1b179"
+    }
+  }
+}

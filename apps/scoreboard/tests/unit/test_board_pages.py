@@ -304,3 +304,82 @@ def test_store_failure_is_a_503_not_a_page_or_a_404(tmp_path: Path) -> None:
         assert down.get("/benchmark.html?id=draco-3pass").status_code == 301
         assert down.get("/benchmark.html").status_code == 200
         assert down.get("/robots.txt").status_code == 200
+
+
+class _RevisionNote(HTMLParser):
+    """Inspect the explanation structurally, including whether text introduced markup."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.attributes: dict[str, str | None] | None = None
+        self.content = ""
+        self.child_tags: list[str] = []
+        self.active = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self.active:
+            self.child_tags.append(tag)
+        if dict(attrs).get("id") == "revision-change-note":
+            self.attributes = dict(attrs)
+            self.active = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "p":
+            self.active = False
+
+    def handle_data(self, data: str) -> None:
+        if self.active:
+            self.content += data
+
+
+async def _seed_explanations(benchmark_id: str = "draco-3pass") -> None:
+    from datetime import UTC, datetime
+
+    from scoreboard.scores.models import BenchmarkRevision
+
+    await Benchmark.filter(id=benchmark_id).update(revision="aaaaaaaaaaaaaaaa")
+    for revision, note in (
+        ("aaaaaaaaaaaaaaaa", 'New grading <img src=x onerror="alert(1)">.'),
+        ("bbbbbbbbbbbbbbbb", "Earlier grading."),
+        ("cccccccccccccccc", None),
+    ):
+        await BenchmarkRevision.create(
+            benchmark_id=benchmark_id,
+            revision=revision,
+            first_seen_at=datetime.now(UTC),
+            note=note,
+        )
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("", 'What changed: New grading <img src=x onerror="alert(1)">.'),
+        ("?revision=bbbbbbbbbbbbbbbb", "What changed: Earlier grading."),
+        ("?revision=cccccccccccccccc", ""),
+    ],
+)
+def test_revision_explanation_is_in_initial_public_html(
+    client: TestClient, query: str, expected: str
+) -> None:
+    assert client.portal is not None
+    client.portal.call(_seed_explanations)
+    response = client.get("/benchmarks/draco-3pass/" + query)
+    note = _RevisionNote()
+    note.feed(response.text)
+    assert response.status_code == 200
+    assert note.attributes is not None
+    assert note.content == expected
+    assert ("hidden" in note.attributes) == (not expected)
+    assert note.child_tags == []
+
+
+def test_private_revision_explanation_is_absent_from_initial_html(client: TestClient) -> None:
+    assert client.portal is not None
+    client.portal.call(_seed_explanations, "challenge")
+    response = client.get("/benchmarks/challenge/")
+    note = _RevisionNote()
+    note.feed(response.text)
+    assert note.content == ""
+    assert note.attributes is not None
+    assert "hidden" in note.attributes

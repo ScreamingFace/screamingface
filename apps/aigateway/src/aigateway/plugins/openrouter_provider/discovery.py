@@ -106,6 +106,30 @@ def _catalog_vocabulary(rows: list[Any]) -> frozenset[str]:
     return frozenset(vocabulary)
 
 
+# OME-2186: upstream ids whose catalog row may name the output-token ceiling only as
+# ``max_completion_tokens`` while the endpoint was seen to accept public ``max_tokens``
+# under strict routing (``provider.require_parameters``).
+# INVARIANT: exact ids only. A provider label, an id prefix or a dated variant never
+# qualifies; each model needs its own provider check before it is listed here.
+_MAX_TOKENS_FROM_MAX_COMPLETION_TOKENS: frozenset[str] = frozenset({"openai/gpt-5-mini"})
+
+
+def _with_token_ceiling_alias(listed: set[str], *, upstream_model_id: str) -> set[str]:
+    """The row's names, plus ``max_tokens`` where that row's alias is evidenced.
+
+    # WHY evidence only: the gateway still dispatches public ``max_tokens`` under its own
+    # name (no rename at send), so the reading changes what the contract claims and
+    # nothing that reaches the wire or a request cache key.
+    # INVARIANT: one direction only. A row that lists ``max_tokens`` never vouches for
+    # ``max_completion_tokens``, which keeps its own verdict and its own disabled rule.
+    """
+    if upstream_model_id in _MAX_TOKENS_FROM_MAX_COMPLETION_TOKENS and (
+        "max_completion_tokens" in listed
+    ):
+        return listed | {"max_tokens"}
+    return listed
+
+
 def parse_catalog_model_ids(catalog: Any) -> frozenset[str] | None:
     """The set of upstream model ids the public catalog document lists (OME-879).
 
@@ -163,9 +187,19 @@ def parse_model_catalog_observations(
     )
     if row is None:
         return ()
-    supported = _listed_parameters(row)
-    if supported is None:
+    listed = _listed_parameters(row)
+    if listed is None:
         return ()
+    supported = _with_token_ceiling_alias(listed, upstream_model_id=upstream_model_id)
+    # WHY the union: every name the row vouches for is observed, as a listed name always
+    # is (the row is part of the vocabulary); without it the alias would fall silent in a
+    # document where no other row lists ``max_tokens``.
+    observed = _catalog_vocabulary(data) | supported
+    # INVARIANT: the name bound holds for what the document GENERATES, not only for what it
+    # lists. The alias can add a name after the row and vocabulary checks, so the bound is
+    # checked again here and refused exactly like an oversized catalog.
+    if len(observed) > _MAX_PARAMETER_NAMES:
+        raise DiscoveryError("parameter_catalog_too_large")
     return _dedup_sorted(
         [
             _observation(
@@ -173,7 +207,7 @@ def parse_model_catalog_observations(
                 source=MODEL_SOURCE,
                 support="supported" if param in supported else "unsupported",
             )
-            for param in _catalog_vocabulary(data)
+            for param in observed
         ]
     )
 
@@ -219,7 +253,9 @@ REVIEWED_ENDPOINT_OBSERVATIONS: tuple[ProviderParameterObservation, ...] = _dedu
 # marks OME-647, where a snapshot stopped being one document and became two. In
 # both cases the same bytes now yield a different snapshot, so entries cached
 # under the previous label must not be reused — that is what the guard is for.
-SNAPSHOT_SOURCE_REVISION = "openrouter:models+openapi:bounded-source-pair-2026-07"
+# The token-ceiling tag marks OME-2186: a listed ``max_completion_tokens`` on an
+# evidenced row now also reads as ``max_tokens`` evidence.
+SNAPSHOT_SOURCE_REVISION = "openrouter:models+openapi:bounded-source-pair+token-ceiling-2026-12"
 
 # Source-specific bounds for the OpenAPI document (§5.2 stays enforced — these are
 # the bounds, not an exemption from them). MEASURED against the live document on

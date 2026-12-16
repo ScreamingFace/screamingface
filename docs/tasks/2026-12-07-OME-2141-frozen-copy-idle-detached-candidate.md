@@ -1,14 +1,14 @@
 ---
 id: OME-2141
 linear_url: https://linear.app/openmined/issue/OME-2141/decide-how-an-open-frozen-copy-survives-a-detached-candidate-that
-status: In Progress
+status: Done
 type: decision
 priority: medium
 labels: [aigateway, design-session, agentic]
 parent: OME-1837
 related: [OME-2085, OME-1947, OME-2130]
 created: 2026-12-07
-closed:
+closed: 2026-12-14
 ---
 
 # Decide how an open frozen copy survives a detached Candidate that writes no entry for 24 h

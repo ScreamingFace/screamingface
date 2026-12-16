@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2158",
+  "branch": "OME-2158-engine-standalone-router-vote",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-08",
+  "reason": "Replace the held Vote refusals with the approved numeric-quorum Vote answer and Router record for the standalone and inline golden scenario.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_router_subset_runtime.py": {
+      "base_blob": "034f5a17b7d5cedb64d4663ad4b840b15b7e7d63",
+      "approved_blob": "ab9c315738ae975a9e05801d4bc41f24bd74f6da"
+    }
+  }
+}

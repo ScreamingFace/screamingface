@@ -1,7 +1,7 @@
-"""Exact, number, pattern and overlap scorers (19 rows).
+"""Exact, number, pattern and overlap scorers (20 rows).
 
 paws/boolq Yes/No, aime, math, match, f1, musique, contracteval, infinite_bench, arc_agi_2,
-ifeval, mathvista, zerobench, mitre_frr, futurex_past_study, btf3, enigmaeval.
+ifeval, mathvista, zerobench, mitre_frr, futurex_past_study, btf3, enigmaeval, bright_rerank.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ from screamingface_engine_inspect.answer_formats._format import AnswerFormat
 #: - infinite_bench_math_find: `local_tasks/infinite_bench/math_find_scorer.py:48-105`.
 #: - arc_agi_2: `local_tasks/arc_agi_2/arc_agi_2.py:186-208` → `vendor/parsing.py:17-113`
 #:   (a boxed grid, else the LAST bracketed block, which must be a list of lists).
+#: - bright_rerank: `local_tasks/bright_rerank/scoring.py` (`parse_ranking`: the LAST fenced
+#:   json block, which must be a list; numbers outside 1..K and repeats are dropped).
 #: - ifeval: `local_tasks/ifeval/ifeval.py:340-358` (headline = all instructions, strict).
 #: - mathvista: `mathvista/mathvista.py:86-120` (free form: LINE text equals the key).
 #: - zerobench: `zerobench/scorer.py:36-56` (last `{...}` equals the key, no trimming inside).
@@ -215,6 +217,29 @@ EXACT: Mapping[str, AnswerFormat] = {
         accepted=("[[1, 2], [3, 4]]", "Output: [[1, 2], [3, 4]]"),
         rejected=("Output: [[1, 2], [3, 4]], last row [3, 4]",),
     ),
+    "screamingface_engine_inspect.local_tasks.bright_rerank.bright_rerank:bright_ndcg10": (
+        AnswerFormat(
+            sentence=(
+                "Answer format: after any reasoning, give the passage numbers, most relevant "
+                "first, as a JSON list inside a fenced json block, as in '```json [2, 1, 3]```'. "
+                "The last such block in the reply is read; numbers that match no passage and "
+                "repeats are dropped, and passages left out are unranked. A reply with no fenced "
+                "json list, such as '[2, 1, 3]' or 'Passage 2 is the most relevant.', is read as "
+                "no ranking and scores 0."
+            ),
+            case_input=(
+                "The following passages are related to query: Why are moths drawn to lamps?\n\n"
+                "[1]. Moths are insects.\n\n[2]. Phototaxis is movement toward light.\n\n"
+                "[3]. Lamps use electricity.\n\n"
+            ),
+            material={
+                "target": ["doc-b"],
+                "metadata": {"task": "biology", "doc_ids": ["doc-a", "doc-b", "doc-c"]},
+            },
+            accepted=("```json [2, 1, 3]```",),
+            rejected=("[2, 1, 3]", "Passage 2 is the most relevant."),
+        )
+    ),
     "screamingface_engine_inspect.local_tasks.ifeval.ifeval:instruction_following": AnswerFormat(
         sentence=(
             "Answer format: no answer line; the whole reply is checked by the official IFEval "
@@ -347,6 +372,58 @@ EXACT: Mapping[str, AnswerFormat] = {
                 "<answer>sun moon</answer>",
                 "SUN, MOON",
                 "<answer>moon</answer> then <answer>sun, moon</answer>",
+            ),
+        )
+    ),
+    # local_tasks/zebralogic/zebralogic.py `zebralogic_grid_match` → `mark_reply`: the last
+    # complete JSON object in the reply (the authors' `extract_last_complete_json`) must hold a
+    # non-null "solution"; each cell is compared lowercased and trimmed, and the Case scores 1
+    # only when every cell is right.
+    "screamingface_engine_inspect.local_tasks.zebralogic.zebralogic:zebralogic_grid_match": (
+        AnswerFormat(
+            sentence=(
+                "Answer format: fill in the empty JSON grid the prompt ends with, and make it "
+                "the last complete JSON object in the reply. Each cell is compared after "
+                "lowercasing and trimming, and the puzzle scores 1 only when every cell is "
+                "right. For two houses, Arnold with the cat and Eric with the dog, "
+                '\'{"solution": {"House 1": {"Name": "Arnold", "Pet": "cat"}, "House 2": '
+                '{"Name": "Eric", "Pet": "dog"}}}\' scores 1, and so does '
+                '\'Grid: {"solution": {"House 1": {"Name": " ARNOLD", "Pet": "Cat"}, "House 2": '
+                '{"Name": "eric", "Pet": "dog"}}}\'. Swapping the names, as in '
+                '\'{"solution": {"House 1": {"Name": "Eric", "Pet": "cat"}, "House 2": '
+                '{"Name": "Arnold", "Pet": "dog"}}}\', scores 0 (its right cells still count in '
+                "cell accuracy), and so does a right grid followed by another JSON object, as in "
+                '\'{"solution": {"House 1": {"Name": "Arnold", "Pet": "cat"}, "House 2": '
+                '{"Name": "Eric", "Pet": "dog"}}} {"confidence": "high"}\', because only the '
+                "last object is read."
+            ),
+            case_input="Who lives in each house, and which pet does each keep?",
+            # WHY "size" and "solution": the scorer reads the grid from the Case's metadata and
+            # the whole-run summary buckets it by size; "2*2" is the authors' smallest size.
+            material={
+                "target": (
+                    '{"header": ["House", "Name", "Pet"], "rows": [["1", "Arnold", "cat"], '
+                    '["2", "Eric", "dog"]]}'
+                ),
+                "metadata": {
+                    "size": "2*2",
+                    "solution": {
+                        "header": ["House", "Name", "Pet"],
+                        "rows": [["1", "Arnold", "cat"], ["2", "Eric", "dog"]],
+                    },
+                },
+            },
+            accepted=(
+                '{"solution": {"House 1": {"Name": "Arnold", "Pet": "cat"}, "House 2": '
+                '{"Name": "Eric", "Pet": "dog"}}}',
+                'Grid: {"solution": {"House 1": {"Name": " ARNOLD", "Pet": "Cat"}, "House 2": '
+                '{"Name": "eric", "Pet": "dog"}}}',
+            ),
+            rejected=(
+                '{"solution": {"House 1": {"Name": "Eric", "Pet": "cat"}, "House 2": '
+                '{"Name": "Arnold", "Pet": "dog"}}}',
+                '{"solution": {"House 1": {"Name": "Arnold", "Pet": "cat"}, "House 2": '
+                '{"Name": "Eric", "Pet": "dog"}}} {"confidence": "high"}',
             ),
         )
     ),

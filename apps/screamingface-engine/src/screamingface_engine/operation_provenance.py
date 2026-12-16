@@ -76,8 +76,8 @@ class CallOutcome:
 class SynthesisReservation:
     router: str
     binding: str
-    kind: Literal["model"]
-    model: str
+    kind: Literal["model", "vote"]
+    model: str  # The admitted Model route, or the combine route for a Vote.
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +91,7 @@ class SynthesisClaim:
 class SynthesisReceipt:
     claim: SynthesisClaim
     outcome: CallOutcome
+    evidence: object = None  # A Vote's recorded CombineEvidence, the very object; else None.
 
 
 class ProvenanceConflict(ValueError):
@@ -396,7 +397,7 @@ def synthesis_claim_live(claim: SynthesisClaim) -> bool:
     return bool(active and active[-1] is claim.channel and not claim.channel.ended)
 
 
-def consume_synthesis(claim: SynthesisClaim, outcome: CallOutcome) -> None:
+def consume_synthesis(claim: SynthesisClaim, outcome: CallOutcome, evidence: object = None) -> None:
     if not synthesis_claim_live(claim):
         return
     channel, binding = claim.channel, claim.reservation.binding
@@ -405,7 +406,7 @@ def consume_synthesis(claim: SynthesisClaim, outcome: CallOutcome) -> None:
     router = claim.reservation.router
     if router in channel.receipts:
         raise ProvenanceConflict("a synthesis receipt was recorded twice")
-    channel.receipts[router] = SynthesisReceipt(claim, outcome)
+    channel.receipts[router] = SynthesisReceipt(claim, outcome, evidence)
 
 
 def synthesis_receipt(router: str) -> SynthesisReceipt | None:

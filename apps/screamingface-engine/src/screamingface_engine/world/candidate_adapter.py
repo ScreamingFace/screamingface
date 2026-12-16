@@ -15,6 +15,9 @@ from screamingface_engine.benchmarks.case_request import (
     candidate_position,
 )
 from screamingface_engine.benchmarks.contract import CANDIDATE_ROUTE
+from screamingface_engine.benchmarks.failed_router_operations import (
+    note_failed_router_operations,
+)
 from screamingface_engine.benchmarks.failures import CandidateExecutionError
 from screamingface_engine.benchmarks.graded_answer import install_graded_answer_endpoint
 from screamingface_engine.benchmarks.invocation import evaluate_candidate_recipe
@@ -28,6 +31,7 @@ from screamingface_engine.retrieval_policy import (
 )
 from screamingface_engine.world.connector import key_refusal_as_url4_error
 from screamingface_engine.world.refused_key_stop import watch_case_refusals
+from screamingface_engine.world.router_error_origin import raised_by_router_join
 from url4.core.errors import ResolutionError, Url4Error
 from url4.peer.server import Request, Url4Node
 
@@ -86,9 +90,18 @@ class _CandidateInvocation:
     async def _evaluate(self, expression: str, input_text: str) -> str:
         # WHY: stage entry must occur inside the decoded Case scope, so its start,
         # terminal record and nested calls all share the explicit identity.
+        # FEATURE (C11): each evaluation starts with no note; a failed Router's exit notes its
+        # operations for this Case Attempt, which the Candidate Result builder attaches. WHY the
+        # JOIN provenance: only the error the Router's JOIN raised itself is its failure (C13).
+        note_failed_router_operations(None)
         try:
             return await evaluate_candidate_recipe(
-                self._node, expression, input_text, isolate_operation_calls=True
+                self._node,
+                expression,
+                input_text,
+                isolate_operation_calls=True,
+                on_failed_router=note_failed_router_operations,
+                raised_by_router=raised_by_router_join,
             )
         except Url4Error as exc:
             # WHY: attribute at the recipe boundary, before collection drops scope.

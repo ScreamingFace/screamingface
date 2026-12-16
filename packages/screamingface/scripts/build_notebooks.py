@@ -90,6 +90,8 @@ def notebooks() -> dict[str, NotebookNode]:
         "22_futurex_past.ipynb": _futurex_past_e2e(),
         "23_btf3.ipynb": _btf3_e2e(),
         "24_gdp_pdf.ipynb": _gdp_pdf_e2e(),
+        "25_zebralogic.ipynb": _zebralogic_e2e(),
+        "26_bright_rerank.ipynb": _bright_rerank_e2e(),
     }
 
 
@@ -2195,6 +2197,110 @@ high score says the model solves these puzzles, not that it would solve new ones
     )
 
 
+def _bright_rerank_e2e() -> NotebookNode:
+    return _notebook(
+        nbformat.v4.new_markdown_cell("""\
+# BRIGHT reranking — reorder BM25's candidates, scored by nDCG@10
+
+[BRIGHT](https://arxiv.org/abs/2407.12883) is a retrieval benchmark whose questions need
+reasoning to match to their documents: 1,384 questions over 12 subjects. The Engine runs no
+retriever, so this board runs BRIGHT's **reranking** experiment. The paper's BM25 picked each
+question's documents once, offline; the Candidate sees the question and all 100 of them,
+numbered, and returns the ten most relevant numbers, best first.
+
+Grading is deterministic: each Case scores nDCG@10 against the question's gold documents, and
+the headline is the mean of the 12 subject means, as in the paper. Scores are in [0, 1]; the
+paper prints them x100.
+
+**Three things to know before reading a score.**
+
+- **Scores are low by construction.** For 543 of the 1,384 questions BM25 put no gold document
+  in its top 100, so every reranker scores 0 on them. BM25's own order scores 0.146.
+- **It is the paper's top-100 setting.** The paper reports 17.0 (x100) for GPT-4 reranking
+  BM25's top 100. Small differences remain; the card lists them.
+- **A reply with no readable list scores 0.** The reply must end with the numbers as a JSON
+  list in a fenced `json` block. The paper's script keeps BM25's order instead."""),
+        nbformat.v4.new_markdown_cell(
+            _before_running(
+                "## 0. Before running",
+                """\
+screamingface prepare bright_rerank  # first run only: download the pinned candidates (246 MB)
+screamingface up                     # start Gateway :9105, Scoreboard :9106, and Engine :9108
+screamingface status""",
+            )
+        ),
+        nbformat.v4.new_code_cell(f"{_TARGET_SETUP}\n\nsf.connect()"),
+        nbformat.v4.new_markdown_cell("""\
+## 1. Read the board's card
+
+`bright_rerank` is a Benchmark we author ourselves (origin `screamingface`). The card carries
+the data pin and the ways it differs from the paper."""),
+        nbformat.v4.new_code_cell("""\
+sf.benchmarks.get("bright_rerank")"""),
+        nbformat.v4.new_markdown_cell("""\
+## 2. Run a few questions with one model
+
+A prompt holds 100 whole documents: about 145,000 characters at the median and 778,000 at the
+largest, so use a model with a large context window and expect a run to cost more than most.
+The prompt asks for step-by-step reasoning before the list, so leave room in `max_tokens`."""),
+        nbformat.v4.new_code_cell("""\
+PARAMS = {"max_tokens": 8192}
+
+solo = sf.Model(model="openrouter/openai/gpt-5.5", params=PARAMS)
+solo"""),
+        nbformat.v4.new_markdown_cell("""\
+⚠️ Running the below code will cost money 💵"""),
+        nbformat.v4.new_code_cell("""\
+report = sf.evaluate(solo, benchmark="bright_rerank", limit=5)
+report"""),
+        nbformat.v4.new_markdown_cell("""\
+## 3. Read each question's score
+
+A Case scoring 0 is either a poor order or a question with no gold document among the 100
+shown; the score alone does not say which."""),
+        nbformat.v4.new_code_cell("""\
+for case in report.candidates.only.cases:
+    print(case.case_id, case.status, None if case.grade is None else case.grade.score)"""),
+        nbformat.v4.new_markdown_cell("""\
+## 4. Compare a Fusion against the same model
+
+A synthesiser can weigh the members' rankings against the passages. It must end its reply with
+the list in a fenced `json` block, or the reader finds no ranking and the Case scores 0."""),
+        nbformat.v4.new_code_cell("""\
+SYNTHESIS_PROMPT = (
+    "You are given several assistants' rankings of numbered passages for a query. Weigh their "
+    "reasoning against the passages, then give one final ranking of the 10 most relevant "
+    "passages, most relevant first. End your reply with that ranking alone, as a JSON list of "
+    "passage numbers inside a fenced json block."
+)
+
+member1 = sf.Model(model="openrouter/openai/gpt-5.5", params=PARAMS)
+member2 = sf.Model(model="openrouter/google/gemini-3.1-pro-preview", params=PARAMS)
+synth = sf.Model(
+    model="openrouter/anthropic/claude-opus-4.8", params=PARAMS, prompt=SYNTHESIS_PROMPT
+)
+panel = sf.Fanout([member1, member2], name="bright_panel") >> sf.Synthesize(synth)
+panel"""),
+        nbformat.v4.new_markdown_cell("""\
+⚠️ Running the below code will cost money 💵"""),
+        nbformat.v4.new_code_cell("""\
+fusion_report = sf.evaluate(panel, benchmark="bright_rerank", limit=2)
+fusion_report"""),
+        nbformat.v4.new_markdown_cell("""\
+## 5. Before you scale up
+
+A `limit=N` run is a smoke test, not a ranking: the first questions all come from one subject
+(biology), and the headline averages 12.
+
+**Know what the full set costs before you start it.** One pass is 1,384 Candidate Invocations
+per Candidate and about 232M characters of prompt, before any reasoning. There is no spend cap
+in this stack, so `limit` is the only brake. Raise it in steps and read the cost in
+`report.usage` as you go.
+
+BRIGHT's questions and documents are public and may be in a model's training data."""),
+    )
+
+
 def _frames_oracle_e2e() -> NotebookNode:
     return _notebook(
         nbformat.v4.new_markdown_cell("""\
@@ -2628,6 +2734,88 @@ else:
 A `limit=N` run is a smoke test, not a ranking. One pass over all 100 questions is 500
 Candidate calls, each with a PDF, and about 6,400 judge calls. There is no spend cap in this
 stack, so `limit` is the only brake."""),
+    )
+
+
+def _zebralogic_e2e() -> NotebookNode:
+    """Run a few ZebraLogic puzzles with one model and read the authors' summary row."""
+
+    return _notebook(
+        nbformat.v4.new_markdown_cell("""\
+# ZebraLogic — logic-grid puzzles, scored the authors' way
+
+[ZebraLogic](https://arxiv.org/abs/2502.01100) (Lin et al., 2025) is 1,000 logic-grid puzzles:
+N people live in N houses in a row, each with one value per trait (a name, a drink, a pet), and
+numbered clues pin down who lives where. Sizes run from 2 houses by 2 traits to 6 by 6. The
+`zebralogic` Benchmark sends the authors' prompt from
+[ZeroEval](https://github.com/WildEval/ZeroEval) byte for byte (a worked example, the puzzle and
+an empty JSON grid to fill) and grades with their rules: the last JSON object in the reply is
+read, and a puzzle is **solved** only when every cell matches.
+
+**The headline is puzzle accuracy.** Beside it, as the authors report them: `cell_accuracy`
+(cells right over all cells, so a 6x6 grid weighs 9 times a 2x2), `no_answer_rate` (replies with
+no readable grid), puzzle accuracy per size bucket (`small_…` to `xl_…`; a bucket with no
+puzzle in the run is left out) and `puzzles_missing_from_cell_accuracy` (normally 0).
+
+**Read a score with this in mind.** The authors' scripts ask for greedy decoding with a
+4,096-token cap (their xAI runs got temperature 0.7 and no cap); this Benchmark runs your model
+at its own settings, so a reasoning model needs a much larger cap or its grid is cut off. The
+answer grids are gated on Hugging Face, so `prepare` needs a Hub token whose account accepted the
+dataset's terms."""),
+        nbformat.v4.new_markdown_cell(
+            _before_running(
+                "## 0. Before running",
+                """\
+# first run only: accept the terms at
+# https://huggingface.co/datasets/allenai/ZebraLogicBench-private, then
+HF_TOKEN=hf_... screamingface prepare zebralogic
+screamingface up             # start Gateway :9105, Scoreboard :9106, and Engine :9108
+screamingface status""",
+            )
+        ),
+        nbformat.v4.new_code_cell(f"{_TARGET_SETUP}\n\nsf.connect()"),
+        nbformat.v4.new_markdown_cell("""\
+## 1. Read the Benchmark's card
+
+The card carries the pinned dataset revision, the named deviations and the best published
+score."""),
+        nbformat.v4.new_code_cell("""\
+sf.benchmarks.get("zebralogic")"""),
+        nbformat.v4.new_markdown_cell("""\
+## 2. Run a few puzzles with one model
+
+The first Cases are in the dataset's file order, so a small `limit` mixes sizes unevenly; pick
+puzzles by id with `cases=` to cover a size you care about."""),
+        nbformat.v4.new_code_cell("""\
+# A reasoning model spends its cap on thinking first; 4,096 tokens leaves many grids unfinished.
+PARAMS = {"max_tokens": 16384}
+
+solo = sf.Model(model="openrouter/openai/gpt-5.5", params=PARAMS)
+report = sf.evaluate(solo, benchmark="zebralogic", limit=5)
+report"""),
+        nbformat.v4.new_markdown_cell("""\
+## 3. Read the summary row and each puzzle
+
+The run's metrics hold the authors' summary row. Each case carries its size and how many cells
+were right; a reply with no readable grid shows `parsed` False."""),
+        nbformat.v4.new_code_cell("""\
+candidate = report.candidates.only
+print("puzzle accuracy:", candidate.score)
+print("metrics        :", candidate.metrics)
+CELL_KEYS = ("size", "correct_cells", "total_cells", "parsed")
+for case in candidate.cases:
+    grade = case.grade
+    if grade is None or case.failures:
+        print(case.case_id, case.status, [failure.code for failure in case.failures])
+        continue
+    meta = grade.checks[0].evidence[0].metadata
+    print(case.case_id, *[meta.get(key) for key in CELL_KEYS])"""),
+        nbformat.v4.new_markdown_cell("""\
+## 4. Before you scale up
+
+One pass over all 1,000 puzzles is 1,000 Candidate calls per model, with no Judge; the 6x6
+puzzles draw the longest replies. There is no spend cap in this stack, so `limit` and `cases`
+are the only brakes."""),
     )
 
 
