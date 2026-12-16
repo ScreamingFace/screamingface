@@ -1,6 +1,6 @@
 # pyright: reportMissingImports=false
 # WHY file-level: the local Task imports inspect_ai, absent in the extra-less typecheck install.
-"""The la diaria news benchmark, closed-book, as a LOCAL inspect Task.
+"""The la diaria news benchmark, asked without the articles, as a LOCAL inspect Task.
 
 What these tests pin, and why:
 
@@ -25,8 +25,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import parse_qsl
 
 import pytest
 
@@ -73,6 +75,7 @@ from screamingface_engine_inspect.prepare import (  # noqa: E402
     PreparedCase,
     prepared_case,
 )
+from url4 import render  # noqa: E402
 from url4.wire.subrequest import decode_subrequest_http, extract_expression_params  # noqa: E402
 
 #: The house judge, as every judged Benchmark here pins it, and its params in wire order.
@@ -130,7 +133,7 @@ def _file(*rows: dict[str, Any]) -> bytes:
 
 
 def test_an_open_item_is_its_question_byte_for_byte() -> None:
-    """INVARIANT: these bytes are Benchmark identity (inside the Case Digest). Closed-book:
+    """INVARIANT: these bytes are Benchmark identity (inside the Case Digest). No article:
     the reference, the article's title and its URL never reach the Candidate."""
 
     sample: Sample = record_to_sample(_row())
@@ -666,6 +669,30 @@ async def test_a_false_premise_case_scores_one_only_for_a_correction(
 # ── the rows ────────────────────────────────────────────────────────────────────────────────
 
 
+def test_the_candidate_searches_the_web_but_never_the_publisher_or_the_dataset_host() -> None:
+    """FEATURE: the exam lets the Candidate search (owner decision 2026-12-16), as the source
+    harness does by default.
+
+    INVARIANT: the publisher's site (every item's article is there) and the dataset's host
+    (its reference answers are public there) are banned on the Candidate call itself, and
+    the Judge's own search stays off, so neither can read the answer.
+    """
+
+    spec = next(row for row in BENCHMARKS if row.key == "ladiaria_news")
+    assert spec.retrieval_policy is not None
+    assert spec.retrieval_policy.policy_id == "ladiaria-news/web"
+    assert spec.retrieval_policy.excluded_domains == ("huggingface.co", "ladiaria.com.uy")
+
+    rendered: str = render(imported_benchmark("ladiaria_news").benchmark.protocol(2))
+    found: re.Match[str] | None = re.search(r"/benchmarks/candidate\?([^(]*?)&q=", rendered)
+    assert found is not None, rendered
+    params: dict[str, str] = dict(parse_qsl(found.group(1)))
+    assert params["web_search"] == "true"
+    assert params["web_search_exclude"] == "huggingface.co:ladiaria.com.uy"
+
+    assert spec.judge is not None and ("web_search", "false") in spec.judge.params
+
+
 def test_the_row_pins_the_house_judge_and_69_key_less_cases() -> None:
     """WHY key-less: 14 items have no reference, and a judged row cannot mix keyed and
     key-less Cases, so every grading fact rides the kept Sample metadata."""
@@ -679,6 +706,6 @@ def test_the_row_pins_the_house_judge_and_69_key_less_cases() -> None:
     assert list(spec.judge.params) == _JUDGE_PARAMS
     assert spec.judge.seed_per_pass is False
     assert spec.scorer_kwargs == {"judge_model": "screamingface" + _JUDGE_ROUTE}
-    assert spec.with_check_surface is False and spec.retrieval_policy is None
+    assert spec.with_check_surface is False
     assert spec.failure_policy == "withhold"
     assert (cases.case_count, cases.has_answer_key, cases.keep_sample_metadata) == (69, False, True)

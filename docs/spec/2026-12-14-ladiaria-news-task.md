@@ -1,9 +1,9 @@
-# Spec — the la diaria news benchmark as a local inspect Task (closed-book)
+# Spec — the la diaria news benchmark as a local inspect Task
 
 - **Unit:** `ladiaria-news-task` (ledger `docs/work/2026-12-14-ladiaria-news-task.md`)
 - **Stack:** `screamingface-engine` (+ one example notebook in `packages/screamingface`)
 - **Ticket:** `OME-2188`, under epic `OME-2161`
-- **Status:** approved by the owner on 2026-12-14
+- **Status:** approved by the owner on 2026-12-14; amended 2026-12-16 (web search on, §3.1)
 
 ## 1. What and why
 
@@ -14,7 +14,8 @@ how well a model answers with and without the publisher's data. The article text
 the dataset.
 
 This unit adds the **without** side as the Benchmark `ladiaria_news`: the Candidate sees the
-question and its options, nothing else, and its reply is compared with the reference answer.
+question and its options, never the article, and its reply is compared with the reference
+answer. Since 2026-12-16 it may search the web under the Benchmark's rule (§3.1).
 It is a local Task under `screamingface_engine_inspect/local_tasks/ladiaria_news/`, fed to the
 existing importer, with FRAMES (`local_tasks/frames/`) as the template for the judged part.
 
@@ -61,8 +62,40 @@ unsure. This replaces the provisional question-only prompt of 2026-12-14.
 - **Open items** (every type without choices): the row's `question`, byte for byte.
 - **Choice items**: the question, then the options on the next lines, indented two spaces
   and lettered `A) `, `B) `, … in dataset order (that harness's layout).
-- **No web search and no tools.** That harness turns web search on by default; the owner
-  decided to leave it off here (2026-12-15).
+- **No tools in the Task.** Web search is the Benchmark row's rule (§3.1).
+
+### 3.1 Web search (owner decision 2026-12-16)
+
+The Candidate may search the web. The source harness sends the same instruction with search
+on, its default (`config.py:662`), so the wording does not change. A Benchmark fixes the
+search rule for every Candidate; a caller cannot turn it on or off per run. The owner chose
+one Benchmark with search on over a search-off and a search-on pair.
+
+The row declares `RetrievalPolicyDeclaration(policy_id="ladiaria-news/web",
+excluded_domains=("huggingface.co", "ladiaria.com.uy"))` (the owner's list):
+
+- `ladiaria.com.uy`: every item's `article_url` is on it (69 of 69).
+- `huggingface.co`: the dataset, with its reference answers, is public there.
+
+The policy is part of the Benchmark Revision. The Judge's search stays off; the Engine
+refuses a searching row whose Judge could search.
+
+Limits, declared on the row and in the README:
+
+- **The search tool is the provider's.** Through OpenRouter it is the model's built-in
+  search, or Exa when the model has none; the Gateway never names an engine (OME-800). A
+  Benchmark cannot pin one, so a score also reflects the search.
+- **A "found on the web" reply is not credited.** The source harness lists the sources a
+  reply cited for its control judge (`judge.py:906-917`) and counts `web_sourced` as right
+  behaviour. Our scorer receives the reply's text only, so the judge is still told no source
+  was cited and `web_sourced` scores 0. Carrying cited sources to the scorer is a later
+  Engine change.
+- **Not verified:** how strictly each provider honours the list, including on subdomains,
+  and whether other sites carry the same stories.
+
+The first paid run (Gemini 3 Flash, 2026-12-15, headline 0.1594) was made with search off at
+revision `de0116d0d032f465`. It is kept as an informal search-off reference; it cannot be
+repeated on the published Benchmark.
 
 The prompt is Benchmark identity: every Case Digest changed with it. The Benchmark had never
 been published, so there is no previous Revision.
@@ -158,13 +191,13 @@ README and the catalogue description say so.
 ## 5. Generation, failure policy, feedback
 
 - `solver=[system_message(CANDIDATE_INSTRUCTION), generate()]`: one Candidate call per Case,
-  no tools, no retrieval.
+  no tools in the Task; the row's retrieval policy turns the Candidate's web search on (§3.1).
 - Failure policy `withhold`, as FRAMES.
 - Draft Feedback off (`with_check_surface=False`), as every judged row.
 
 ## 6. The catalogue row
 
-- `key="ladiaria_news"`, title "la diaria news (closed-book)", focus "Answering, abstaining
+- `key="ladiaria_news"`, title "la diaria news", focus "Answering, abstaining
   and rejecting false premises on news it has not read".
 - `origin="screamingface"`; the licence is an owner input (§8).
 - No paper, no human baseline, no frontier score: each is `NotPublished` with its reason.
@@ -177,8 +210,8 @@ README and the catalogue description say so.
 The `sf-benchmark-fidelity` agent audits the Task against the dataset card and, since
 2026-12-15, the source harness at commit `a3aa4ccb` (its prompts and its judging document).
 Expected verdict: `not-comparable`, since no published score exists. Named Deviations to
-declare: the departures listed in §4.2, the folded instruction and the absent web search
-(§3), and the Judge on the choice and `fill_in_blank` items where the card says "must be"
+declare: the departures listed in §4.2, the folded instruction (§3), the uncredited
+`web_sourced` reply and the provider's own search (§3.1), and the Judge on the choice and `fill_in_blank` items where the card says "must be"
 and "must match".
 
 ## 8. Decisions
@@ -201,6 +234,15 @@ Settled by the owner on 2026-12-15, after reading the source harness's judging d
     source harness's reasoning effort and token cap, and every remaining difference from
     that harness is declared on the row and in the README (§4.2).
 
+Settled by the owner on 2026-12-16, after the first paid run:
+
+12. No date note in the Candidate's instruction: it stays the source harness's text. A
+    model that answers from stale data is failing fairly.
+13. Web search is on for the Candidate, in this one Benchmark; no search-off twin (§3.1).
+    This replaces decision 9.
+14. Blocked domains: `ladiaria.com.uy` and `huggingface.co`.
+15. A "found on the web" reply scores 0 for now (§3.1).
+
 Open:
 
 4. **Licence.** The card says `other` with no text. Owner decision 2026-12-14: the row
@@ -213,5 +255,9 @@ Open:
 
 - The **with** side: the article in the prompt, or a Candidate that queries the publisher's
   Syft Space archive. Both need the article text or a retrieval seat.
+- Carrying a reply's cited sources to the scorer (a creditable `web_sourced`), pinning one
+  search tool for every Candidate, and a search-off twin of this Benchmark.
+- The judge-side points from the first paid run: a stricter false-premise rule, and the
+  chosen option alone deciding a choice item.
 - Retrieval metrics (Recall@5, MRR): they grade a ranked list, which a Run does not have.
 - A larger or refreshed item set: a new pin, a later unit.

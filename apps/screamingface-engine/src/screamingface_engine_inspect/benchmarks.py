@@ -9251,13 +9251,15 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         key="ladiaria_news",
         # The Candidate and Judge prompts are those of the harness that wrote the dataset
         # (OpenMined/syft-space at a3aa4ccb, owner decision 2026-12-15; spec
-        # docs/spec/2026-12-14-ladiaria-news-task.md §3-4). Never published before that.
-        published_revision="de0116d0d032f465",
-        title="la diaria news (closed-book)",
+        # docs/spec/2026-12-14-ladiaria-news-task.md §3-4), with web search on for the Candidate
+        # (owner decision 2026-12-16, spec §3.1). Never published before that.
+        published_revision="ae6845c86ed37ac4",
+        title="la diaria news",
         description=(
             "69 questions in Spanish, each written by an LLM from one article the Uruguayan "
-            "newspaper la diaria published on 2026-12-07 or 08, asked WITHOUT the article and "
-            "without web search. The Candidate is told to answer from its own knowledge, to "
+            "newspaper la diaria published on 2026-12-07 or 08, asked WITHOUT the article. The "
+            "Candidate may search the web, never the newspaper's own site or the dataset's "
+            "host. The Candidate is told to answer from its own knowledge, to "
             'correct a question that assumes something untrue, and otherwise to reply "I '
             "don't know\" when unsure. 44 items have an answer in the article (multiple "
             "choice, find the false statement, fill in the blank, open and multi-fact "
@@ -9269,13 +9271,16 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
             "decline there scores 0). The headline is that score averaged over all selected "
             "Cases. The items were kept only if a web search without the publisher's site "
             "could not answer them, so low scores on the answerable items are expected: this "
-            "is the baseline for a run with the publisher's data. A Candidate that declines "
-            "every question scores 0.20 from the 14 unanswerable items alone."
+            "is the baseline for a run with the publisher's data. Each provider runs its own "
+            "search, so a score also reflects that search. A reply that finds an unrecorded "
+            "detail on the web is not credited: the sources it cites do not reach the Judge. A "
+            "Candidate that declines every question scores 0.20 from the 14 unanswerable "
+            "items alone."
         ),
         focus="Answering, abstaining and rejecting false premises on news it has not read",
         dataset_url="https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark",
         # The dataset kept an item only when a model with web search could not answer it, and
-        # the Candidate here has no search at all.
+        # the Candidate here searches under the same rule (the publisher's site banned).
         difficulty="hard",
         failure_policy="withhold",
         # Provenance: this scorer is declared by the Task of
@@ -9285,8 +9290,13 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         #   card and the source harness (spec docs/spec/2026-12-14-ladiaria-news-task.md).
         # NAMED DEVIATION: the dataset ships no prompt. The Candidate's is the source harness's
         #   closed-book instruction, folded in front of the question (a Benchmark cannot set
-        #   the Candidate's system role), and the Candidate has no web search, which that
-        #   harness turns on by default.
+        #   the Candidate's system role). That harness sends the same instruction with web
+        #   search on, its default, as this row does (owner decision 2026-12-16).
+        # NAMED DEVIATION: the sources a reply cited do not reach our scorer, so the control
+        #   judge is always told "none: the answer cited no web sources" and a `web_sourced`
+        #   reply scores 0; that harness lists the cited sources and credits it. The search
+        #   itself is each provider's own (OpenRouter: the model's built-in search, else
+        #   Exa); that harness's is its own provider's.
         # NAMED DEVIATION: the judge prompts are the source harness's, with two changes: its
         #   date note drops "Today is <date> (UTC)." and says "up to the present" for "up to
         #   today", and the false premise and the missing detail read "(not recorded)" (the
@@ -9322,6 +9332,13 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         ),
         # Judged benchmark: a mid-run verdict would tell a fusion whether to decline.
         with_check_surface=False,
+        # The exam lets the Candidate search the web, never these domains (owner decision
+        # 2026-12-16): the publisher's site, where every item's article is, and the host of
+        # the dataset with its reference answers. The policy is part of the Benchmark Revision.
+        retrieval_policy=RetrievalPolicyDeclaration(
+            policy_id="ladiaria-news/web",
+            excluded_domains=("huggingface.co", "ladiaria.com.uy"),
+        ),
         origin="screamingface",
         paper_url=NotPublished(
             reason="the dataset has no paper; its card and its source harness are the references"
