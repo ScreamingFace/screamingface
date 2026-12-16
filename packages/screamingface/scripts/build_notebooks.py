@@ -2432,9 +2432,9 @@ ones."""),
 def _ladiaria_news_e2e() -> NotebookNode:
     return _notebook(
         nbformat.v4.new_markdown_cell("""\
-# la diaria news — questions about news the model has not read
+# PrivateBench News — questions about news, asked without the article
 
-The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark)
+One of its sources, and the only one so far, is la diaria. The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark)
 holds 69 questions in Spanish, each written from one article the Uruguayan newspaper la diaria
 published on 2026-12-07 or 08. This Benchmark asks them **without the article**: the model
 sees the question, and on 19 items its lettered options. It may search the web, and the search

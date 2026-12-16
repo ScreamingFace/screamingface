@@ -9254,10 +9254,14 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         # docs/spec/2026-12-14-ladiaria-news-task.md §3-4), with web search on for the Candidate
         # (owner decision 2026-12-16, spec §3.1). Never published before that.
         published_revision="ae6845c86ed37ac4",
-        title="la diaria news",
+        # Owner decision 2026-12-16: the public name is PrivateBench News, with la diaria named
+        # as one of its sources. The key stays `ladiaria_news`.
+        title="PrivateBench News",
         description=(
-            "69 questions in Spanish, each written by an LLM from one article the Uruguayan "
-            "newspaper la diaria published on 2026-12-07 or 08, asked WITHOUT the article. The "
+            "Questions about recent news, written from publishers' own articles and asked "
+            "WITHOUT them. One of its sources, and the only one so far, is the Uruguayan "
+            "newspaper la diaria: 69 questions in Spanish, each written by an LLM from one "
+            "article it published on 2026-12-07 or 08. The "
             "Candidate may search the web, and the search is asked to leave out the "
             "newspaper's own site and the dataset's host (not every provider's search "
             "applies that list). The Candidate is told to answer from its own knowledge, to "
@@ -9358,13 +9362,13 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         paper_url=NotPublished(
             reason="the dataset has no paper; its card and its source harness are the references"
         ),
-        # Owner decision 2026-12-16: OpenMined wrote the items, la diaria published the articles
-        # they are written from; both are credited.
-        authors="OpenMined and la diaria, 2026",
+        # Owner decision 2026-12-16: la diaria, whose articles the items are written from, is
+        # the credited author.
+        authors="la diaria, 2026",
         citation=(
-            "@misc{openmined2026ladiarianews,\n"
+            "@misc{ladiaria2026news,\n"
             "  title        = {la diaria news benchmark},\n"
-            "  author       = {{OpenMined} and {la diaria}},\n"
+            "  author       = {{la diaria}},\n"
             "  year         = {2026},\n"
             "  howpublished = {\\url{https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark}}\n"
             "}"
@@ -9373,12 +9377,12 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         harness_url=(
             "https://github.com/OpenMined/syft-space/tree/a3aa4ccb10c228d85872514fb0377e0683dfb263/packages/benchmark"
         ),
-        # Owner decision 2026-12-14: Apache-2.0 for now. The dataset card says `other` with no
-        # licence text; the owner updates this row when the publisher's terms are settled.
+        # Owner decision 2026-12-16: Apache-2.0. The dataset card still says `other` with no
+        # licence text.
         license="Apache-2.0",
         license_note=(
-            "Provisional (owner decision 2026-12-14): the dataset card says `other` and names "
-            "no licence text. The questions are written from la diaria's articles; the "
+            "Set by the Benchmark's owner; the dataset card on Hugging Face says `other` and "
+            "names no licence text. The questions are written from la diaria's articles; the "
             "articles themselves are not in the dataset."
         ),
         human_baseline=NotPublished(reason="the dataset card reports no human score"),
