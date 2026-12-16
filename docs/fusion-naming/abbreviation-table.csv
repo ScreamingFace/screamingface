@@ -41,7 +41,7 @@ openrouter/mistralai/mistral-large-4-0,Mistral: Mistral Large 4,Mi,Mistral,2026-
 openrouter/mistralai/ministral-14b-2512,Mistral: Ministral 3 14B 2512,Mn,Ministral,2026-11-26,3,,14B,2512,2025-12-02,
 openrouter/mistralai/ministral-3b-2512,Mistral: Ministral 3 3B 2512,Mn,Ministral,2026-11-26,3,,3B,2512,2025-12-02,
 openrouter/nvidia/nemotron-3.5-lightning,NVIDIA: Nemotron 3.5 Lightning,Ne,Nemotron,2026-11-26,3.5,Lightning,,,2026-08-11,
-openrouter/google/gemini-4-neon,Google: Gemini 4 Neon,Nn,Neon,2026-11-23,4,,,,2026-11-18,"clash: `Ne` is approved for Nemotron, so first letter + next unused consonant"
+openrouter/google/gemini-4-neon,Google: Gemini 4 Neon,Nn,Neon,2026-11-23,4,,,,2026-11-18,"clash: `Ne` is already in the table for Nemotron, so first letter + next unused consonant"
 openrouter/anthropic/claude-opus-4.8,Anthropic: Claude Opus 4.8,Op,Opus,2026-10-14,4.8,,,,2026-05-27,
 openrouter/anthropic/claude-opus-5,Anthropic: Claude Opus 5,Op,Opus,2026-10-14,5,,,,2026-07-24,
 openrouter/anthropic/claude-opus-5.5,Anthropic: Claude Opus 5.5,Op,Opus,2026-10-14,5.5,,,,2026-09-22,

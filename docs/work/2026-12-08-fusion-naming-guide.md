@@ -35,7 +35,7 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
   on 2026-12-11 (asserted by the generator).
 - Every named registry row resolves all its models through the table (the generator marks the
   entry pending otherwise).
-- One code per name part and one name part per code; every clash code has an approved holder;
+- One code per name part and one name part per code; every clash code has a holder already in the table;
   pending rows carry no name; one row per recipe (`check_tables.py`).
 - All 137 of Kevin's entries are still on prod: 132 get his name exactly, 4 differ only by the
   dropped tier or size descriptor, 1 (his `Route`) is pending.

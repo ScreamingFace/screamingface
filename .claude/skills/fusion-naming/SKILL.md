@@ -1,5 +1,5 @@
 ---
-description: Fusion display names on the ScreamingFace leaderboard — how a fusion entry is named (`PanelSynth OpArAs-Ar V1`), with a proposed supplement for pipelines, routes and loops, the model code table, versions, and when a name is pending. Use whenever naming, renaming, backfilling or reviewing the name of a composed leaderboard entry; adding a model code; submitting fusions (e.g. SOTA runs); or touching the scoreboard's display-name or name-registry code.
+description: Fusion display names on the ScreamingFace leaderboard — how a fusion entry is named (`PanelSynth OpArAs-Ar V1`), with a supplement for pipelines, routes and loops, the model code table, versions, and when a name is pending. Use whenever naming, renaming, backfilling or reviewing the name of a composed leaderboard entry; adding a model code; submitting fusions (e.g. SOTA runs); or touching the scoreboard's display-name or name-registry code.
 user_invocable: true
 ---
 

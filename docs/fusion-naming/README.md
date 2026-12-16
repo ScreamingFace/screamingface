@@ -93,7 +93,8 @@ case by case. No entry carries one yet.
   and snapshot dates (0813, 2512). They are the `tier`, `size` and `snapshot` columns of
   `abbreviation-table.csv` and go to the entry's details.
 - **Clashes.** A code already in the table keeps its letters. A newly added name part
-  whose two letters are taken uses its first letter plus its next unused consonant. Ministral
+  whose two letters are taken uses its first letter plus its next unused consonant. When two
+  name parts added together clash, the one first seen on prod keeps the two letters. Ministral
   is `Mn` because Mistral holds `Mi`; Sol is `Sl` because Sonnet holds `So`; Neon is `Nn`
   because Nemotron holds `Ne`.
 - **Order.** Panelists sort by the provider's name as OpenRouter spells it (`anthropic`,
@@ -156,7 +157,7 @@ Single models come first, then sub-fusions sorted by their written text, charact
 character in Unicode code point order (`(3x…` before `(So…`), and by their model IDs when the text is the same. One V covers every model at every level:
 `PanelSynth Ge-(So-Gp) V1`, `PanelSynth (3xGe-Ge)(SoGeGp-Ge)(SoGeGp-Vote)-Ge V1`.
 
-### Supplement: pipelines, routes and loops (proposed)
+### Supplement: pipelines, routes and loops
 
 Kevin's 2026-12-07 guide named `Route` as provisional, with one example. The other shapes here
 were not in it, and the Route rules below are new. Counts are entries on prod on 2026-12-11;
@@ -264,6 +265,9 @@ the same recipe.
 | `agreement_cascade_deepseek_gemini` (BBH) | `Route (DeGe-Vote)\|Op V1` | DeepSeek V4 Flash + Gemini 3 Flash vote; Opus 5.5 answers when they disagree |
 
 ## Open points
+
+Each open point is settled in this guide's review PR: its answer is written into the rules
+above and the point is removed before the PR merges.
 
 - **Proposed codes:** `Ha` Haiku, `Os` gpt-oss, `Ca` Carbon, `Hy` Hydrogen, `Lu` Luna, `Nn`
   Neon, `Li` Ling. `Os` treats "oss" as a model name, like Sol and Luna; with `Gp` it would join
