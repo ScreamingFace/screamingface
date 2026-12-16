@@ -673,9 +673,10 @@ def test_the_candidate_searches_the_web_but_never_the_publisher_or_the_dataset_h
     """FEATURE: the exam lets the Candidate search (owner decision 2026-12-16), as the source
     harness does by default.
 
-    INVARIANT: the publisher's site (every item's article is there) and the dataset's host
-    (its reference answers are public there) are banned on the Candidate call itself, and
-    the Judge's own search stays off, so neither can read the answer.
+    INVARIANT: the Candidate call itself names the publisher's site (every item's article is
+    there) and the dataset's host (its reference answers are public there) as excluded, and
+    the Judge's own search stays off. WHY "names", not "blocks": whether a provider's search
+    applies the list is model-specific, which no test here can prove.
     """
 
     spec = next(row for row in BENCHMARKS if row.key == "ladiaria_news")

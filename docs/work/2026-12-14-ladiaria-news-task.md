@@ -6,7 +6,7 @@ started: 2026-12-14
 finished:
 ---
 
-# ladiaria-news-task — the la diaria news benchmark as a local inspect Task (closed-book QA)
+# ladiaria-news-task — the la diaria news benchmark as a local inspect Task
 
 ## Intent
 
@@ -111,6 +111,16 @@ The title drops "(closed-book)". New Named Deviations: a `web_sourced` reply is 
 (cited sources do not reach the scorer), and the search tool is each provider's own.
 Revision `ae6845c86ed37ac4`. The Gemini run above was made with search off at
 `de0116d0d032f465` and stays an informal reference only.
+
+Fidelity audit, fourth pass (2026-12-16), on the search-on row: verdict `not-comparable`,
+unchanged. It found the search differences under-declared, now declared on the row and in
+the README: the source forces one capped Exa search per answer and ours is offered, uncapped
+and engine-unnamed; the banned domains are ours; and the ban is not enforced on every path
+(by OpenRouter's documentation an OpenAI model's built-in search ignores excluded domains;
+not verified by a call). Enforcing the ban needs a Gateway change and is left open. Two stale
+lines remain because fixing them needs a new revision or a new test-change approval: the
+Task module docstring's "never reached", and the "closed-book" comment in
+`test_benchmark_declaration.py`.
 
 Known limits left open: the control rows are noisy while a model rejects the date (the
 false-premise credit and the Case 40 / 57 inconsistency above); the judge-side fixes (credit

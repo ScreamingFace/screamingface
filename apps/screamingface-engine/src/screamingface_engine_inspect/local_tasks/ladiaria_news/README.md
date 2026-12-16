@@ -4,8 +4,8 @@ The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-
 69 questions in Spanish, each written by an LLM from one article the Uruguayan newspaper la
 diaria published on 2026-12-07 or 08. The dataset exists to measure how well a model answers
 with and without the publisher's data. This Benchmark is the **without** side: the Candidate
-sees the question and nothing of the article. It may search the web, but never the
-newspaper's own site.
+sees the question and nothing of the article. It may search the web, and the search is
+asked to leave out the newspaper's own site.
 
 This is a **local Task** (OME-2188): an eval we author in inspect's shape (dataset loader,
 scorer, one `@task`) and feed to the same importer that imports inspect_evals. The Benchmark it
@@ -61,7 +61,7 @@ the next lines, indented two spaces and lettered `A) `, `B) `, … in dataset or
 
 The Candidate may search the web (owner decision 2026-12-16), as the source harness's
 answering model does by default. The Benchmark row sets the rule, not the caller, so every
-Candidate runs under it. Two domains are never reached:
+Candidate runs under it. The search is asked to leave out two domains:
 
 | Domain | Why |
 |---|---|
@@ -73,13 +73,20 @@ makes a new revision.
 
 What the rule does not fix:
 
-- **Which search runs.** It is each provider's own. For a model served through OpenRouter
-  that is the model's built-in search when it has one, and Exa otherwise. Two Candidates may
-  be searching with different tools, so a score also reflects the search.
+- **Whether the two domains are really left out.** The list is a request to the search, not
+  a guarantee. By OpenRouter's documentation, an OpenAI model's built-in search ignores
+  excluded domains, so such a Candidate could reach the articles and the reference answers.
+  Not verified by a call. The Engine's own Tavily tools filter results themselves.
+- **Which search runs.** The Gateway names no engine. For a model served through OpenRouter,
+  OpenRouter picks: the model's built-in search or Exa, by model. A route on another provider
+  searches through the Engine's Tavily tools. A route with no search at all is refused. Two
+  Candidates may be searching with different tools, so a score also reflects the search.
+- **Whether and how often a Candidate searches.** Search is offered, not forced, with no cap
+  on searches or results.
 - **Other sites.** Other outlets, aggregators and caches may carry the same stories. The
   dataset kept an item only when a web search without the publisher's site could not answer
   it, but that was one search setup on one day.
-- **How strictly a provider honours the list**, including on subdomains. Not verified here.
+- **Subdomains.** Whether a banned domain also covers its subdomains is not verified here.
 
 ## Scoring
 
@@ -135,7 +142,14 @@ From the source harness:
   sources do not reach the scorer, so the judge is told none were cited and `web_sourced`
   scores 0, as that harness scores an answer citing no source. This can lower the score on
   the 25 control items.
-- **The search tool is the provider's**, not that harness's (see Web search above).
+- **The search is not that harness's.** It forces exactly one Exa search of five results on
+  every answer, for every model, and retries an answer that shows no search. Here search is
+  offered, uncapped, and the engine varies by model and route (see Web search above). A model
+  with no search route is refused here; that harness runs it without search.
+- **The banned domains are ours.** That harness excludes nothing by default, though the
+  dataset card says its items were filtered without the publisher's site. `huggingface.co`
+  is ours alone. That harness also sends its list only to searches known to apply it and
+  counts the answers where it did not apply; here it is always sent and never checked.
 - **The instruction is folded into the prompt**, not sent in the system role, which a
   Benchmark here cannot set.
 - **No rule-based readers.** That harness reads a refusal by phrase lists, an option by its
