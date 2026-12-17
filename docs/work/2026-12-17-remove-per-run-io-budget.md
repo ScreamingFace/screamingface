@@ -31,7 +31,8 @@ the url4 default of 32 open calls. Spec: `docs/spec/2026-12-17-remove-per-run-io
 ## Outcome (fill at the end — required before COMMIT)
 
 State on 2026-12-17: units U1 to U5 and the test changes of U7 are built and committed. U6 (the
-check on kind, with A4 as the merge condition) and the PR-open steps are open.
+check on kind) is done and all four points pass, A4 (the merge condition) included. The PR-open
+steps are open.
 
 - **Actual files:** as planned (spec section 5, plan U1 to U5 and U7): 12 source files, 3 chart
   files, 40 test files, 5 texts. Also removed, not named in the plan: `RunSupervisor._spawning`
@@ -59,3 +60,55 @@ check on kind, with A4 as the merge condition) and the PR-open steps are open.
     (`runner/main.py`, `local.py`, README operator notes) are fixed. Not done:
     `docs/plans/uniform-executor/implementation-notes.md:102,129` still names the budget; the
     plan does not list this file.
+
+### U6 · Check on kind (2026-12-17)
+
+**Setup.** Kind cluster `sf-prod`. A second Engine release (`u6`) in its own namespace
+(`sf-u6`), built from this branch at `b9cebcb93`: one runner pod with the chart defaults
+(4 slots, 2 warm children, run limit 2,560 MiB resident), its own NATS and Garage, and a stub
+gateway that holds each answer and makes no real model call. The stub counts the open calls,
+for all runs and for each run (by trace id). The SyftHub release in the namespace
+`screamingface` was not changed. After the check, the release, the namespace and the images
+were removed.
+
+| Step | What ran | Result | Pass |
+|---|---|---|---|
+| 1 (A2) | One run, a map of 40 rows (2 model calls for each row, 80 calls), map default | Highest number of open calls: 8 | Yes (more than 4, not more than 32) |
+| 1 (A2) | The same run with `;iteration.concurrency=40` | Highest number of open calls: 32 | Yes |
+| 2 (A3) | Four such runs at the same time on the one pod | 32 open calls for each run, 128 together; all four succeeded | Yes |
+| 3 (A1) | `/proc/<child>/environ` of each run child (key names only) | No `URL4_CLOUD_IO_CONCURRENCY`; no key with CONCURRENCY, IO_CAPACITY or IO_BUDGET | Yes |
+| 3 (D3) | `URL4_CLOUD_IO_CONCURRENCY=1` set on the runner pod (a stale operator value) | The worker has the key, the child does not; the run reaches 32 open calls | Yes |
+| 4 (A4) | One chat turn, Fusion of 40 members, a picture of 4.99 MB, picture by reference (the deployed default) | 32 open calls; one upload; request bodies below 1 KB; child peak 404 MiB | Yes (16% of the limit) |
+| 4 (A4) | The same, picture inline in each request (a gateway with no upload route) | 32 open calls; 40 bodies of 6.66 MB; child peak 455 MiB; no `memory_budget_exceeded` | Yes (18% of the limit) |
+| 4 | Reference point: 4 members (the old budget), picture inline | 4 open calls; child peak 223 MiB | — |
+| 4 | Four such chat turns at the same time, picture inline | 128 open calls; each child peak 455 to 457 MiB; children together 1,822 MiB (pod limit 10,496 Mi); all succeeded | Yes |
+
+The child peak is `VmHWM` of the child process. The child's own log line agrees
+(`process memory point=run_end peak_rss_mib=454.1`). An idle warm child is at 164 MiB.
+From 4 to 32 open calls the peak grows by about 8.3 MiB for each more open call with a
+6.66 MB body.
+
+**Deviations from the plan.**
+
+- The plan replaced the Helm release `sf`. A second release in its own namespace gave the same
+  check with no change to the SyftHub build and no rollback.
+- The runner image has the benchmark assets of the SyftHub image (`local-f786e0997e01`), copied
+  over the Engine image of this branch. A new preparation of the 104 data sets was not necessary
+  for this check.
+- Step 4 used the chat route (`POST /v1/chat/completions` with a Fusion URL4 as `model`). A
+  plain url4 run cannot read an uploaded picture on the deployed runner: the upload
+  (`PUT /blob/sha256/…`) answers 201, and the run then fails with `source_not_found`. In the
+  code, `blob_reader_from_env` and `bound_blob_reader` have no caller. These files are the same
+  as on `origin/main` `26566b555`; this unit does not change them. Not checked on a build of main.
+- The largest file in this test is 4.99 MB. The largest Case file of the catalogue (the GDP PDF,
+  13.76 MB) is not in the local image. From the measured growth, 32 open calls with that file
+  inline are about 1 GiB (an estimate, not a measurement).
+
+**Findings.**
+
+- A deployed worker starts each child through the warm protocol, also with `warmChildren: 0`
+  (`worker/loop.py:243`). The cold launcher (`DirectLauncher`) is not used on a deployed pod.
+  Thus `/proc/<child>/environ` shows the environment at the start of the child. The values of
+  the run come later in the RUN_SPEC; tests T2 and T3 cover them.
+- The map default of url4 is 8 rows. A run reaches 32 open calls only when the expression asks
+  for a wider map, or when a Fusion has that many members.
