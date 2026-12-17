@@ -129,3 +129,7 @@ Docs and data only; no code path reads these files yet (`OME-2140` will). Checks
     Irina do not accept is left out of the PR. This removes the open point on which rows count
     toward V numbers. The review page still marks Kevin's names and new names, computed from
     his draft rather than from a column.
+  - Owner decision (2026-12-17), from review round 11: names not yet merged and rejected names
+    are settled in the guide. New names collect in one open naming PR that V numbering counts;
+    a rejected lineup stays as a row with no name, its recipe and `rejected:` plus the reason;
+    later Vs in that PR move down; a rejected code turns its rows into pending rows.

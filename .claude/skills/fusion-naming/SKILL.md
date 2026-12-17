@@ -32,7 +32,9 @@ only points there and lists the mistakes that are easy to make.
   shape the guide does not cover makes the entry "name pending". The code never adds a
   descriptor such as `(Flash)`; a person proposes it. The fix is a GitHub PR to `docs/fusion-naming/`, reviewed by Irina and Kevin.
 - **What is merged is approved.** Every named row is served; there is no separate approval
-  state. A name or code Kevin and Irina do not accept is left out of the PR.
+  state. New names collect in one open naming PR, and V numbers count rows on `main` and in
+  that PR. A rejected lineup stays as a row with no name and `rejected:` plus the reason, so it
+  is not proposed again; later Vs in the PR move down to close the gap.
 - **Codes never change once merged, and registry names are never renumbered.** A new code
   follows the clash rule in the README: a code already in the table keeps its letters.
 

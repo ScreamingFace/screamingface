@@ -201,12 +201,15 @@ the submitted name, which can be wrong.
    has no provider rule yet and makes the entry "name pending". A model with no row makes the
    entry "name pending" until a PR adds it.
 3. Order the panel, apply repeats and the multiplier, and nest sub-fusions.
-4. Look up the prefix in the registry. A set with the same versions reuses the name, whatever
-   the tiers, sizes, snapshots or prompts. A newer version set takes the next V. A new prefix
-   starts at V1.
+4. Look up the prefix in the registry on `main` and in the open naming PR (below). A set with
+   the same versions reuses the name, whatever the tiers, sizes, snapshots or prompts. A newer
+   version set takes the next V. A new prefix starts at V1. A lineup with a rejected row is not
+   named again.
 5. Record the entry's details: exact model IDs, tiers, sizes, snapshots, prompts, effort,
    temperature, rounds, gate settings and the submitted name.
-6. Open a PR adding the registry row.
+6. Add the registry row to the open naming PR, or open one if there is none. There is at most
+   one naming PR at a time, so two entries named before it merges see each other's rows. A
+   lineup already in that PR reuses its row.
 
 A root `router` recipe is not a `Route` and has no rule yet. Route, Pipeline and Loop are
 named only as the outermost layer, after the wrappers above are
@@ -225,19 +228,29 @@ model), are not composed and are left out.
 
 | Column | Holds |
 | --- | --- |
-| `display_name` | The name. Empty for a `pending` row: an entry with no name yet. |
+| `display_name` | The name. Empty for a `pending` row (an entry with no rule yet) and for a rejected lineup. |
 | `method` | The method word |
-| `recipe` | The lineup with exact model IDs, in name order (format below). For named rows this is the key: one row per recipe. Empty for `pending` rows. |
+| `recipe` | The lineup with exact model IDs, in name order (format below). For named and rejected rows this is the key: one row per recipe. Empty for `pending` rows. |
 | `first_submitted` | First submission date of this lineup on prod |
 | `entries`, `boards` | How many prod entries, and on how many boards, use the lineup, counted on 2026-12-11. A snapshot for review; the seeder ignores them. |
 | `submitters` | `team`, `external` or `both` |
-| `note` | For a renamed lineup, its earlier name. For a `pending` row, the reason and the entry (`board/spec_id`). |
+| `note` | For a renamed lineup, its earlier name. For a `pending` row, the reason and the entry (`board/spec_id`). For a rejected lineup, `rejected:` and the reason. |
 
 Several rows can share a `display_name`: lineups that differ only in tier, size, snapshot, or
 a model that only chooses, scores or coaches.
 A `pending` row stands for one entry, not a lineup, so the same lineup can have several pending
-rows; it is never served as a name. Every named row is served. A name Kevin and Irina do not
-accept is left out of the PR, so it never takes a V.
+rows; it is never served as a name. Every named row is served.
+
+**Review of a naming PR.** Kevin and Irina review it like any PR. An entry shows under its
+submitted name until the PR merges. For a name they reject:
+
+- the row stays, with an empty `display_name`, its recipe and `rejected:` plus the reason in
+  `note`, so the lineup is not proposed again and its entries keep their submitted names;
+- later Vs of the same prefix in that PR move down to close the gap (none of them is served
+  yet; merged Vs never change);
+- a rejected code turns every row in the PR that uses it into a `pending` row with the reason.
+
+A rejected lineup can be named later only by a PR that removes its row and adds the name.
 
 **Recipe format.** `fusion[<panel> -> <aggregator>]`, where the panel is model IDs and
 sub-fusions joined by ` + `, and the aggregator is a model ID, a sub-fusion, `vote`, `pick` or
