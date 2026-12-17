@@ -31,7 +31,14 @@ from typing import Literal, cast
 
 from url4.streaming.protocol import CachePolicy
 
-_RETIRED_ENV_KEYS = frozenset({"AIGATEWAY_PROFILE"})
+IO_CONCURRENCY = "URL4_CLOUD_IO_CONCURRENCY"
+"""Retired: the per-run I/O budget of OME-908 (docs/spec/2026-12-17-remove-per-run-io-budget.md).
+
+No component writes it now. A queue message from an older App can still carry it, so the name
+stays in :data:`_RETIRED_ENV_KEYS`: the worker and the local adapter remove it before a run
+starts. A deployed run passes no ``concurrency`` to url4, so the url4 default (32) applies."""
+
+_RETIRED_ENV_KEYS = frozenset({"AIGATEWAY_PROFILE", IO_CONCURRENCY})
 
 
 def without_retired_keys(env: Mapping[str, str]) -> dict[str, str]:
@@ -807,21 +814,6 @@ DEFAULT_NATS_URL = "nats://localhost:4222"
 """Fallback for an unset :data:`NATS_URL`. Lives beside the name it defaults so the two cannot
 drift — every reader of the variable needs the same answer for "and if it is absent?"."""
 
-IO_CONCURRENCY = "URL4_CLOUD_IO_CONCURRENCY"
-"""Per-run downstream in-flight budget (OME-908): how many fetches this run may hold
-against the gateway at once.
-
-Deployed mode: the App writes it onto every Job from `Settings.runner_io_concurrency`
-(a static per-run bound — each Job is its own process, so no shared scheduler exists to
-be dynamic), and `build_executor` passes it to `url4.dag.run(concurrency=…)` where
-URL4's own `BoundedIOLayer` enforces it.
-
-Local mode NEVER writes it: the in-process runner instead fair-shares one gate across
-its concurrent runs (`runner.fair_share`), which replaces — not stacks under — the
-per-run bound. `InProcessJobRunner._env` pops any ambient copy for exactly that reason.
-
-Not a secret: a concurrency hint, readable by design like every other per-run knob."""
-
 SYFTHUB_URL = "URL4_CLOUD_SYFTHUB_URL"
 """The SyftHub Hub origin of the `/syfthub` route (plan PD2). Absent: the public Hub. The chart
 renders it only when `config.syfthubUrl` is set (plan PD18)."""
@@ -866,7 +858,6 @@ WRITTEN_BY_APP = frozenset(
         CACHE_PARTICIPATE,
         CACHE_MAX_AGE_S,
         EXTRA_MODELS,
-        IO_CONCURRENCY,
         RUN_SHAPE,
         CHAT_INPUT,
         SPEC_VERSION,

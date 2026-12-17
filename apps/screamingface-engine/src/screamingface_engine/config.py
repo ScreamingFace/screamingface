@@ -307,23 +307,6 @@ class Settings(BaseSettings):
     # the worker inherits wholesale, so the App never names it. `None` disables the model-catalog
     # endpoint (503 "not configured").
     aigateway_base_url: str | None = None
-    # FEATURE (OME-908): the per-run downstream in-flight budget written onto every Runner Job
-    # as `URL4_CLOUD_IO_CONCURRENCY` and enforced by URL4's `BoundedIOLayer`.
-    #
-    # WHY a STATIC bound in deployed mode: each run is its own Job Pod, so no process sees
-    # enough of the fleet to schedule it dynamically — the fair-share gate exists only in local
-    # mode (`local_io_capacity`). The static value shapes each run's ARRIVALS at the gateway's
-    # per-provider FIFO, which is what keeps one benchmark-sized run from monopolizing it.
-    #
-    # WHY 4 and not the URL4 default of 32: with the gateway admitting 4 per provider
-    # (`AIGW_PROVIDER_MAX_CONCURRENCY`), a 32-wide run keeps the queue continuously full for
-    # hours, so a second run's calls wait behind a wall of the first run's requests. 4 matches
-    # the provider ceiling exactly — a run can saturate its provider but never pile a backlog
-    # behind it, so a second run's calls interleave as soon as the first run's in-flight calls
-    # complete. 32 restores the previous behavior exactly — that is the revert switch.
-    # INVARIANT (pinned by `test_job_env_contract`): the App writes it on EVERY run, so a stale
-    # copy left in the Helm ConfigMap can never reach a run through `envFrom`.
-    runner_io_concurrency: int = Field(default=4, ge=1)
 
     # --- model catalog (OME-625). The catalog endpoint forwards the CALLER's
     # credential, so there is deliberately NO credential setting here:
@@ -373,17 +356,16 @@ class Settings(BaseSettings):
     # completion — this caps how many, the way `ttlSecondsAfterFinished` caps retained Jobs.
     local_max_run_history: int = 1000
     # FEATURE (OME-908): the shared downstream capacity every local run fair-shares through
-    # `runner.fair_share.FairShareGate` — the dynamic, work-conserving counterpart of the
-    # deployed mode's static `runner_io_concurrency`.
+    # `runner.fair_share.FairShareGate`, a dynamic, work-conserving gate.
     #
-    # WHY dynamic here and static in deployed mode: local mode's runs share one event loop and
-    # one process, so ONE gate can watch every active run — a solo run gets the whole capacity,
-    # two runs split it near-evenly, and a finished run's share reverts instantly. Deployed Jobs
-    # are separate processes and get the static per-run bound instead.
+    # WHY a gate here and none in deployed mode: local mode's runs share one event loop and
+    # one process, so ONE gate can watch every active run. A solo run gets the whole capacity,
+    # two runs split it near-evenly, and a finished run's share reverts instantly. A deployed
+    # run is its own process and has no Engine budget; url4 limits it to its default of 32
+    # (docs/spec/2026-12-17-remove-per-run-io-budget.md).
     #
-    # WHY 32: equal to URL4's `DEFAULT_RUN_CONCURRENCY`, so a solo local run's ceiling — and
-    # therefore its speed — is unchanged from before this feature existed. Lower it to shape
-    # local arrivals the same way `runner_io_concurrency` shapes a Job's.
+    # WHY 32: equal to URL4's `DEFAULT_RUN_CONCURRENCY`, so a solo local run's ceiling, and
+    # therefore its speed, is unchanged from before this feature existed.
     local_io_capacity: int = Field(default=32, ge=1)
     # WHY a SECOND gateway address rather than defaulting `aigateway_base_url` itself: that field
     # is read by the model catalog too, where `None` is a meaningful state (the endpoint answers

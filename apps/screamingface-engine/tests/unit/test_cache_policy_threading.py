@@ -175,12 +175,7 @@ def _local_runner(base_env: dict[str, str] | None = None) -> InProcessJobRunner:
 
 
 def test_the_inprocess_adapter_renders_the_same_env_as_the_queue_codec() -> None:
-    """Local mode must not diverge: `build_executor` cannot tell a local run from a worker's.
-
-    The one deliberate difference is `IO_CONCURRENCY` (the deployed worker writes the budget
-    by env; local mode pops it in favour of the fair-share gate), so the comparison adds it
-    back.
-    """
+    """Local mode must not diverge: `build_executor` cannot tell a local run from a worker's."""
     codec = _codec_env_of(OPT_OUT)
 
     local = _local_runner()._env("t", "gpt(hi)", 60, None, None, OPT_OUT)  # noqa: SLF001

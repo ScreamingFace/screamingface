@@ -65,7 +65,6 @@ from screamingface_engine.runner_queue import (
     BROKER_UNAVAILABLE_ERRORS,
     DEFAULT_CALLER_INFLIGHT_CAP,
     DEFAULT_DEPTH_CEILING,
-    DEFAULT_IO_CONCURRENCY,
     DEFAULT_RESERVATION_LEASE_S,
     DEFAULT_STATE_CACHE_TTL_S,
     BucketReading,
@@ -317,7 +316,6 @@ class QueueJobRunner(IdentityAwareJobRunner):
         clock: Callable[[], datetime],
         capability_lifetime_s: float,
         control_timeout_s: float = CONTROL_TIMEOUT_S,
-        io_concurrency: int = DEFAULT_IO_CONCURRENCY,
         extra_models: Callable[[], Sequence[str]] | None = None,
         # FEATURE (OME-1091): depth-based admission. The queue refuses a run when its depth is
         # at the ceiling — the substrate is saturated, and the REST edge maps the refusal to
@@ -353,7 +351,6 @@ class QueueJobRunner(IdentityAwareJobRunner):
         self._clock = clock
         self._capability_lifetime_s = capability_lifetime_s
         self._control_timeout_s = control_timeout_s
-        self._io_concurrency = io_concurrency
         # WHY a callable and not a snapshot (OME-880): the admitted-model overlay grows
         # while the app runs, and a model admitted a second ago must reach the very next
         # run — the same rule as the inprocess adapter's `_extra_models`.
@@ -485,7 +482,6 @@ class QueueJobRunner(IdentityAwareJobRunner):
                     cache=cache,
                     answer_seed=answer_seed,
                     client_version=client_version,
-                    io_concurrency=self._io_concurrency,
                     extra_models=() if self._extra_models is None else self._extra_models(),
                     shape=shape,
                     chat_input=chat_input,

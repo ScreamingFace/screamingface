@@ -28,14 +28,12 @@ def test_queue_runner_is_built_from_settings() -> None:
     settings = Settings(
         runner="queue",
         nats_url="nats://localhost:4222",
-        runner_io_concurrency=7,
         capability_lifetime_s=1234,
     )
 
     runner = build_job_runner(settings)
 
     assert isinstance(runner, QueueJobRunner)
-    assert runner._io_concurrency == 7  # noqa: SLF001
     assert runner._capability_lifetime_s == 1234  # noqa: SLF001
 
 

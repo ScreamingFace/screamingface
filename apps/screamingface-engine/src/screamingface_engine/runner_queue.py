@@ -108,7 +108,6 @@ DEFAULT_WORKER_SLOTS = 4
 # F1), and `RunQueue.reconcile_consumers()` applies the configured value at worker start.
 DEFAULT_MAX_ACK_PENDING = 256
 DEFAULT_DEPTH_CEILING = 10_000
-DEFAULT_IO_CONCURRENCY = 4
 DEFAULT_STATE_CACHE_TTL_S = 2.0
 # The per-caller fairness seam (OME-1091): how many bucket subjects the queue is split into.
 # More buckets mean fewer caller collisions (two callers sharing a bucket share its cap and its
@@ -252,7 +251,6 @@ def _env_mapping(
     cache: CachePolicy | None = None,
     answer_seed: int | None = None,
     client_version: str | None = None,
-    io_concurrency: int = DEFAULT_IO_CONCURRENCY,
     extra_models: Sequence[str] = (),
     shape: job_env.RunShape = "expression",
     chat_input: str | None = None,
@@ -292,7 +290,6 @@ def _env_mapping(
     env[job_env.EXTRA_MODELS] = job_env.extra_models_to_env(extra_models).get(
         job_env.EXTRA_MODELS, ""
     )
-    env[job_env.IO_CONCURRENCY] = str(io_concurrency)
     env[job_env.SPEC_VERSION] = job_env.CURRENT_SPEC_VERSION
     # Written only when stamped: local mode runs in the App's own process and has no worker to
     # disagree with it, so it writes none, and an unstamped message is what an old worker reads.
@@ -323,7 +320,6 @@ def encode_message(
     cache: CachePolicy | None = None,
     answer_seed: int | None = None,
     client_version: str | None = None,
-    io_concurrency: int = DEFAULT_IO_CONCURRENCY,
     extra_models: Sequence[str] = (),
     shape: job_env.RunShape = "expression",
     chat_input: str | None = None,
@@ -346,7 +342,6 @@ def encode_message(
             cache=cache,
             answer_seed=answer_seed,
             client_version=client_version,
-            io_concurrency=io_concurrency,
             extra_models=extra_models,
             shape=shape,
             chat_input=chat_input,
@@ -1556,7 +1551,6 @@ __all__ = [
     "DEFAULT_CALLER_INFLIGHT_CAP",
     "DEFAULT_DEPTH_CEILING",
     "DEFAULT_DUPLICATE_WINDOW_S",
-    "DEFAULT_IO_CONCURRENCY",
     "DEFAULT_MAX_ACK_PENDING",
     "DEFAULT_MAX_DELIVER",
     "DEFAULT_QUEUE_MAX_AGE_S",

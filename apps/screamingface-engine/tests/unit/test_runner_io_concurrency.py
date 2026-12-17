@@ -41,12 +41,6 @@ def _declared() -> WorldConfig:
 # --- the env contract ---------------------------------------------------------------------------
 
 
-def test_the_io_concurrency_env_name_is_per_run() -> None:
-    assert job_env.IO_CONCURRENCY in job_env.WRITTEN_BY_APP
-    assert job_env.IO_CONCURRENCY not in job_env.SECRET
-    assert job_env.IO_CONCURRENCY not in job_env.DEPLOY_TIME
-
-
 def test_the_env_reader_is_total_and_fails_safe() -> None:
     """Absent, malformed, or sub-1 values all resolve to the historic default path."""
     reader = job_env.io_concurrency_from_env
@@ -58,9 +52,7 @@ def test_the_env_reader_is_total_and_fails_safe() -> None:
     assert reader({job_env.IO_CONCURRENCY: "lots"}) is None
 
 
-def test_the_settings_reject_a_non_positive_budget() -> None:
-    with pytest.raises(ValueError):
-        Settings(runner_io_concurrency=0)
+def test_the_settings_reject_a_non_positive_local_io_capacity() -> None:
     with pytest.raises(ValueError):
         Settings(local_io_capacity=0)
 

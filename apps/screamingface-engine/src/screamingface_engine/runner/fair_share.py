@@ -10,10 +10,9 @@ arriving.
 This module is the engine-side half of the fix the OME-908 spec recommends for local
 mode: ONE shared capacity, admitted per fetch, split near-evenly across the runs that
 currently have demand — while a solo run still gets the whole capacity (the scheduler is
-work-conserving, not a fixed partition). The deployed mode uses the cheaper static form
-of the same policy: a per-run in-flight budget written onto the Job as
-``URL4_CLOUD_IO_CONCURRENCY`` and enforced by URL4's own ``BoundedIOLayer`` (see
-``runner.main.build_executor`` — the two paths meet there).
+work-conserving, not a fixed partition). The deployed mode has no Engine budget
+(docs/spec/2026-12-17-remove-per-run-io-budget.md): a deployed run uses URL4's own default
+bound of 32 open fetches, and the gateway queue has no fair share between runs.
 
 Scheduling discipline: on every admission opportunity (a new waiter, or a released
 permit) the next grant goes to the waiting run with the FEWEST permits already in

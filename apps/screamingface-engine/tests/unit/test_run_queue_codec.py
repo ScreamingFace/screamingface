@@ -2,25 +2,26 @@
 
 The message body is exactly the per-run env mapping the App writes onto a run — topic,
 expression, deadline, stream grace, validated traceparent, identity headers,
-cache policy, extra models, io budget. Both sides render through `job_env`, so there is
+cache policy, extra models. Both sides render through `job_env`, so there is
 no second encoding to drift; these tests pin the codec against the inprocess adapter's
 rendering of the same contract.
 
-The two renderings differ in exactly three deliberate ways, each pinned here:
+The two renderings differ in exactly two deliberate ways, each pinned here:
 
 - the codec always writes `STREAM_GRACE_S` (the worker's hard wall derives from it);
   local mode never writes it (its deadline is enforced in-process);
 - the codec always writes `EXTRA_MODELS`, empty when there is no overlay (an explicit
-  env entry beats `envFrom`); local mode writes it only when a provider exists;
-- the codec always writes `IO_CONCURRENCY` (the deployed worker writes the per-run
-  budget by env); local mode pops it in favour of the fair-share gate.
+  env entry beats `envFrom`); local mode writes it only when a provider exists.
 """
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
+import pytest
+
 from screamingface_engine import job_env
 from screamingface_engine.adapters.inprocess import InProcessJobRunner
+from screamingface_engine.config import Settings
 from screamingface_engine.runner_queue import decode_message, encode_message, topic_of_message
 from screamingface_engine.testing import InMemoryEventStream
 from url4.streaming.interfaces import ExecStep, Executor, TraceContext
@@ -29,7 +30,7 @@ from url4.streaming.protocol import CachePolicy
 TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 
 # The codec's always-on keys that local mode deliberately does not write.
-_CODEC_ONLY = {job_env.STREAM_GRACE_S, job_env.EXTRA_MODELS, job_env.IO_CONCURRENCY}
+_CODEC_ONLY = {job_env.STREAM_GRACE_S, job_env.EXTRA_MODELS}
 
 
 class _NeverExecutor(Executor):
@@ -64,7 +65,6 @@ def _codec_env(
     traceparent: str | None = None,
     identity: dict[str, str] | None = None,
     cache: CachePolicy | None = None,
-    io_concurrency: int = 4,
     extra_models: tuple[str, ...] = (),
 ) -> dict[str, str]:
     return decode_message(
@@ -75,7 +75,6 @@ def _codec_env(
             traceparent=traceparent,
             identity=identity,
             cache=cache,
-            io_concurrency=io_concurrency,
             extra_models=extra_models,
         )
     )
@@ -83,7 +82,7 @@ def _codec_env(
 
 def _assert_same_contract(codec: dict[str, str], local: dict[str, str]) -> None:
     """The codec and the inprocess adapter render ONE contract: every key local mode writes
-    is written identically by the codec, and the codec's only extras are the three pinned
+    is written identically by the codec, and the codec's only extras are the two pinned
     always-on keys."""
     shared = {k: v for k, v in codec.items() if k not in _CODEC_ONLY}
     assert shared == local, (
@@ -100,7 +99,6 @@ def test_a_queue_message_round_trips_to_the_job_env_mapping() -> None:
         traceparent=TRACEPARENT,
         identity={"X-User-Email": "a@b.c"},
         cache=CachePolicy(participate=True, max_age=300),
-        io_concurrency=7,
     )
     local = _inprocess_env(
         traceparent=TRACEPARENT,
@@ -109,7 +107,6 @@ def test_a_queue_message_round_trips_to_the_job_env_mapping() -> None:
     )
 
     _assert_same_contract(codec, local)
-    assert codec[job_env.IO_CONCURRENCY] == "7"
     assert topic_of_message(encode_message("topic-a", "'hi'!'go'", 60)) == "topic-a"
 
 
@@ -129,16 +126,14 @@ def test_an_unstated_cache_policy_renders_nothing_like_the_inprocess_path() -> N
     assert job_env.CACHE_PARTICIPATE not in codec
 
 
-def test_the_io_budget_and_extra_models_reach_the_message() -> None:
-    """The per-run budget and the admitted-model overlay are part of the codec, exactly as
-    they are part of the inprocess adapter's env."""
+def test_the_extra_models_reach_the_message() -> None:
+    """The admitted-model overlay is part of the codec, exactly as it is part of the
+    inprocess adapter's env."""
     codec = _codec_env(
-        io_concurrency=9,
         extra_models=("openrouter/qwen/qwen2.5-7b-instruct",),
     )
     local = _inprocess_env(extra_models=("openrouter/qwen/qwen2.5-7b-instruct",))
 
-    assert codec[job_env.IO_CONCURRENCY] == "9"
     assert "openrouter/qwen/qwen2.5-7b-instruct" in codec[job_env.EXTRA_MODELS]
     assert "openrouter/qwen/qwen2.5-7b-instruct" in local[job_env.EXTRA_MODELS]
 
@@ -176,3 +171,26 @@ def test_an_ambient_deadline_never_reaches_a_local_run() -> None:
 
     assert job_env.JOB_DEADLINE_AT not in without
     assert with_one[job_env.JOB_DEADLINE_AT] == _DEADLINE_AT.isoformat()
+
+
+# --- no per-run I/O budget (docs/spec/2026-12-17-remove-per-run-io-budget.md) ---------------
+
+
+def test_a_queue_message_carries_no_io_budget() -> None:
+    """T1: the App writes no `URL4_CLOUD_IO_CONCURRENCY` into a queue message."""
+    codec = decode_message(encode_message("topic-a", "'hi'!'go'", 60))
+
+    assert job_env.IO_CONCURRENCY not in codec
+    assert "URL4_CLOUD_IO_CONCURRENCY" not in codec
+
+
+def test_the_app_starts_with_the_retired_budget_variables_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T6: an old ConfigMap key does not stop the App, and no setting reads it."""
+    monkeypatch.setenv("URL4_CLOUD_RUNNER_IO_CONCURRENCY", "4")
+    monkeypatch.setenv("URL4_CLOUD_WORKER_IO_CAPACITY", "4")
+
+    Settings()
+
+    assert "runner_io_concurrency" not in Settings.model_fields
