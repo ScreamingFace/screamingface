@@ -206,6 +206,9 @@ class ResponseMessage(_Out):
     content: str | None
     tool_calls: list[ToolCall] | None = None
     refusal: str | None = None
+    # FEATURE (OME-2160): the Final Step's reasoning text, the field name OpenRouter uses; null
+    # when the provider sent none or the answer came from a reducer.
+    reasoning: str | None = None
 
 
 class Choice(_Out):

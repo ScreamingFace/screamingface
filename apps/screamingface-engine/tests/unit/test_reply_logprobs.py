@@ -66,6 +66,8 @@ def test_parse_choice_ignores_logprobs() -> None:
         "finish_reason",
         "refusal",
         "has_reasoning",
+        # OME-2160: the reasoning text, which a chat turn returns; still no logprobs field.
+        "reasoning",
     ]
 
 

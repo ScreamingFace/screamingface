@@ -258,6 +258,7 @@ def _delta(raw: Mapping[str, Any]) -> ChatDelta:
         content=_opt_text(raw, "content", "delta"),
         tool_calls=tool_calls,
         refusal=_opt_text(raw, "refusal", "delta"),
+        reasoning=_opt_text(raw, "reasoning", "delta"),
     )
 
 
@@ -401,6 +402,7 @@ class _Reply:
 
     content: str | None = None
     refusal: str | None = None
+    reasoning: str | None = None
     finish_reason: str | None = None
     tool_calls: list[ChatDeltaToolCall] = field(default_factory=list)
     usage: ChatUsage | None = None
@@ -410,6 +412,7 @@ class _Reply:
         for choice in chunk.choices:
             self.content = _once(self.content, choice.delta.content, "content delta")
             self.refusal = _once(self.refusal, choice.delta.refusal, "refusal delta")
+            self.reasoning = _once(self.reasoning, choice.delta.reasoning, "reasoning delta")
             self.finish_reason = _last(self.finish_reason, choice.finish_reason)
             for call in choice.delta.tool_calls or ():
                 # INVARIANT: contracts C2.3: each tool call comes once, with its own index.
@@ -438,6 +441,7 @@ class _Reply:
             content=self.content,
             tool_calls=calls if calls else None,
             refusal=self.refusal,
+            reasoning=self.reasoning,
         )
         return ChatCompletion(
             id=first.id,

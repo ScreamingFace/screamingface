@@ -4,6 +4,10 @@
 
 ### Added
 
+* A chat reply carries the model's reasoning text: `ChatMessage.reasoning` holds what the Final
+  Step wrote in its reasoning channel, and `None` when the model sent none, the answer came from a
+  reducer, or the Engine is older than this field. The streamed `ChatDelta` gains the same field.
+  The reasoning is not sent back to the model when you append the message to the next request.
 * The local leaderboard seed carries a Benchmark's `overview` (its description as a summary
   sentence, facts and titled sections) when the Engine catalogue serves one, so a local
   leaderboard page shows the same overview as the hosted one (OME-2159). No public API changes.

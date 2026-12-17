@@ -33,6 +33,7 @@ from screamingface_engine.benchmarks.invocation import evaluate_candidate_recipe
 from screamingface_engine.benchmarks.operation_outputs import (
     final_operation,
     final_operation_abstain_reason,
+    final_operation_fingerprint,
 )
 from screamingface_engine.candidate_scope import candidate_invocation_scope
 from screamingface_engine.chat.input import ChatInput, ChatInputError, decode_chat_input
@@ -53,6 +54,11 @@ from screamingface_engine.operation_accounting import OperationAccounting
 from screamingface_engine.world.attachment_parts import BlobReader
 from screamingface_engine.world.chat_final import FinalCall, FinalTurn, final_turn_scope
 from screamingface_engine.world.chat_marker import chat_run_reader, chat_run_scope
+from screamingface_engine.world.chat_reasoning import (
+    StepReasonings,
+    fit_reasoning_to_result_limit,
+    step_reasoning_scope,
+)
 from url4.core.errors import ErrorCode, ResolutionError
 from url4.observe import Observer
 from url4.peer import dispatch_direct
@@ -201,6 +207,7 @@ def _answered(
     final: OperationOutput | None,
     final_call: FinalCall | None,
     step: FinalStep | None,
+    reasoning: str | None,
 ) -> ChatResult:
     """The answered result: with tools, the tool calls and finish_reason of the final call."""
     if final_call is not None:
@@ -217,6 +224,7 @@ def _answered(
         tool_calls=tool_calls,
         finish_reason=finish_reason_of(provider, tool_calls),
         final_step=step,
+        reasoning=reasoning,
     )
 
 
@@ -226,11 +234,14 @@ def chat_result_from_invocation(
     *,
     abstain_reason: str | None,
     final_call: FinalCall | None = None,
+    reasoning: str | None = None,
 ) -> ChatResult:
     """The CHAT_RESULT of one Candidate Invocation and its final operation (erd §2.4).
 
     With tools, `final_call` is the one call of the final-step endpoint: it gives the tool calls,
-    the provider finish_reason and the final step.
+    the provider finish_reason, the final step and its reasoning. Without tools, `reasoning` is
+    the Final Step's reasoning the turn read from its collector (OME-2160). Only an answered
+    result carries it.
     """
     step = (
         _final_step(final)
@@ -248,7 +259,21 @@ def chat_result_from_invocation(
         return ChatResult(
             status="abstained", finish_reason="stop", abstain_reason=abstain_reason, final_step=step
         )
-    return _answered(invocation, final, final_call, step)
+    text = final_call.reasoning if final_call is not None else reasoning
+    return _answered(invocation, final, final_call, step, text)
+
+
+def _final_reasoning(final: OperationOutput | None, reasonings: StepReasonings) -> str | None:
+    """The Final Step's reasoning, or None for a reducer or an unattributed final operation.
+
+    The collector was bound for the Final Step's identity only (a model step that is the one
+    claimant of its request identity), so two steps on the same route never lend each other
+    reasoning. WHY the reducer check: an early exit; a reducer's identity is never a model call,
+    so its collector is empty anyway.
+    """
+    if final is None or final.combine is not None:
+        return None
+    return reasonings.reasoning
 
 
 class ChatTurnRoute:
@@ -289,7 +314,14 @@ class ChatTurnRoute:
         expression = request.intent if turn is None else tools_expression(request.intent)
         # INVARIANT: an error of the evaluation propagates unchanged, so the terminal frame
         # carries its Engine code (CR-S5).
-        with candidate_invocation_scope(), final_turn_scope(turn):
+        # FEATURE (OME-2160): the collector keeps only the Final Step's reasoning, so the turn
+        # holds at most one text however many steps the recipe runs.
+        reasonings = StepReasonings(final_operation_fingerprint(expression))
+        with (
+            candidate_invocation_scope(),
+            final_turn_scope(turn),
+            step_reasoning_scope(reasonings),
+        ):
             envelope = await evaluate_candidate_recipe(
                 self._node, expression, view, isolate_operation_calls=True
             )
@@ -302,9 +334,15 @@ class ChatTurnRoute:
         )
         call = turn.calls.result() if turn is not None else None
         result = chat_result_from_invocation(
-            invocation, final, abstain_reason=reason, final_call=call
+            invocation,
+            final,
+            abstain_reason=reason,
+            final_call=call,
+            reasoning=_final_reasoning(final, reasonings),
         )
-        return encode_chat_result(result).decode("utf-8")
+        # WHY: the App refuses a result over 8 MiB, and reasoning must never cost the caller
+        # the answer (OME-2160 review).
+        return encode_chat_result(fit_reasoning_to_result_limit(result)).decode("utf-8")
 
 
 def install_chat_turn(node: Url4Node) -> None:

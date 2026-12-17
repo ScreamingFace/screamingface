@@ -109,9 +109,14 @@ def _choice(delta: dict[str, Any], finish_reason: str | None) -> dict[str, Any]:
 
 
 def _first_delta(result: ChatResult) -> dict[str, Any]:
-    """The delta of the first chunk: the role, then the content or the refusal."""
+    """The delta of the first chunk: the role, the reasoning, then the content or the refusal."""
 
     delta: dict[str, Any] = {"role": "assistant"}
+    # FEATURE (OME-2160): the whole reasoning in one piece, before the answer, as a provider
+    # streams it. The key is absent when there is none, so a stream with no reasoning keeps its
+    # bytes.
+    if result.reasoning is not None:
+        delta["reasoning"] = result.reasoning
     if result.status == "refused":
         # WHY: the refusal keys are always present for a refused result, as in the non-streamed
         # message of rest/chat_answer.py.

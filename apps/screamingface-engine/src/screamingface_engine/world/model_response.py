@@ -20,6 +20,10 @@ class Choice:
     # channel and `content: null`. Distinguishing that from a truly empty message is what
     # separates "the model wrote no answer" from "the gateway sent garbage" (OME-1126).
     has_reasoning: bool = False
+    # FEATURE (OME-2160): the reasoning text itself, so a chat turn can return its Final Step's
+    # reasoning to the caller. None when the reply carried no non-blank reasoning string.
+    # INVARIANT: message content — never logged, never put in a trace span or a run event.
+    reasoning: str | None = None
 
 
 def parse_choice(data: dict) -> Choice:
@@ -31,7 +35,7 @@ def parse_choice(data: dict) -> Choice:
         tool_calls = message.get("tool_calls")
         finish_reason = choice.get("finish_reason")
         refusal = message.get("refusal")
-        reasoning = message.get("reasoning_content") or message.get("reasoning")
+        reasoning = _reasoning_of(message)
     except (KeyError, IndexError, TypeError) as exc:
         raise RunnerRequestError(
             "malformed aigateway response", code="aigateway_bad_response", permanent=True
@@ -41,8 +45,33 @@ def parse_choice(data: dict) -> Choice:
         tool_calls=tool_calls,
         finish_reason=finish_reason if isinstance(finish_reason, str) else None,
         refusal=refusal if isinstance(refusal, str) and refusal.strip() else None,
-        has_reasoning=isinstance(reasoning, str) and bool(reasoning.strip()),
+        has_reasoning=reasoning is not None,
+        reasoning=reasoning,
     )
+
+
+_REASONING_KEYS = ("reasoning_content", "reasoning")
+"""The reply fields that can hold reasoning text, in the order they are read."""
+
+
+def _reasoning_of(message: dict) -> str | None:
+    """The first reasoning field that holds text, or None.
+
+    WHY each field in turn, not the first one present: a provider can send a blank or non-text
+    `reasoning_content` beside a real `reasoning`; taking the first present value would lose the
+    text and, when `content` is null, turn a reasoning-only reply (`model_empty_content`) into a
+    malformed one (`aigateway_bad_response`).
+    """
+    for key in _REASONING_KEYS:
+        text: str | None = _reasoning_text(message.get(key))
+        if text is not None:
+            return text
+    return None
+
+
+def _reasoning_text(raw: object) -> str | None:
+    """The reasoning string of a reply, or None when it is absent, blank or not a string."""
+    return raw if isinstance(raw, str) and raw.strip() else None
 
 
 def raise_if_unusable(choice: Choice, *, max_tokens: object | None = None) -> None:
