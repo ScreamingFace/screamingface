@@ -1,6 +1,6 @@
 # PRD: similarity vote step (`sf.SimilarityVote`)
 
-**Source:** prompt, ans:Q1, ans:Q8, ans:Q12, ans:Q13, ans:Q14 · **Priority:** P1
+**Source:** prompt, ans:Q1, ans:Q8, ans:Q12, ans:Q13, ans:Q14, ans:Q27, ans:Q29 · **Priority:** P1
 **Lifecycle:** planned · **Owner:** the owner of OME-2183
 
 ## 1. Summary and user story
@@ -26,6 +26,12 @@ report = sf.evaluate(recipe, benchmark="...", limit=20)
 - "This should unblock Steven Kolawole’s early experiments." `[stated prompt]`
 - The step is `sf.SimilarityVote`; `sf.Vote` does not change. `[stated ans:Q8]`
 - `threshold=` is necessary and has no default. `[stated ans:Q12]`
+- `embedding_model=` is necessary and has no default in version 1. The name is the name that the embedding
+  server uses, so a default would depend on the server. The examples use the Gemini embedding model on
+  OpenRouter, `google/gemini-embedding-001`. A default can come after the comparison of the models on real
+  data. `[stated ans:Q27]`
+- With strict groups, `sf.agreement() >= 1` is true only when each pair of members is at or above the
+  threshold and no member failed. This is the minimum rule at the threshold of the step. `[implied]`
 - Version 1 is unweighted; the SDK refuses `weights=` on this step. `[stated ans:Q13]`
 - When the author writes no `over=`, the embedded text is the whole reply. `[stated ans:Q14]`
 - Component PRD that this flow uses: `prd/strict-group-operator.md`. Flow that runs inside the Engine:
@@ -160,7 +166,9 @@ sf.SimilarityVote(
 - A `similarity=` parameter on `sf.Vote`. `[stated ans:Q8]`
 - `weights=` on the step. `[stated ans:Q13]`
 - A default threshold. `[stated ans:Q12]`
-- A signal that a Gate can read other than `sf.agreement()`, for example the mean similarity. `[proposed]`
+- A Gate that reads the minimum or the mean of the pairwise similarity. Version 1 writes the two values in
+  the evidence; the Gate reads only `sf.agreement()`. This is follow-up work (overview §9). `[stated ans:Q29]`
+- A default embedding model. `[stated ans:Q27]`
 - The Studio recipe builder. It has no reducer steps today.
   `[existing apps/screamingface-studio/frontend/src/lib/recipe.ts]`
 - A chat call (`recipe.chat`) with this step is permitted in the same way as each other reducer; this PRD adds

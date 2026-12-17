@@ -1,6 +1,6 @@
 # PRD: strict group operator (`similarity_mode@1`)
 
-**Source:** ans:Q1, ans:Q9, ans:Q12, ans:Q13 · **Priority:** P1
+**Source:** ans:Q1, ans:Q9, ans:Q12, ans:Q13, ans:Q29 · **Priority:** P1
 **Lifecycle:** planned (with additions to existing contracts) · **Owner:** the owner of OME-2183
 
 ## 1. Summary
@@ -130,6 +130,14 @@ sort rows by score, largest first; the sort is stable
   When the combine call succeeds, then the evidence has the key `similarity` with the model, the
   dimensions, the threshold, the members, the matrix and the groups, and `groups[k]` is equal to
   `tally[k].holders`.
+- **OP-S20 the minimum and the mean are in the evidence.** `[stated ans:Q29]` M×H
+  Given three voters with the pair values 0.93, 0.41 and 0.38 and no failed member, then the `similarity` record
+  has `min = 0.38`, and `mean` is the sum of the three values (`math.fsum`) divided by 3.
+- **OP-S21 a failed member is a pair value of 0.** `[stated ans:Q29]` H×M
+  Given two voters with the pair value 0.93 and one failed member, then there are three pairs with the values
+  0.93, 0 and 0. Thus `min = 0`, and `mean` is 0.93 divided by 3. A skipped member is in no pair.
+- **OP-S22 fewer than two members.** `[proposed — gap §boundary inputs]` M×L
+  Given one member that the step asked and did not skip, then there is no pair, and `min` and `mean` are null.
 - **OP-S19 the catalogue serves the operator.** `[existing apps/screamingface-engine/src/screamingface_engine/combine/registry.py]` M×M
   When a client reads `GET /v1/operators`, then the list has `similarity_mode@1` with its stage, its summary
   and its argument schema.
@@ -157,6 +165,8 @@ sort rows by score, largest first; the sort is stable
 - A change of `mode@1`, `weighted_mode@1` or `sf.Vote`. `[stated ans:Q8]`
 - A custom match for `sf.Consistency`. The consistency spec keeps it as "not planned".
   `[existing docs/spec/2026-10-16-e4b-consistency/00-overview.md]`
+- A Gate that reads the minimum or the mean of the similarity. This is follow-up work (overview §9).
+  `[stated ans:Q29]`
 
 ## 6. Open questions
 
@@ -193,6 +203,9 @@ sets). Each such change needs the owner's approval record before the push. The t
 | OP-16 | the golden fixture `similarity_mode@1.json` exists and passes | unit | [existing apps/screamingface-engine/tests/unit/combine_golden_support.py] | M×M | add the fixture |
 | OP-17 | the evidence has `similarity`, and `groups[k] == tally[k].holders` (OP-S18) | unit | [stated ans:Q15] | M×H | an optional evidence model |
 | OP-18 | evidence without the key is still valid for each other reducer | unit | [existing apps/screamingface-engine/src/screamingface_engine/combine/evidence.py:297] | M×M | the key is optional |
+| OP-22 | the record has `min` and `mean` of the pair values, with `math.fsum` (OP-S20) | unit | [stated ans:Q29] | M×H | two fields on the evidence model, computed in the combine core |
+| OP-23 | a failed member gives pair values of 0; a skipped member is in no pair (OP-S21) | unit | [stated ans:Q29] | H×M | the pairs are over the asked members that are not skipped |
+| OP-24 | with fewer than two such members, `min` and `mean` are null (OP-S22) | unit | [proposed] | M×L | no pair, no division |
 | OP-19 | `GET /v1/operators` lists `similarity_mode@1` (OP-S19) | integration | [existing apps/screamingface-engine/src/screamingface_engine/combine/registry.py] | M×M | add to the built-in list |
 | OP-20 | `similarity_mismatch` is a declared failure code, in the Engine set and in the SDK copy | unit | [existing apps/screamingface-engine/src/screamingface_engine/benchmarks/contract.py:67] | M×M | add to both sets |
 | OP-21 | the operator module imports only the standard library and the ports | repo check | [existing .claude/scripts/check_layering.py] | M×L | no import to add |

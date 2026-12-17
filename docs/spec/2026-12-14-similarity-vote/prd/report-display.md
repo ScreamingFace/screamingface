@@ -1,6 +1,6 @@
 # PRD: report display for a similarity vote
 
-**Source:** ans:Q15 · **Priority:** P2
+**Source:** ans:Q15, ans:Q24, ans:Q29 · **Priority:** P2
 **Lifecycle:** existing (characterize + delta) · **Owner:** the owner of OME-2183
 
 ## 1. Summary and user story
@@ -62,14 +62,17 @@ record. Each other Combine section is not changed.
   made (`dimensions` is null).
 - **RD-S8 an older result with no record.** `[implied]` M×M
   Given a result of a vote with no `similarity` record, then the section is the same as before this feature.
-- **RD-S9 the similarity operation in the Case.** `[stated ans:Q23]` M×M
-  Then the operation list of the Case has the `similarity` operation with its tokens. The call has no price,
-  so the operation shows the existing "no price" mark, and the Case cost and the Candidate cost are partial.
-  When no call was necessary (RD-S7), the cost of the operation is zero.
+- **RD-S9 the similarity operation in the Case.** `[stated ans:Q24]` M×M
+  Then the operation list of the Case has the `similarity` operation with its tokens and its cost. The cost is
+  always a number, so the Case total and the Candidate total include it and stay complete. When no call was
+  necessary (RD-S7), or no price is set, the cost of the operation is zero.
 - **RD-S10 text that comes from a model.** `[proposed — gap §security sweep]` M×L
   Each text in the section (the model id, the member values) is escaped as the existing view escapes it.
 - **Retry, cancel, concurrent variants.** Not applicable: the view is a pure function of the result.
   `[existing packages/screamingface/src/screamingface/_ui/combine_view.py:99]`
+- **RD-S11 the minimum and the mean.** `[stated ans:Q29]` M×M
+  Then the chips of the Combine section show the minimum and the mean of the pairwise similarity, and the JSON
+  export has the two values. When the values are null, the chips do not show them.
 
 ## 4. Non-functional requirements
 
@@ -105,4 +108,5 @@ smallest change that passes (GREEN). Refactor only when the tests are green. One
 | RD-7 | the chips show the model, the threshold, and "no embedding call" when `dimensions` is null (RD-S3, RD-S7) | unit | [stated ans:Q15] | M×M | `_chips` |
 | RD-8 | the JSON export has the record (RD-S4) | unit | [stated ans:Q15] | M×M | the export of the evidence value |
 | RD-9 | a model id with HTML characters is escaped (RD-S10) | unit | [proposed] | M×L | the existing escape helper |
-| RD-10 | the `similarity` operation shows its tokens and the "no price" mark, and the totals are partial; with no call its cost is zero (RD-S9) | unit | [stated ans:Q23] | M×M | the operation kind in the Case view rules |
+| RD-10 | the `similarity` operation shows its tokens and its cost, and the totals include it; a cost of zero shows as zero, not as "—" (RD-S9) | unit | [stated ans:Q24] | M×M | the operation kind in the Case view rules |
+| RD-11 | the decoder reads `min` and `mean`; the chips show them; null values show no chip; the export has them (RD-S11) | unit | [stated ans:Q29] | M×M | two optional fields on the record |
