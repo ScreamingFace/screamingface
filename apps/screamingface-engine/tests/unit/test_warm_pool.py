@@ -143,10 +143,10 @@ async def test_supervisor_hands_off_to_warm_child_without_exec() -> None:
     pool.start()
     await _settle()
     assert len(spawner.spawned) == 1
-    proc = await pool.launch(RUN_ENV, io_budget=lambda: 3)
+    proc = await pool.launch(RUN_ENV)
     assert proc is warm
     spec = cp.decode_spec(warm.stdin.written)
-    assert spec.env == RUN_ENV and spec.io_concurrency == 3
+    assert spec.env == RUN_ENV
     await _settle()
     assert len(spawner.spawned) == 2  # the replacement, warmed AFTER the hand-off
     await pool.drain()
@@ -158,9 +158,9 @@ async def test_child_never_reused_after_assignment() -> None:
     pool = WarmChildPool(spawn_warm=spawner, size=1)
     pool.start()
     await _settle()
-    first = await pool.launch(RUN_ENV, io_budget=lambda: 1)
+    first = await pool.launch(RUN_ENV)
     await _settle()
-    second = await pool.launch(RUN_ENV, io_budget=lambda: 1)
+    second = await pool.launch(RUN_ENV)
     assert first is not second
     await pool.drain()
 
@@ -168,11 +168,11 @@ async def test_child_never_reused_after_assignment() -> None:
 async def test_death_before_ack_retries_once_then_spawn_failed() -> None:
     """WRM-7 / WC-D2: the first death is retried on a new child; the second is final."""
     ok = WarmChildPool(spawn_warm=_Spawner(_FakeChild(1, "die"), _FakeChild(2)), size=0)
-    assert (await ok.launch(RUN_ENV, io_budget=lambda: 1)).pid == 2  # type: ignore[attr-defined]
+    assert (await ok.launch(RUN_ENV)).pid == 2  # type: ignore[attr-defined]
 
     doomed = WarmChildPool(spawn_warm=_Spawner(_FakeChild(1, "die"), _FakeChild(2, "die")), size=0)
     with pytest.raises(LaunchFailed) as exc:
-        await doomed.launch(RUN_ENV, io_budget=lambda: 1)
+        await doomed.launch(RUN_ENV)
     assert exc.value.code == SPAWN_FAILED
 
 
@@ -181,7 +181,7 @@ async def test_a_refused_spec_is_not_retried_and_names_the_code() -> None:
     spawner = _Spawner(_FakeChild(1, "refuse"), _FakeChild(2))
     pool = WarmChildPool(spawn_warm=spawner, size=0)
     with pytest.raises(LaunchFailed) as exc:
-        await pool.launch(RUN_ENV, io_budget=lambda: 1)
+        await pool.launch(RUN_ENV)
     assert exc.value.code == "unsupported_spec_version"
     assert len(spawner.spawned) == 1
 
@@ -192,8 +192,7 @@ async def test_zero_warm_children_uses_same_protocol() -> None:
     pool = WarmChildPool(spawn_warm=_Spawner(child), size=0)
     pool.start()  # a size-0 pool warms nothing
     assert pool.idle_count == 0
-    assert await pool.launch(RUN_ENV, io_budget=lambda: 2) is child
-    assert cp.decode_spec(child.stdin.written).io_concurrency == 2
+    assert await pool.launch(RUN_ENV) is child
 
 
 async def test_ready_timeout_kills_child() -> None:
@@ -201,7 +200,7 @@ async def test_ready_timeout_kills_child() -> None:
     silent = _FakeChild(1, ready=b"")
     pool = WarmChildPool(spawn_warm=_Spawner(silent), size=0, ready_timeout_s=0.01)
     with pytest.raises(LaunchFailed) as exc:
-        await pool.launch(RUN_ENV, io_budget=lambda: 1)
+        await pool.launch(RUN_ENV)
     assert exc.value.code == SPAWN_FAILED
     assert silent.killed
 
@@ -273,7 +272,7 @@ async def test_run_spec_never_logged(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     pool = WarmChildPool(spawn_warm=_Spawner(_FakeChild(1, "die"), _FakeChild(2, "die")), size=0)
     with pytest.raises(LaunchFailed):
-        await pool.launch(RUN_ENV, io_budget=lambda: 1)
+        await pool.launch(RUN_ENV)
     assert "a@x" not in caplog.text and "X_SECRET_IDENTITY" not in caplog.text
 
 
@@ -295,7 +294,7 @@ async def test_cancel_during_the_ack_wait_kills_the_child() -> None:
 
     child = _Silent(1)
     pool = WarmChildPool(spawn_warm=_Spawner(child), size=0, ack_timeout_s=30)
-    launching = asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1))
+    launching = asyncio.ensure_future(pool.launch(RUN_ENV))
     await _settle()
     assert child.stdin.written  # the spec is out
     launching.cancel()
@@ -315,7 +314,7 @@ async def test_an_ack_timeout_is_final() -> None:
     spawner = _Spawner(_Silent(1), _FakeChild(2))
     pool = WarmChildPool(spawn_warm=spawner, size=0, ack_timeout_s=0.01)
     with pytest.raises(LaunchFailed) as exc:
-        await pool.launch(RUN_ENV, io_budget=lambda: 1)
+        await pool.launch(RUN_ENV)
     assert exc.value.code == SPAWN_FAILED
     assert len(spawner.spawned) == 1
 
@@ -325,7 +324,7 @@ async def test_an_oversized_spec_is_refused_before_any_child_sees_it() -> None:
     pool = WarmChildPool(spawn_warm=_Spawner(child), size=0)
     huge = {**RUN_ENV, "BIG": "x" * cp.MAX_SPEC_BYTES}
     with pytest.raises(LaunchFailed) as exc:
-        await pool.launch(huge, io_budget=lambda: 1)
+        await pool.launch(huge)
     assert exc.value.code == "spec_too_large"
     assert child.stdin.written == b""
 
@@ -335,7 +334,7 @@ async def test_the_pool_refills_after_a_claim_spawn_completes() -> None:
     must look again instead of sleeping until the next claim."""
     spawner = _Spawner(_FakeChild(1), _FakeChild(2), _FakeChild(3))
     pool = WarmChildPool(spawn_warm=spawner, size=1)
-    launching = asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1))
+    launching = asyncio.ensure_future(pool.launch(RUN_ENV))
     pool.start()
     await launching
     await _settle()
@@ -415,7 +414,7 @@ async def test_a_claim_takes_a_warm_spawn_in_flight_instead_of_spawning_another(
     pool.start()
     await _settle()  # the warm spawn is in flight, blocked on the gate
     busy = 1  # the worker counts the claim as soon as it takes the message
-    launch = asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1))
+    launch = asyncio.ensure_future(pool.launch(RUN_ENV))
     await _settle()
     gate.set()
     proc = await asyncio.wait_for(launch, 5)
@@ -438,7 +437,7 @@ async def test_a_claim_spawns_its_own_child_when_the_warm_spawn_fails() -> None:
     pool = WarmChildPool(spawn_warm=spawner, size=1, slots=1, sleep=sleeps)
     pool.start()
     await _settle()
-    launch = asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1))
+    launch = asyncio.ensure_future(pool.launch(RUN_ENV))
     await _settle()
     gate.set()
     proc = await asyncio.wait_for(launch, 5)
@@ -463,8 +462,8 @@ async def test_two_claims_take_one_warm_spawn_and_one_own_spawn() -> None:
     pool.start()
     await _settle()  # one warm spawn in flight
     busy = 2
-    first = asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1))
-    second = asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1))
+    first = asyncio.ensure_future(pool.launch(RUN_ENV))
+    second = asyncio.ensure_future(pool.launch(RUN_ENV))
     await _settle()
     gate.set()
     procs = await asyncio.wait_for(asyncio.gather(first, second), 5)
@@ -490,7 +489,7 @@ async def test_a_drain_lets_a_waiting_claim_take_its_warm_spawn() -> None:
     pool.start()
     await _settle()
     busy = 1
-    launch = asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1))
+    launch = asyncio.ensure_future(pool.launch(RUN_ENV))
     await _settle()
     drain = asyncio.ensure_future(pool.drain())
     await _settle()
@@ -525,7 +524,7 @@ async def test_a_claim_behind_a_hung_warm_spawn_spawns_its_own_after_the_wait_bo
     pool.start()
     await _settle()
     busy = 1
-    proc = await asyncio.wait_for(pool.launch(RUN_ENV, io_budget=lambda: 1), 5)
+    proc = await asyncio.wait_for(pool.launch(RUN_ENV), 5)
 
     assert proc.pid == 2  # type: ignore[attr-defined]
     await pool.drain()
@@ -560,7 +559,7 @@ async def test_waiting_claims_do_not_wake_each_other_when_a_spawn_fails() -> Non
     await _settle()
     assert spawner.calls == 3  # three warm spawns in flight
     busy = 3
-    claims = [asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1)) for _ in range(3)]
+    claims = [asyncio.ensure_future(pool.launch(RUN_ENV)) for _ in range(3)]
     await _settle()
     gate.set()
     procs = await asyncio.wait_for(asyncio.gather(*claims), 5)
@@ -580,7 +579,7 @@ async def test_a_drain_does_not_wait_for_a_claim_it_hands_a_warm_spawn_to() -> N
     pool.start()
     await _settle()
     busy = 1
-    claim = asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1))
+    claim = asyncio.ensure_future(pool.launch(RUN_ENV))
     await _settle()
     await asyncio.wait_for(pool.drain(), 1)  # the gate is still closed: no wait
     assert not claim.done()
@@ -599,7 +598,7 @@ async def test_a_warm_spawn_finishing_after_its_claim_left_is_killed_in_a_drain(
     pool.start()
     await _settle()
     busy = 1
-    claim = asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1))
+    claim = asyncio.ensure_future(pool.launch(RUN_ENV))
     await _settle()
     await pool.drain()
     claim.cancel()
@@ -623,7 +622,7 @@ async def test_a_late_warm_child_is_not_parked_over_the_slots() -> None:
     pool.start()
     await _settle()
     busy = 1
-    claim = asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1))
+    claim = asyncio.ensure_future(pool.launch(RUN_ENV))
     await asyncio.sleep(0.2)  # the wait bound passes; the claim spawns its own (blocked too)
     gate.set()
     proc = await asyncio.wait_for(claim, 5)
@@ -645,7 +644,7 @@ async def test_a_child_handed_in_the_same_tick_as_its_claims_cancel_is_killed() 
     pool.start()
     await _settle()
     busy = 1
-    claim = asyncio.ensure_future(pool.launch(RUN_ENV, io_budget=lambda: 1))
+    claim = asyncio.ensure_future(pool.launch(RUN_ENV))
     await _settle()
     gate.set()
     # Let the spawn resolve the claim's future, then cancel the claim before it resumes.
@@ -659,3 +658,41 @@ async def test_a_child_handed_in_the_same_tick_as_its_claims_cancel_is_killed() 
 
     assert child.killed or child.terminated or claim.done() and not claim.cancelled()
     await pool.drain()
+
+
+# --- no I/O budget in a warm run (docs/spec/2026-12-17-remove-per-run-io-budget.md) ---------
+
+
+async def test_a_warm_child_run_env_has_no_io_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """T3: a RUN_SPEC whose `env` still has the retired budget (an older App's message) does
+    not put it into the run's environment."""
+    import io
+    import json
+    import os
+
+    from screamingface_engine.runner import main
+
+    read_fd, write_fd = os.pipe()
+    environ = {cp.CONTROL_FD_ENV: str(write_fd)}
+    seen: dict[str, str] = {}
+
+    async def warm_up(env: Any) -> main.WarmState:
+        return main.WarmState(publisher=object(), world_ok=True)
+
+    async def run_process(publisher: Any, shared: Any = None, report: Any = None) -> None:
+        seen.update(environ)
+
+    monkeypatch.setattr(main, "warm_up", warm_up)
+    monkeypatch.setattr(main, "_run_process", run_process)
+    body = {
+        "spec_version": "2",
+        "env": {job_env.TOPIC: "t-warm", job_env.IO_CONCURRENCY: "3"},
+        "io_concurrency": 1,
+    }
+    line = json.dumps(body).encode() + b"\n"
+
+    assert await main._warm_process(environ, io.BytesIO(line)) == 0  # noqa: SLF001
+    os.close(read_fd)
+
+    assert seen[job_env.TOPIC] == "t-warm"
+    assert job_env.IO_CONCURRENCY not in seen

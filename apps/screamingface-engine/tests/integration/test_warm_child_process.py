@@ -99,7 +99,7 @@ async def test_warm_child_sends_ready_then_reads_one_spec_then_exits(tmp_path: o
         reading = asyncio.ensure_future(_frames(topic))
         await asyncio.sleep(0.2)
         assert proc.stdin is not None
-        proc.stdin.write(cp.encode_spec(spec, io_concurrency=1))
+        proc.stdin.write(cp.encode_spec(spec))
         await proc.stdin.drain()
         proc.stdin.close()
         assert await asyncio.wait_for(control.readline(), timeout=10) == cp.ACK
@@ -167,7 +167,7 @@ async def test_a_worker_reclaimed_child_exits_at_its_terminal_frame(tmp_path: ob
             job_env.STREAM_GRACE_S: "30",
         }
         assert proc.stdin is not None
-        proc.stdin.write(cp.encode_spec(spec, io_concurrency=1))
+        proc.stdin.write(cp.encode_spec(spec))
         await proc.stdin.drain()
         proc.stdin.close()
         assert await asyncio.wait_for(control.readline(), timeout=10) == cp.ACK
@@ -216,7 +216,7 @@ async def _hand_over(
     proc: asyncio.subprocess.Process, control: asyncio.StreamReader, spec: dict[str, str]
 ) -> None:
     assert proc.stdin is not None
-    proc.stdin.write(cp.encode_spec(spec, io_concurrency=1))
+    proc.stdin.write(cp.encode_spec(spec))
     await proc.stdin.drain()
     proc.stdin.close()
     assert await asyncio.wait_for(control.readline(), timeout=10) == cp.ACK

@@ -156,7 +156,7 @@ async def test_the_warm_child_reports_before_a_teardown_that_fails(
     monkeypatch.setattr(main, "_run_process", run_process)
     read_fd, write_fd = os.pipe()
     environ = {child_protocol.CONTROL_FD_ENV: str(write_fd)}
-    stdin = io.BytesIO(child_protocol.encode_spec({}, io_concurrency=1))
+    stdin = io.BytesIO(child_protocol.encode_spec({}))
 
     with pytest.raises(RuntimeError, match="would not close"):
         await main._warm_process(environ, stdin)  # noqa: SLF001

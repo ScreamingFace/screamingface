@@ -506,8 +506,8 @@ def build_executor(
     # FEATURE (OME-908): the run's downstream admission policy. `io_gate` is LOCAL mode's
     # shared fair-share gate; when present, the run's world io is wrapped into it under the
     # run's TOPIC key and `url4_run` states `concurrency=None` explicitly (the gate replaces
-    # the per-run bound). Deployed mode passes no gate and instead reads the static budget the
-    # App wrote onto the Job; `None` from a clean env omits the kwarg and URL4's default holds.
+    # the per-run bound). Deployed mode passes no gate: the kwarg is omitted and URL4's default
+    # (32 calls in flight for one run) holds.
     run_key = env.get(job_env.TOPIC)
     # WHY `Any` and not `IOLayer`: `runner.main` is not an engine-importing module
     # (pinned by `test_only_engine_extensions_import_url4`); the callable's precise
@@ -569,7 +569,6 @@ def build_executor(
             memory_budget=bridge_budget_from_env(env),
             artifact_store=artifact_store,
             io_wrap=io_wrap,
-            io_concurrency=None if io_wrap is not None else job_env.io_concurrency_from_env(env),
             run_shape=shape,
             result_sink=result_sink,
             chat_input=_chat_input_or_none(env),
@@ -766,7 +765,7 @@ async def warm_up(
     the declared world from its config file — the per-run world build was the largest share of
     a simple call's latency (kind B4: ~600 ms of ~800 ms). A broken config is reported in READY.
 
-    INVARIANT (WRM-4): no per-run key is read here — not the topic, the identity, or the io budget.
+    INVARIANT (WRM-4): no per-run key is read here — not the topic or the identity.
     The world holds no caller state: the request scope (identity and seed)
     is bound per run and read at call time. A run whose admitted overlay (`EXTRA_MODELS`) this
     world does not route builds its own world instead (`shared_world_serves`), as before.
@@ -916,9 +915,9 @@ async def _warm_process(environ: Any, stdin: Any) -> int:
             return 2
         control.write(child_protocol.ACK)
         # From here the process IS the run: its environment is the one a cold child would have
-        # been spawned with, and the io budget is the worker's at hand-off (WRM-18).
-        environ.update(spec.env)
-        environ[job_env.IO_CONCURRENCY] = str(spec.io_concurrency)
+        # been spawned with. INVARIANT: retired keys never reach the run, also when an older
+        # App's message carries one (docs/spec/2026-12-17-remove-per-run-io-budget.md, D3).
+        environ.update(job_env.without_retired_keys(spec.env))
         try:
             # FEATURE (OME-1785): the run's Candidate outcome, for the worker to publish, sent
             # the moment the run's frames are out: a teardown that fails or is killed after

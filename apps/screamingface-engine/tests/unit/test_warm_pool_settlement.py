@@ -17,7 +17,7 @@ async def _launched(child: _FakeChild) -> tuple[WarmChildPool, _FakeChild]:
     pool = WarmChildPool(spawn_warm=_Spawner(child, _FakeChild(99)), size=1)
     pool.start()
     await _settle()
-    assert await pool.launch(RUN_ENV, io_budget=lambda: 1) is child
+    assert await pool.launch(RUN_ENV) is child
     return pool, child
 
 
