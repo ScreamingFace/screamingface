@@ -151,3 +151,16 @@ PR 1 — Engine (built 2026-12-08, local commit; not pushed, no PR yet):
   ruff check, ruff format, pyright, layering, pytest with coverage, all green.
   - Not verified locally: the benchmark image build (SeqQA 600 Cases, no id-table mismatch);
     that is the PR's CI image job.
+- 2026-12-17, PR #2327 review 3 (one finding): the benchmark build and the promotion each read
+  the staging tag again, so an overlapping run for the same version could get an unchecked image
+  promoted. Fix: the `image` job publishes its build digest as a job output; the benchmark base
+  is `…:build-<v>@<digest>` and the promotion source is `…@<digest>`, in the dev and the release
+  workflow. A re-run of a failed job reads the same output.
+  - Tests: 8 new cases appended to `tests/unit/test_engine_image_rollout_gate.py` (red before,
+    green after; no prior test changed). The reviewer's mutation (promotion source `:other`) now
+    fails one case in each workflow.
+  - Checked locally with Docker: a reference with a wrong tag and a digest resolves by the
+    digest, in `FROM ${BASE}` and in `buildx imagetools inspect`.
+  - Not verified: the changed workflows run only on main and on a release tag. Not done: the
+    manual dispatch still does not pin its checkout to the input tag (named in the review, not
+    asked for).

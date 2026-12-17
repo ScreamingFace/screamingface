@@ -52,6 +52,12 @@ jobs:
     runs-on: ubuntu-latest
     env:
       REPO: ghcr.io/screamingface/screamingface-engine
+    # WHY the digest is an output (OME-1821, PR #2327 review 3): the staging tag can be moved by
+    # another run for the same version. The benchmark build and the promotion both name the
+    # image by this digest, so what is promoted is what the benchmark build checked; a re-run
+    # of a failed job reads the same output.
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v4
@@ -63,6 +69,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v7
         with:
           # Context is the REPO ROOT, not the app dir — the Dockerfile COPYs a path dependency
@@ -105,7 +112,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
-            BASE=${{ env.BASE }}:build-${{ needs.verify.outputs.version }}
+            BASE=${{ env.BASE }}:build-${{ needs.verify.outputs.version }}@${{ needs.image.outputs.digest }}
           # Read-only Hugging Face token for gated datasets (OME-1269). Release builds do NOT
           # set the skip switch: a missing secret fails the prepare step by name.
           secrets: |
@@ -118,7 +125,8 @@ jobs:
 
   # Adds the version and `latest` tags to the control-plane image, and only after the benchmark
   # image of the same version built (OME-1821). `imagetools create` re-tags the staged
-  # multi-arch image without rebuilding it.
+  # multi-arch image without rebuilding it. The source is the digest the `image` job of THIS run
+  # pushed, never the staging tag, which an overlapping run for the same version could move.
   promote:
     needs: [verify, image, benchmark-image]
     runs-on: ubuntu-latest
@@ -135,7 +143,7 @@ jobs:
           docker buildx imagetools create \
             -t ghcr.io/screamingface/screamingface-engine:${{ needs.verify.outputs.version }} \
             -t ghcr.io/screamingface/screamingface-engine:latest \
-            ghcr.io/screamingface/screamingface-engine:build-${{ needs.verify.outputs.version }}
+            ghcr.io/screamingface/screamingface-engine@${{ needs.image.outputs.digest }}
 
   chart:
     # NOTE: the chart is LINTED only. OCI Helm publishing is DEFERRED until the NATS dependency in

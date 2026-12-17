@@ -22,8 +22,13 @@ concurrency:
 jobs:
   image:
     runs-on: ubuntu-latest
+    # WHY the digest is an output (OME-1821, PR #2327 review 3): the staging tag can be moved by
+    # another run for the same commit. The benchmark build and the promotion both name the
+    # image by this digest, so what is promoted is what the benchmark build checked; a re-run
+    # of a failed job reads the same output.
     outputs:
       short: ${{ steps.sha.outputs.short }}
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
       # Pin the image's embedded build timestamp to the commit's own timestamp.
@@ -48,7 +53,8 @@ jobs:
       # the `promote` job, after the benchmark image built. Case Preparation in that build is
       # what catches a stale dataset-id table; the control plane holds no bundle to check it.
       # The staging tag never goes to ACR, the registry the dev cluster pulls from.
-      - uses: docker/build-push-action@v7
+      - id: build
+        uses: docker/build-push-action@v7
         env:
           SOURCE_DATE_EPOCH: ${{ steps.epoch.outputs.epoch }}
         with:
@@ -102,7 +108,7 @@ jobs:
           platforms: linux/amd64
           push: true
           build-args: |
-            BASE=ghcr.io/screamingface/screamingface-engine:build-${{ needs.image.outputs.short }}
+            BASE=ghcr.io/screamingface/screamingface-engine:build-${{ needs.image.outputs.short }}@${{ needs.image.outputs.digest }}
           # Read-only Hugging Face token for gated datasets (OME-1269). Main builds do NOT
           # set the skip switch: a missing secret fails the prepare step by name.
           secrets: |
@@ -145,4 +151,4 @@ jobs:
             -t ghcr.io/screamingface/screamingface-engine:main-${{ needs.image.outputs.short }} \
             -t acropenmined.azurecr.io/screamingface-engine:main-${{ needs.image.outputs.short }} \
             -t acropenmined.azurecr.io/screamingface-engine:main-${{ github.sha }} \
-            ghcr.io/screamingface/screamingface-engine:build-${{ needs.image.outputs.short }}
+            ghcr.io/screamingface/screamingface-engine@${{ needs.image.outputs.digest }}
