@@ -352,6 +352,21 @@ window.ScorePortal = (function () {
     });
     return wrap;
   }
+  function formatCredit(entry, names) {
+    names = names || formatAuthors(entry.authors, entry.authors_metadata);
+    if (!Array.isArray(entry.authors) || !entry.authors.length) return names;
+    // Only the row's declared composition distinguishes evaluation from fusion authorship.
+    var model = entry.candidate_kind === "model", fusion = entry.candidate_kind === "fusion";
+    var role = model ? "Evaluated by" : fusion ? "Authors" : null;
+    var list = model ? "evaluator list" : fusion ? "author list" : "contributor list";
+    var content = window.SFCompactText ? window.SFCompactText.create(names, 20, list) : names;
+    if (!role) return content;
+    var wrap = el("div", "entry-credit");
+    wrap.appendChild(el("span", "credit-role", role));
+    wrap.appendChild(document.createTextNode(" "));
+    wrap.appendChild(content);
+    return wrap;
+  }
   function formatCount(value, singular, plural) {
     var count = typeof value === "number" && !isNaN(value) ? value : 0;
     return count.toLocaleString(PORTAL_LOCALE) + " " + (count === 1 ? singular : plural);
@@ -626,6 +641,7 @@ window.ScorePortal = (function () {
     formatProviders: formatProviders,
     formatSubmitter: formatSubmitter,
     formatAuthors: formatAuthors,
+    formatCredit: formatCredit,
     formatCount: formatCount,
     createVerifiedBadge: createVerifiedBadge,
     createCopyButton: createCopyButton,

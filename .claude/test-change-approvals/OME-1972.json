@@ -1,0 +1,11 @@
+{
+  "issue": "OME-1972",
+  "branch": "OME-1972-solo-evaluation-credit",
+  "reason": "The user authorized retaining evaluation credit and implementing the agreed neutral Credit heading. Update only the obsolete history heading expectation; preserve all existing name, submitter and link checks. New structural heading coverage is in test_evaluation_credit.py.",
+  "files": {
+    "apps/scoreboard/tests/unit/test_multiple_authors.py": {
+      "base_blob": "f686a3137adff3611f5d474a2f1e90e6c02019cc",
+      "approved_blob": "7aa12d0cd11510208ed4abf4b7ac4c34cbd4af87"
+    }
+  }
+}

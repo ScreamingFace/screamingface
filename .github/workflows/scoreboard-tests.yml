@@ -93,6 +93,8 @@ jobs:
         run: node --test tests/portal/run-menu.test.js
       - name: Compact leaderboard text
         run: node --test tests/portal/compact-text.test.js
+      - name: Evaluation credit
+        run: node --test tests/portal/credit.test.js
       - name: Benchmark citation preview and copy
         run: node --test tests/portal/benchmark-citation.test.js
       - name: Revision change note tests
