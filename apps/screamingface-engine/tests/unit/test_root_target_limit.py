@@ -1,7 +1,7 @@
 """The root request-target limit of `GET /?q=` (C16, OME-2067).
 
 FEATURE: Router Recipe extension, C16. A root `GET /?q=` carries its plan as the request target,
-and the Engine refuses a target above `L = 8,192` bytes of the final origin-form `path?query` with
+and the Engine refuses a target above `L = 16,384` bytes of the final origin-form `path?query` with
 a permanent 414 `uri_too_long` problem.
 
 INVARIANT: the count is over the raw ASGI scope, the bytes the parser received, never the decoded
@@ -40,7 +40,7 @@ from screamingface_engine.testing import InMemoryEventStream
 from screamingface_engine.tracing.accept import ACCEPT_SPAN_NAME
 from screamingface_engine.tracing.span_tree import Span
 
-L = 8_192
+L = 16_384
 PARSER_CEILING = 65_536  # httptools 0.8.0 under uvicorn 0.52.3 refuses this target with 400
 SECRET = "root-target-unit-secret-at-least-32-bytes"
 WINDOW_S = 60
@@ -239,8 +239,13 @@ async def test_escapes_count_as_their_wire_bytes_never_as_decoded_characters(uni
     assert at_limit.status_code == 428
 
 
-def test_the_root_limit_is_8192_bytes() -> None:
+def test_the_root_limit_is_16384_bytes() -> None:
     assert routes.MAX_ROOT_TARGET_BYTES == L
+
+
+def test_the_direct_mount_limit_is_16384_bytes_too() -> None:
+    """INVARIANT (OME-2196): one value on every route with a target limit, held by two symbols."""
+    assert job_env.MAX_DIRECT_TARGET_BYTES == L
 
 
 @pytest.mark.asyncio

@@ -1,7 +1,7 @@
 """`GET /route-answer?q=` through the real App, the in-process runner and a fake Gateway.
 
 FEATURE: BYOM routing pilot (spec 3.2, 3.5). The route is a direct mount like `/classify`: the
-App refuses what it can before any run (the 8 KiB bound, an escape that is not UTF-8, the
+App refuses what it can before any run (the 16 KiB bound, an escape that is not UTF-8, the
 frozen-copy headers), and every routing code answers its own status.
 
 WHY substitutes: this proves the Engine half on a fake Gateway, with `InProcessJobRunner` in place
@@ -42,7 +42,7 @@ from screamingface_engine.rest.mounts import RUN_HEADER
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.no_default_scope]
 
-_LIMIT = 8192 - len("/route-answer?")
+_LIMIT = 16384 - len("/route-answer?")
 
 
 def _error(resp: httpx.Response) -> dict[str, Any]:
@@ -182,7 +182,7 @@ async def test_a_frozen_copy_header_is_refused_with_no_run(
     assert gateway.requests == []
 
 
-async def test_the_8_kib_bound_counts_the_raw_path_and_query(tmp_path: Path) -> None:
+async def test_the_16_kib_bound_counts_the_raw_path_and_query(tmp_path: Path) -> None:
     gateway = Gateway()
     filler = len(query(context(text="")))
     fits = "a" * (_LIMIT - filler)

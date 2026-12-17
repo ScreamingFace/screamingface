@@ -306,7 +306,7 @@ def _envelope(context: str, intent: str, params: Mapping[str, str]) -> tuple[str
     try:
         document = json.loads(context, object_pairs_hook=_unique_pairs)
     except (ValueError, RecursionError):
-        # WHY RecursionError: an 8 KiB context of nested brackets exhausts the decoder's
+        # WHY RecursionError: a 16 KiB context of nested brackets exhausts the decoder's
         # recursion limit before it reaches a syntax error.
         raise _malformed() from None
     if not isinstance(document, dict) or set(document) != {"model", "input"}:

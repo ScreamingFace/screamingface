@@ -1,7 +1,7 @@
 """The inline sf.Router call's one execution GET on the Engine root, ``GET /?q=`` (C13, C16).
 
 Stage 1 - ``root_path``: the origin-form target the GET sends, refused before any request when the
-    final encoded ``path?query`` (the Engine URL's path prefix included) passes 8 KiB.
+    final encoded ``path?query`` (the Engine URL's path prefix included) passes 16 KiB.
 Stage 2 - ``send``: one GET carrying the capability (and, for capture or replay, its mode header),
     never marked safe to replay, read with a bound.
 Stage 3 - the answer: a ``200`` body is the run's result; a ``202``, or an answer that may never
@@ -42,7 +42,9 @@ if TYPE_CHECKING:
 # WHY one constant: each Router error text names the call with this label, so they stay equal.
 _ROUTER_LABEL: Final = "sf.Router"
 #: The Engine's limit on a root ``GET /?q=`` target (C16); one byte more answers 414.
-ROOT_TARGET_LIMIT_BYTES = 8 * 1024
+#: WHY 16 KiB (OME-2196): the Engine raised its limit from 8 KiB, and this copy follows it. An
+#: Engine from before that change answers its own 414 above 8,192 bytes; no run starts.
+ROOT_TARGET_LIMIT_BYTES = 16 * 1024
 CAPABILITY_HEADER = "URL4-Capability"
 #: The Engine's request headers for a capture run and for a replay of a sealed copy.
 CAPTURE_HEADER = "X-Capture"

@@ -10,7 +10,7 @@ replays a sealed copy with no new provider call. The default call is unchanged.
 Order, each step refusing before the next request:
 1. an exactly empty question; the URL4 expression: select-all, the definition, the question's
    text (local);
-2. the final encoded root target against the Engine's 8 KiB limit (C16, local);
+2. the final encoded root target against the Engine's 16 KiB limit (C16, local);
 3. the Engine's capabilities (C12, ``GET /v1/capabilities``), with ``classify-frozen-copy-v1``
    for capture and replay;
 4. a scoring classifier's catalogue row (C17, ``GET /v1/classifiers``), except for a replay;

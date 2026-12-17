@@ -17,7 +17,7 @@ The answers match the removed node tier's (MNT-C2, MNT-9): url4's error envelope
   answer below (OME-1381); a blank one is absence
 - endpoint without `q` → 400 `missing_intent`; a bad `X-Answer-Seed` → 400 `malformed_header`;
   so is a bad `URL4-Auth-Token`
-- target over 8 KiB → 414; admission refused → 503 `overloaded` + `Retry-After`
+- target over 16 KiB → 414; admission refused → 503 `overloaded` + `Retry-After`
 - bound (`min(Prefer wait, 30 s)`) passes → the run is STOPPED, then 504 (ans:Q9)
 - the caller disconnects → the run is stopped (nobody can attach to a mount run)
 - result ≤ 1 MiB → 200 inline; over it → 303 to a signed `/artifacts/{id}` (ans:Q10)
@@ -107,7 +107,7 @@ _MOUNT_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
     403: {"description": "No verified caller identity."},
     404: {"description": "The world has no such handler."},
-    414: {"description": "The path plus query is longer than 8 KiB."},
+    414: {"description": "The path plus query is longer than 16 KiB."},
     502: {"description": "The handler or its upstream failed."},
     503: {"description": "At capacity (`Retry-After`)."},
     504: {"description": "The bound passed; the run was stopped."},
@@ -365,7 +365,7 @@ def _validated(
     raw = request.scope.get("query_string", b"")
     # Measured on the RAW bytes: a decoded-then-re-encoded query counts a byte >= 0x80 twice.
     if len(mount.path.encode()) + 1 + len(raw) > job_env.MAX_DIRECT_TARGET_BYTES:
-        raise _Refused(_envelope(414, "uri_too_long", "the path and query exceed 8 KiB"))
+        raise _Refused(_envelope(414, "uri_too_long", "the path and query exceed 16 KiB"))
     message = _TEXT_ROUTES.get(mount.path)
     if message is not None and undecodable_query(raw):
         raise _Refused(_envelope(400, MALFORMED_SOURCE, message))

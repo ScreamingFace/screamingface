@@ -187,22 +187,22 @@ def test_a_dollar_reference_in_the_text_stays_literal() -> None:
 @pytest.mark.parametrize(
     ("character", "largest"),
     [
-        ("a", 8075),
-        ("\u0436", 1345),
-        ('"', 2018),
-        ("\u4e2d", 897),
-        ("\U0001f600", 672),
+        ("a", 16267),
+        ("\u0436", 2711),
+        ('"', 4066),
+        ("\u4e2d", 1807),
+        ("\U0001f600", 1355),
     ],
 )
 def test_the_largest_input_that_fits_is_sent_and_one_more_is_refused_first(
     character: str, largest: int
 ) -> None:
-    """The spec 3.4 table: 8 KiB of encoded path and query, the JSON envelope included."""
+    """The spec 3.4 table: 16 KiB of encoded path and query, the JSON envelope included."""
 
     requests: list[httpx.Request] = []
     with _client(_ok, requests) as client:
         client.classify(_MODEL, character * largest)
-        assert len(requests[0].url.raw_path) <= 8192
+        assert len(requests[0].url.raw_path) <= 16384
         with pytest.raises(PlanningError) as caught:
             client.classify(_MODEL, character * (largest + 1))
 

@@ -1,7 +1,7 @@
 """Classify one text through the Engine's ``/classify`` endpoint (OME-1796).
 
 Stage 1 - build ``/classify?q=(<context>)!classify`` and refuse it before any request when a
-    value cannot be encoded as UTF-8 or the encoded path and query pass the Engine's 8 KiB limit.
+    value cannot be encoded as UTF-8 or the encoded path and query pass the Engine's 16 KiB limit.
 Stage 2 - one GET that states its wait and is never marked safe to replay, read with a bound.
     A ``303`` is followed only to the Engine's signed artifact path, and that fetch is sent once
     more only after the auth layer finished an Access login for it.

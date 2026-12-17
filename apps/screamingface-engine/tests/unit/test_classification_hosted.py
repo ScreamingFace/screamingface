@@ -2,7 +2,7 @@
 
 FEATURE: hosted BYOM, Unit 3. One `/classify` serves every classifier the caller is granted,
 cold and warm, with no prior listing and no reconfiguration. The App refuses before any run what
-it can (the 8 KiB limit, a frozen-copy header), the handler refuses a seed before any Gateway
+it can (the 16 KiB limit, a frozen-copy header), the handler refuses a seed before any Gateway
 call, and a short client wait ends in the Engine's own timeout answer whatever its server limit.
 
 STORY: as a granted caller with two classifiers I call one Engine path for each, and the answer is
@@ -51,7 +51,7 @@ _FIRST = "byom_" + "0123456789abcdef" * 2 + "/classifier_v1"
 _SECOND = "byom_" + "fedcba9876543210" * 2 + "/sentiment"
 _CALLER = "caller@x.test"
 _EMAIL = {"X-User-Email": _CALLER}
-_LIMIT = 8192 - len("/classify?")
+_LIMIT = 16384 - len("/classify?")
 
 
 def _config() -> WorldConfig:
@@ -184,11 +184,11 @@ async def test_one_path_serves_two_classifiers_with_the_callers_identity(warm: b
 # --- what the App refuses before any run ----------------------------------------------------------
 
 
-async def test_the_encoded_limit_admits_8182_query_bytes_and_refuses_one_more() -> None:
-    """Spec 3.4: with this model ID's length, 8075 ASCII letters fill the 8 KiB exactly."""
+async def test_the_encoded_limit_admits_16374_query_bytes_and_refuses_one_more() -> None:
+    """Spec 3.4: with this model ID's length, 16267 ASCII letters fill the 16 KiB exactly."""
     gateway = _Gateway()
-    fits = "a" * 8075
-    assert len(_query(_FIRST, fits)) == _LIMIT == 8182
+    fits = "a" * 16267
+    assert len(_query(_FIRST, fits)) == _LIMIT == 16374
 
     async with _engine(gateway) as (app, _):
         accepted = await _call(app, _query(_FIRST, fits))

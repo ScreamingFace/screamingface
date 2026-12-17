@@ -101,8 +101,8 @@ def test_the_largest_question_that_fits_is_sent_and_one_more_is_refused_first(
     character: str,
 ) -> None:
     base, one = _encoded_size(""), _encoded_size(character)
-    largest = (8192 - base) // (one - base)
-    assert _encoded_size(character * largest) <= 8192 < _encoded_size(character * (largest + 1))
+    largest = (16384 - base) // (one - base)
+    assert _encoded_size(character * largest) <= 16384 < _encoded_size(character * (largest + 1))
 
     requests: list[httpx.Request] = []
     with engine_client(ok, requests) as client:
@@ -111,12 +111,12 @@ def test_the_largest_question_that_fits_is_sent_and_one_more_is_refused_first(
             client.route_answer(PROFILE, character * (largest + 1))
 
     assert len(requests) == 1
-    assert len(requests[0].url.raw_path) <= 8192
+    assert len(requests[0].url.raw_path) <= 16384
     error = caught.value
     assert (error.code, error.permanent) == ("uri_too_long", True)
     assert error.details == {
         "encoded_bytes": _encoded_size(character * (largest + 1)),
-        "limit_bytes": 8192,
+        "limit_bytes": 16384,
     }
     assert character * largest not in error.message
 

@@ -781,7 +781,7 @@ class Client:
         FEATURE (OME-1796): the engine asks the AI Gateway, which calls the classifier with your
         own Connection. e.g. ``client.classify("byom_<id>/classifier_v1", "Great service")``
         returns its labels and scores in the classifier's order. An input whose encoded request
-        passes the engine's 8 KiB limit is refused before any call.
+        passes the engine's 16 KiB limit is refused before any call.
 
         Raises:
             PlanningError: the request is too long, a value holds a character UTF-8 cannot

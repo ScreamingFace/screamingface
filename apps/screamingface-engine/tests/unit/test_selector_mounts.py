@@ -96,7 +96,7 @@ async def test_a_mount_call_checks_identity_before_the_selector() -> None:
 _OTHER_REFUSALS = [
     pytest.param(_ENDPOINT, [], {}, id="missing-intent"),
     pytest.param(f"{_ENDPOINT}?q=(a)!b", [("X-Answer-Seed", "not-a-seed")], {}, id="bad-seed"),
-    pytest.param(f"{_ENDPOINT}?q=({'x' * 9000})!b", [], {}, id="target-over-8kib"),
+    pytest.param(f"{_ENDPOINT}?q=({'x' * 17000})!b", [], {}, id="target-over-16kib"),
     pytest.param(f"{_ENDPOINT}?q=(a)!b", [], {"full": True}, id="at-capacity"),
 ]
 
