@@ -30,6 +30,7 @@ import asyncio
 from url4.core.context import Context
 from url4.core.errors import CycleError
 from url4.dag._memo import ExecutorReuseError, RunMemo
+from url4.dag.upstream import RunLabels
 from url4.observe import (
     NodeFinished,
     NodeStarted,
@@ -83,6 +84,7 @@ class Executor:
         # executor is single-root (ExecutorReuseError otherwise) — WHY/INVARIANT: _memo.py.
         self._memo = RunMemo(release=release_finished)
         self._tg: asyncio.TaskGroup | None = None
+        self._labels = RunLabels()  # the upstream routes of each step (`url4.dag.upstream`)
         # Debug-only guard for the resolve-once invariant documented in ``_run``:
         # id -> how many times that node's evaluation task ran. Not allocated, and
         # never incremented or asserted, under ``python -O`` (``__debug__`` is
@@ -116,6 +118,7 @@ class Executor:
         # the redundant O(V+E) DFS N times — which would otherwise dwarf the
         # compile it took to get here for large collections.
         self._memo.bind(root)  # before any work: a releasing executor refuses a second root
+        self._labels.start()  # one read of the starter, before any step
         if not _prevalidated:
             check_acyclic(root)
             # WHY only here: counting is another O(V+E) walk, exactly what `_prevalidated`
@@ -171,10 +174,9 @@ class Executor:
             self._resolve_counts[id(node)] = self._resolve_counts.get(id(node), 0) + 1
         _enter_rds_scope(node)
         obs = self._ctx._obs
-        roles = list(node.deps)  # insertion order → deterministic scheduling
         if obs is None:
             values = await asyncio.gather(*(self._run(dep, None) for dep in node.deps.values()))
-            return await node.resolve(dict(zip(roles, values, strict=True)), self._ctx)
+            return await self._labels.resolve(node, values, self._ctx)
         span_id = obs.new_span_id()
         obs.emit(NodeStarted(span_id, parent_span_id, type(node).__name__, _detail(node)))
         node_ctx = self._ctx.with_span(span_id)
@@ -190,7 +192,7 @@ class Executor:
             raise
         try:
             with _bind_node_sinks(node_ctx.report_usage, node_ctx.report_response, node_ctx.log):
-                result = await node.resolve(dict(zip(roles, values, strict=True)), node_ctx)
+                result = await self._labels.resolve(node, values, node_ctx)
         except BaseException as exc:
             status = "cancelled" if isinstance(exc, asyncio.CancelledError) else "error"
             code = getattr(exc, "code", None)

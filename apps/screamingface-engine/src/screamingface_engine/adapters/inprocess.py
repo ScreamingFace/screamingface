@@ -47,6 +47,7 @@ from screamingface_engine.run_evidence import (
     outcome_of,
     settlement_of,
 )
+from screamingface_engine.source_credentials import source_credentials_to_env
 from screamingface_engine.subjects import RUN_ROOT_NODE
 from screamingface_engine.tracing.loader import load_span_sink
 from screamingface_engine.tracing.relay import SpanRelay, SpanSink
@@ -322,7 +323,7 @@ class InProcessJobRunner(IdentityAwareJobRunner):
 
     # --- the run environment ----------------------------------------------------------------
 
-    def _env(
+    def _env(  # noqa: PLR0915 - one inline pop-then-update reset per env key; the resets stay together on purpose
         self,
         topic: str,
         url4: str,
@@ -337,6 +338,7 @@ class InProcessJobRunner(IdentityAwareJobRunner):
         result_prefix: str | None = None,
         chat_input: str | None = None,
         deadline_at: datetime | None = None,
+        source_credentials: Mapping[str, str] | None = None,
     ) -> dict[str, str]:
         """The environment this run's `Executor` is built from.
 
@@ -359,6 +361,11 @@ class InProcessJobRunner(IdentityAwareJobRunner):
         for name in job_env.IDENTITY_HEADER_ENV.values():
             env.pop(name, None)
         env.update(job_env.identity_to_env(identity or {}))
+        # INVARIANT (SyftHub route, plan PD9): the same reset for the caller's source credential. A
+        # leftover token in `_base_env` would give one caller's SyftHub token to another caller's
+        # run, so THIS run's value replaces it, and a run without one carries none.
+        env.pop(job_env.SOURCE_CREDENTIALS, None)
+        env.update(source_credentials_to_env(source_credentials))
         # INVARIANT: same reset, and the sharpest case for it. `_base_env` is one dict shared by
         # every local run, so a leftover `participate=true` would let a run that explicitly opted
         # out be served a stored answer it refused — the exact silent, chargeable failure this
@@ -417,6 +424,7 @@ class InProcessJobRunner(IdentityAwareJobRunner):
         result_prefix: str | None = None,
         exclusive: bool = False,
         deadline_at: datetime | None = None,
+        source_credentials: Mapping[str, str] | None = None,
     ) -> str:
         """Spawn the run as a task and return its job name.
 
@@ -459,6 +467,7 @@ class InProcessJobRunner(IdentityAwareJobRunner):
                 result_prefix=result_prefix,
                 chat_input=chat_input,
                 deadline_at=deadline_at,
+                source_credentials=source_credentials,
             )
             return self._factory(env)
 

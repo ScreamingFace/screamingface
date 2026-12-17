@@ -207,6 +207,7 @@ class _SeedRecordingRunner(RecordingJobRunner):
         result_prefix: str | None = None,
         exclusive: bool = False,
         deadline_at: Any = None,
+        source_credentials: Mapping[str, str] | None = None,
     ) -> str:
         self.answer_seeds.append(answer_seed)
         return await super().schedule(
@@ -216,6 +217,7 @@ class _SeedRecordingRunner(RecordingJobRunner):
             traceparent=traceparent,
             credential=credential,
             identity=identity,
+            source_credentials=source_credentials,
         )
 
 

@@ -37,6 +37,7 @@ FIXED_MESSAGES: dict[str, str] = {
     "request_timeout": "the request body did not arrive in time",
     "client_disconnected": "the client closed the connection",
     "invalid_request": "the request body is not valid",
+    "malformed_header": "the URL4-Auth-Token header is malformed",
     "unsupported_parameter": "this parameter is not supported",
     "unsupported_content": "only inline data: URIs are supported for pictures and files",
     "tools_not_available": (

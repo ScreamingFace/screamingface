@@ -194,7 +194,8 @@ CHAT_RESPONSES: dict[int | str, dict[str, Any]] = {
         },
     },
     400: _error(
-        "`invalid_request` (also `n` below 1), `unsupported_parameter`, "
+        "`invalid_request` (also `n` below 1), `malformed_header` (a malformed `URL4-Auth-Token` "
+        "header), `unsupported_parameter`, "
         "`tools_not_available`, `unsupported_content`, or a recipe code: `recipe_invalid`, "
         "`recipe_not_supported`, `final_step_not_model` or `model_does_not_support_tools`."
     ),

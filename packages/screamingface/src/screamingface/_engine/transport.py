@@ -136,12 +136,15 @@ class Url4CloudTransport(_KeptResults):
         *,
         detach: bool = False,
         deadline_s: int | None = None,
+        source_auth: str | None = None,
     ) -> str:
         """Register the evaluation as a Run, with every Candidate's start (E5 P2 spec D1)."""
         from screamingface._engine.credit_notice import check_sync
 
         check_sync(self._http, candidates)
-        run = self._runs.register(evaluation, candidates, detach=detach, deadline_s=deadline_s)
+        run = self._runs.register(
+            evaluation, candidates, detach=detach, deadline_s=deadline_s, source_auth=source_auth
+        )
         _registered(self._report_ids, self._detached, evaluation, candidates, run, detach=detach)
         return run.id
 
@@ -232,12 +235,13 @@ class AsyncUrl4CloudTransport(_KeptResults):
         *,
         detach: bool = False,
         deadline_s: int | None = None,
+        source_auth: str | None = None,
     ) -> str:
         from screamingface._engine.credit_notice import check_async
 
         await check_async(self._http, candidates)
         run = await self._runs.register(
-            evaluation, candidates, detach=detach, deadline_s=deadline_s
+            evaluation, candidates, detach=detach, deadline_s=deadline_s, source_auth=source_auth
         )
         _registered(self._report_ids, self._detached, evaluation, candidates, run, detach=detach)
         return run.id

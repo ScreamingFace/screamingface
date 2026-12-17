@@ -122,7 +122,7 @@ class _TreeWalk:
     def visit(self, node: _RecipeTopology, sink: list[str]) -> None:
         if node.kind != "gate":
             # WHY lazy: see _gate_tree. A node that is not a Gate has no panel and no branches.
-            from screamingface.url4 import _topology_children
+            from screamingface._evaluation.topology import _topology_children
 
             for child in _topology_children(node):
                 self.visit(child, sink)

@@ -4347,6 +4347,7 @@ runtime = [
     { name = "pyjwt" },
     { name = "python-docx" },
     { name = "python-multipart" },
+    { name = "syfthub-sdk" },
     { name = "tortoise-orm", extra = ["asyncpg"], marker = "extra == 'extra-13-screamingface-runtime'" },
     { name = "uvicorn", extra = ["standard"], marker = "extra == 'extra-13-screamingface-runtime'" },
 ]
@@ -4367,6 +4368,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-xdist" },
     { name = "ruff" },
+    { name = "syfthub-sdk" },
     { name = "testcontainers" },
 ]
 
@@ -4399,6 +4401,7 @@ requires-dist = [
     { name = "python-docx", marker = "extra == 'runtime'", specifier = "==1.2.0" },
     { name = "python-multipart", marker = "extra == 'runtime'", specifier = ">=0.0.20" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "syfthub-sdk", marker = "extra == 'runtime'", specifier = "==2.0.0rc1" },
     { name = "tortoise-orm", extras = ["asyncpg"], marker = "extra == 'runtime'", specifier = "==1.1.8" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'runtime'", specifier = ">=0.52.3" },
     { name = "websockets", specifier = ">=17.0.1,<18" },
@@ -4421,6 +4424,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "pytest-xdist", specifier = ">=3.8" },
     { name = "ruff", specifier = ">=0.16.3" },
+    { name = "syfthub-sdk", specifier = "==2.0.0rc1" },
     { name = "testcontainers", extras = ["postgres"], specifier = ">=4.15,<5" },
 ]
 
@@ -4503,6 +4507,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/b5/b4/205b0d5241d934e8add0c38aa924c4f9fb7330834ff11e5444db964ec3f9/starlette-1.6.0.tar.gz", hash = "sha256:d4e3ac5e546444960c710297a3c9fc3f7ebae1b7e963f3d36173b49da535be9b", size = 2716969, upload-time = "2026-08-08T18:27:57.512Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c8/cb/6a6a47d5b464bd08695d254f3da6e7986cc70c9fa5d778eda57538edfe56/starlette-1.6.0-py3-none-any.whl", hash = "sha256:a86dd39d14bb45f85a3d18525215a9ef0cfd1f192ac793220e72598c90335f0c", size = 75969, upload-time = "2026-08-08T18:27:56.196Z" },
+]
+
+[[package]]
+name = "syfthub-sdk"
+version = "2.0.0rc1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+    { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/8b/59/feaaf89cc5d0784bfe67a475cdc28d2944709c060cc5bfb8e23807096f30/syfthub_sdk-2.0.0rc1.tar.gz", hash = "sha256:def69679dce8d5e7abbd5c55758c07eb3717632edd9e276d19649d98c90748ac", size = 188723, upload-time = "2026-12-01T06:28:31.978Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d2/48/6f6988aa48dcd49a7a0169c96066dd9ab6b9b985503854a4ff3ca5741d5b/syfthub_sdk-2.0.0rc1-py3-none-any.whl", hash = "sha256:274e3f00d4a413d3603f8e6a67f9f24ed6538946403069a1f295f9b6af2d5a4a", size = 88495, upload-time = "2026-12-01T06:28:30.742Z" },
 ]
 
 [[package]]

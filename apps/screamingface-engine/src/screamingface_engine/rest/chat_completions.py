@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request, Response
@@ -61,6 +62,10 @@ from screamingface_engine.rest.routes import (
     default_clock,
 )
 from screamingface_engine.rest.runs_boundary import request_caller
+from screamingface_engine.source_credentials import (
+    SourceCredentialError,
+    source_credentials_from_headers,
+)
 from url4.streaming.trace import parse_traceparent, valid_traceparent
 
 __all__ = ["CHAT_PATH", "install_chat_state", "router"]
@@ -140,12 +145,16 @@ class _Turn:
     stream: bool
     include_usage: bool
     ignored_parameters: tuple[str, ...]
+    # The caller's source credential (SyftHub route). repr=False: a logged turn must not show
+    # the token.
+    source_credentials: Mapping[str, str] | None = field(default=None, repr=False)
 
 
 async def _complete(request: Request, facts: RequestFacts) -> Response:
     state = request.app.state
     check_media_type(request.headers.get("content-type"))
     identity = _identity(request)
+    credentials = _source_credentials(request)
     drain: ChatDrain = state.chat_drain
     _refuse_drained(drain)
     store = _chat_input_store(state)
@@ -170,6 +179,7 @@ async def _complete(request: Request, facts: RequestFacts) -> Response:
         body.stream,
         body.include_usage,
         body.ignored_parameters,
+        source_credentials=credentials,
     )
     handed_over = False
     try:
@@ -214,6 +224,15 @@ def _identity(request: Request) -> dict[str, str] | None:
     if request_caller(request) is None:
         raise ChatError(401, "identity_required")
     return job_env.identity_from_headers(request.headers) or None
+
+
+def _source_credentials(request: Request) -> dict[str, str] | None:
+    """The caller's source credentials (SyftHub route, spec D6.5); 400 `malformed_header` for a
+    malformed `URL4-Auth-Token`, before the input write (no blob, no run)."""
+    try:
+        return source_credentials_from_headers(request.headers) or None
+    except SourceCredentialError:
+        raise ChatError(400, "malformed_header") from None
 
 
 def _refuse_drained(drain: ChatDrain) -> None:
@@ -307,6 +326,7 @@ async def _schedule_chat(request: Request, turn: _Turn, ref: str) -> None:
             deadline_s=int(deps.settings.chat_max_wait_s) + 5,
             capture=False,
             owner=request_caller(request) or "anonymous",
+            source_credentials=turn.source_credentials,
         )
     except ProblemException as exc:
         raise from_problem(exc) from exc

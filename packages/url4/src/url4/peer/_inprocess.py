@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 from url4.dag.attachments import current_attachments
 from url4.io.layer import FetchRequest, FetchResult
 from url4.peer import _dispatch
+from url4.peer._handler import call_handler
 from url4.wire.subrequest import SubrequestCall
 
 if TYPE_CHECKING:  # the node type only — this module never constructs one
@@ -42,7 +43,7 @@ async def fetch_ex(node: Url4Node, request: FetchRequest) -> FetchResult:
             params=params,
             attachments=current_attachments(),  # same as the wire path's call_endpoint (F2)
         )
-        body = await _dispatch._text(node._endpoints[call.path](req))
+        body = await call_handler(node, req)  # the same call as the wire path's call_endpoint
         return FetchResult(body, None)  # the wire path's endpoint branch declares no media type
     return await _dispatch.fetch_ex(node, request)
 

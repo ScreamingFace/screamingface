@@ -432,6 +432,8 @@ class RunDrivers:
             identity=None if plan.owner_email is None else {_OWNER_HEADER: plan.owner_email},
             answer_seed=start.answer_seed,
             client_version=plan.client_version,
+            # SyftHub route (PD10): the Run's source credential, for each Candidate.
+            source_credentials=plan.source_credentials or None,
             capture=start.capture,
             replay_frozen_copy=start.replay_frozen_copy,
             result_prefix=result_prefix(plan.run_id, pending.index),

@@ -166,6 +166,7 @@ class RecordingJobRunner(IdentityAwareJobRunner):
         result_prefix: str | None = None,
         exclusive: bool = False,
         deadline_at: Any = None,
+        source_credentials: Mapping[str, str] | None = None,
     ) -> str:
         if self._conflict:
             raise JobAlreadyExists(topic)

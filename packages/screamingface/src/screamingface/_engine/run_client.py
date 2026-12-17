@@ -111,9 +111,10 @@ class RunClient:
         *,
         detach: bool = False,
         deadline_s: int | None = None,
+        source_auth: str | None = None,
     ) -> runs.RunRecord:
         request = run_request(evaluation, candidates, detach=detach, deadline_s=deadline_s)
-        return runs.create_sync(runs.marked_request(self._http), request)
+        return runs.create_sync(runs.marked_request(self._http), request, source_auth=source_auth)
 
     def follow(
         self, run_id: str, candidates: tuple[Candidate, ...], sink: _RunSink, save: Save
@@ -210,9 +211,12 @@ class AsyncRunClient:
         *,
         detach: bool = False,
         deadline_s: int | None = None,
+        source_auth: str | None = None,
     ) -> runs.RunRecord:
         request = run_request(evaluation, candidates, detach=detach, deadline_s=deadline_s)
-        return await runs.create_async(runs.marked_async_request(self._http), request)
+        return await runs.create_async(
+            runs.marked_async_request(self._http), request, source_auth=source_auth
+        )
 
     async def follow(
         self,

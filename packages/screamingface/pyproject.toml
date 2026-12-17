@@ -85,6 +85,11 @@ runtime = [
     # WHY: the bundled gateway's FastAPI form endpoints need it at startup, but pip only
     # resolves THIS extra, never the bundled apps' own pyprojects (GitHub #735).
     "python-multipart>=0.0.20",
+    # WHY exact, a COPY of the Engine's pin: the bundled Engine imports the SyftHub SDK when it
+    # builds its world (the `/syfthub` route). The version is a release candidate, and pip takes
+    # a pre-release only when the pin names it. Change the Engine's pin first, then this and the
+    # dev group.
+    "syfthub-sdk==2.0.0rc1",
     "tortoise-orm[asyncpg]==1.1.8",
     "uvicorn[standard]>=0.52.3",
 ]
@@ -171,5 +176,8 @@ dev = [
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.8",
     "ruff>=0.16.3",
+    # WHY: tests/test_router_llm_prompt.py runs the connector-level world of the Engine, and that
+    # module imports the SyftHub SDK. The same pin as the runtime extra.
+    "syfthub-sdk==2.0.0rc1",
     "testcontainers[postgres]>=4.15,<5",
 ]

@@ -54,6 +54,7 @@ from screamingface_engine.runner.operation_capture import (
     new_case_result_store,
 )
 from screamingface_engine.runner.summary import RunSummary
+from screamingface_engine.source_credentials import source_credentials_from_env
 from screamingface_engine.subjects import RUN_ROOT_NODE
 from screamingface_engine.tracing.loader import load_span_sink
 from screamingface_engine.tracing.relay import SpanRelay
@@ -104,6 +105,8 @@ def request_scope_from_env(env: Mapping[str, str]) -> RequestScope:
             without its declared seed would publish a score claiming a sitting it never had.
             Also an unknown ``RUN_SHAPE``, a ``CHAT_INPUT`` that disagrees with the shape, and a
             malformed ``JOB_DEADLINE_S`` on a direct run.
+            Also a ``SOURCE_CREDENTIALS`` value that is not a JSON object of host to token (SyftHub
+            route); the error names the key, never the value.
     """
 
     try:
@@ -118,6 +121,7 @@ def request_scope_from_env(env: Mapping[str, str]) -> RequestScope:
         # WHY: checks the shape/key pair (CR-S9); `build_executor` reads the value by the same rule.
         job_env.chat_input_from_env(env)
         direct = shape == "direct"
+        source_credentials = source_credentials_from_env(env)
     except ValueError as exc:
         raise RunnerConfigError(str(exc)) from exc
     # FEATURE (uniform executor PRD 04, review of PRD 05): a DIRECT run is a mount call — the
@@ -137,6 +141,7 @@ def request_scope_from_env(env: Mapping[str, str]) -> RequestScope:
         capture=capture,
         replay_frozen_copy=replay_frozen_copy,
         local_runtime=job_env.local_runtime_from_env(env),
+        source_credentials=source_credentials,
     )
 
 

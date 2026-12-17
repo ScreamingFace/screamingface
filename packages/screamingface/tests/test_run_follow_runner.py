@@ -44,7 +44,9 @@ class _Following:
         self.canceled: list[str] = []
         self.threads: list[int] = []
 
-    def register_run(self, evaluation, candidates, *, detach=False, deadline_s=None) -> str:
+    def register_run(
+        self, evaluation, candidates, *, detach=False, deadline_s=None, source_auth=None
+    ) -> str:
         self.registered = tuple(candidate.name for candidate in candidates)
         return RUN_ID
 
@@ -77,7 +79,9 @@ class _AsyncFollowing:
         self.script = script
         self.canceled: list[str] = []
 
-    async def register_run(self, evaluation, candidates, *, detach=False, deadline_s=None) -> str:
+    async def register_run(
+        self, evaluation, candidates, *, detach=False, deadline_s=None, source_auth=None
+    ) -> str:
         return RUN_ID
 
     async def follow_run(self, run_id, candidates, sink) -> None:

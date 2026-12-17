@@ -59,6 +59,7 @@ from screamingface_engine.world.gateway_endpoints import (
     install_router_runtime,
 )
 from screamingface_engine.world.routing_config import RoutingProfile
+from screamingface_engine.world.syfthub_source import install_syfthub_source
 from url4.cli._serve import make_data_provider, make_identity_handler, make_shelf_handler
 from url4.io.layer import IOLayer
 from url4.io.static import StaticIOLayer
@@ -202,6 +203,9 @@ async def _install_internal_routes_or_close(world: AigatewayWorld, cfg: Aigatewa
         # The chat final-step routes (tool-calls §3.2): one per declared model, with the gateway
         # world.
         install_chat_final(world, cfg)
+        # The SyftHub route (spec D1): after the direct-mount snapshot, so never a direct mount,
+        # and also without a Space origin, so a call explains itself (`syfthub_unconfigured`).
+        install_syfthub_source(world.node, cfg.syfthub, world.syfthub_client)
     except ValueError as exc:
         await world.aclose()
         raise WorldConfigError(f"cannot install the engine routes: {exc}") from exc
@@ -213,6 +217,7 @@ async def build_world(
     config: WorldConfig | None = None,
     client: httpx.AsyncClient | None = None,
     tavily_client: httpx.AsyncClient | None = None,
+    syfthub_transport: httpx.AsyncBaseTransport | None = None,
     benchmarks: BenchmarkRegistry = EMPTY_BENCHMARKS,
     benchmark_assets_root: Path | None = None,
 ) -> World:
@@ -221,7 +226,7 @@ async def build_world(
     ``config`` is an injection seam for tests; production passes ``None`` and the Job's own env is
     parsed here. ``client`` and ``tavily_client`` are test-only injection seams for the same
     reason: production leaves them ``None`` and ``build_aigateway_world`` constructs its own
-    ``httpx.AsyncClient``(s).
+    ``httpx.AsyncClient``(s). ``syfthub_transport`` is the same kind of seam for the SyftHub client.
 
     Raises:
         WorldConfigError: a malformed/undeclared config, Benchmarks installed without a
@@ -256,7 +261,12 @@ async def build_world(
     # anonymous.
     cfg = _aigateway_config(section)
     world = await _gateway_world(
-        cfg, resolved.routing, env=env, client=client, tavily_client=tavily_client
+        cfg,
+        resolved.routing,
+        env=env,
+        client=client,
+        tavily_client=tavily_client,
+        syfthub_transport=syfthub_transport,
     )
     # F3 (prd/02): the read-side mounts register on the SAME node that serves model routes, before
     # any benchmark endpoint, so a declared path is addressable exactly where a model route is. A
@@ -313,6 +323,7 @@ def _aigateway_config(section: AigatewaySection) -> AigatewayConfig:
         queue_timeout_s=section.queue_timeout_s,
         web_tool_max_iterations=section.web_tool_max_iterations,
         blob_refs=section.blob_refs,
+        syfthub=section.syfthub,
     )
 
 
@@ -323,6 +334,7 @@ async def _gateway_world(
     env: Mapping[str, str],
     client: httpx.AsyncClient | None,
     tavily_client: httpx.AsyncClient | None,
+    syfthub_transport: httpx.AsyncBaseTransport | None,
 ) -> AigatewayWorld:
     """The declared model world, with `/classify` and `/route-answer` right after its models.
 
@@ -344,6 +356,7 @@ async def _gateway_world(
         client=client,
         tavily_api_key=env.get(job_env.TAVILY_API_KEY),
         tavily_client=tavily_client,
+        syfthub_transport=syfthub_transport,
     )
     try:
         install_gateway_endpoints(world, cfg, routing)

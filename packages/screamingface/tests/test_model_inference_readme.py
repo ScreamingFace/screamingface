@@ -26,7 +26,7 @@ def _section() -> str:
 
 def test_each_code_block_of_the_section_compiles() -> None:
     blocks = _CODE.findall(_section())
-    assert len(blocks) == 7
+    assert len(blocks) == 9
     for block in blocks:
         compile(block, "README.md", "exec")
 
@@ -50,6 +50,15 @@ def test_the_section_names_the_api() -> None:
         # U11 (D26): tool calls are turned off.
         "tools_not_available",
         "Tools are not available yet",
+        # SyftHub sources (spec 2026-12-03-syfthub-search-route, D15).
+        'sf.connect("syfthub", api_key=',
+        "URL4-Auth-Token",
+        # A recipe object with a source in a chat call, and the envelope rule.
+        "recipe.chat",
+        "last user message",
+        "sf.DataSource",
+        "for the session",
+        "SCREAMINGFACE_SYFTHUB_HOST",
     ):
         assert phrase in section, phrase
 

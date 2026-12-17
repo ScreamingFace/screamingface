@@ -64,6 +64,7 @@ class MockRunnerJobRunner(IdentityAwareJobRunner):
         result_prefix: str | None = None,
         exclusive: bool = False,
         deadline_at: Any = None,
+        source_credentials: Mapping[str, str] | None = None,
     ) -> str:
         self.scheduled.append((topic, url4, deadline_s))
         self._tasks.append(asyncio.ensure_future(publish_mock_run(self._stream, topic, url4)))

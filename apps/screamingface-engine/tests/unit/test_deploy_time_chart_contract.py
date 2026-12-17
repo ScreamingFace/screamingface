@@ -50,6 +50,11 @@ _CONDITIONALLY_RENDERED = {
     # The image guarantees that file exists, so the fallback resolves to real declared config
     # rather than to an empty location — the property `ARTIFACTS_DIR` lacked.
     job_env.RUNNER_CONFIG,
+    # Absent => the public Hub, the default of the `/syfthub` route (plan PD2, PD18).
+    job_env.SYFTHUB_URL,
+    # Absent => the `/syfthub` route refuses with `syfthub_unconfigured` (spec D7), a working
+    # deployment without the route.
+    job_env.SYFTHUB_SPACE_URL,
 }
 
 

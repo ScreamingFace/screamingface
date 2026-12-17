@@ -41,6 +41,9 @@ _SUM = "### Sum signals and the abstain band"
 _CONSISTENCY = "### Consistency samples"  # E4b part 7, after the restack on part 6
 _INSTALL = "## Install"
 _ROUTING = "### Choose whether a model runs"  # E4c (OME-1291, docs #8, owner-approved edit)
+_SYFTHUB = (
+    "### Give a model the documents of a data source"  # SyftHub source docs, after the routing part
+)
 _BROWSE = "### Browse completed Case results"
 _COMBINE = "### Combine steps in the report"
 _ACCOUNTING = "### Completed accounting breakdown"
@@ -127,7 +130,14 @@ def test_readme_sum_section_sits_after_fusion_and_states_the_rules() -> None:
     assert repr(sys.float_info.max / 256) == _MAX_WEIGHT_TEXT
     # Restack on part 6 (2026-10-16): part 7 adds its section directly after this one.
     # E4c (OME-1291, docs #8, owner-approved edit): the routing section follows part 7's.
-    assert _headings_between(_FUSION, _INSTALL) == [_FUSION, _SUM, _CONSISTENCY, _ROUTING]
+    # SyftHub source docs (owner-approved edit): the recipe source part follows the routing one.
+    assert _headings_between(_FUSION, _INSTALL) == [
+        _FUSION,
+        _SUM,
+        _CONSISTENCY,
+        _ROUTING,
+        _SYFTHUB,
+    ]
     assert _headings_between(_SIGNALS, _FUSION) == [_SIGNALS, _GATE]
     section = _section(_SUM)
     for phrase in (

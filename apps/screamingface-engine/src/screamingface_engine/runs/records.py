@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -162,6 +163,12 @@ class RunSpec:
     run_id: str | None = None
     owner_email: str | None = None
     context: ContextRef | None = None
+    # FEATURE (SyftHub route, spec D6.5, plan PD10): the caller's `URL4-Auth-Token` credential,
+    # host -> token. INVARIANT: repr=False, so a logged spec never shows the token (SC-17).
+    # compare=False keeps the token out of `==` and `hash()`, so pytest's dataclass diff (it lists
+    # only compared fields) never prints it either. SC-12 does not rest on it: the store's
+    # `_by_client_key` matches a repeat on fixed fields and keeps the first value.
+    source_credentials: Mapping[str, str] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         # AIDEV-NOTE: domain rules only. Request types (a list of strings, an integer count) are
@@ -363,3 +370,6 @@ class StartPlan:
     # driver reads both fields and sends the deadline, with a backstop, on each start.
     detached: bool = False
     deadline_at: datetime | None = None
+    # The Run's source credential, for every Candidate start (SyftHub route, PD10). repr=False
+    # (SC-17).
+    source_credentials: Mapping[str, str] = field(default_factory=dict, repr=False)

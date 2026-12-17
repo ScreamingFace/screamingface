@@ -576,9 +576,24 @@ def _member_detail(member: Recipe) -> str:
 
 
 def _recipe_detail(recipe: Recipe, *, index: int | None = None) -> str:
+    # WHY lazy: the source module imports the recipe tree, as the surface package does
+    from screamingface.source import DataSource
+
     route = getattr(recipe, "model", None)
     kind = _kind_word(recipe)
-    if route is None:
+    if isinstance(recipe, DataSource):
+        # PD39: a source shows its source id and the label source, not a nested recipe
+        detail = (
+            f"<div class='sf-detail__route'>{escape(recipe.source)}</div>"
+            "<div class='sf-card__hint'>source</div>"
+        )
+        # WHY lazy: the model module imports the recipe tree, as the source module does
+        from screamingface.model import Model
+
+        if isinstance(recipe.query, Model):
+            # U13: a query model is one more model call, so the card names its route
+            detail += f"<div class='sf-card__hint'>query: {escape(recipe.query.model)}</div>"
+    elif route is None:
         detail = f"<div class='sf-card__hint'>nested {escape(kind)}</div>"
     else:
         detail = f"<div class='sf-detail__route'>{escape(str(route))}</div>"
