@@ -42,7 +42,17 @@ from typing import ClassVar, Literal, Protocol, cast, get_args
 
 Stage = Literal["extract", "normalize", "reduce", "select"]
 Reducer = Literal[
-    "vote", "median", "judge", "pick", "merge", "project", "rank", "concat", "filter", "mean"
+    "vote",
+    "median",
+    "judge",
+    "pick",
+    "merge",
+    "project",
+    "rank",
+    "concat",
+    "filter",
+    "mean",
+    "similarity_vote",
 ]
 EvidenceKind = Literal["answer", "selection", "projection"]
 ReadingStatus = Literal[
@@ -141,6 +151,12 @@ class SpecInvalid(CombineError):
     """The spec, the context, the params or an operator's args break the contract."""
 
     code = "combine_spec_invalid"
+
+
+class SimilarityMismatch(CombineError):
+    """The similarity result does not match the voters of the step (OME-2183, contracts C4)."""
+
+    code = "similarity_mismatch"
 
 
 class OperatorUnknown(CombineError):
@@ -267,6 +283,23 @@ class Answer:
 
 
 @dataclass(frozen=True, slots=True)
+class SimilarityMatrix:
+    """The pairwise similarity of the voters, in author order (OME-2183, contracts C4).
+
+    INVARIANT: rows is square, len(rows) == len(members); the endpoint checked it against the
+    voters.
+    """
+
+    model: str
+    dimensions: int | None
+    members: tuple[str, ...]
+    rows: tuple[tuple[float, ...], ...]
+
+    def value(self, first: str, second: str) -> float:
+        return self.rows[self.members.index(first)][self.members.index(second)]
+
+
+@dataclass(frozen=True, slots=True)
 class CombineInput:
     """Everything a reduce or select step may read. ``outputs`` holds every member's original
     text (also members marked too_large); never iterate it for order -- use ``answers``.
@@ -282,6 +315,8 @@ class CombineInput:
     ``failed_members``: set by the narrow steps to the failed members of the whole call, because the
     live set holds only the members a step kept. A member that failed was not left out by a narrow
     step, so it still counts against the winner (OME-2182). None: read them from ``answers``.
+    ``similarity`` is the checked similarity matrix of a similarity_vote step (OME-2183). None for
+    every other reducer.
     """
 
     answers: tuple[Answer, ...]
@@ -291,6 +326,7 @@ class CombineInput:
     judged: tuple[str, ...] = ()
     skipped: frozenset[str] = frozenset()
     failed_members: tuple[Answer, ...] | None = None
+    similarity: SimilarityMatrix | None = None
 
     def __post_init__(self) -> None:
         if not self.judged:
@@ -988,6 +1024,8 @@ __all__ = [
     "Selection",
     "SignalOrder",
     "SignalRead",
+    "SimilarityMatrix",
+    "SimilarityMismatch",
     "SourceDescriptor",
     "SourceRead",
     "SpecInvalid",

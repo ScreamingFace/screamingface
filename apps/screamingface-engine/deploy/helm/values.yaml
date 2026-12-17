@@ -174,6 +174,12 @@ config:
   # back to loopback (127.0.0.1:9105) — which inside a worker pod is that pod itself, so any
   # deployment doing real inference MUST set this to the aigateway Service URL.
   aigatewayBaseUrl: ""
+  # EMBEDDINGS_BASE_URL, the origin of an OpenAI-compatible embedding server for the similarity vote
+  # (OME-2183). The hosted Engine uses https://openrouter.ai/api. Empty: the similarity vote is off.
+  embeddingsBaseUrl: ""
+  # EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS, decimal text such as "0.02". Used only when the reply
+  # gives no cost. Empty: cost 0.
+  embeddingsPriceUsdPerMillionTokens: ""
   # OME-1970: send each Case file (picture or PDF) to aigateway once per run and a few-byte blob
   # reference on every model call, instead of the file's base64 on every call. Needs an aigateway
   # with the upload route (`PUT /v1/blobs/sha256/{digest}`); a run against one without it falls
@@ -438,6 +444,24 @@ tavily:
   existingSecret: ""
   # Dev-only convenience for a chart-created Secret. NEVER commit a real key to a values file;
   # pass it with `--set-file tavily.apiKey=<path>` or `--set`, or use `existingSecret`.
+  apiKey: ""
+
+# Embedding server for the similarity vote (OME-2183) — lets a Candidate call an OpenAI-compatible
+# /v1/embeddings route. Disabled => the Runner never sees EMBEDDINGS_API_KEY.
+#
+# INVARIANT: the chart attaches the Secret to the runner pool by reference (envFrom.secretRef), never the
+# literal key — a pod spec is not a secret (readable with `get pods`, echoed by `kubectl describe`
+# and the audit log). The App therefore never reads this value and needs NO extra RBAC, and
+# rotating the Secret takes effect on the next worker rollout with no App restart.
+embeddings:
+  enabled: false
+  # Bring your own Secret (recommended for prod — created out-of-band or by an External Secrets
+  # / Sealed Secrets flow). Empty + enabled => the chart creates one from `apiKey` below.
+  # NOTE: the credential must be keyed `EMBEDDINGS_API_KEY` in the Secret — the pool attaches
+  # it with `envFrom.secretRef`, which injects keys under their own names and cannot rename.
+  existingSecret: ""
+  # Dev-only convenience for a chart-created Secret. NEVER commit a real key to a values file;
+  # pass it with `--set-file embeddings.apiKey=<path>` or `--set`, or use `existingSecret`.
   apiKey: ""
 
 # Distributed tracing — the runner pool and the App export their spans over OTLP (OME-1131, Phase 2; App: OME-1218).

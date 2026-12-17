@@ -16,6 +16,7 @@ from screamingface_engine.combine.operators import (
     select,
     selection,
     signals,
+    similarity,
 )
 from screamingface_engine.combine.ports import OperatorDescriptor, SourceDescriptor
 from screamingface_engine.combine.registry import OperatorRegistry
@@ -29,6 +30,7 @@ BUILTIN_REGISTRATIONS: tuple[OperatorDescriptor, ...] = (
     *select.OPERATORS,
     *selection.OPERATORS,
     *signals.OPERATORS,
+    *similarity.OPERATORS,
 )
 BUILTIN_SOURCES: tuple[SourceDescriptor, ...] = (*extract.SOURCES,)
 BUILTIN_OPERATORS = OperatorRegistry(BUILTIN_REGISTRATIONS, sources=BUILTIN_SOURCES)

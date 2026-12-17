@@ -556,6 +556,92 @@
       "title": "SignalRecord",
       "type": "object"
     },
+    "SimilarityRecord": {
+      "additionalProperties": false,
+      "description": "The similarity matrix a similarity vote read, and the groups it made (OME-2183, C8).\n\n``min`` and ``mean`` are over the pairs of the members the step asked and did not skip; a pair\nwith a failed member counts 0. Both are null with fewer than two such members (Q29).\nWHY no check of min <= mean: the fsum mean can round one ulp under the minimum.",
+      "properties": {
+        "dimensions": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dimensions"
+        },
+        "groups": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Groups",
+          "type": "array"
+        },
+        "matrix": {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "title": "Matrix",
+          "type": "array"
+        },
+        "mean": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mean"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Members",
+          "type": "array"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Min"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "threshold": {
+          "title": "Threshold",
+          "type": "number"
+        }
+      },
+      "required": [
+        "model",
+        "dimensions",
+        "threshold",
+        "members",
+        "matrix",
+        "groups",
+        "min",
+        "mean"
+      ],
+      "title": "SimilarityRecord",
+      "type": "object"
+    },
     "TallyRowRecord": {
       "additionalProperties": false,
       "description": "One distinct value, its score and its holders in author order.",
@@ -787,7 +873,8 @@
         "rank",
         "concat",
         "filter",
-        "mean"
+        "mean",
+        "similarity_vote"
       ],
       "title": "Reducer",
       "type": "string"
@@ -821,6 +908,17 @@
           "type": "null"
         }
       ]
+    },
+    "similarity": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SimilarityRecord"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "skipped": {
       "anyOf": [

@@ -54,6 +54,7 @@ from screamingface_engine.combine.evidence import (
     ResultRecord,
     SampleCountRecord,
     SignalRecord,
+    SimilarityRecord,
     TallyRowRecord,
 )
 from screamingface_engine.combine.gate import (
@@ -115,6 +116,7 @@ from screamingface_engine.combine.ports import (
 )
 from screamingface_engine.combine.registry import OperatorRegistry
 from screamingface_engine.combine.signal_sum import sum_value
+from screamingface_engine.combine.similarity import pair_summary, read_similarity
 from screamingface_engine.combine.spec import (
     FALLBACK_JUDGE,
     FALLBACK_WRITER,
@@ -437,6 +439,7 @@ def _combine(
         spec.members,
         sources_expected=_reads_accounting(plan) or declares_reply_sources(spec),
         samples_n=None if sample is None else sample.n,
+        similarity_expected=spec.reducer == "similarity_vote",
     )
     if decide_only and any(key in context.signals for key in (FALLBACK_JUDGE, FALLBACK_WRITER)):
         # LF-9: a decision call decides; only the full call in the fallback branch reads the reply.
@@ -1383,7 +1386,7 @@ def _read_members(
         )
         for member in spec.members
     )
-    return CombineInput(
+    combine_input = CombineInput(
         answers=answers,
         outputs=context.outputs,
         signals=context.signals,
@@ -1391,6 +1394,10 @@ def _read_members(
         # The judged set (narrow.md §3.2): every member that sent an output, before any narrow step.
         judged=tuple(member for member in spec.members if member in context.outputs),
         skipped=context.skipped,
+    )
+    # OME-2183 (OP-4, OP-5): a matrix that does not describe the voters is similarity_mismatch.
+    return replace(
+        combine_input, similarity=read_similarity(context.similarity, combine_input.voters)
     )
 
 
@@ -1564,6 +1571,7 @@ def _evidence(
         tie=selection is not None and selection.tie,
         median=None if statistic is None or is_mean else canonical_decimal(statistic),
         mean=canonical_decimal(statistic) if is_mean and statistic is not None else None,
+        similarity=_similarity_record(spec, plan, combine_input, reduction),
         presentation_order=_presentation_order(combine_input, gate),
         separator_collision=reduction.separator_collision,
         signal=None
@@ -1698,6 +1706,30 @@ def _record_status(
         else answer.signals.get(excludes.key) is None
     )
     return ("excluded", excludes.reason) if left_out else ("answered", None)
+
+
+def _similarity_record(
+    spec: CombineSpec, plan: _Plan, combine_input: CombineInput, reduction: Reduction
+) -> SimilarityRecord | None:
+    """OME-2183 (OP-17, OP-22..24): the matrix, the groups and the pair summary of a similarity
+    vote; None for every other reducer. The pairs are over the members asked and not skipped."""
+    if spec.reducer != "similarity_vote":
+        return None
+    matrix = combine_input.similarity
+    if matrix is None:  # parse_context required it for a similarity vote
+        raise RuntimeError("combine context similarity is missing for a similarity vote")
+    asked = [member for member in combine_input.members if member not in combine_input.skipped]
+    low, mean = pair_summary(matrix, asked)
+    return SimilarityRecord(
+        model=matrix.model,
+        dimensions=matrix.dimensions,
+        threshold=float(cast("float", plan.reduce.args["threshold"])),
+        members=list(matrix.members),
+        matrix=[list(row) for row in matrix.rows],
+        groups=[list(row.holders) for row in reduction.tally or ()],
+        min=low,
+        mean=mean,
+    )
 
 
 def _tally_records(reduction: Reduction) -> list[TallyRowRecord] | None:

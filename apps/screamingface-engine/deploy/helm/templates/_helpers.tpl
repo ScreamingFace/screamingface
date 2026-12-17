@@ -144,6 +144,20 @@ App never reads it.
 {{- end -}}
 
 {{/*
+Name of the Secret holding the similarity vote's embedding-server key (OME-2183). An `existingSecret`
+wins (bring-your-own, the prod shape); otherwise the chart creates `<fullname>-embeddings` from
+`embeddings.apiKey`. Only referenced when `embeddings.enabled` — the pool's pods name this Secret in
+their env and the App never reads it.
+*/}}
+{{- define "screamingface-engine.embeddingsSecretName" -}}
+{{- if .Values.embeddings.existingSecret -}}
+{{- .Values.embeddings.existingSecret -}}
+{{- else -}}
+{{- printf "%s-embeddings" (include "screamingface-engine.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The Secret holding the object-storage secret access key (OME-929).
 
 `artifactStorage.s3.existingSecret` wins when set (the prod shape — created out-of-band or by an

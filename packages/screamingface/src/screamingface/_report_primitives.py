@@ -138,6 +138,9 @@ DECLARED_FAILURE_CODES: frozenset[str] = frozenset(
         # gateway answered `blob_unknown` again after the Engine uploaded the file anew and
         # repeated the call once. Engine-authored fixed text naming digest prefixes, retryable.
         "x.blob_unknown",
+        # WHY (OME-2183 OP-20): a similarity_vote step whose similarity result does not match its
+        # voters; a combine error code, permanent.
+        "similarity_mismatch",
     }
 )
 # WHY a pattern beside the set: the engine's connector mints one code per HTTP status
