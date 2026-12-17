@@ -55,7 +55,7 @@ The owner decided on 2026-12-17:
 |---|---|---|
 | D1 | **The deployed budget is deleted**: the calculation (F1), the setting `worker_io_capacity` (F2), and the two writes (F3, F4). | Owner's decision, 2026-12-17. |
 | D2 | **The App side is deleted too**: the setting `runner_io_concurrency`, the write into the queue message (F5), and the chart key (F6). | If only the worker part goes, the App value (4) becomes active and each run gets a fixed 4. |
-| D3 | **`URL4_CLOUD_IO_CONCURRENCY` is a retired key.** The worker removes it from the run's values before a child starts, in the cold path and in the warm path. | A message from an older App can still carry it during a release (F12). |
+| D3 | **`URL4_CLOUD_IO_CONCURRENCY` is a retired key.** It is removed from the run's values before the run starts: by the worker in the cold path, and by the child, when it reads the RUN_SPEC, in the warm path. | A message from an older App can still carry it during a release (F12). |
 | D4 | **The field `io_concurrency` leaves the RUN_SPEC. The spec version stays "2".** | The worker and the child are one image (F13), so the two ends always agree. |
 | D5 | **A deployed run passes no `concurrency` to url4.** The url4 default (32) applies. The executor parameter `io_concurrency` and the reader `io_concurrency_from_env` are deleted, because nothing sets them. | Owner's decision: "url4 default, 32". 32 is below the HTTP pool of 100 (F14). |
 | D6 | **Local mode does not change** (F9). | It has a different mechanism, and it was not a part of the problem. |

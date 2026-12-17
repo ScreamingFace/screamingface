@@ -32,10 +32,6 @@ data:
   # WARN notice (under OME-1086). Advisory only; 0 disables it. Assumes `replicaCount: 1`: only the
   # replica that scheduled a run warns, and only sockets attached to that replica.
   URL4_CLOUD_UNCLAIMED_RUN_WARN_S: {{ .Values.config.unclaimedRunWarnS | quote }}
-  # Per-run downstream in-flight budget (OME-908). This is the APP's setting — the value it
-  # writes onto every run as an explicit env entry (which beats this ConfigMap's `envFrom`,
-  # so a stale copy here can never reach a run).
-  URL4_CLOUD_RUNNER_IO_CONCURRENCY: {{ .Values.config.runnerIoConcurrency | quote }}
   # The run substrate the App schedules on (spec §9). `queue` is what makes this chart functional —
   # without it the App bridges NATS but answers every `GET /?q=` with 503.
   URL4_CLOUD_RUNNER: {{ .Values.runner.backend | quote }}

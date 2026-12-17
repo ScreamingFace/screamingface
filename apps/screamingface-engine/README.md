@@ -385,35 +385,34 @@ curl http://localhost:9108/v1/chat/completions -H 'Content-Type: application/jso
 
 ## Fair scheduling of concurrent runs
 
-The gateway admits only `AIGW_PROVIDER_MAX_CONCURRENCY` calls per provider at once (default 4,
-FIFO), and one benchmark-scale run — a cold DRACO grading phase is ~20k judge calls against one
-provider — keeps that queue continuously full for hours at URL4's default width (32 in flight).
-A second concurrent run then waits behind the first's arrivals for as long as they last. The
-design is `docs/spec/2026-08-26-OME-908-fair-run-scheduling.md`; the short version of what ships
-here:
+The gateway admits a fixed number of calls for each provider at the same time (50 for
+OpenRouter since OME-921, 4 for each other provider; `AIGW_PROVIDER_MAX_CONCURRENCY`). Calls
+above that number wait in the gateway queue. The original design is
+`docs/spec/2026-08-26-OME-908-fair-run-scheduling.md`. Its deployed part was removed on
+2026-12-17 (`docs/spec/2026-12-17-remove-per-run-io-budget.md`). What ships here:
 
-- **Deployed mode** — every Runner Job carries a static per-run budget,
-  `URL4_CLOUD_IO_CONCURRENCY`, written by the App from `runner_io_concurrency` (chart:
-  `config.runnerIoConcurrency`, default 4). URL4's own run-wide cap enforces it. 4 matches the
-  gateway's per-provider admission ceiling, so a run saturates its provider but never piles a
-  backlog behind it — a second run's calls interleave as soon as the first run's in-flight
-  calls complete; 32 restores the previous behavior exactly.
+- **Deployed mode** — the Engine sets no I/O budget for a run. The run passes no `concurrency`
+  to url4, so url4 applies its default: one run has at most 32 calls open at the same time.
+  The gateway queue has no fair share between runs or users. One large run can keep the queue
+  full, and the calls of other runs then wait behind it. A later gateway task adds the fair
+  share.
 - **Local mode** — `local_io_capacity` (default 32) is ONE shared fair-share gate every local
   run dispatches through (`runner/fair_share.py`): a solo run gets the whole capacity, concurrent
   runs split it near-evenly, and a finished run's share reverts instantly. The gate replaces
-  (not stacks under) URL4's per-run cap, and `URL4_CLOUD_IO_CONCURRENCY` is never read locally.
-- Both knobs are observable: `screamingface_engine_fair_share_*` gauges/counter at `/metrics`
-  (local mode), and the per-Run env on every Job spec (deployed).
+  (not stacks under) URL4's per-run cap. A local run's environment never carries the retired
+  `URL4_CLOUD_IO_CONCURRENCY`.
+- The local gate is observable: `screamingface_engine_fair_share_*` gauges and counter at
+  `/metrics`.
 
 Operator notes that bound the design:
 
-- The gateway-side companion (an identity-keyed fair provider queue) is a separate ticket; what
-  ships here shapes arrivals, which already interleaves two equal runs near 50/50 at the queue.
+- The gateway-side companion (an identity-keyed fair provider queue) is a separate ticket. Until
+  it ships, only local mode shares capacity between runs.
 - `AIGW_PROVIDER_MAX_CONCURRENCY_OVERRIDES` on the gateway can raise a specific provider's
   ceiling — bounded by the upstream account's real limits, which the cap exists to protect.
-- `timeout_s` in `url4.toml` must stay comfortably above the worst fair-share queue wait: two
-  16-wide runs against 4 slots at ~30 s/call means a call can wait ~4 minutes, so the deployed
-  600 s default is right and a lower one converts fairness into timeouts.
+- `timeout_s` in `url4.toml` must stay comfortably above the worst queue wait at the gateway:
+  two 32-wide runs against 4 slots at ~30 s/call means a call can wait ~8 minutes. A lower value
+  converts a queue wait into timeouts.
 - Runner Jobs must be able to co-schedule (see `runner.resources` in the chart): if the cluster
   fits only one benchmark Job at a time, the symptom looks identical but the fix is capacity,
   not scheduling.

@@ -33,7 +33,6 @@ erDiagram
     RUN_SPEC {
         string spec_version "'2'"
         map    env "RUN_MESSAGE fields + worker extras"
-        int    io_concurrency "computed at hand-off"
     }
     WARM_CHILD {
         int    pid PK
@@ -82,7 +81,7 @@ subject per caller hash. `[existing runner_queue.py:434-442]`
 version field. `[existing runner_queue.py:245-275]` The keys are the `job_env` constants:
 `TOPIC`, `EXPRESSION`, `JOB_DEADLINE_S`, `TRACEPARENT`, the identity key mapped from
 `X-User-Email`, `ANSWER_SEED`, `CACHE_PARTICIPATE`, `CACHE_MAX_AGE_S`,
-`EXTRA_MODELS`, `IO_CONCURRENCY`, `STREAM_GRACE_S`. `[existing runner_queue.py:31-471]`
+`EXTRA_MODELS`, `STREAM_GRACE_S`. `[existing runner_queue.py:31-471]` Since 2026-12-17 the App writes no `IO_CONCURRENCY` (`docs/spec/2026-12-17-remove-per-run-io-budget.md`).
 Headers: `Nats-Msg-Id = topic`, `Url4-Enqueued-At = <ISO-8601 UTC>`.
 `[existing runner_queue.py:487-490]` The subject is `url4-runq.<bucket>`, where the bucket
 is the caller-identity hash modulo the bucket count (default 16).
@@ -118,14 +117,12 @@ through this record. `[stated ans:Q1]`
 
 ```json
 {"spec_version": "2",
- "env": {"<job_env key>": "<value>", "...": "..."},
- "io_concurrency": 3}
+ "env": {"<job_env key>": "<value>", "...": "..."}}
 ```
 
 - `env` is the RUN_MESSAGE body as decoded. It holds the same keys with the same meaning.
   One codec serves both, so the two cannot drift. `[proposed]`
-- `io_concurrency` is the worker's `_io_budget()` result at hand-off time, not at spawn
-  time. `[existing worker/supervisor.py:751-766]` → moved to hand-off `[proposed]`
+- The RUN_SPEC has no `io_concurrency` since 2026-12-17 (`docs/spec/2026-12-17-remove-per-run-io-budget.md`). A child ignores the field in a line from an older worker. The version stays "2".
 
 **Invariants.**
 

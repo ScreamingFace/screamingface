@@ -538,7 +538,7 @@ def create_local_app(
     )
 
     # FEATURE (OME-908): ONE gate, shared by every local run — the composition point that
-    # makes local fair-share dynamic where a deployed Job gets a static budget instead.
+    # makes local fair-share dynamic. A deployed run has no gate and no Engine budget.
     # Built beside the runner (its runs' executors bind into it through `build_executor`'s
     # `io_gate`) and closed AFTER the runner on shutdown, so cancelled runs release their
     # permits into a gate that still accepts the releases.

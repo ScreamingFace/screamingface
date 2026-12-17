@@ -85,11 +85,6 @@
           "minimum": 0,
           "description": "Seconds a queued run may wait with no frame before its attached client gets one generic WARN notice; 0 disables it. Advisory only \u2014 the run is never failed or stopped. Keep it well above a healthy claim latency (seconds) so it fires only on a saturated or absent runner pool. INVARIANT: assumes replicaCount 1 \u2014 only the replica that scheduled a run warns, so with more than one App replica a client whose WebSocket lands on another replica is silently never warned."
         },
-        "runnerIoConcurrency": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Per-run downstream in-flight budget written onto every Runner Job as URL4_CLOUD_IO_CONCURRENCY (OME-908). 4 matches the gateway's per-provider admission ceiling so a run saturates its provider without piling a backlog behind it; 32 restores the pre-OME-908 width. Local mode ignores this value (its runs share the process fair-share gate)."
-        },
         "runQueueReplicas": {
           "type": "integer",
           "minimum": 1,
