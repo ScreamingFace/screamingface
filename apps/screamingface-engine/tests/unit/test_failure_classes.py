@@ -173,5 +173,7 @@ def test_the_declared_vocabulary_is_exactly_the_agreed_set() -> None:
             "signal_missing",
             # lost-Case-file code declared by OME-1970 PR 8 (decision 5)
             "x.blob_unknown",
+            # similarity vote mismatch code declared by OME-2183 unit 1 (OP-20)
+            "similarity_mismatch",
         }
     )

@@ -58,6 +58,7 @@ from screamingface_engine.subjects import RUN_ROOT_NODE
 from screamingface_engine.tracing.loader import load_span_sink
 from screamingface_engine.tracing.relay import SpanRelay
 from screamingface_engine.world.config import AigatewaySection, WorldConfig, load_config
+from screamingface_engine.world.embeddings_config import embeddings_from_env
 from screamingface_engine.world.factory import (
     SharedWorld,
     World,
@@ -395,9 +396,28 @@ def _seeded_world(
         )
         if section is not None:
             _log_world(env, section, bound.cache)
+            _log_embeddings(env)
         return built
 
     return world, scope
+
+
+def _log_embeddings(env: Mapping[str, str]) -> None:
+    """The run's embeddings state, a separate line (OME-2183, plan correction C6).
+
+    The line has no URL, no key and no price value.
+    """
+    # WHY a separate line: the world line is pinned byte for byte, so the embeddings state cannot
+    # join it. A refused setting gets one ERROR line that names the env name, never its value.
+    config = embeddings_from_env(env)
+    logger.info(
+        "runner embeddings state=%s key=%s price=%s",
+        config.state,
+        "set" if config.api_key else "unset",
+        "set" if config.price_usd_per_million_tokens is not None else "unset",
+    )
+    if config.refused_setting is not None:
+        logger.error("runner embeddings refused setting=%s", config.refused_setting)
 
 
 def _log_world(env: Mapping[str, str], section: AigatewaySection, cache: CachePolicy) -> None:

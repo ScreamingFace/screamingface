@@ -477,11 +477,19 @@ def test_the_fixture_holds_exactly_the_scenarios() -> None:
     assert sorted(_fixture()) == sorted(SCENARIOS)
 
 
+def _similarity_case_reducers() -> set[str]:
+    """The reducers of the separate similarity case file (OME-2183, P4)."""
+    cases = json.loads(
+        (FIXTURE.parent / "similarity_evidence_cases.json").read_text(encoding="utf-8")
+    )
+    return {case["reducer"] for case in cases.values()}
+
+
 def test_the_scenarios_cover_the_evidence_shapes() -> None:
     cases = {name: build() for name, build in SCENARIOS.items()}
     every = list(cases.values())
 
-    assert {e.reducer for e in every} == set(get_args(Reducer))
+    assert {e.reducer for e in every} | _similarity_case_reducers() == set(get_args(Reducer))
     assert {e.kind for e in every} == set(get_args(EvidenceKind))
     # E4c (OME-1291, budget #6, owner-approved edit): budget_refused is a Gate result only; no
     # combine step writes it.

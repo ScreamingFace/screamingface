@@ -610,6 +610,19 @@ TAVILY_API_KEY = "TAVILY_API_KEY"
 """Injected from the Tavily Secret by `envFrom`, so the Secret's KEY must be this exact name.
 Absent => web tools stay off."""
 
+EMBEDDINGS_BASE_URL = "EMBEDDINGS_BASE_URL"
+"""The origin of an OpenAI-compatible embedding server for the similarity vote (OME-2183,
+contracts C11). Deploy-time: the chart writes it from `config.embeddingsBaseUrl`. Absent =>
+the similarity vote is off."""
+
+EMBEDDINGS_API_KEY = "EMBEDDINGS_API_KEY"
+"""The optional key of the embedding server. A secret: injected from a Secret by `envFrom`, never
+from the ConfigMap, and never logged."""
+
+EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS = "EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS"
+"""The optional price in USD per million input tokens of the embedding server. Used only when the
+reply gives no cost; absent means cost 0."""
+
 STREAM_GRACE_S = "URL4_CLOUD_STREAM_GRACE_S"
 """How long the Runner waits after its run ends before deleting the run's stream, so a client
 still draining the final frames is not cut off.
@@ -865,6 +878,9 @@ DEPLOY_TIME = frozenset(
         AIGATEWAY_MODEL,
         AIGATEWAY_BLOB_REFS,
         TAVILY_API_KEY,
+        EMBEDDINGS_BASE_URL,
+        EMBEDDINGS_API_KEY,
+        EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS,
         RUNNER_CONFIG,
         ARTIFACTS_DIR,
         RESULT_INLINE_CAP_BYTES,
@@ -928,6 +944,9 @@ __all__ = [
     "DEFAULT_BLOBS_DIR",
     "DEPLOY_TIME",
     "DRIVER_SPEC_VERSION",
+    "EMBEDDINGS_API_KEY",
+    "EMBEDDINGS_BASE_URL",
+    "EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS",
     "EXCLUSIVE",
     "EXPRESSION",
     "EXTRA_MODELS",

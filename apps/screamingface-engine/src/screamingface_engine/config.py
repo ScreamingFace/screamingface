@@ -60,10 +60,13 @@ ROUTER_CAPABILITY_ID = "router-v1"
 # as the claims bucket's (`_CLAIM_MARGIN_S`).
 _RUN_END_MARGIN_S = 3600.0
 CLASSIFY_FROZEN_COPY_CAPABILITY_ID = "classify-frozen-copy-v1"
+# The similarity vote node (OME-2183, contracts C11).
+SIMILARITY_VOTE_CAPABILITY_ID = "similarity-vote-v1"
 RECOGNIZED_CAPABILITY_IDS: frozenset[str] = frozenset(
     {
         ROUTER_CAPABILITY_ID,
         CLASSIFY_FROZEN_COPY_CAPABILITY_ID,
+        SIMILARITY_VOTE_CAPABILITY_ID,
     }
 )
 # INVARIANT (C12): dependent capability IDs require their base ID in the same advertised set;
@@ -144,9 +147,9 @@ class Settings(BaseSettings):
     #
     # INVARIANT: an ID states what the whole fleet can run (every App replica, every worker that
     # can take current or queued work, and the Gateway), and configuration alone never proves it.
-    # This release recognizes only `router-v1` and `classify-frozen-copy-v1` (which requires
-    # `router-v1`), keeping the default `[]` and refusing duplicates, unknown/deferred IDs, and
-    # missing dependencies at startup.
+    # This release recognizes only `router-v1`, `classify-frozen-copy-v1` (which requires
+    # `router-v1`) and `similarity-vote-v1` (no dependency), keeping the default `[]` and refusing
+    # duplicates, unknown/deferred IDs, and missing dependencies at startup.
     # WHY `NoDecode`: the env source reads JSON `null` as unset and falls back to the default; the
     # validator below decodes the text itself, so `null` is refused like any other non-array.
     advertised_capabilities: Annotated[list[str], NoDecode] = Field(default_factory=list)

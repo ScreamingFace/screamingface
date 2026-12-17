@@ -143,6 +143,7 @@ spec:
         # naming a new one.
         checksum/run-results-secret: {{ printf "%s\n%s\n%s" (include (print $.Template.BasePath "/secret-run-results-storage.yaml") .) .Values.runResults.storage.s3.existingSecret .Values.runResults.storage.s3.poolExistingSecret | sha256sum }}
         checksum/tavily: {{ include (print $.Template.BasePath "/secret-tavily.yaml") . | sha256sum }}
+        checksum/embeddings: {{ include (print $.Template.BasePath "/secret-embeddings.yaml") . | sha256sum }}
         {{- if include "screamingface-engine.worldConfigEnabled" . }}
         # OME-1770: the SAME supplied content revision as the App's — see `worldConfig`. Warm
         # children inherit the worker's env, so rolling the pool is what drains them.
@@ -341,6 +342,10 @@ spec:
             {{- if .Values.tavily.enabled }}
             - secretRef:
                 name: {{ include "screamingface-engine.tavilySecretName" . }}
+            {{- end }}
+            {{- if .Values.embeddings.enabled }}
+            - secretRef:
+                name: {{ include "screamingface-engine.embeddingsSecretName" . }}
             {{- end }}
           lifecycle:
             # Start the drain NOW: the worker stops pulling on SIGTERM and keeps its in-flight

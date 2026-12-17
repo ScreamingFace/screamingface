@@ -46,6 +46,14 @@ data:
   # set it; now it does.
   AIGATEWAY_MODEL: {{ . | quote }}
   {{- end }}
+  {{- with .Values.config.embeddingsBaseUrl }}
+  # The similarity vote's embedding server (OME-2183). Unset: the similarity vote is off; the Runner refuses each similarity call.
+  EMBEDDINGS_BASE_URL: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.embeddingsPriceUsdPerMillionTokens }}
+  # Used only when the server's reply gives no cost (OME-2183). The key is NOT here: see secret-embeddings.yaml.
+  EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS: {{ . | quote }}
+  {{- end }}
   # OME-1970: Case files by blob reference (`world/case_file_refs.py`); "false" keeps today's
   # inline requests. Always rendered, so the Runner never decides it from its own fallback.
   AIGATEWAY_BLOB_REFS: {{ .Values.config.aigatewayBlobRefs | quote }}

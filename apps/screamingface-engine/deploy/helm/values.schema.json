@@ -118,6 +118,14 @@
         "aigatewayBaseUrl": {
           "type": "string"
         },
+        "embeddingsBaseUrl": {
+          "type": "string",
+          "description": "The origin of an OpenAI-compatible embedding server for the similarity vote (OME-2183). Empty: the similarity vote is off. The hosted Engine uses https://openrouter.ai/api."
+        },
+        "embeddingsPriceUsdPerMillionTokens": {
+          "type": "string",
+          "description": "The price of the embedding server in USD for each million input tokens, as decimal text, for example \"0.02\". Used only when the server's reply gives no cost; the runner refuses a value that is not plain decimal text of 0 or more (digits, with an optional fraction). Empty: cost 0 in that case."
+        },
         "aigatewayModel": {
           "type": "string",
           "description": "Overrides the default model route declared in the Runner image's url4.toml. Empty uses the image default; must name a model url4.toml declares."
@@ -651,6 +659,60 @@
               }
             ],
             "description": "tavily.enabled needs a key source: either bring your own Secret (existingSecret) or let the chart create one from apiKey. Enabled with neither would name a Secret that does not exist, and the Runner Pod would fail to start on an unresolvable secretKeyRef."
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "embeddings": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "apiKey": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "properties": {
+                  "existingSecret": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "existingSecret"
+                ]
+              },
+              {
+                "properties": {
+                  "apiKey": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "apiKey"
+                ]
+              }
+            ],
+            "description": "embeddings.enabled needs a key source: either bring your own Secret (existingSecret) or let the chart create one from apiKey. Enabled with neither would name a Secret that does not exist, and the Runner Pod would fail to start on an unresolvable secretKeyRef."
           }
         }
       ],

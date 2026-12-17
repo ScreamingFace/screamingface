@@ -57,8 +57,12 @@ Quote indexed `--set` keys in zsh.
 `values.schema.json` is checked on every `lint`/`template`/`install`. It rejects unknown and
 misspelled keys (`runner.resource`, `config.natUrl`, a `podDisruptionBudget` block left behind
 after a refactor) and enforces the combinations that would otherwise fail only at container
-startup — `runner.backend` against the `RunnerBackend` enum, `tavily.enabled` without a key
+startup — `runner.backend` against the `RunnerBackend` enum, `tavily.enabled` and `embeddings.enabled` without a key
 source, `auth.create: false` without an `existingSecret`, `gateway.enabled` without a `parentRef`.
+
+### Embedding server for the similarity vote (OME-2183)
+
+`config.embeddingsBaseUrl` names the origin of an OpenAI-compatible embedding server; the Runner calls `{url}/v1/embeddings`. Empty turns the similarity vote off. The hosted Engine uses `https://openrouter.ai/api`. `config.embeddingsPriceUsdPerMillionTokens` is decimal text such as `"0.02"`: it prices a server whose reply gives no cost, so set it for a paid server and leave it empty for a free or self-hosted one (cost 0). The key goes in `embeddings.existingSecret` (recommended) or `embeddings.apiKey` with `embeddings.enabled: true`, and the Secret must key it as `EMBEDDINGS_API_KEY`. Like the Tavily key, it reaches the runner pool by `envFrom.secretRef` and never the ConfigMap.
 
 ### Upgrading from the Job-per-run chart — REQUIRED values edits (OME-1092)
 
@@ -135,7 +139,7 @@ What the pool's pods get:
   else, so a chart override could only ever name a mode the image does not have
 - the deploy-time runner env by `envFrom` from the runner-env ConfigMap (unchanged from the Job
   path: Helm owns `AIGATEWAY_BASE_URL`, `URL4_CLOUD_NATS_URL`, the artifact-store settings), plus
-  the Tavily and object-storage Secrets by `envFrom.secretRef` when enabled — never as literals
+  the Tavily, embeddings and object-storage Secrets by `envFrom.secretRef` when enabled — never as literals
 - `enableServiceLinks: false` — kubelet's legacy Docker-link vars would export
   `URL4_CLOUD_PORT=tcp://…` for the App's own Service and collide head-on with the app's
   `URL4_CLOUD_` settings prefix

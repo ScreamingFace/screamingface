@@ -1,0 +1,476 @@
+{
+  "op": "similarity_mode@1",
+  "stage": "reduce",
+  "cases": [
+    {
+      "name": "OP-S1 two similar answers form a group, the third stands alone",
+      "args": {
+        "threshold": 0.85
+      },
+      "input": {
+        "readings": [
+          {
+            "member": "member_1",
+            "raw": "A",
+            "value": "A",
+            "status": "voted",
+            "weight": null
+          },
+          {
+            "member": "member_2",
+            "raw": "A",
+            "value": "A",
+            "status": "voted",
+            "weight": null
+          },
+          {
+            "member": "member_3",
+            "raw": "B",
+            "value": "B",
+            "status": "voted",
+            "weight": null
+          }
+        ],
+        "similarity": {
+          "model": "m",
+          "dimensions": 3,
+          "members": [
+            "member_1",
+            "member_2",
+            "member_3"
+          ],
+          "rows": [
+            [
+              1,
+              0.93,
+              0.41
+            ],
+            [
+              0.93,
+              1,
+              0.38
+            ],
+            [
+              0.41,
+              0.38,
+              1
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "tally": [
+          {
+            "value": "A",
+            "score": "2",
+            "holders": [
+              "member_1",
+              "member_2"
+            ]
+          },
+          {
+            "value": "B",
+            "score": "1",
+            "holders": [
+              "member_3"
+            ]
+          }
+        ],
+        "failed_score": "0"
+      }
+    },
+    {
+      "name": "OP-S9 a chain is not a group",
+      "args": {
+        "threshold": 0.85
+      },
+      "input": {
+        "readings": [
+          {
+            "member": "member_1",
+            "raw": "A",
+            "value": "A",
+            "status": "voted",
+            "weight": null
+          },
+          {
+            "member": "member_2",
+            "raw": "B",
+            "value": "B",
+            "status": "voted",
+            "weight": null
+          },
+          {
+            "member": "member_3",
+            "raw": "C",
+            "value": "C",
+            "status": "voted",
+            "weight": null
+          }
+        ],
+        "similarity": {
+          "model": "m",
+          "dimensions": 3,
+          "members": [
+            "member_1",
+            "member_2",
+            "member_3"
+          ],
+          "rows": [
+            [
+              1,
+              0.9,
+              0.5
+            ],
+            [
+              0.9,
+              1,
+              0.9
+            ],
+            [
+              0.5,
+              0.9,
+              1
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "tally": [
+          {
+            "value": "A",
+            "score": "2",
+            "holders": [
+              "member_1",
+              "member_2"
+            ]
+          },
+          {
+            "value": "C",
+            "score": "1",
+            "holders": [
+              "member_3"
+            ]
+          }
+        ],
+        "failed_score": "0"
+      }
+    },
+    {
+      "name": "OP-S15 a similarity equal to the threshold joins",
+      "args": {
+        "threshold": 0.85
+      },
+      "input": {
+        "readings": [
+          {
+            "member": "member_1",
+            "raw": "A",
+            "value": "A",
+            "status": "voted",
+            "weight": null
+          },
+          {
+            "member": "member_2",
+            "raw": "B",
+            "value": "B",
+            "status": "voted",
+            "weight": null
+          }
+        ],
+        "similarity": {
+          "model": "m",
+          "dimensions": 3,
+          "members": [
+            "member_1",
+            "member_2"
+          ],
+          "rows": [
+            [
+              1,
+              0.85
+            ],
+            [
+              0.85,
+              1
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "tally": [
+          {
+            "value": "A",
+            "score": "2",
+            "holders": [
+              "member_1",
+              "member_2"
+            ]
+          }
+        ],
+        "failed_score": "0"
+      }
+    },
+    {
+      "name": "OP-S12 two groups of one keep creation order",
+      "args": {
+        "threshold": 0.85
+      },
+      "input": {
+        "readings": [
+          {
+            "member": "member_1",
+            "raw": "B",
+            "value": "B",
+            "status": "voted",
+            "weight": null
+          },
+          {
+            "member": "member_2",
+            "raw": "A",
+            "value": "A",
+            "status": "voted",
+            "weight": null
+          }
+        ],
+        "similarity": {
+          "model": "m",
+          "dimensions": 3,
+          "members": [
+            "member_1",
+            "member_2"
+          ],
+          "rows": [
+            [
+              1,
+              0.1
+            ],
+            [
+              0.1,
+              1
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "tally": [
+          {
+            "value": "B",
+            "score": "1",
+            "holders": [
+              "member_1"
+            ]
+          },
+          {
+            "value": "A",
+            "score": "1",
+            "holders": [
+              "member_2"
+            ]
+          }
+        ],
+        "failed_score": "0"
+      }
+    },
+    {
+      "name": "OP-S11 a failed member counts against the group",
+      "args": {
+        "threshold": 0.85
+      },
+      "input": {
+        "readings": [
+          {
+            "member": "member_1",
+            "raw": "A",
+            "value": "A",
+            "status": "voted",
+            "weight": null
+          },
+          {
+            "member": "member_2",
+            "raw": "A",
+            "value": "A",
+            "status": "voted",
+            "weight": null
+          },
+          {
+            "member": "member_3",
+            "raw": null,
+            "value": null,
+            "status": "empty",
+            "weight": null
+          }
+        ],
+        "similarity": {
+          "model": "m",
+          "dimensions": 3,
+          "members": [
+            "member_1",
+            "member_2"
+          ],
+          "rows": [
+            [
+              1,
+              0.9
+            ],
+            [
+              0.9,
+              1
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "tally": [
+          {
+            "value": "A",
+            "score": "2",
+            "holders": [
+              "member_1",
+              "member_2"
+            ]
+          }
+        ],
+        "failed_score": "1"
+      }
+    },
+    {
+      "name": "OP-S3 no two answers agree",
+      "args": {
+        "threshold": 0.85
+      },
+      "input": {
+        "readings": [
+          {
+            "member": "member_1",
+            "raw": "A",
+            "value": "A",
+            "status": "voted",
+            "weight": null
+          },
+          {
+            "member": "member_2",
+            "raw": "B",
+            "value": "B",
+            "status": "voted",
+            "weight": null
+          },
+          {
+            "member": "member_3",
+            "raw": "C",
+            "value": "C",
+            "status": "voted",
+            "weight": null
+          }
+        ],
+        "similarity": {
+          "model": "m",
+          "dimensions": 3,
+          "members": [
+            "member_1",
+            "member_2",
+            "member_3"
+          ],
+          "rows": [
+            [
+              1,
+              0.2,
+              0.3
+            ],
+            [
+              0.2,
+              1,
+              0.4
+            ],
+            [
+              0.3,
+              0.4,
+              1
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "tally": [
+          {
+            "value": "A",
+            "score": "1",
+            "holders": [
+              "member_1"
+            ]
+          },
+          {
+            "value": "B",
+            "score": "1",
+            "holders": [
+              "member_2"
+            ]
+          },
+          {
+            "value": "C",
+            "score": "1",
+            "holders": [
+              "member_3"
+            ]
+          }
+        ],
+        "failed_score": "0"
+      }
+    },
+    {
+      "name": "OP-S16 identical answers at threshold 1 form one group",
+      "args": {
+        "threshold": 1
+      },
+      "input": {
+        "readings": [
+          {
+            "member": "member_1",
+            "raw": "A",
+            "value": "A",
+            "status": "voted",
+            "weight": null
+          },
+          {
+            "member": "member_2",
+            "raw": "A",
+            "value": "A",
+            "status": "voted",
+            "weight": null
+          }
+        ],
+        "similarity": {
+          "model": "m",
+          "dimensions": 3,
+          "members": [
+            "member_1",
+            "member_2"
+          ],
+          "rows": [
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "tally": [
+          {
+            "value": "A",
+            "score": "2",
+            "holders": [
+              "member_1",
+              "member_2"
+            ]
+          }
+        ],
+        "failed_score": "0"
+      }
+    }
+  ]
+}

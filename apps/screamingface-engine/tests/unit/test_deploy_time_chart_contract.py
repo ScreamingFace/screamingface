@@ -50,6 +50,15 @@ _CONDITIONALLY_RENDERED = {
     # The image guarantees that file exists, so the fallback resolves to real declared config
     # rather than to an empty location — the property `ARTIFACTS_DIR` lacked.
     job_env.RUNNER_CONFIG,
+    # Absent => no similarity vote is offered (OME-2183). The Runner logs the state; the chart
+    # renders the URL from config.embeddingsBaseUrl.
+    job_env.EMBEDDINGS_BASE_URL,
+    # Absent => a server that gives no cost is priced at zero (OME-2183). Rendered from
+    # config.embeddingsPriceUsdPerMillionTokens when the operator sets a price.
+    job_env.EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS,
+    # Absent => the similarity vote is off. The key reaches the Runner by envFrom of the
+    # embeddings Secret, only when embeddings.enabled; the key is named in secret-embeddings.yaml.
+    job_env.EMBEDDINGS_API_KEY,
 }
 
 
