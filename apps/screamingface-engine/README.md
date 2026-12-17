@@ -178,9 +178,10 @@ there, for development — production has no route for it (`404`).
 - **Edge-verified identity only.** The App reads `X-User-Email` from the edge (Cloudflare Access
   or Envoy), the same source `GET /?q=` uses. No capability token is used (D4). A request with no
   verified identity gets `403` and is never queued.
-- **`q` is a URL.** Edge proxies limit a request URL to about 8 KiB. Some allow 8-16 KiB. A large
-  context cannot go on this surface. `url4` is GET-only, so there is no POST variant. A path plus
-  query over 8 KiB gets `414` before anything is queued. Send large context on the ensemble path.
+- **`q` is a URL.** A path plus query over 16 KiB (16,384 bytes) gets `414` before anything is
+  queued. An edge proxy in front of the Engine can have a lower limit of its own: many refuse a
+  request URL above 8 KiB, and Cloudflare documents 16 KB. A large context cannot go on this
+  surface. `url4` is GET-only, so there is no POST variant. Send large context on the ensemble path.
 - **30 s budget.** The App stops a mount call after `min(the client's Prefer wait, 30 s)` and
   returns `504`; the run itself is stopped, not left running.
 - **In-flight cap.** A mount call shares admission with the ensemble path — queue depth plus the

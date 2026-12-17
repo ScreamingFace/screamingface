@@ -16,8 +16,8 @@ const callOut = `Classification(model='byom_<id>/classifier_v1', contract='class
                        LabelScore(label='NEGATIVE', score=0.2)))`
 const missing = `sf.classify("byom_abc/classifier_v1", "hello")`
 const missingOut = `PlanningError: The SF Engine refused the classification: no classifier with this model ID is available to the caller`
-const tooLong = `sf.classify("byom_abc/classifier_v1", "x" * 9000)`
-const tooLongOut = `PlanningError: The classification request is 9088 bytes once encoded; the SF Engine takes at most 8192`
+const tooLong = `sf.classify("byom_abc/classifier_v1", "x" * 17000)`
+const tooLongOut = `PlanningError: The classification request is 17088 bytes once encoded; the SF Engine takes at most 16384`
 </script>
 
 <template>
@@ -116,7 +116,7 @@ const tooLongOut = `PlanningError: The classification request is 9088 bytes once
 
     <ul>
       <li>
-        <strong>Size:</strong> The encoded request may be at most 8,192 bytes. A longer input raises
+        <strong>Size:</strong> The encoded request may be at most 16,384 bytes. A longer input raises
         <code>PlanningError</code> with the code <code>uri_too_long</code> before any call.
       </li>
       <li>
@@ -143,7 +143,7 @@ const tooLongOut = `PlanningError: The classification request is 9088 bytes once
       <tbody>
         <tr>
           <td><code>PlanningError: uri_too_long</code></td>
-          <td>The encoded request is larger than 8,192 bytes. Raised before any call.</td>
+          <td>The encoded request is larger than 16,384 bytes. Raised before any call.</td>
         </tr>
         <tr>
           <td><code>PlanningError: malformed_source</code></td>

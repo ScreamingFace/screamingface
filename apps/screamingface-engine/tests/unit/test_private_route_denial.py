@@ -203,7 +203,7 @@ async def test_a_refused_run_answers_as_an_undeclared_route_and_names_no_run() -
         ("?q=('')!'go'", {"X-Profile": "work"}),
         ("?q=('')!'go'", {"X-Answer-Seed": "not-a-number"}),
         ("?q=('')!'go'", {"X-Capture": "true"}),
-        ("?q=" + "a" * 9000, {}),
+        ("?q=" + "a" * 17000, {}),
     ],
     ids=["missing-intent", "x-profile", "malformed-seed", "frozen-copy", "too-long"],
 )

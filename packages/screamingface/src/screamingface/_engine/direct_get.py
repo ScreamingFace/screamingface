@@ -5,7 +5,7 @@ names itself through a ``DirectCall``, so ``classify`` keeps its exact messages,
 timeouts, and ``route_answer`` gets its own.
 
 Stage 1 - build ``<route>?q=(<context>)!<intent>`` and refuse it before any request when a value
-    cannot be encoded as UTF-8 or the encoded path and query pass the Engine's 8 KiB limit.
+    cannot be encoded as UTF-8 or the encoded path and query pass the Engine's 16 KiB limit.
 Stage 2 - one GET that states its wait and is never marked safe to replay, read with a bound.
     A ``303`` is followed only to the Engine's signed artifact path, and that fetch is sent once
     more only after the auth layer finished an Access login for it.
@@ -37,7 +37,9 @@ from screamingface.errors import (
 )
 
 #: The Engine's own limit on a direct call's encoded path and query; one byte more answers 414.
-REQUEST_LIMIT_BYTES = 8 * 1024
+#: WHY 16 KiB (OME-2196): the Engine raised its limit from 8 KiB, and this copy follows it. An
+#: Engine from before that change answers its own 414 above 8,192 bytes; no run starts.
+REQUEST_LIMIT_BYTES = 16 * 1024
 #: WHY 2 MiB: the Engine inlines a result up to 1 MiB and spills a larger one to an artifact,
 #: and the Gateway reads at most 1 MB from the classifier, so a real answer stays well below.
 _READ_LIMIT_BYTES = 2 * 1024 * 1024

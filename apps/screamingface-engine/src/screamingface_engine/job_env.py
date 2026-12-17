@@ -296,8 +296,12 @@ WHY not :data:`DEFAULT_STREAM_GRACE_S` (60 s): that grace lets an attached WebSo
 the final frames. Nobody attaches to a mount run — the App reads its frames in-process and has
 answered by then — and the child holds a WORKER SLOT through the grace, so a 60 s grace would
 make every simple call occupy a slot for a minute after it answered."""
-MAX_DIRECT_TARGET_BYTES = 8 * 1024
-"""The longest ``<mount path>?<raw query>`` a direct run carries (erd.md §2; 414 over it)."""
+MAX_DIRECT_TARGET_BYTES = 16 * 1024
+"""The longest ``<mount path>?<raw query>`` a direct run carries (erd.md §2; 414 over it).
+
+WHY 16 KiB (OME-2196): raised from 8 KiB with the root limit
+(``rest.routes.MAX_ROOT_TARGET_BYTES``), on the owner's decision that every route with a target
+limit takes the same value."""
 
 RunShape = Literal["expression", "direct", "chat"]
 

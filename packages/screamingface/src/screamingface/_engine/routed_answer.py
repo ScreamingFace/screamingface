@@ -1,7 +1,7 @@
 """Answer one question through the Engine's ``/route-answer`` endpoint (OME-1823).
 
 Stage 1 - build ``/route-answer?q=(<context>)!route-answer`` and refuse it before any request
-    when a value cannot be encoded as UTF-8 or the request passes the Engine's 8 KiB limit.
+    when a value cannot be encoded as UTF-8 or the request passes the Engine's 16 KiB limit.
 Stage 2 - the shared direct GET (``_engine/direct_get.py``): one call, never re-sent, and at most
     one artifact fetch.
 Stage 3 - decode the result, checking every rule of spec 3.6, or raise the error the Engine's

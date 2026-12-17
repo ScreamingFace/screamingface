@@ -256,10 +256,15 @@ def _require_q(q: str | None) -> str:
 
 
 # FEATURE: Router Recipe extension C16 (OME-2067), the root request-target limit.
-# WHY its own symbol and not `job_env.MAX_DIRECT_TARGET_BYTES`: both are 8 KiB today, but they bound
-# different contracts (a root `GET /?q=` here, a direct mount there); lowering one must not move
-# the other.
-MAX_ROOT_TARGET_BYTES = 8 * 1024
+# WHY its own symbol and not `job_env.MAX_DIRECT_TARGET_BYTES`: both are 16 KiB today, but they
+# bound different contracts (a root `GET /?q=` here, a direct mount there); a change of one value
+# must be a decision for that contract, not a side effect.
+# WHY 16 KiB (OME-2196): both limits were raised from 8 KiB on the owners' decision, because a
+# compiled routing or ensemble recipe with several attempts did not fit. The value stays far below
+# the pinned parser's own ceiling (65,536 bytes, `tests/unit/test_root_target_limit.py`).
+# AIDEV-NOTE: an edge in front of the Engine has its own URL limit (Cloudflare documents 16 KB).
+# Near this limit the edge can refuse first, with its own answer and not this 414 problem.
+MAX_ROOT_TARGET_BYTES = 16 * 1024
 
 
 def _root_target_bytes(scope: Mapping[str, Any]) -> int:
@@ -724,7 +729,7 @@ _START_RESPONSES: dict[int | str, dict[str, Any]] = {
         "headers": PRIVATE_HEADERS_DOC,
     },
     414: _problem(
-        "The request target exceeds the root limit of 8,192 bytes (`code: uri_too_long`)."
+        "The request target exceeds the root limit of 16,384 bytes (`code: uri_too_long`)."
     ),
     428: _problem("Attach a WebSocket to the topic before starting the run."),
     503: {

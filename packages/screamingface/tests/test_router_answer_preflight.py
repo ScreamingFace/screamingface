@@ -74,7 +74,7 @@ def test_the_root_target_takes_its_limit_and_refuses_one_byte_more() -> None:
 
     refused = ask(engine, router(), _sized(LIMIT + 1))
 
-    # WHY counted on the encoded target (C16): the Engine refuses `path?query` above 8 KiB with a
+    # WHY counted on the encoded target (C16): the Engine refuses `path?query` above 16 KiB with a
     # 414 after it has authenticated the caller; counting characters would let it refuse what
     # passed here. Refused before any request: no capability, no GET.
     assert type(refused) is PlanningError

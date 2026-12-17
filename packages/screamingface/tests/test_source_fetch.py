@@ -157,7 +157,7 @@ def test_an_unreachable_engine_names_the_label() -> None:
 
 def test_root_path_names_the_label() -> None:
     with pytest.raises(PlanningError) as caught:
-        root_get.root_path(ENGINE_URL, "x" * 9000, label="sf.DataSource")
+        root_get.root_path(ENGINE_URL, "x" * 17000, label="sf.DataSource")
 
     error = caught.value
     assert error.code == "uri_too_long"

@@ -1,0 +1,54 @@
+{
+  "issue": "OME-2196",
+  "branch": "OME-2196-engine-url-limit-16384",
+  "approver": "Ionesio Junior (owner), in session, 2026-12-17; a maintainer reviews them again on the PR",
+  "date": "2026-12-17",
+  "scope": "Only the pinned URL limit that OME-2196 changes from 8,192 to 16,384 bytes, on the root GET /?q= and on the direct mounts. Engine: L and the name of the test that pins it in test_root_target_limit.py; _LIMIT, the fill size (8075 to 16267, 8182 to 16374) and the test name and docstring in test_classification_hosted.py; _LIMIT, the module docstring and the test name in test_routing_mount.py; the oversize target (9,000 to 17,000 bytes) in test_mount_routes.py (with the test name), test_private_route_denial.py and test_selector_mounts.py (with the case id). SDK: LIMIT in _inline_router_fixtures.py; the largest inputs that fit (16267, 2711, 4066, 1807, 1355), the docstring and the bound in test_classify.py; the four 8192 values in test_route_answer.py; one comment in test_router_answer_preflight.py. No other assertion changes. Added after the rebase on main (2026-12-17, approved in session on the same day): the oversize input (9,000 to 17,000 bytes) of test_root_path_names_the_label in test_source_fetch.py, a test that the SyftHub change (OME-2135) added to main.",
+  "reason": "The owners doubled the Engine URL limit (Linear thread of OME-2196, 2026-12-16), and the owner decided in session on 2026-12-17 that the new value applies to every route with this limit. Every pin of the old value changes by design.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_classification_hosted.py": {
+      "base_blob": "e0508b733a7847a9dc44d6fabe5aac6352d6a9d4",
+      "approved_blob": "6e18bde0a6cf93003d4b2be7ef3df0b582502b9f"
+    },
+    "apps/screamingface-engine/tests/unit/test_mount_routes.py": {
+      "base_blob": "0b960ae3f66f8d1e9e044b003fa7ba470db14555",
+      "approved_blob": "5050944df8f50296585502ef8e6f34b9c32e0238"
+    },
+    "apps/screamingface-engine/tests/unit/test_private_route_denial.py": {
+      "base_blob": "b8fa3ca9fe9bb200b4cc46078e2a16e63e22d9ce",
+      "approved_blob": "4e49a1cdbc1041d0187a96695b3faa212ddde26a"
+    },
+    "apps/screamingface-engine/tests/unit/test_root_target_limit.py": {
+      "base_blob": "01b9fc1e114886f85e9c71da6cd61b0286be30f8",
+      "approved_blob": "666feabfd12b49ad6dbc3172cc05574914c46c3f"
+    },
+    "apps/screamingface-engine/tests/unit/test_routing_mount.py": {
+      "base_blob": "9e19615298aeba734c6a6417d110c656766464f9",
+      "approved_blob": "560a58ebabc43656f8611350bac51183a972b1be"
+    },
+    "apps/screamingface-engine/tests/unit/test_selector_mounts.py": {
+      "base_blob": "1f2831134e46236688ef36d22b37c14d6832a0e0",
+      "approved_blob": "5751b53106932fd5977b3d1c51f49a0f7339ec3b"
+    },
+    "packages/screamingface/tests/_inline_router_fixtures.py": {
+      "base_blob": "5efaf5e87c20d6c321a8b7e6c5e1f097b5192c18",
+      "approved_blob": "7eed97f46011eb199f907fc29091aeeb75c40eec"
+    },
+    "packages/screamingface/tests/test_classify.py": {
+      "base_blob": "b0b967aaf0aa2b82d233c0b5f17ed0dd74d26c98",
+      "approved_blob": "2afc6f679f5cf803159060903b68e3a8704b16c7"
+    },
+    "packages/screamingface/tests/test_route_answer.py": {
+      "base_blob": "4e73d04247d9a6914766aed763b88536d942c089",
+      "approved_blob": "81840242bff47f779903e830a3c1ee379434ef40"
+    },
+    "packages/screamingface/tests/test_router_answer_preflight.py": {
+      "base_blob": "74fb44cd2d1326eddd69793aba683f816baa3693",
+      "approved_blob": "ba2f88de6b2097af6c35c2d4ac94e44fd9b9ccf2"
+    },
+    "packages/screamingface/tests/test_source_fetch.py": {
+      "base_blob": "d5192794bf5de74b5bbfe301e88132cd95448af8",
+      "approved_blob": "8449adda654a40e8300d32b714160a75c8021922"
+    }
+  }
+}

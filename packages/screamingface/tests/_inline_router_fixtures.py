@@ -35,7 +35,7 @@ MINT = "POST /token"
 ROOT = "GET /"
 TOKEN = "cap.token-1"
 ANSWER = "def reverse(xs): return xs[::-1]"
-LIMIT = 8 * 1024
+LIMIT = 16 * 1024
 _CANDIDATES = {"general": {"model": "provider/general"}, "code": {"model": "provider/code"}}
 _DESCRIBED = {
     "general": {"model": "provider/general", "description": "Anything else"},

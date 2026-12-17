@@ -4,6 +4,13 @@
 
 ### Added
 
+* A call that the SDK sends as one Engine URL can be up to 16,384 bytes once encoded, up from 8,192
+  (OME-2196): `sf.classify`, `route_answer` with a named profile, and an inline `sf.Router` call.
+  The Engine doubled its URL limit, and the SDK's local check follows it: a longer call still
+  raises `PlanningError` with the code `uri_too_long` before any request. This needs an Engine with
+  that change; an older Engine refuses a call above 8,192 bytes with the same code, and no run
+  starts.
+
 * The local leaderboard seed carries a Benchmark's `overview` (its description as a summary
   sentence, facts and titled sections) when the Engine catalogue serves one, so a local
   leaderboard page shows the same overview as the hosted one (OME-2159). No public API changes.

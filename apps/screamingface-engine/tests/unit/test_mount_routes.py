@@ -196,11 +196,11 @@ async def test_invalid_answer_seed_400() -> None:
     assert runner.scheduled == []
 
 
-async def test_target_over_8kib_414() -> None:
+async def test_target_over_16kib_414() -> None:
     """MNT-22 / MC-D11."""
     app, runner = _app(_ok("x"))
     async with _client(app) as client:
-        resp = await client.get(f"/v1/chat/completions?q=({'x' * 9000})!b", headers=EMAIL)
+        resp = await client.get(f"/v1/chat/completions?q=({'x' * 17000})!b", headers=EMAIL)
     assert resp.status_code == 414
     assert runner.scheduled == []
 
