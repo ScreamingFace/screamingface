@@ -219,7 +219,7 @@ def peer(
     """A real `Worker`; only its cold launcher is swapped for the fake one."""
     path = w.bucket if claims == "ok" else UnreachableClaims(claims)
     kw: dict[str, Any] = dict(queue=w.log, publisher=w.stream, slots=1, drain_grace_s=1.0)
-    kw.update(io_capacity=4, memory_budget_bytes=1024**3, spawn=asyncio.create_subprocess_exec)
+    kw.update(memory_budget_bytes=1024**3, spawn=asyncio.create_subprocess_exec)
     kw.update(control=ask, kill_grace_s=0.05, outcomes=w.outcomes, claims=path if gated else None)
     worker = Worker(**kw, topic_claim_budget_s=BUDGET_S)
     assert isinstance(worker._supervisor._launcher, DirectLauncher)  # the seam, not a warm pool

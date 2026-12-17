@@ -180,7 +180,7 @@ class _Launcher:
     def __init__(self, proc: Any) -> None:
         self._proc = proc
 
-    async def launch(self, env: Any, *, io_budget: Any) -> Any:
+    async def launch(self, env: Any) -> Any:
         return self._proc
 
 
@@ -190,7 +190,6 @@ def _worker(publisher: _Publisher, proc: _Proc, reclaimed: list[str]) -> Worker:
         publisher=publisher,  # type: ignore[arg-type]
         slots=1,
         drain_grace_s=0.1,
-        io_capacity=4,
         memory_budget_bytes=1024**3,
         spawn=lambda *a, **k: None,  # type: ignore[arg-type,return-value]
         deadline_margin_s=0.05,

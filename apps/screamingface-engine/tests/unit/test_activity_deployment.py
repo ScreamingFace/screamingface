@@ -45,7 +45,6 @@ def test_queue_message_cannot_override_worker_activity_policy(monkeypatch, deplo
     else:
         monkeypatch.setenv("URL4_CLOUD_ACTIVITY_LEVEL", deployed)
     supervisor = object.__new__(RunSupervisor)
-    monkeypatch.setattr(RunSupervisor, "_io_budget", lambda self: 1)
     msg = Message(data=json.dumps({"URL4_CLOUD_ACTIVITY_LEVEL": "full"}).encode())
     assert supervisor._child_env(msg)["URL4_CLOUD_ACTIVITY_LEVEL"] == (deployed or "full")
 

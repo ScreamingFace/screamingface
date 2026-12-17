@@ -64,9 +64,9 @@ class _Counting(_Launcher):
         super().__init__(proc)
         self.launches = 0
 
-    async def launch(self, env: Any, *, io_budget: Any) -> Any:
+    async def launch(self, env: Any) -> Any:
         self.launches += 1
-        return await super().launch(env, io_budget=io_budget)
+        return await super().launch(env)
 
 
 @pytest.mark.parametrize(

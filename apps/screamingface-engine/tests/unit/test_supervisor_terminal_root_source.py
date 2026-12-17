@@ -109,7 +109,7 @@ class _Launcher:
     def __init__(self, proc: Any, gate: asyncio.Event | None = None) -> None:
         self._proc, self._gate = proc, gate
 
-    async def launch(self, env: Any, *, io_budget: Any) -> Any:
+    async def launch(self, env: Any) -> Any:
         if self._gate is not None:
             await self._gate.wait()
         if isinstance(self._proc, Exception):
@@ -123,7 +123,6 @@ def _worker(publisher: _Publisher, launcher: _Launcher) -> Worker:
         publisher=publisher,  # type: ignore[arg-type]
         slots=1,
         drain_grace_s=0.1,
-        io_capacity=4,
         memory_budget_bytes=1024**3,
         spawn=lambda *a, **k: None,  # type: ignore[arg-type,return-value]  # replaced below
         deadline_margin_s=0.05,
@@ -262,9 +261,9 @@ class _EnvLauncher(_Launcher):
         super().__init__(proc)
         self.envs: list[Any] = []
 
-    async def launch(self, env: Any, *, io_budget: Any) -> Any:
+    async def launch(self, env: Any) -> Any:
         self.envs.append(dict(env))
-        return await super().launch(env, io_budget=io_budget)
+        return await super().launch(env)
 
 
 async def test_the_hard_wall_of_a_detached_candidate_follows_its_deadline(

@@ -530,12 +530,6 @@ class Settings(BaseSettings):
     # After the grace the remaining children are SIGTERM'd and each publishes
     # `Terminated(stopped)` with a `worker_draining` reason.
     worker_drain_grace_s: float = 30.0
-    # WHY a per-run budget and not a shared gate: the fair-share gate is in-process only, and
-    # subprocess isolation means it cannot span runs — each child is its own process. The
-    # budget therefore travels by env: the worker writes it onto every child as
-    # `URL4_CLOUD_IO_CONCURRENCY`, overriding whatever the message carried, so the worker is
-    # the authority on how wide a run may fan out at the gateway.
-    worker_io_capacity: int = Field(default=4, ge=1)
     # WHY a per-run address-space cap at all: an over-allocating run must fail ALONE. Each
     # child is spawned under its own `RLIMIT_AS` (via the exec wrapper, never `preexec_fn`),
     # so a run that blows its budget dies with a MemoryError instead of triggering a Pod OOM

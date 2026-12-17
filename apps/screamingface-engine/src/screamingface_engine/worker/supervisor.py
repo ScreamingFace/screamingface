@@ -241,30 +241,27 @@ class _Launcher(Protocol):
     environment — the `spawn=` seam the supervisor's own tests drive.
     """
 
-    async def launch(
-        self, env: Mapping[str, str], *, io_budget: Callable[[], int]
-    ) -> _ChildProcess: ...
+    async def launch(self, env: Mapping[str, str]) -> _ChildProcess: ...
 
 
-def cold_child_env(
-    environ: Mapping[str, str], run_env: Mapping[str, str], io_concurrency: int
-) -> dict[str, str]:
+def cold_child_env(environ: Mapping[str, str], run_env: Mapping[str, str]) -> dict[str, str]:
     """A cold child's whole environment: the worker's deploy-time env merged with the run's.
 
     WHY merge rather than pass the run's alone: the message carries only the per-run
     mapping; the deploy-time variables the run mode reads (``NATS_URL``,
     ``AIGATEWAY_BASE_URL``, ``TAVILY_API_KEY``, ``RUNNER_CONFIG``, the artifact store,
     ...) live in the worker Pod's env, and the child inherits exactly what this dict
-    says. The run's values win over the worker's ambient ones, and the worker's io budget
-    is written last so it is the authority on how wide a run may fan out (the fair-share
-    gate cannot span processes, so the budget travels by env).
+    says. The run's values win over the worker's ambient ones.
+
+    INVARIANT: retired keys are removed AFTER the merge, so a message from an older App
+    cannot bring back a retired value such as the old I/O budget
+    (docs/spec/2026-12-17-remove-per-run-io-budget.md, D3).
     """
-    env = job_env.without_retired_keys(environ)
+    env = dict(environ)
     # INVARIANT: only this queue message may declare its Client version.
     env.pop(CLIENT_VERSION_ENV, None)
     env.update(run_env)
-    env[job_env.IO_CONCURRENCY] = str(io_concurrency)
-    return env
+    return job_env.without_retired_keys(env)
 
 
 class DirectLauncher:
@@ -281,15 +278,13 @@ class DirectLauncher:
         self._spawn = spawn
         self._memory_budget_bytes = memory_budget_bytes
 
-    async def launch(
-        self, env: Mapping[str, str], *, io_budget: Callable[[], int]
-    ) -> _ChildProcess:
+    async def launch(self, env: Mapping[str, str]) -> _ChildProcess:
         return await self._spawn(
             sys.executable,
             "-m",
             "screamingface_engine.worker.exec_wrapper",
             str(self._memory_budget_bytes),
-            env=cold_child_env(os.environ, env, io_budget()),
+            env=cold_child_env(os.environ, env),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -326,7 +321,6 @@ class RunSupervisor:
         memory_budget_bytes: int,
         spawn: Callable[..., Awaitable[_ChildProcess]] | None = None,
         launcher: _Launcher | None = None,
-        io_capacity: int,
         draining: asyncio.Event,
         terminating: asyncio.Event,
         children: set[_ChildProcess],
@@ -378,12 +372,6 @@ class RunSupervisor:
         self._launcher: _Launcher = (
             launcher if launcher is not None else DirectLauncher(spawn, memory_budget_bytes)  # type: ignore[arg-type]
         )
-        self._io_capacity = io_capacity
-        # Spawns committed-to but not yet registered in `_children` (review follow-up):
-        # the io budget's denominator counts these, so a batch of concurrent spawns
-        # divides capacity by every spawn already committed — not just the ones whose
-        # subprocess finished starting.
-        self._spawning = 0
         self._draining = draining
         self._terminating = terminating
         self._children = children
@@ -800,44 +788,26 @@ class RunSupervisor:
         return getattr(getattr(msg, "metadata", None), "num_delivered", 1) > 1
 
     async def _run_child(self, msg: ClaimedMessage, topic: str) -> None:
-        """Fork the run as a child, supervise it to its terminal frame, then ack.
+        """Start the run's child, supervise it to its terminal frame, then ack.
 
-        The spawn slot is reserved and released HERE; everything after a successful
-        spawn belongs to `_supervise_live_child` — the split is what keeps each half
-        inside the house complexity limits without burying the invariants.
+        A launch that fails ends HERE; everything after a successful launch belongs to
+        `_supervise_live_child`. The split keeps each half inside the house complexity
+        limits without burying the invariants.
         """
-        # Reserve the spawn slot SYNCHRONOUSLY, before the budget read below: every
-        # `await` is a preemption point, and the old order (budget → await spawn →
-        # register) let two batch siblings both read `len(self._children) == 0` and both
-        # take the FULL io capacity — the exact burst the fair share exists to divide.
-        # The reserve→read pair has no await between it, so on the single event loop it
-        # is atomic: a later sibling's budget always counts every spawn already
-        # committed-to, whether or not its process has finished starting.
-        self._spawning += 1
-        promoted = False
+        env = self._run_env(msg)
         try:
-            env = self._run_env(msg)
-            try:
-                # The io budget is a CALLABLE, read by the launcher at the hand-off itself —
-                # after any wait for a child's READY — so the fair share divides by the runs
-                # alive when this run starts (WRM-18).
-                proc = await self._launcher.launch(env, io_budget=self._io_budget)
-            except (OSError, LaunchFailed) as exc:
-                # The run cannot start at all — a named failure beats silence, and the
-                # message is acked so the run is not redelivered to fail the same way.
-                code = exc.code if isinstance(exc, LaunchFailed) else SPAWN_FAILED
-                # Root source: an ACK timeout can race a child that already started.
-                await self._publish_terminal(topic, "failed", code, str(exc))
-                await msg.ack()
-                return
-            self._children.add(proc)
-            self._spawning -= 1  # the registries count this spawn from here — no double count
-            promoted = True
-            await self._supervise_live_child(msg, topic, proc, env)
-            self._schedule_reclaim(topic, env)
-        finally:
-            if not promoted:
-                self._spawning -= 1  # the spawn never registered — release its reservation
+            proc = await self._launcher.launch(env)
+        except (OSError, LaunchFailed) as exc:
+            # The run cannot start at all — a named failure beats silence, and the
+            # message is acked so the run is not redelivered to fail the same way.
+            code = exc.code if isinstance(exc, LaunchFailed) else SPAWN_FAILED
+            # Root source: an ACK timeout can race a child that already started.
+            await self._publish_terminal(topic, "failed", code, str(exc))
+            await msg.ack()
+            return
+        self._children.add(proc)
+        await self._supervise_live_child(msg, topic, proc, env)
+        self._schedule_reclaim(topic, env)
 
     async def _supervise_live_child(
         self, msg: ClaimedMessage, topic: str, proc: _ChildProcess, env: Mapping[str, str]
@@ -1135,24 +1105,7 @@ class RunSupervisor:
 
     def _child_env(self, msg: ClaimedMessage) -> dict[str, str]:
         """A COLD child's whole environment for this message (see `cold_child_env`)."""
-        return cold_child_env(os.environ, self._run_env(msg), self._io_budget())
-
-    def _io_budget(self) -> int:
-        """The spawn-time io budget: `io_capacity / (active children + committed spawns)`,
-        floored at 1 — the deployed half of OME-908's fair share.
-
-        WHY a division rather than the static `io_capacity`: with `N` children running, each
-        gets `io_capacity / N` of the gateway's downstream capacity, so one benchmark-sized run
-        cannot monopolize it. WHY FIXED at spawn: the budget travels by env and the child is a
-        separate process — it does not rebalance when a sibling exits (the dynamic
-        `FairShareGate` is local-mode only; a cross-process control socket is the declared
-        follow-up). The caller's OWN reservation is included (`_run_child` reserves before
-        reading this — synchronously, no await between — so two siblings spawning in one
-        claim batch cannot both divide by one and take the full capacity each); the first
-        spawn of a batch keeps the whole budget because its budget was fixed before any
-        sibling committed — the same spawn-fixed limitation as sibling exits.
-        """
-        return max(1, self._io_capacity // max(1, len(self._children) + self._spawning))
+        return cold_child_env(os.environ, self._run_env(msg))
 
     def _hard_wall_s(self, env: Mapping[str, str]) -> float | None:
         """The worker's hard wall for this run: ``deadline_s + STREAM_GRACE_S + margin``.

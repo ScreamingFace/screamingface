@@ -173,7 +173,6 @@ async def test_submit_claim_spawn_frames_terminal(
         publisher=publisher,
         slots=1,
         drain_grace_s=1.0,
-        io_capacity=4,
         memory_budget_bytes=1024**3,
         pull_timeout_s=0.5,
     )
@@ -241,7 +240,6 @@ async def _warm_worker() -> tuple[RunQueue, JetStreamPublisher, Worker]:
         publisher=publisher,
         slots=1,
         drain_grace_s=1.0,
-        io_capacity=4,
         memory_budget_bytes=1024**3,
         pull_timeout_s=0.5,
         warm_children=1,

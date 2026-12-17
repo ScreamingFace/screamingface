@@ -58,7 +58,7 @@ def test_ambient_profile_is_scrubbed_at_every_run_environment_boundary() -> None
     )
 
     inprocess = runner._env("topic", "'hi'", 60, None)  # noqa: SLF001
-    cold = cold_child_env(ambient, {}, 1)
+    cold = cold_child_env(ambient, {})
     warm = deploy_env(ambient)
 
     for env in (inprocess, cold, warm):

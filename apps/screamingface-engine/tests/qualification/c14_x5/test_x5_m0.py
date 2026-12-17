@@ -335,7 +335,7 @@ async def test_m0_4_the_broker_clock_and_a_pulls_timestamp(server: NatsServer) -
 class _Launcher:
     envs: list[dict[str, str]] = field(default_factory=list)
 
-    async def launch(self, env: Mapping[str, str], *, io_budget: Callable[[], int]) -> Process:
+    async def launch(self, env: Mapping[str, str]) -> Process:
         self.envs.append(dict(env))
         return await asyncio.create_subprocess_exec("true")
 
@@ -366,7 +366,6 @@ async def _running_worker(w: World, outcomes: _Outcomes, launcher: _Launcher) ->
         publisher=publisher,
         slots=1,
         drain_grace_s=1.0,
-        io_capacity=4,
         memory_budget_bytes=MIB * 1024,
         spawn=asyncio.create_subprocess_exec,
         control=control,

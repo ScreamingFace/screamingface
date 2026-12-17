@@ -188,9 +188,12 @@ def test_the_app_starts_with_the_retired_budget_variables_set(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """T6: an old ConfigMap key does not stop the App, and no setting reads it."""
-    monkeypatch.setenv("URL4_CLOUD_RUNNER_IO_CONCURRENCY", "4")
-    monkeypatch.setenv("URL4_CLOUD_WORKER_IO_CAPACITY", "4")
+    # WHY "0": the deleted fields refused a value below 1, so `Settings()` passes only when
+    # nothing reads these names.
+    monkeypatch.setenv("URL4_CLOUD_RUNNER_IO_CONCURRENCY", "0")
+    monkeypatch.setenv("URL4_CLOUD_WORKER_IO_CAPACITY", "0")
 
     Settings()
 
     assert "runner_io_concurrency" not in Settings.model_fields
+    assert "worker_io_capacity" not in Settings.model_fields
