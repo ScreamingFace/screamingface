@@ -526,25 +526,6 @@ def local_runtime_from_env(env: Mapping[str, str]) -> bool:
     return env.get(LOCAL_RUNTIME) == "1"
 
 
-def io_concurrency_from_env(env: Mapping[str, str]) -> int | None:
-    """Read a run's downstream in-flight budget back out of its environment. Total — never raises.
-
-    Absent, malformed, or below 1 resolves to ``None``, which the executor renders by OMITTING
-    the ``concurrency`` kwarg entirely — URL4's own default then applies, the exact behavior a
-    pre-OME-908 run had. WHY total rather than raising: `build_executor` runs inside
-    `InProcessJobRunner.schedule`, where an exception takes down the caller's request with
-    nothing on the stream, and the env is App-written anyway (a garbage value is an operator
-    bug, and the safe reading of it is the historic default — same reasoning as an unreadable
-    cache bound above). Local mode never carries the variable at all (`InProcessJobRunner._env`
-    pops it); it exists for one-shot Job Pods.
-    """
-    raw = env.get(IO_CONCURRENCY)
-    if raw is None or not raw.strip().isdigit():
-        return None
-    value = int(raw)
-    return value if value >= 1 else None
-
-
 def deadline_at_to_env(deadline_at: datetime | None) -> dict[str, str]:
     """Render a run's `deadline_at` for its env (OME-2085 spec C3).
 
@@ -985,7 +966,6 @@ __all__ = [
     "TRACEPARENT",
     "WRITTEN_BY_APP",
     "cache_policy_from_env",
-    "io_concurrency_from_env",
     "cache_policy_to_env",
     "chat_input_from_env",
     "child_deadline_s",

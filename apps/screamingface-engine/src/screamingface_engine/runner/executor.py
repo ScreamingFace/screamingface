@@ -1037,7 +1037,6 @@ class Url4Executor(Executor):
         world_factory: WorldFactory | None = None,
         request_scope_factory: Callable[[], RequestScope] | None = None,
         io_wrap: Callable[[IOLayer], IOLayer] | None = None,
-        io_concurrency: int | None = None,
         run_shape: RunShape = "expression",
         result_sink: ResultSink | None = None,
         chat_input: str | None = None,
@@ -1090,25 +1089,18 @@ class Url4Executor(Executor):
         # shared `FairShareGate` — and when set it REPLACES URL4's per-run bound, so the
         # `url4_run` call below passes `concurrency=None` explicitly (an opt-out; leaving
         # the kwarg off would stack `BoundedIOLayer(32)` under the gate and re-create the
-        # static cap the gate exists to replace). `io_concurrency` is the DEPLOYED shape —
-        # a static per-run budget a one-shot Job enforces through that same layer. Neither
-        # set ⇒ the kwarg is omitted entirely and URL4's own default applies, which keeps
-        # an unconfigured run byte-identical to a pre-OME-908 one.
+        # static cap the gate exists to replace). A deployed run has no `io_wrap`: the kwarg
+        # is omitted and URL4's own default (32) applies
+        # (docs/spec/2026-12-17-remove-per-run-io-budget.md).
         self._io_wrap = io_wrap
-        self._io_concurrency = io_concurrency
         self._io_wrapped = False
         # FEATURE (OME-1069): the most recent run's process-level summary, recorded in
         # `execute` and read back by the composition root for its terminal/summary log lines.
         # `None` until a run has executed (or when the caller closed the generator early).
         self._last_summary: RunSummary | None = None
-        # Derived ONCE, at construction, from the injected policy: which `concurrency` (if
-        # any) the `url4_run` call states. See the policy comment above for why gate-mode
-        # must say `None` explicitly while an unconfigured run says nothing at all.
-        self._run_kwargs: dict[str, Any] = (
-            {"concurrency": None}
-            if io_wrap is not None
-            else ({} if io_concurrency is None else {"concurrency": io_concurrency})
-        )
+        # Derived ONCE, at construction, from the injected policy. See the policy comment
+        # above for why gate mode must say `None` explicitly while a deployed run says nothing.
+        self._run_kwargs: dict[str, Any] = {"concurrency": None} if io_wrap is not None else {}
 
     async def execute(
         self, url4: str, *, trace: TraceContext | None = None
