@@ -18,11 +18,11 @@ PRDs; this document does not repeat them.
 
 | PRD | Kind | Scenarios | TDD cases | High-impact cases | Levels |
 |---|---|---|---|---|---|
-| `prd/strict-group-operator.md` | component | 19 | 21 | 5 | unit 19, integration 1, repo check 1 |
-| `prd/similarity-call.md` | flow | 24 | 30 | 13 | unit 26, integration 2, unit + chart test 1, E2E 1 |
+| `prd/strict-group-operator.md` | component | 22 | 24 | 6 | unit 22, integration 1, repo check 1 |
+| `prd/similarity-call.md` | flow | 29 | 35 | 14 | unit 31, integration 2, unit + chart test 1, E2E 1 |
 | `prd/similarity-vote-step.md` | flow | 15 | 18 | 8 | unit 17, E2E 1 |
-| `prd/report-display.md` | flow | 10 | 10 | 0 | unit 10 |
-| **Total** | | **68** | **79** | | |
+| `prd/report-display.md` | flow | 11 | 11 | 0 | unit 11 |
+| **Total** | | **77** | **88** | | |
 
 ## 2. Risk register
 
@@ -31,9 +31,9 @@ PRDs; this document does not repeat them.
 | R1 | The group rule puts answers with different meanings in one group, and the cascade keeps a wrong answer. | H×M | The strict rule (`[stated ans:Q9]`); a threshold with no default (`[stated ans:Q12]`); the numbers in the Case view. | OP-1, OP-2, OP-6, OP-7; RD-5, RD-6 |
 | R2 | The route and the combine step compute different voters or different texts, so the vote uses a matrix for other texts. | H×M | The route uses the combine core's own parser and steps; the digests are checked. | SC-9, OP-4 |
 | R3 | The key of the embedding server leaks through a log, a result, an error text or a stored entry. | H×L | The key is a secret value in the client; the log builder has an allow-list; a key needs HTTPS or loopback HTTP. | SC-29, SC-30 |
-| R4 | A failure is hidden by a fallback, and a report shows agreement numbers that have a different meaning. | H×L | No fallback (`[stated ans:Q10]`); declared failure codes. | SC-1, SC-2, SC-7, SC-23 |
+| R4 | A failure is hidden by a fallback, and a report shows agreement numbers that have a different meaning. | H×L | No fallback (`[stated ans:Q10]`, confirmed by `[stated ans:Q28]`); declared failure codes. | SC-1, SC-2, SC-7, SC-23 |
 | R5 | A replay is not exact: it makes a live call, or it reads the entry of a different call. | H×M | The tool lane with the capture tally; a miss is a failure. | SC-3, SC-4, SC-5, SC-17, SC-25 |
-| R6 | A reader thinks that the cost of a Candidate is complete, although the embedding call has no price. | M×M | A null cost uses the existing "not priced" rule: the operation has the "no price" mark and the totals are partial (`[stated ans:Q23]`). | SC-13, SC-18, RD-10 |
+| R6 | The cost of a Candidate is lower than the real cost: the server gives no cost in the reply and the operator set no price for a server that has one, so each embedding call shows a cost of zero. | M×M | The cost of the reply is used first (`[stated ans:Q25]`), and the hosted server gives it; the price is one deploy-time value for a server that gives none (`[stated ans:Q24]`); the chart README says to set it for a paid server. A price with no reply cost and no token count fails the call. | SC-13, SC-31, SC-32, SC-33, SC-34, SC-35, RD-10 |
 | R7 | The operator points the URL at other weights with the same model name, and old and new similarity numbers are compared. | H×L | The model name and the dimensions are in each result and in the evidence. There is no revision of the weights in version 1; this risk stays. | SC-8, OP-17 |
 | R8 | Two servers or two machines give numbers that differ in the last digits, and a pair at the threshold changes its group. | M×M | The matrix is stored in the evidence and in the frozen copy; a replay reads it and does not compute it again. A live run on a different server can give a different group; the documentation says so. | SC-19, SC-3, OP-6 |
 | R9 | An Engine or an SDK of an older release gets the new values of the closed sets. | M×M | The capability id, the operator catalogue pin, strict decoders. | ST-1, ST-10, OP-14, OP-18, RD-2 |
@@ -42,8 +42,10 @@ PRDs; this document does not repeat them.
 | R12 | The runner cannot reach the server on a cluster (network policy, wrong URL). | M×M | The code `embedding_unavailable`; the plan checks the network policy of the runner pods; the kind walkthrough before the first dev run. | SC-1, SC-22, ST-19 |
 | R13 | A change of a pinned test file is pushed with no owner approval. | M×M | §5 of this plan. | — |
 | R14 | The key is in the runner environment, and benchmark plugin code in the runner child can read it. | H×L | The same exposure as `TAVILY_API_KEY` today; the owner accepts it (`[stated ans:Q21]`). The key is in no log, result or stored entry. | SC-29, SC-22 |
-| R15 | The answer texts of the members go to a third party when the URL is a hosted platform. | M×M | The operator selects the server (overview §7, D1). The request has no identity of the caller and no trace id. | SC-28 |
+| R15 | The answer texts of the members go to a third party when the URL is a hosted platform. | M×M | The hosted Engine uses OpenRouter (`[stated ans:Q26]`); an operator of a different deployment selects the server. The request has no identity of the caller and no trace id. | SC-28 |
 | R16 | A model id that the server does not have is found only at the first Case, after the member calls of that Case. | M×M | The permanent code `embedding_model_unknown` stops the step at the first Case; version 1 has no model list (`[stated ans:Q22]`). | SC-15 |
+| R17 | The embeddings reply of OpenRouter is not as its documentation says (the `usage.cost` field, the model names). | M×L | One live call before the build of the route (`prd/similarity-call.md` §6). With no cost in the reply, the price value still gives a cost. | SC-13, SC-34 |
+| R18 | A reader takes a failed Case for a Case with disagreement, or the reverse. | M×L | A failed embedding call fails the step with a declared code (`[stated ans:Q28]`); a failed member is a pair value of 0 in `min` and `mean` (`[stated ans:Q29]`). | SC-1, OP-23 |
 
 ## 3. TDD rules for each unit
 
@@ -55,7 +57,7 @@ PRDs; this document does not repeat them.
 - Each constraint that the owner stated has its own test: no cache (SC-27), strict groups (OP-1), no
   fallback (SC-1), no default threshold (ST-4), unweighted (ST-5, OP-12), the whole reply (ST-6), capture and
   replay (SC-3, SC-5), a direct call with no component (SC-24), a key from an environment variable (SC-28,
-  SC-22), no price (SC-13), no aigateway change (C10 of `contracts.md`).
+  SC-22), a cost for each call (SC-13, SC-31), no aigateway change (C10 of `contracts.md`).
 
 ## 4. Test data and test doubles
 
@@ -92,7 +94,7 @@ the first push. `[proposed]`
 | Operator catalogue pins and golden fixtures | `similarity_mode@1` is added. |
 | Combine evidence contract fixtures | cases with the `similarity` key are added. |
 | Recognized capability ids | `similarity-vote-v1` is added. `[existing apps/screamingface-engine/src/screamingface_engine/config.py:63]` |
-| Runner environment names and the chart test | `EMBEDDINGS_BASE_URL` and `EMBEDDINGS_API_KEY` are added. `[existing apps/screamingface-engine/src/screamingface_engine/job_env.py:861]` |
+| Runner environment names and the chart test | `EMBEDDINGS_BASE_URL`, `EMBEDDINGS_API_KEY` and `EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS` are added. `[existing apps/screamingface-engine/src/screamingface_engine/job_env.py:861]` |
 | SDK topology and operation kinds | the kind `similarity` is added. `[existing packages/screamingface/src/screamingface/_evaluation/topology.py:169]` |
 
 New test files are not in the scope of the check.

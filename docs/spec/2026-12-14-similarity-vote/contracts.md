@@ -85,12 +85,14 @@ entities are in `erd.md`. The test numbers refer to the TDD tables of the PRDs.
       {"object": "embedding", "index": 0, "embedding": [0.0123, -0.0456]},
       {"object": "embedding", "index": 1, "embedding": [0.0789, 0.0012]}
     ],
-    "usage": {"prompt_tokens": 1500, "total_tokens": 1500}
+    "usage": {"prompt_tokens": 1500, "total_tokens": 1500, "cost": 0.000225}
   }
   ```
 
   - `input` is always a list of texts. `model` is the model name of the server.
   - `usage` can be absent. The Engine then reports a null token count.
+  - `usage.cost` is optional. It is not a part of the OpenAI wire; OpenRouter gives it, in USD.
+    `[stated ans:Q25]`
   - The Engine reads no other key of the reply.
 
 - **Policies:**
@@ -100,6 +102,9 @@ entities are in `erd.md`. The test numbers refer to the TDD tables of the PRDs.
   - Idempotency: the call changes no state in the Engine, so a second attempt is safe. Its only effect is a
     second cost at the server. `[stated ans:Q6]`
   - Size: not more than 16 texts. The Engine has no cap for the length of one text.
+  - Cost: the first source that is present. (1) `usage.cost` of the reply. (2) `prompt_tokens × price /
+    1 000 000`, with the price from `EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS`. (3) `"0"`.
+    `[stated ans:Q24]` `[stated ans:Q25]`
   - Key: when a key is set, the URL is HTTPS or loopback HTTP. The key is a secret value: it is in no log line,
     result, record or stored entry.
 - **Failure behavior:** the Engine maps a reply by its status:
@@ -136,7 +141,7 @@ on 2026-12-15. `[stated ans:Q22]` The id is kept so that the other ids do not ch
     "members": ["member_1", "member_2", "member_3"],
     "digests": ["<64 hex>", "<64 hex>", "<64 hex>"],
     "matrix": [[1.0, 0.93, 0.41], [0.93, 1.0, 0.38], [0.41, 0.38, 1.0]],
-    "usage": {"input_tokens": 1500, "cost_usd": null}
+    "usage": {"input_tokens": 1500, "cost_usd": "0.00003"}
   }
   ```
 
@@ -210,7 +215,9 @@ there is no component. `[stated ans:Q22]` The Engine checks the model id at the 
       "threshold": 0.85,
       "members": ["member_1", "member_2", "member_3"],
       "matrix": [[1.0, 0.93, 0.41], [0.93, 1.0, 0.38], [0.41, 0.38, 1.0]],
-      "groups": [["member_1", "member_2"], ["member_3"]]
+      "groups": [["member_1", "member_2"], ["member_3"]],
+      "min": 0.38,
+      "mean": 0.5733333333333334
     }
   }
   ```
@@ -219,12 +226,15 @@ there is no component. `[stated ans:Q22]` The Engine checks the model id at the 
     `embedding_unavailable`, `embedding_input_too_long`, `embedding_too_many_inputs`, `embedding_refused`,
     `embedding_model_unknown`, `embedding_bad_response`, `similarity_unsupported`, `similarity_mismatch`.
     `[existing apps/screamingface-engine/src/screamingface_engine/benchmarks/contract.py:67]`
-- **Policies:** the schema ids `combine-evidence.v1` and the result schema do not change; the additions are
+- **Policies:** `min` and `mean` are the minimum and the mean of the pairwise similarity over the members
+  that the step asked and did not skip. A pair with a failed member has the value 0. With fewer than two such
+  members the two values are null (`erd.md` §4). `[stated ans:Q29]`
+  The schema ids `combine-evidence.v1` and the result schema do not change; the additions are
   optional. An older SDK cannot write the step, so it gets such a result only when it opens a Run that a newer
   SDK made. I did not confirm how the older decoder treats the new `reducer` value and the new key; the plan
   must confirm it against the code.
 - **Failure behavior:** the SDK decoder refuses a record that is not valid (`prd/report-display.md` RD-S5).
-- **Contract tests:** strict-group-operator OP-17, OP-18, OP-20; report-display RD-2, RD-3, RD-4;
+- **Contract tests:** strict-group-operator OP-17, OP-18, OP-20, OP-22; report-display RD-2, RD-3, RD-4;
   similarity-call SC-23.
 
 ## C9 — SDK → Engine App, sync API, HTTP (operator catalogue)
@@ -252,8 +262,9 @@ there is no component. `[stated ans:Q22]` The Engine checks the model id at the 
 
 | Process | Name | Meaning |
 |---|---|---|
-| Engine runner | `EMBEDDINGS_BASE_URL` | the origin of an OpenAI-compatible embedding server; deploy-time name; the chart writes it from `config.embeddingsBaseUrl` |
+| Engine runner | `EMBEDDINGS_BASE_URL` | the origin of an OpenAI-compatible embedding server; deploy-time name; the chart writes it from `config.embeddingsBaseUrl`; the hosted Engine uses `https://openrouter.ai/api` `[stated ans:Q26]` |
 | Engine runner | `EMBEDDINGS_API_KEY` | the optional key of the server; deploy-time name; from a Secret by `envFrom`, never from the ConfigMap `[stated ans:Q21]` |
+| Engine runner | `EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS` | the optional price of the server, in USD for each million input tokens; deploy-time name; the chart writes it from `config.embeddingsPriceUsdPerMillionTokens`; used only when the reply gives no cost; absent means a cost of zero in that case `[stated ans:Q24]` `[stated ans:Q25]` |
 | Engine App | `URL4_CLOUD_ADVERTISED_CAPABILITIES` | gets `similarity-vote-v1` `[existing apps/screamingface-engine/src/screamingface_engine/config.py:103]` |
 
 The Engine App has no embeddings setting. There is no other new name. `[stated ans:Q22]`

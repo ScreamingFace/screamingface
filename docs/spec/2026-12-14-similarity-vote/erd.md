@@ -13,7 +13,7 @@ erDiagram
     COMBINE_SPEC ||--|| COMBINE_CONTEXT : "one combine call"
     COMBINE_CONTEXT ||--|| COMBINE_EVIDENCE : "one evidence record"
     COMBINE_EVIDENCE ||--o| SIMILARITY_RECORD : "optional key similarity"
-    SIMILARITY_RESULT ||--|| OPERATION_ACCOUNTING : "one call with no price"
+    SIMILARITY_RESULT ||--|| OPERATION_ACCOUNTING : "one call with a cost"
 
     EMBEDDING_REPLY {
         string model
@@ -65,6 +65,8 @@ erDiagram
         string_array members
         float_matrix matrix
         array groups
+        float min
+        float mean
     }
     OPERATION_ACCOUNTING {
         string provider
@@ -84,8 +86,8 @@ erDiagram
   token count. `[proposed]`
 - **Retention:** none. The Engine keeps no vector. `[stated ans:Q6]`
 
-There is no model table and no price table. The owner removed the component that had them.
-`[stated ans:Q22]` `[stated ans:Q23]`
+There is no model table and no price table for each model. The deployment has one optional price value
+(`contracts.md` C11). `[stated ans:Q22]` `[stated ans:Q24]`
 
 ## 2. SIMILARITY_SPEC and SIMILARITY_RESULT (wire records, inside one url4 run)
 
@@ -101,8 +103,10 @@ There is no model table and no price table. The owner removed the component that
     voter j. `[stated ans:Q1]`
   - `model` — the model id of the spec. `dimensions` — the length of the vectors, or null when no call was
     necessary. `[proposed]`
-  - `usage` — `input_tokens` (int or null) and `cost_usd`. The cost is null for a call to the server, because
-    the call has no price. It is `"0"` when no call was necessary. `[stated ans:Q23]`
+  - `usage` — `input_tokens` (int or null) and `cost_usd` (a fixed-point decimal text). The cost is never null:
+    it is the cost in the server reply, or the price multiplied by the tokens, or `"0"` when there is no reply
+    cost and no price, or when no call was necessary. `[stated ans:Q25]`
+    `[stated ans:Q24]`
 - **Invariants:**
   - INV-S1: `len(members) == len(digests) == len(matrix)`, and each row has the same length. `[proposed]`
   - INV-S2: the matrix is symmetric, each diagonal value is 1, and each value is a finite number from -1 to 1.
@@ -144,20 +148,26 @@ There is no model table and no price table. The owner removed the component that
   `[existing apps/screamingface-engine/src/screamingface_engine/combine/evidence.py:297]`): one new optional key, `similarity` (the SIMILARITY_RECORD).
   It is written only for this reducer, as the optional keys `mean`, `cut` and `narrow` are. `[proposed]`
 - **SIMILARITY_RECORD:** `model`, `dimensions`, `threshold`, `members`, `matrix`, `groups` (a list of
-  lists of member ids, in the order of the tally). `[stated ans:Q15]`
+  lists of member ids, in the order of the tally), `min`, `mean`. `[stated ans:Q15]` `[stated ans:Q29]`
   - INV-E1: each voter is in exactly one group. `[stated ans:Q9]`
   - INV-E2: `groups[k]` is equal to `tally[k].holders`. `[proposed]`
+  - `min` and `mean` — the minimum and the arithmetic mean of the pairwise similarity. The pairs are each
+    pair of two different members that the step asked and did not skip. A pair of two voters has its matrix
+    value. A pair with a failed member has the value 0, as a failed member is a vote against the winner.
+    With fewer than two such members there is no pair, and the two values are null. `[stated ans:Q29]`
+  - INV-E3: with no failed member, `min` is the smallest value of the matrix off the diagonal. With one or
+    more failed members and two or more members, `min` is not more than 0. `[implied]`
 
 ## 5. OPERATION_ACCOUNTING (existing record, one new producer)
 
 - One record for each similarity call that reaches the server.
   `[existing apps/screamingface-engine/src/screamingface_engine/operation_accounting.py:55]`
 - `provider` is `"embeddings"`. `request_model` is the model id. `usage.input_tokens` is `prompt_tokens`, or
-  null when the server gives none. `usage.cost_usd` is null. `cache` is `bypasses = 1` for a live call.
-  `[proposed]`
-- A null cost keeps the existing rule: null is "not priced", it is not zero. The operation is not priced, and
-  the Candidate cost becomes partial. `[existing apps/screamingface-engine/src/screamingface_engine/operation_accounting.py:22]`
-  `[existing apps/screamingface-engine/src/screamingface_engine/world/accounting.py:262]` The owner accepts this result. `[stated ans:Q23]`
+  null when the server gives none. `usage.cost_usd` is the cost text, never null. `cache` is `bypasses = 1` for a
+  live call and `hits = 1` for a replayed call. `[stated ans:Q24]`
+- Reason for "never null": null means "not priced", and one such record makes the full cost of the Candidate
+  null. `[existing apps/screamingface-engine/src/screamingface_engine/operation_accounting.py:22]`
+  `[existing apps/screamingface-engine/src/screamingface_engine/operation_accounting.py:77]`
 
 ## 6. Migrations
 

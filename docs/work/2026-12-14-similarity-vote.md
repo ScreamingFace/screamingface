@@ -58,6 +58,48 @@ The full table, with the owner's words, is in `docs/spec/2026-12-14-similarity-v
 - Counts after the revision: 68 scenarios and 79 TDD cases (before: 91 and 105).
 - The revision is in the worktree. It is committed only on the owner's word.
 
+## Plan (2026-12-15)
+
+- Plan: `docs/plan/2026-12-15-similarity-vote.md`. Eight build units in two pull requests: PR A (Engine,
+  units 1 to 4), then PR B (Client SDK, units 5 to 8).
+- Seven read-only scouts gave the code anchors on `origin/main` 8d1b739c0. I read 44 of the cited lines again.
+- Findings that change the spec text (the plan lists them as F1 to F11):
+  - F1: a call with no price makes the full cost of the Candidate null. The report and the leaderboard show
+    "—", not a partial number. The owner decision "no price" (Q23) was made before this fact was known.
+  - F2: a replayed chat call costs 0 with a cache hit; a replayed tool result has no accounting.
+  - F3: the frozen copy entry cap is 14 MiB by default. F4: an older SDK decoder refuses the new evidence.
+  - F5: the Engine chart renders no NetworkPolicy; the runner egress is in the infrastructure repository.
+- Owner answer Q24 (2026-12-15), after F1: each call has a cost. The cost is an optional price value
+  (`EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS`) multiplied by the token count, or zero with no price. The cost is
+  never null. This replaces Q23 ("no price"). The spec and the plan are changed for it (not committed): 71
+  scenarios and 82 TDD cases.
+- The plan waits for the owner's approval. No code is written.
+
+## Feedback and decisions (2026-12-17)
+
+- The owner relayed feedback on the design from the researcher who will use the step: the Gemini embedding
+  model as the default, with OpenAI and Voyage models through OpenRouter for a comparison; the matrix, the
+  member ids and the model name in the run record; missing answers and a failed embedding call as
+  disagreement; the minimum pairwise similarity for the Gate, with the mean.
+- Checked against the code and the spec. Already covered: the model parameter, the record of each Case, and
+  missing or unparsed answers (failed members). Not covered: a default model, a failed embedding call as
+  disagreement, and a similarity number for the Gate (a Gate reads a closed set of names).
+- New fact, from the OpenRouter documentation (no live call): the embeddings reply has an optional
+  `usage.cost`, and the models have different prices. One price value for the deployment is then not correct.
+- Owner answer to five questions (Q25 to Q29): "Great! let`s go with the recommended option in all".
+  - Q25: the cost of the reply first, then the price value, then 0.
+  - Q26: the hosted Engine uses OpenRouter, with its own key in the runner Secret.
+  - Q27: no default model in version 1; the examples use the Gemini name.
+  - Q28: a failed embedding call fails the step in version 1 (Q10 stays); a follow-up.
+  - Q29: version 1 writes `min` and `mean` in the similarity record; the Gate reads them in a follow-up.
+- The spec, the plan and the workflow page are changed for these answers (not committed): 77 scenarios and 88
+  TDD cases. The follow-up items F1 to F5 are in the overview §9. No issue is filed.
+- Owner, 2026-12-17: "yeah, let`s do it", in reply to four requests (the commit and the push; the approval of
+  the plan; a key for one live call; the Linear parent). The commit and the push are made on that word, and the
+  plan is approved. No key and no parent were given.
+- Open: one live call to the OpenRouter embeddings endpoint before the build of the route (unit 3); the Linear
+  parent (D3), at the first build PR.
+
 ## Planned changes
 
 - `docs/spec/2026-12-14-similarity-vote/` — `00-overview.md`, `prd/*.md`, `erd.md`, `contracts.md`, `test-plan.md`
