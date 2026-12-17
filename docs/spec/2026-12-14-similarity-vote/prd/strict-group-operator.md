@@ -138,6 +138,11 @@ sort rows by score, largest first; the sort is stable
   0.93, 0 and 0. Thus `min = 0`, and `mean` is 0.93 divided by 3. A skipped member is in no pair.
 - **OP-S22 fewer than two members.** `[proposed — gap §boundary inputs]` M×L
   Given one member that the step asked and did not skip, then there is no pair, and `min` and `mean` are null.
+- **OP-S23 a gate on the similarity vote.** `[stated prompt]` H×H
+  Given a combine spec with the reducer `similarity_vote` and a gate that reads `agreement`, then the Engine
+  accepts the spec and the gate compares the agreement of the vote. A gate that reads `chosen:<name>` on this
+  reducer is refused with `combine_spec_invalid`. Today the Engine accepts an agreement gate only on the
+  reducer `vote`. `[existing apps/screamingface-engine/src/screamingface_engine/combine/spec.py:446]`
 - **OP-S19 the catalogue serves the operator.** `[existing apps/screamingface-engine/src/screamingface_engine/combine/registry.py]` M×M
   When a client reads `GET /v1/operators`, then the list has `similarity_mode@1` with its stage, its summary
   and its argument schema.
@@ -188,6 +193,7 @@ sets). Each such change needs the owner's approval record before the push. The t
 | OP-1 | a chain A~B, B~C, A≁C gives {A,B} and {C} (OP-S9) | unit | [stated ans:Q9] | H×M | the loop of §2.2 with "every member" |
 | OP-2 | two of three similar gives rows 2 and 1, agreement 2/3 through `first_holder@1` (OP-S1) | unit | [stated prompt] | H×H | build `Reduction(tally, failed_score)` |
 | OP-3 | a failed member lowers the agreement (OP-S11) | unit | [existing apps/screamingface-engine/src/screamingface_engine/combine/operators/select.py:44] | H×M | `failed_score = len(failed)` as `mode@1` |
+| OP-25 | a spec with the reducer `similarity_vote` and an agreement gate is accepted; a `chosen:<name>` gate on it is refused (OP-S23) | unit | [stated prompt] | H×H | the reducer joins the gated reducers; the agreement rule names the two vote reducers |
 | OP-4 | a matrix for other members or other digests fails with `similarity_mismatch` (OP-S4) | unit | [proposed] | H×L | compare ids and SHA-256 before the loop |
 | OP-5 | a matrix that is not square, not symmetric, or not finite fails (OP-S5) | unit | [proposed] | H×L | one check function |
 | OP-6 | similarity equal to the threshold joins the group (OP-S15) | unit | [proposed] | M×M | `>=` |
@@ -196,7 +202,7 @@ sets). Each such change needs the owner's approval record before the push. The t
 | OP-9 | all agree / none agree / one voter / no voter (OP-S2, S3, S13, S14) | unit | [stated prompt] | M×M | no special case in the loop |
 | OP-10 | same normalized values are in one group at threshold 1 (OP-S16) | unit | [implied] | M×M | the matrix gives 1; no extra code |
 | OP-11 | a threshold that is absent, 0, negative, above 1, or not finite is refused by `check_args` (OP-S7) | unit | [stated ans:Q12] | M×M | `args_schema` + `check_args` |
-| OP-12 | `similarity_mode@1` with `max_weight_holder@1` is refused; with `first_holder@1` it is accepted (OP-S8) | unit | [stated ans:Q13] | M×L | a row in `REDUCE_SELECT_RULES` |
+| OP-12 | `similarity_mode@1` with `max_weight_holder@1` is refused; with `first_holder@1` it is accepted (OP-S8) | unit | [stated ans:Q13] | M×L | a parse-time rule for the reducer, as the mean reducer has; no row in `REDUCE_SELECT_RULES`, because the guard test of that table needs a run with an excluded member |
 | OP-13 | the operator without the context key, and the key without the operator, are refused (OP-S6) | unit | [proposed] | M×L | `parse_context` + `_CONTEXT_KEYS` |
 | OP-14 | the spec with `reducer: "similarity_vote"` parses; an unknown key is still refused | unit | [existing apps/screamingface-engine/src/screamingface_engine/combine/spec.py:186] | M×M | the `Reducer` literal + a `REDUCER_RULES` row |
 | OP-15 | the output is the same under `PYTHONHASHSEED` 0, 1, 2 (OP-S17) | unit | [existing docs/spec/2026-09-30-e4a-deterministic-combine/test-plan.md:16] | M×L | lists, no set iteration |

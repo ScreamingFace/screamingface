@@ -43,14 +43,14 @@ in the url4 or in the vote.
 |---|---|---|---|---|
 | 1 | `00-overview.md` | this document; the interview ledger | — | — |
 | 2 | `prd/similarity-vote-step.md` | flow: the author writes the step, the SDK compiles and refuses | 15 | 18 |
-| 3 | `prd/strict-group-operator.md` | component: the pure group rule and the combine contract additions | 22 | 24 |
+| 3 | `prd/strict-group-operator.md` | component: the pure group rule and the combine contract additions | 23 | 25 |
 | 4 | `prd/similarity-call.md` | flow: the Engine route, the call to the server, failures, capture and replay, accounting | 29 | 35 |
 | 5 | `prd/report-display.md` | flow: groups and similarity numbers in the Case view and in the export | 11 | 11 |
 | 6 | `erd.md` | the records: wire records, evidence | — | — |
 | 7 | `contracts.md` | one contract for each connection (C1 to C11; C3 and C6 are removed) | — | — |
 | 8 | `test-plan.md` | strategy, risk register, pinned test files, exit criteria | — | — |
 
-The totals are 77 scenarios and 88 TDD cases.
+The totals are 78 scenarios and 89 TDD cases.
 
 One path of a Case, with the document that owns each step:
 

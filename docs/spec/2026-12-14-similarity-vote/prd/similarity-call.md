@@ -28,8 +28,8 @@ component between them. `[stated ans:Q22]`
   price, then we return cost 0 (so sum/aggregation logic always compute something)". `[stated ans:Q24]`
 - The cost of a call comes from the first source that is present: the cost in the server reply, then the
   price value of the deployment multiplied by the token count, then zero. `[stated ans:Q25]`
-- The OpenAI embeddings reply has a token count and no cost. OpenRouter adds `usage.cost`, in USD. This field
-  name is from the OpenRouter documentation; I made no live call (§6). `[proposed — gap §external]`
+- The OpenAI embeddings reply has a token count and no cost. OpenRouter adds `usage.cost`, in USD. One live
+  call on 2026-12-17 confirmed the field (§6). `[proposed — gap §external]`
 - The price value is one value for the deployment, in USD for each million input tokens. It is for a server
   that has a price and gives no cost in the reply. `[implied]`
 - The hosted Engine uses OpenRouter as the embedding server, with its own key in the runner Secret. Thus one
@@ -181,7 +181,9 @@ component between them. `[stated ans:Q22]`
   contains the key or a part of it. The key is a secret value in the client.
 - **SC-S23 a key needs a safe URL.** `[proposed — gap §security sweep]` H×L
   Given a key and a URL that is not HTTPS and not loopback HTTP, then the route is not registered, the runner
-  writes one error line, and a Candidate that names the route fails with `similarity_unsupported`.
+  writes one error line, and a Candidate that names the route fails with `similarity_unsupported`. Loopback
+  HTTP means a numeric loopback address, for example `http://127.0.0.1:8080`. The name `localhost` is not
+  accepted with a key. `[existing apps/screamingface-engine/src/screamingface_engine/network_policy.py:9]`
 - **SC-S24 no reply cost and no price.** `[stated ans:Q24]` M×H
   Given the reply has no cost and `EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS` is not set (for example a self-hosted
   server), then the cost of each call is `"0"`. The cost is never null, so each sum of costs gives a number.
@@ -262,10 +264,14 @@ component between them. `[stated ans:Q22]`
 
 ## 6. Open questions
 
-1. **A live check of the server.** The spec assumes that the server gives the OpenAI reply shape, with or
-   without `usage.prompt_tokens`, and that OpenRouter adds `usage.cost`. One small live call to the OpenRouter
-   embeddings endpoint must confirm the reply shape, the cost field and the model names, before the build of
-   the route. The owner gives the key and starts it.
+1. **A live check of the server.** Closed on 2026-12-17. The owner gave a key, and one live call to the
+   OpenRouter embeddings endpoint confirmed the reply shape, `usage.prompt_tokens` and `usage.cost`. The facts
+   are in the plan (`docs/plan/2026-12-15-similarity-vote.md` §12). Two of them are rules for the route:
+   - The reply can name the model without the vendor prefix (`gemini-embedding-001` for the request
+     `google/gemini-embedding-001`). The route does not compare the two names. The model of the result is the
+     model id of the step.
+   - `usage.cost` can be a JSON number in exponent form (`7.5e-7`). The route reads it as an exact decimal and
+     writes it as plain decimal text (`"0.00000075"`).
 
 ## 7. TDD plan
 
