@@ -12,7 +12,7 @@ only points there and lists the mistakes that are easy to make.
 | --- | --- |
 | `docs/fusion-naming/README.md` | The rules: structure, codes, versions, methods, supplement, open points |
 | `docs/fusion-naming/abbreviation-table.csv` | Model ID → code, version, tier, size, snapshot, release date |
-| `docs/fusion-naming/name-registry.csv` | Every lineup on prod with its name; a row with no name is an entry still pending |
+| `docs/fusion-naming/name-registry.csv` | Every lineup on prod with its name. A row with no name and no recipe is a pending entry; a row with a recipe and no name is a rejected lineup |
 
 ## Rules that are easy to get wrong
 
@@ -35,7 +35,7 @@ only points there and lists the mistakes that are easy to make.
   state. New names collect in one open naming PR, and V numbers count rows on `main` and in
   that PR. A rejected lineup stays as a row with no name and `rejected:` plus the reason, so it
   is not proposed again; later Vs in the PR move down to close the gap.
-- **Codes never change once merged, and registry names are never renumbered.** A new code
+- **Codes never change once merged, and names on `main` are never renumbered.** A new code
   follows the clash rule in the README: a code already in the table keeps its letters.
 
 ## Where the code lives

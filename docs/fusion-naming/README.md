@@ -18,12 +18,12 @@ Tracked in `OME-2144`.
 | --- | --- |
 | `README.md` | These rules |
 | `abbreviation-table.csv` | One row per model ID: its code, version, tier, size, snapshot and release date. The naming code reads this file. |
-| `name-registry.csv` | One row per exact lineup on prod, with its name. It seeds the scoreboard's name registry (`OME-2145`). Columns are described under "The registry". |
+| `name-registry.csv` | One row per exact lineup on prod with its name, plus rows for rejected lineups and for entries still pending. It seeds the scoreboard's name registry (`OME-2145`). Columns are described under "The registry". |
 
 **How it changes.** This directory is the source of truth. Each of these lands through a
 GitHub PR, with Irina and Kevin as reviewers: a rule change, a new model code, a new method
 word, a descriptor, and a new registry name. What is merged here is approved; there is no
-separate approval state. Codes never change once merged, and a name in the registry is never
+separate approval state. Codes never change once merged, and a name on `main` is never
 renumbered.
 
 ## Words used here
@@ -112,10 +112,10 @@ among all composed prod entries for the codes added with this guide. It is a rec
 
 - V counts version sets within one prefix, across all boards. Vs are given in the order
   version sets first appear (in submission order by `submitted_at`, UTC, so each entry
-  is named as it arrives and no name already given changes): the first set
+  is named as it arrives and no name on `main` changes): the first set
   is V1. A later set takes the next V only if it is newer than the current highest V by the
   `version` column (next point); a submission date never makes a set newer. Otherwise it waits
-  (see "Known gap"). Registry names are never renumbered. This is Kevin's rule: his "V1 is the
+  (see "Known gap"). Names on `main` are never renumbered. This is Kevin's rule: his "V1 is the
   oldest set" holds because an older set that arrives later is flagged, not renumbered.
 - A new set is compared with the highest existing V of its prefix, slot by slot, by the
   `version` column of the table: as numbers, part by part (`5.10` is newer than `5.9`). The
@@ -279,8 +279,9 @@ the same recipe.
 
 ## Open points
 
-Each open point is settled in this guide's review PR: its answer is written into the rules
-above and the point is removed before the PR merges.
+Each open point that asks for a decision is settled in this guide's review PR: its answer is
+written into the rules above and the point is removed before the PR merges. Points marked
+"decide when one appears" or "a later PR" stay as known limits.
 
 - **Proposed codes:** `Ha` Haiku, `Os` gpt-oss, `Ca` Carbon, `Hy` Hydrogen, `Lu` Luna, `Nn`
   Neon, `Li` Ling. `Os` treats "oss" as a model name, like Sol and Luna; with `Gp` it would join
