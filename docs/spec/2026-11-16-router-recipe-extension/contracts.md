@@ -90,6 +90,8 @@ data. `sf.ScoringClassifier` and `sf.RoutingPolicy` are not Recipes; `sf.Router`
 ## C2 — Router IR `screamingface.router-spec.v1` (Units 5.2 and 6)
 
 The intent of the Router ADMIT step (C4). The Engine owns validation; the SDK writer is only an author.
+A prepared definition (C14) uses the `router-spec-ref.v1` form below; every inline byte stays as
+written here.
 
 ```text
 router-spec.v1 = {"schema": "screamingface.router-spec.v1", "router": <binding>,
@@ -166,17 +168,51 @@ PinnedStep     = {"op": str, "args": {<name>: <JSON value>}}      a combine-spec
   (`engine/router-execution.md:385`).
 - **Definition-static syntax (C9).** The C4 compiler writes each Router ADMIT call at a literal route
   with literal `binding=router_N` and a static intent. The no-raw-`$` rule applies only to that
-  `router-spec.v1` intent, including one inside a nested carrier; a literal dollar inside `D` is JSON
-  `\u0024`. Unrelated Router-free text and runtime non-Router values keep existing substitution
-  behavior. Route, binding, carrier, Calls and `D` do not depend on fetched values, collection rows,
-  provider output or runtime interpolation. Nested Router blocks passed through Candidate Invocation,
+  `router-spec.v1` or `router-spec-ref.v1` intent, including one inside a nested carrier; a literal
+  dollar inside `D` is JSON `\u0024`. Unrelated Router-free text and runtime non-Router values keep
+  existing substitution behavior. Route, binding, carrier, Calls, `D` and a definition reference do
+  not depend on fetched values, collection rows, provider output or runtime interpolation. Nested
+  Router blocks passed through Candidate Invocation,
   corrective member/role, chat or C13 are static text or statically resolvable aliases. The question
   and ordinary operation inputs remain runtime values. This declaration rule does not replace C2's
   one per-occurrence validator at ADMIT.
 - Engine ADMIT checks, before any I/O of the occurrence: schema, the variant of every record, C16
   bounds, unique labels, the policy variant and its compatibility with the source, the
   select/default/synthesizer/quorum shape, unique `Calls` bindings, and that `revision` recomputes
-  from `definition` (C3). The metadata preflight is in C4.
+  from `D` (C3). For a prepared definition it makes these checks on the rebuilt envelope `R`
+  below. The metadata preflight is in C4.
+- **Prepared definition (Unit 6, C14).** A prepared Router's ADMIT intent replaces `definition`
+  with a typed reference; the other five members keep their meaning above:
+
+  ```text
+  router-spec-ref.v1 = {"schema": "screamingface.router-spec-ref.v1", "router": <binding>,
+                        "revision": "sha256:<64 hex>", "revision_scheme": "router-definition-v1",
+                        "calls": Calls, "definition_ref": DefinitionRef}
+  DefinitionRef      = {"contract": "router-input-ref-v1", "kind": "definition",
+                        "sha256": "sha256:<64 hex>"}
+  ```
+
+  `schema` is the closed discriminator. `router-spec-ref.v1` has exactly these six keys and
+  `DefinitionRef` exactly these three, and every `<64 hex>` here is 64 lowercase hexadecimal
+  digits. A `definition` key in this form, a `definition_ref` key in `router-spec.v1`, any other
+  key and any other `contract` or `kind` match neither form. The form exists only as the literal
+  static intent of an ADMIT call (C4, C9): no URL4 resource ref, route or runtime value carries a
+  definition reference, and the URL4 grammar does not change. An intent that matches neither form
+  names no readable reference, so the executor reads no source for it, and ADMIT refuses it with
+  `router_definition_invalid`.
+- `definition_ref.sha256` is the SHA-256 of the raw canonical C3 bytes of `D`, the bytes that C14's
+  `PUT` stores. It is not the revision. The revision hashes the domain-separated preimage
+  `{"scheme": "router-definition-v1", "definition": D}` (C3), so the two digests of one `D` differ,
+  neither is derived from the other, and both are checked.
+- ADMIT rebuilds the inline envelope `R` from the executor's frozen `D` for its binding (C14) and
+  never from the source. `R` has `schema` `screamingface.router-spec.v1`, `"definition": D` in
+  place of `definition_ref`, and `router`, `revision`, `revision_scheme` and `calls` copied
+  unchanged; it is byte for byte the intent that the inline carrier writes for the same occurrence
+  (C3). Before any I/O of the occurrence, ADMIT refuses with `router_definition_invalid` when the
+  frozen `D` does not hash to `definition_ref.sha256`, when `R` is over 65,536 UTF-8 bytes (C16), or
+  when `R` fails the one C2/C3 codec, including a declared revision that does not recompute from
+  `D`. The size check measures the exact bytes of `R`, never the size of `D` plus a constant: the
+  wrapper grows with `Calls` and the binding widths.
 
 ## C3 — Definition revision `router-definition-v1` (Units 5.2 and 6)
 
@@ -242,7 +278,7 @@ a Pipeline, `$_sf_recipe_input` in a nested invocation, and the entry-bound inpu
 
 ```text
 router_N_input   = <C14 input adapter: {"input": str} | {"failed": {"code": str, "permanent": bool}}>
-router_N_admit   = /ensemble/router/v1/admit($router_N_input)!'<router-spec.v1>'?binding=router_N
+router_N_admit   = /ensemble/router/v1/admit($router_N_input)!'<router-spec.v1 | router-spec-ref.v1>'?binding=router_N
 router_N_scores  = /ensemble/router/v1/classify($router_N_admit)                           scoring
 router_N_open_s  = /ensemble/router/v1/open($router_N_admit)!'classify'                    llm, regex
 router_N_sel     = $router_N_open_s*(<LLMClassifier call over Q>);iteration.on_error=collect          llm
@@ -285,7 +321,9 @@ An accepted C2 envelope must name that same `router`; a refused definition suppl
 metadata for the record. A context without a valid occurrence binding is a contract error, not a
 Router failure record.
 An accepted ADMIT document has exactly `input` (the original question string) and `spec` (the
-validated C2 envelope, including `Calls`, revision and normalized definition). The scoring route
+validated C2 envelope, including `Calls`, revision and normalized definition). For a prepared
+definition `spec` is the rebuilt `router-spec.v1` envelope `R` (C2), equal to the inline carrier's
+`spec` for the same occurrence and never holding `definition_ref`. The scoring route
 receives only that whole document, validates the accepted variant and then extracts its
 input inside the route before dispatching; caller-side URL4 traversal never reads an absent field.
 For LLMClassifier, RegexClassifier and every model body, OPEN is the success gate and `Q` means the
@@ -886,8 +924,9 @@ so the same normalized definition and exact successful `Q` reach the classifier 
 domain read failure reaches JOIN as phase `input` with no provider call; the
 source digest, the definition revision and the run identity stay distinct; stored results read back
 after the source expires without the source, a frozen copy or a rerun (C15). A prepared definition is
-definition-static: `router`, declared revision, Calls and the typed reference remain inline; only `D`
-is read through the approved C14 authority. Duplicate and 256-site checks run first, so
+definition-static: `router`, declared revision, Calls and the typed reference remain inline in its
+literal `router-spec-ref.v1` ADMIT intent (C2); only `D` is read through the approved C14 authority.
+Duplicate and 256-site checks run first, so
 duplicate/site-257 refusal performs no prepared-source read. The executor then reads, verifies and
 decodes each unique authorized reference once before copy or URL4/chat evaluation and freezes
 canonical raw `D` bytes in the same declaration set as inline definitions. Its manifest revision is
@@ -917,17 +956,21 @@ prepared-question read failure is phase `input` of its occurrence (C11).
   of `D` without its enclosing revision preimage (`application/json`, at most 65,536 bytes);
   question bytes are strict UTF-8 text (`text/plain; charset=utf-8`), never normalized. Use the
   raw bytes for SHA-256; validate size, digest and decoded format before committed visibility.
+  `PUT` and the reader accept definition bytes only when they equal the canonical C3 encoding of
+  their own strict decode, so the raw digest is the C2 `definition_ref.sha256` of that `D`.
   The closed receipt has `contract="router-input-ref-v1"`, `kind`, `sha256="sha256:<hex>"`,
   integer `size_bytes` and `expires_at` (RFC 3339 UTC with `Z`). A same-scope retry while valid
   returns the existing receipt without extending expiry; explicit authorized re-preparation can
   restore an expired source. This never retries a run.
-- The internal resource refs `/ensemble/router/v1/input/definition` and
-  `/ensemble/router/v1/input/question` take closed `{contract, kind, sha256}` values under the
-  receipt's types. Definition refs are decoded by the executor through the reader port before
-  `url4_run`, not executed as URL4 definition fetches. The question resource delivers the C4 input
-  document. Compile one definition ref per `router_N` intent alongside literal `router`,
-  `revision` and `Calls`; freeze by binding, not by digest. No URL4 grammar or attachment behavior
-  changes. Missing, denied or expired data shares `router_input_unavailable`; a verified reader's
+- The internal resource ref `/ensemble/router/v1/input/question` takes a closed
+  `{contract, kind, sha256}` value under the receipt's types and delivers the C4 input document.
+  A definition reference is not a resource ref: it is only the `definition_ref` of a literal
+  `router-spec-ref.v1` ADMIT intent (C2), and no URL4 route or resource serves a definition. The
+  executor decodes it through the reader port before `url4_run`, never as a URL4 fetch; a prepared
+  definition adds no request, so a standalone Router still sends one execution GET (C13).
+  Compile one such intent per `router_N`, with literal `router`, `revision` and `Calls`; freeze by
+  binding, not by digest. No URL4 grammar or attachment behavior changes. Missing, denied or
+  expired data shares `router_input_unavailable`; a verified reader's
   corrupt content or wrong codec is `router_input_invalid`. Keep storage outages distinct from
   permanent input invalidity. The input-leaf decision must reserve the selected codes under C11
   and confirm their pre-run versus phase `input` presentation; do not widen the Gateway relay.
@@ -948,9 +991,9 @@ queueing, reconcile interrupted admissions only as that section allows and sweep
 unheld data. Qualify worker recovery and sweep/admission races. Confirm the candidate SDK/API and
 the 16,384- versus 65,536-byte prepared question cap against the supported C7 target and byte
 budget in that same decision. A backend or horizon that cannot carry a queued run blocks the leaf.
-Pin the exact closed C2 discriminator for prepared definitions in this decision. The proposed
-definition path identifies the reader codec at the executor boundary; it is not a fetch that
-executes inside the URL4 block.
+The closed C2 discriminator for prepared definitions is pinned: the `router-spec-ref.v1` ADMIT
+intent (C2). Its `definition_ref` identifies the reader codec at the executor boundary; it is not a
+fetch that executes inside the URL4 block.
 
 Check the final OME-1970 comparison base (#2067–#2069) before the decision. A process-local,
 evictable Gateway attachment cache is not the worker-visible source authority; the existing image/PDF
@@ -1163,9 +1206,9 @@ above), and the C11 presentation of reserved input codes.
   Every `N` is one-based ASCII (`[1-9][0-9]*`). The node's `N` names the occurrence's C4 block;
   the Router binding `router_N` is derived from it and not stored. `calls` holds 1-32
   candidates (C16), repeats no binding, and equals, by value, the `Calls` of that occurrence's
-  ADMIT `router-spec.v1` envelope (C2). `name` is the Router's name (C1). The node holds no `D`,
-  revision, label, model, prompt, policy, `select`, `quorum` or `optional`; `D` stays in the
-  envelope or in `router_definitions`.
+  ADMIT intent, `router-spec.v1` or `router-spec-ref.v1` (C2). `name` is the Router's name (C1). The
+  node holds no `D`, revision, label, model, prompt, policy, `select`, `quorum` or `optional`; `D`
+  stays in the inline envelope or, for a prepared Router, in `router_definitions`.
 
   The binding patterns do not change. `TOPOLOGY_BINDING`, `FINAL_BINDING`, `OPERATION_BINDING`
   and `GATE_BLOCK` (`_operation_bindings.py:8-29`) keep their alternatives, and
@@ -1194,24 +1237,38 @@ above), and the C11 presentation of reserved input codes.
      `_evaluation/url4.py:537-555`) take this branch for a Router root, before their
      `FINAL_BINDING` match.
   4. The block holds exactly one ADMIT call: bound `router_N_admit`, on
-     `/ensemble/router/v1/admit`, with exactly the one parameter `binding=router_N` (C4) and an
-     inline intent. A prepared ADMIT is refused until C14 pins its form. The envelope passes the
-     checks the Engine's ADMIT makes (C2): at most 64 KiB (C16); strict JSON, with no repeated
-     name, `NaN` or infinity; exactly the keys `schema`, `router`, `revision`,
-     `revision_scheme`, `calls` and `definition`; `schema` `screamingface.router-spec.v1`,
-     `revision_scheme` `router-definition-v1`, `router` `router_N`, and `revision` `sha256:`
-     with 64 lowercase hexadecimal digits; `calls` equal to the node's `calls` in every value,
-     order and `null`; a `D` that passes `check_definition` (`_evaluation/router_definitions.py`)
-     and carries a `router-policy`; a `classifier` binding exactly when `D` has an LLM
-     classifier, one candidate binding per candidate, and `default` and `synthesizer` `null`
-     exactly when `D`'s are; and a revision that recomputes from `D` (C3).
+     `/ensemble/router/v1/admit`, with exactly the one parameter `binding=router_N` (C4) and a
+     literal intent in one of the two C2 forms: at most 64 KiB (C16) and strict JSON, with no
+     repeated name, `NaN` or infinity. An inline intent has exactly the keys `schema`, `router`,
+     `revision`, `revision_scheme`, `calls` and `definition`, with `schema`
+     `screamingface.router-spec.v1`, and its `D` is `definition`. A prepared intent has exactly
+     the keys `schema`, `router`, `revision`, `revision_scheme`, `calls` and `definition_ref`, with
+     `schema` `screamingface.router-spec-ref.v1` and C2's closed three-key `definition_ref`. Its `D`
+     is the `definition` of the stored `router_definitions` row (below) whose `binding` is
+     `router_N`; that row's `revision` equals the intent's `revision`, and the raw canonical C3
+     bytes of that `D` hash to `definition_ref.sha256`. The prepared ADMIT bindings of the `url4`
+     equal the row bindings exactly: a row for no ADMIT or for an inline ADMIT, and a prepared
+     ADMIT without a row, are refused. A decoder given no stored `router_definitions`, as for a
+     bare `url4`, refuses every prepared intent here, and no decoder reads an input source, a
+     frozen copy or the network for `D`. Either form then passes the checks the Engine's ADMIT
+     makes (C2), a prepared intent through its rebuilt `R`: `R` at most 65,536 UTF-8 bytes (C16);
+     `revision_scheme` `router-definition-v1`, `router` `router_N`, and `revision` `sha256:` with
+     64 lowercase hexadecimal digits; `calls` equal to the node's `calls` in every value, order and
+     `null`; a `D` that passes `check_definition` (`_evaluation/router_definitions.py`) and carries
+     a `router-policy`; a `classifier` binding exactly when `D` has an LLM classifier, one
+     candidate binding per candidate, and `default` and `synthesizer` `null` exactly when `D`'s
+     are; and a revision that recomputes from `D` (C3).
   5. The Router topology walk below yields exactly the parsed calls, with equal context
      dependencies, and each call passes `_require_call_kind` (`url4.py:541-564`) with the gated
      bindings below.
-  6. The Recipe rebuilt from `D` and the node's `name` recompiles to the same bytes
-     (`_require_recompiles`, `url4.py:383-400`), always, as for a Gate (`_has_gate`,
-     `url4.py:487-490`). The recompile is what proves the helper sources (classify, DECIDE, OPEN
-     and the block layout).
+  6. The Recipe rebuilt from `D` and the node's `name` recompiles to the same bytes in its
+     original carrier (`_require_recompiles`, `url4.py:383-400`), always, as for a Gate
+     (`_has_gate`, `url4.py:487-490`): an inline Router to its `router-spec.v1` intent and a
+     prepared Router to its `router-spec-ref.v1` intent, whose `definition_ref.sha256` the
+     recompile derives from the row's `D` and never copies from the `url4`. The recompile is what
+     proves the helper sources (classify, DECIDE, OPEN and the block layout). Like rules 1-5, it
+     reads no input source, frozen copy or network, so a stored prepared result decodes the same
+     after its source has expired or been removed.
 
   The node stays closed for both synthesizers. A `sf.Vote` synthesizer is a combine call, which
   the walk must know before it checks the call (`_require_call_kind`), so the walk takes the
@@ -1324,8 +1381,9 @@ above), and the C11 presentation of reserved input codes.
   The saved-run rebuild and the Recipe rebuild take each Router's `D` from its inline intent or from
   `router_definitions` by binding, and refuse a `D` whose recomputed revision differs from the stored
   one or from its C5 records. Reading a stored result never fetches an input source, reads a frozen
-  copy or reruns classification. Rebuilding from a bare `url4` with no stored result needs the
-  prepared source, as any execution does.
+  copy or reruns classification. A bare `url4` with no stored `router_definitions` is refused for a
+  prepared Router at rule 4 above, even while its source is still readable; no decoder or rebuild
+  reads the prepared source to supply `D`.
 - Stored-result contract. The result body's top-level `schema` is the only authority for its
   contract version: it alone selects v1 or v2. The `screamingface.saved-run.v1` manifest,
   `run.json`, HTTP headers, copy, download and report storage carry no contract version and do not
@@ -1462,6 +1520,7 @@ The design requires validated bounds and rules out unbounded "configurable" valu
 | Candidate description | 1-1,024 characters | |
 | Classifier instructions | 1-4,096 characters | Below E4c `MAX_LABEL_PROMPT_CHARS = 16_384` (`_surface/selectors.py:30`) |
 | Serialized `router-spec.v1` | 64 KiB | Checked by ADMIT and the SDK |
+| Prepared definition: the rebuilt `router-spec.v1` envelope `R` (C2) | 65,536 UTF-8 bytes of the exact `R` | Checked by ADMIT, and by the SDK before upload with the bindings known at preparation and again before mint with the compiled bindings, never as the size of `D` plus a constant; separate from the `PUT` bound on canonical `D` (C14), so a preparable `D` can still be refused here. The literal `router-spec-ref.v1` intent keeps the 64 KiB bound above |
 | Dynamic named-profile normalized `D` | 64 KiB of canonical C3 JSON | Checked at world validation; separate from the `router-spec.v1` envelope bound |
 | Engine classifier catalog upstream response | 1,000,000 identity-encoded bytes inclusive | Bounded during read before JSON (C17), independent of catalog membership and C7 target limits |
 | Router members in one Fusion | 1 and 3 qualified | Design; more needs its own limit and test |
