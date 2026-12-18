@@ -118,11 +118,18 @@ sf.SimilarityVote(
   `embedding_models`. `[existing packages/screamingface/src/screamingface/_evaluation/runner.py:954]`
 - **ST-S10 a Gate and a Cascade accept the step.** `[stated prompt]` H×H
   Given `sf.Gate(when=sf.agreement() >= 0.67, then=sf.SimilarityVote(...), otherwise=LARGE)`, or the step at
-  the end of a cascade tier, or as the synthesizer of a multi-select Router, then the SDK accepts it in each
-  place where it accepts `sf.Vote`.
+  the end of a cascade tier, then the SDK accepts it in each of these places, as it accepts `sf.Vote`.
+- **ST-S18 a Router refuses the step in version 1.** `[stated ans:Q30]` M×M
+  Given `sf.Router(..., synthesizer=sf.SimilarityVote(...))`, when the author makes the Router, then the SDK
+  raises a `TypeError` before it registers a Run and before a paid call. The message names
+  `sf.SimilarityVote` and says that a Router does not accept it in this version. A Router with `sf.Vote`
+  does not change. The Engine refuses a hand-written url4 that puts the reducer `similarity_vote` in a
+  Router block, with its existing check.
+  `[existing apps/screamingface-engine/src/screamingface_engine/world/router_vote.py:118]`
 - **ST-S11 the url4 round trip.** `[implied]` M×M
-  Given the compiled url4 of ST-S2, when the SDK rebuilds the recipe from it, then the result is an equal
-  `sf.SimilarityVote` step, and a second compile gives the same bytes.
+  Given the compiled url4 of ST-S2, when the SDK rebuilds the recipe from it, then the result is the same
+  `sf.SimilarityVote` step with its operator pins (`over='whole@1'`, `normalize='text@1'`, as a rebuilt
+  `sf.Vote`), and a second compile gives the same bytes.
   `[existing packages/screamingface/src/screamingface/_surface/rebuild.py:427]`
 - **ST-S12 two compiles give the same bytes.** `[existing packages/screamingface/src/screamingface/_evaluation/candidate.py:137]` M×M
   The compiler can run two times for one Candidate; the two url4 texts are the same.
@@ -169,10 +176,13 @@ sf.SimilarityVote(
 - A Gate that reads the minimum or the mean of the pairwise similarity. Version 1 writes the two values in
   the evidence; the Gate reads only `sf.agreement()`. This is follow-up work (overview §9). `[stated ans:Q29]`
 - A default embedding model. `[stated ans:Q27]`
+- The step as the synthesizer of a Router. Version 1 refuses it (ST-S18). The Router support is follow-up F6
+  (overview §9): a separate pull request after the SDK pull request. `[stated ans:Q30]`
 - The Studio recipe builder. It has no reducer steps today.
   `[existing apps/screamingface-studio/frontend/src/lib/recipe.ts]`
 - A chat call (`recipe.chat`) with this step is permitted in the same way as each other reducer; this PRD adds
-  no chat-specific behavior. `[implied]`
+  no chat-specific behavior. The capability rule of ST-S6 applies to a chat call too: the SDK refuses before
+  it sends the chat call. `[implied]`
 
 ## 6. Open questions
 
@@ -189,14 +199,14 @@ round trip and the display hooks. The reason: a refusal that comes too late cost
 
 | # | Test (RED) | Level | Source | Risk | GREEN note |
 |---|-----------|-------|--------|------|-----------|
-| ST-1 | an Engine with no `similarity-vote-v1` capability is refused before `POST /runs` (ST-S6) | unit | [proposed] | H×M | `capabilities_for` returns the id for the kind `similarity` |
+| ST-1 | an Engine with no `similarity-vote-v1` capability is refused before `POST /runs` and before a chat call (ST-S6) | unit | [proposed] | H×M | `capabilities_for` returns the id for the kind `similarity` |
 | ST-3 | the embedding model is not in `Candidate.models` and gets no chat probe (ST-S9) | unit | [implied] | H×M | a separate `embedding_models` field |
 | ST-4 | no threshold, a bool, 0, 1.5, NaN are refused; 1 and 0.01 are accepted (ST-S5) | unit | [stated ans:Q12] | H×H | validation in `__init__` |
 | ST-5 | `weights=` is refused with the message that names `sf.Vote` (ST-S5) | unit | [stated ans:Q13] | M×H | an explicit keyword trap |
 | ST-6 | the default `over` is `"whole"` and the compiled extract step is `whole@1` (ST-S1) | unit | [stated ans:Q14] | H×M | the default argument |
 | ST-7 | the compiled url4 has the similarity source before the combine source, and the pinned spec JSON (ST-S2) | unit | [stated ans:Q1] | H×H | `SimilarityVoteNode` + the compiler branch |
 | ST-8 | the combine context has `similarity` bound to the similarity source (ST-S2) | unit | [stated ans:Q1] | H×M | the context builder |
-| ST-9 | a Gate on `sf.agreement()`, a cascade tier, and a Router synthesizer accept the step (ST-S10) | unit | [stated prompt] | H×H | one shared "vote steps" definition |
+| ST-9 | a Gate on `sf.agreement()` and a cascade tier accept the step (ST-S10) | unit | [stated prompt] | H×H | one shared "vote steps" definition |
 | ST-10 | an operator catalogue with no `similarity_mode@1` is refused with the catalogue message (ST-S6) | unit | [existing packages/screamingface/src/screamingface/_evaluation/operators.py:34] | M×M | no new code if the pin rule covers it |
 | ST-11 | url4 → recipe → url4 gives the same bytes (ST-S11) | unit | [implied] | M×M | `rebuild.py` + the topology node |
 | ST-12 | two compiles give the same bytes (ST-S12) | unit | [existing packages/screamingface/src/screamingface/_evaluation/candidate.py:137] | M×M | no counter that survives a compile |
@@ -207,3 +217,4 @@ round trip and the display hooks. The reason: a refusal that comes too late cost
 | ST-17 | `sf.SimilarityVote` is in `__all__` and in the public surface snapshot (ST-S16) | unit | [existing packages/screamingface/tests/public_surface_snapshot.json:1] | M×H | export + snapshot update (pinned file) |
 | ST-18 | the README example compiles (ST-S17) | unit | [stated prompt] | M×M | the documentation test of the SDK |
 | ST-19 | kind cluster: the cascade of §1 on a few Cases keeps on agreement and escalates on no agreement (ST-S3) | E2E | [stated prompt] | H×M | the full path with a stub embedding server |
+| ST-21 | a Router refuses the step as its synthesizer with a message that names it; a Router with `sf.Vote` does not change (ST-S18) | unit | [stated ans:Q30] | M×M | one branch in the synthesizer check of the Router |

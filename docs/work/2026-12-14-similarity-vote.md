@@ -99,6 +99,10 @@ The full table, with the owner's words, is in `docs/spec/2026-12-14-similarity-v
   plan is approved. No key and no parent were given.
 - Open: one live call to the OpenRouter embeddings endpoint before the build of the route (unit 3); the Linear
   parent (D3), at the first build PR.
+- 2026-12-17, later: the live call was made (plan §12). The build of the Engine part found that a Router
+  accepts only `sf.Vote` by name (plan §11, C13). Owner decision Q30: "ok, let`s go with B now and the Router PR after". Version 1 refuses
+  the step as a Router synthesizer (ST-S18, ST-21). The Router support is follow-up F6, a separate pull request
+  after the SDK pull request. The spec has 79 scenarios and 90 TDD cases.
 
 ## Planned changes
 
