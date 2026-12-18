@@ -1,0 +1,46 @@
+{
+  "issue": "OME-2183",
+  "branch": "similarity-vote-engine",
+  "approver": "IonesioJunior (owner)",
+  "date": "2026-12-18",
+  "scope": "Additions and one-value changes for the similarity vote (reducer similarity_vote, operator similarity_mode@1, route /ensemble/similarity/v1). Engine: test_e4b_catalog_pins.py (the operator count 70 -> 71 -> 78 with comment lines); test_failure_classes.py (eight new declared codes in the agreed set); test_combine_exclusion_never_chosen.py (one _ARGS row for similarity_mode@1); test_combine_evidence_contract_fixture.py (the reducer set line gets similarity_vote); test_deploy_time_chart_contract.py (three chart entries for the embeddings settings); the two combine schema snapshots (the new optional keys); data/combine_contract/binding_names.json (the pattern accepts similarity_N, with new accept and reject cases). SDK: tests/_combine_flow_fixtures.py (the operator id list 40 -> 41). No existing assertion is deleted, renamed, weakened or skipped.",
+  "reason": "OME-2183 adds an embedding-based vote. It extends closed sets that existing tests pin by hand (operator ids, failure codes, reducer names, binding names, chart entries, schema snapshots, the public surface) and it changes one message so that it names both vote steps. Owner approval in plain words: 2026-12-17 \"it`s fine to edit the existing tests\" (the eight files of units 1 and 2), and 2026-12-18 \"approved, commit and push it\" (the three files of units 3 and 4 and the two SDK files, after the list of each edit was shown).",
+  "files": {
+    "apps/screamingface-engine/tests/unit/data/combine_contract/binding_names.json": {
+      "base_blob": "f7b5ea961eebdeaea5dd63bcd0dcd234baa769bf",
+      "approved_blob": "8f55ab04bbf5a31a751cb7f3f9283cae010a5f07"
+    },
+    "apps/screamingface-engine/tests/unit/data/combine_contract/schemas/screamingface.combine-evidence.v1.json": {
+      "base_blob": "eae9ebf5fab150167f37b2cf128b5d10c5426a77",
+      "approved_blob": "27d96d1532e2442d9ddd7d3375ac77d4b99e050c"
+    },
+    "apps/screamingface-engine/tests/unit/data/combine_contract/schemas/screamingface.combine-spec.v1.json": {
+      "base_blob": "0573a8b545bc4524fd37dae41eae940efd6bfe3d",
+      "approved_blob": "fddbd22c51c61155a817275a01bdd11c76f48498"
+    },
+    "apps/screamingface-engine/tests/unit/test_combine_evidence_contract_fixture.py": {
+      "base_blob": "9e6b55293c430948549abd2f53bfe0989f822397",
+      "approved_blob": "8e6c721124761e741859b63d0af8fd0e34c66ea5"
+    },
+    "apps/screamingface-engine/tests/unit/test_combine_exclusion_never_chosen.py": {
+      "base_blob": "2c120b8cb59d0103d2502d652c554e6f8993a442",
+      "approved_blob": "1dec9e44e951d4f2d1f977fcaab9b5a1a49cfa34"
+    },
+    "apps/screamingface-engine/tests/unit/test_deploy_time_chart_contract.py": {
+      "base_blob": "698c3b147c900ead992c0543320bc1039b77a7d2",
+      "approved_blob": "f6317e1dc46a5dbd80ca77971196d62381df15cb"
+    },
+    "apps/screamingface-engine/tests/unit/test_e4b_catalog_pins.py": {
+      "base_blob": "3939b4c41993c176aba430f6db1f5015fd25ffb2",
+      "approved_blob": "cffba67d8c6d629f406e4031c93cef06e9625792"
+    },
+    "apps/screamingface-engine/tests/unit/test_failure_classes.py": {
+      "base_blob": "b55b41b17b6884d7aafb0ea59396dd36f2301b32",
+      "approved_blob": "3093e72def60394624d87bee93ccdffde64f4f6c"
+    },
+    "packages/screamingface/tests/_combine_flow_fixtures.py": {
+      "base_blob": "0e82e03656fdbbfad061d0c6e7665b8fecc83adc",
+      "approved_blob": "02e9b8a332787dc3b2c72241fd37ee734ce2df11"
+    }
+  }
+}

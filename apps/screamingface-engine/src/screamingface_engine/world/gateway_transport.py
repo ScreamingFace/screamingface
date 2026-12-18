@@ -541,6 +541,28 @@ def _report_unpriced_call(provider: str, model: str) -> None:
     )
 
 
+def report_priced_call(
+    provider: str, model: str, input_tokens: int | None, cost_usd: Decimal
+) -> None:
+    """Report one call that is not a chat call, with its token count and its cost (OME-2183).
+
+    FEATURE: the similarity call reports its embedding cost to the run total, so the total stays
+    priced (ans:Q24). WHY 0 for an unknown count: the sink requires an int and the wire's
+    `TokenUsage` cannot say "unknown" (OME-1770, as in `_report_usage`).
+    """
+    sink = current_usage_sink()
+    if sink is None:
+        return
+    sink(
+        provider=provider,
+        model=model,
+        input_tokens=0 if input_tokens is None else input_tokens,
+        output_tokens=0,
+        cost_usd=cost_usd,
+        image_and_file_tokens=None,
+    )
+
+
 async def _post_completion(
     http_client: httpx.AsyncClient,
     *,
@@ -1841,4 +1863,4 @@ def timeout_headers(execution_timeout_s: float, queue_timeout_s: float) -> dict[
     }
 
 
-__all__ = ["round_trip", "timeout_headers"]
+__all__ = ["report_priced_call", "round_trip", "timeout_headers"]

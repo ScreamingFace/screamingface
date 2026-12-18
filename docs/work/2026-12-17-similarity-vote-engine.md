@@ -29,7 +29,7 @@ The plan §4 has the full list of files for each unit. In short:
   line), `config.py` (the capability id), the Helm chart (values, schema, ConfigMap, Secret template), and
   their tests. The wiring in `world/factory.py` moves to unit 3 (plan §11, corrections C5 and C8).
 - Unit 3, similarity-route, and unit 4, similarity-capture-replay: after one live call to the embedding
-  server confirms the reply shape (plan §9, action 5).
+  server confirms the reply shape (plan §9, action 5). The call was made on 2026-12-17 (plan §12).
 
 ## Test plan
 
@@ -45,7 +45,8 @@ The plan §4 has the full list of files for each unit. In short:
 
 ## Outcome (fill at the end — required before COMMIT)
 
-State on 2026-12-17: units 1 and 2 are built and are not committed. Units 3 and 4 are not started.
+State on 2026-12-17: units 1 and 2 are built and committed (`eee0b598c`, not pushed). Units 3 and 4 are
+built and are not committed.
 
 - **Actual files (units 1 and 2):**
   - Engine source: `combine/ports.py`, `combine/spec.py`, `combine/similarity.py` (new),
@@ -77,7 +78,8 @@ State on 2026-12-17: units 1 and 2 are built and are not committed. Units 3 and 
     `screamingface.combine-evidence.v1.json`: generated again; the diff adds the reducer, the
     `similarity` property and the `SimilarityRecord` definition.
   - `packages/screamingface/tests/_combine_flow_fixtures.py`: one operator id, the comment 40 → 41 ids.
-- **Commits:** none (the owner did not ask for a commit).
+- **Commits:** `eee0b598c` "feat(engine): similarity vote operator and embeddings settings (OME-2183,
+  units 1 and 2)", local, not pushed (the owner's words on 2026-12-17: "that`s fine").
 - **Gates (2026-12-17, Python 3.13):** `run_gates.py screamingface-engine --skip-append-only` ALL GREEN
   (ruff, format, pyright, layering, the full test suite with coverage); `run_gates.py screamingface
   --skip-append-only` ALL GREEN; `run_gates.py repo` ALL GREEN; `verify_chart_wiring.py` 165/165. Without
@@ -93,3 +95,66 @@ State on 2026-12-17: units 1 and 2 are built and are not committed. Units 3 and 
     separate runner log line, a new settings module, more pinned files.
   - The price setting refuses `1e3`, `1_000`, `+5`, `-0`, `.5` and `5.` (plain decimal text only).
   - Open, owner decision (C13): a Router synthesizer cannot use the step in version 1 without more work.
+
+### Units 3 and 4 (built 2026-12-17, committed 2026-12-18)
+
+- **Actual files:**
+  - Engine source, new: `combine/similarity_spec.py` (the SIMILARITY_SPEC parser),
+    `world/embedding_client.py` (the `EmbeddingClient` port and the OpenAI-compatible adapter),
+    `world/similarity_matrix.py` (distinct texts, cosine, the cost rule, the result text),
+    `world/similarity.py` (the route `/ensemble/similarity/v1`, live call, capture and replay).
+  - Engine source, changed: `benchmarks/contract.py` (seven declared codes),
+    `benchmarks/operation_outputs.py` (the binding `similarity_N`), `combine/endpoint.py`
+    (`read_similarity_voters`, one voter path with the combine call), `combine/ports.py`
+    (`loads_bounded` gets `parse_float`), `world/gateway_endpoints.py` (`install_similarity_runtime`),
+    `world/factory.py` (the wiring, `embeddings_transport`), `world/gateway_transport.py`
+    (`report_priced_call`), `world/connector.py` (`frozen_tool_results` is public), `world/web_tools.py`
+    (`capture_tool_result` is public).
+  - SDK: `_report_primitives.py` (the seven codes), `_operation_bindings.py` (the binding pattern), one
+    new test `tests/unit/test_similarity_call_vocabulary.py`.
+  - New Engine tests: `test_embedding_client.py`, `test_embedding_client_slow_body.py`,
+    `test_loads_bounded_parse_float.py`, `test_similarity_binding_name.py`,
+    `test_similarity_call_failure_codes.py`, `test_similarity_capture_replay.py`,
+    `test_similarity_matrix.py`, `test_similarity_route.py`, `test_similarity_route_contract.py`,
+    `test_similarity_spec_parse.py`, `test_similarity_voters.py`, `test_similarity_world.py`,
+    `test_similarity_world_helpers.py`, the support module `similarity_stub_server.py`. These 13 test
+    files have 184 tests. No test uses the network.
+- **Edits of existing tests and pinned files (additions), units 3 and 4.** These are not in the approval of
+  2026-12-17 for units 1 and 2. The owner must approve them before a push:
+  - `tests/unit/test_e4b_catalog_pins.py`: the count of declared failure codes 71 → 78, one comment line.
+  - `tests/unit/test_failure_classes.py`: the seven similarity call codes in the written set, one
+    comment line.
+  - `tests/unit/data/combine_contract/binding_names.json`: the pattern gets `similarity`; two accept
+    entries and five reject entries are added. No entry is removed.
+- **Gates (2026-12-17, Python 3.13):** `run_gates.py screamingface-engine --skip-append-only` ALL GREEN
+  (run again by hand after the last edit); `run_gates.py screamingface --skip-append-only` ALL GREEN;
+  `uv sync --dev --locked` in the Engine; `run_gates.py repo` ALL GREEN. Without the skip option, the
+  append-only check is the only red result, and it lists exactly the three files above.
+- **Design review (Opus, the spec as rubric):** accept with fixes, no structural finding, 15 findings.
+  - Fixed: one time limit for the whole attempt (a slow reply body cannot pass the Run deadline, SC-16); a
+    reply body that does not decode is `embedding_bad_response`; a reply cost out of the range
+    1e-30 to 1e6 or with more than 40 digits is `embedding_bad_response`; a token count of 2^53 or more
+    is `embedding_bad_response`; one size check for the spec and the context; the "no client" rule is in
+    one place (`install_similarity_runtime`); shared test builders in `similarity_stub_server.py`; no test
+    module imports another test module; `report_priced_call` is public; the docstring of
+    `similarity_spec.py`.
+  - Not changed, with the reason: one HTTP client for each call (at most two requests; a shared client
+    needs close wiring in the world); a separate Retry-After reader (its rules are different on purpose);
+    the two helper tests; the cost rule stays in `similarity_matrix.py`.
+  - Kept as the spec writes it (SC-35): `"cost": null` in a reply is `embedding_bad_response`.
+- **Deviations:**
+  - The SIMILARITY_SPEC parser is in a new module `combine/similarity_spec.py`, not in
+    `combine/similarity.py`: that file imports only the standard library and the ports.
+  - The SDK binding pattern gets `similarity` in unit 3 (not unit 6): the shared fixture
+    `binding_names.json` binds the Engine pattern and the SDK pattern.
+  - The route is an internal route, installed after the direct-mount snapshot, as the combine route is.
+  - Operation accounting: provider `embeddings`, the model id of the step, one bypass for a live call or
+    for a call that is not necessary, one hit for a replay (cost "0", the stored token count).
+  - Retry-After: a number up to 30 s is the delay; no readable number gives 0.5 s; more than 30 s gives no
+    retry.
+  - The orchestrator moved two slow-body tests to `test_embedding_client_slow_body.py` to keep
+    `test_embedding_client.py` at 450 lines or fewer.
+  - The Router path (`world/router_vote.py`) is not changed. Owner decision Q30 (2026-12-17) closed C13:
+    version 1 refuses the step in a Router; the Router support is follow-up F6.
+  - The Engine README section "Similarity vote — /ensemble/similarity/v1" (the three environment names) was
+    written by the SDK build run (unit 8). It is an Engine file, so it goes into the Engine commits.

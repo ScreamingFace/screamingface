@@ -339,13 +339,13 @@ async def _executed(tool_call: dict, runtime: WebToolRuntime | None) -> str:
             )
         )
         raise
-    await _capture_result(
+    await capture_tool_result(
         runtime.frozen, description, digest, result, case_key, occurrence, case_id
     )
     return result
 
 
-async def _capture_result(
+async def capture_tool_result(
     frozen: FrozenToolResults,
     description: Mapping[str, object],
     digest: str,
@@ -354,7 +354,10 @@ async def _capture_result(
     occurrence: int,
     case_id: str | None,
 ) -> None:
-    """Post one result to the copy and record the outcome. Only a cancellation escapes (D1)."""
+    """Post one result to the copy and record the outcome. Only a cancellation escapes (D1).
+
+    FEATURE (OME-2183): the similarity route stores its result through it too.
+    """
     try:
         status = await frozen.store(description, result, case_key, occurrence)
     except BaseException:
