@@ -20,9 +20,9 @@ PRDs; this document does not repeat them.
 |---|---|---|---|---|---|
 | `prd/strict-group-operator.md` | component | 23 | 25 | 7 | unit 23, integration 1, repo check 1 |
 | `prd/similarity-call.md` | flow | 29 | 35 | 14 | unit 31, integration 2, unit + chart test 1, E2E 1 |
-| `prd/similarity-vote-step.md` | flow | 15 | 18 | 8 | unit 17, E2E 1 |
+| `prd/similarity-vote-step.md` | flow | 16 | 19 | 8 | unit 18, E2E 1 |
 | `prd/report-display.md` | flow | 11 | 11 | 0 | unit 11 |
-| **Total** | | **78** | **89** | | |
+| **Total** | | **79** | **90** | | |
 
 ## 2. Risk register
 

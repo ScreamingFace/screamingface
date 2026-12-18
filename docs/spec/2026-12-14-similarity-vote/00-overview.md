@@ -2,7 +2,7 @@
 
 **Ticket:** OME-2183 "Add embedding-based voting for model response agreement" · **Date:** 2026-12-14
 **Status:** approved by the owner on 2026-12-14; revised on 2026-12-15 (Q20 to Q24: no embeddings component, a cost for
-each call) and on 2026-12-17 (Q25 to Q29: feedback on the design, §9) · **Work ledger:** `docs/work/2026-12-14-similarity-vote.md`
+each call) and on 2026-12-17 (Q25 to Q29: feedback on the design, §9; Q30: the Router) · **Work ledger:** `docs/work/2026-12-14-similarity-vote.md`
 
 ## 1. Summary
 
@@ -42,7 +42,7 @@ in the url4 or in the vote.
 | # | Document | Content | Scenarios | TDD cases |
 |---|---|---|---|---|
 | 1 | `00-overview.md` | this document; the interview ledger | — | — |
-| 2 | `prd/similarity-vote-step.md` | flow: the author writes the step, the SDK compiles and refuses | 15 | 18 |
+| 2 | `prd/similarity-vote-step.md` | flow: the author writes the step, the SDK compiles and refuses | 16 | 19 |
 | 3 | `prd/strict-group-operator.md` | component: the pure group rule and the combine contract additions | 23 | 25 |
 | 4 | `prd/similarity-call.md` | flow: the Engine route, the call to the server, failures, capture and replay, accounting | 29 | 35 |
 | 5 | `prd/report-display.md` | flow: groups and similarity numbers in the Case view and in the export | 11 | 11 |
@@ -50,7 +50,7 @@ in the url4 or in the vote.
 | 7 | `contracts.md` | one contract for each connection (C1 to C11; C3 and C6 are removed) | — | — |
 | 8 | `test-plan.md` | strategy, risk register, pinned test files, exit criteria | — | — |
 
-The totals are 78 scenarios and 89 TDD cases.
+The totals are 79 scenarios and 90 TDD cases.
 
 One path of a Case, with the document that owns each step:
 
@@ -88,7 +88,7 @@ SDK report: Case view, JSON export                 prd/report-display.md
 Each `ans:Qn` tag in the documents refers to a row of this table. The answers are the owner's words. The
 questions are in a short form. Q1 to Q19 are from 2026-12-14. Q20 to Q24 are from 2026-12-15, after the
 first approval. Q25 to Q29 are from 2026-12-17: one answer of the owner to five questions, after feedback on
-the design (§9).
+the design (§9). Q30 is from 2026-12-17, after the build of the Engine part.
 
 | Q | Question (short form) | Answer |
 |---|---|---|
@@ -121,6 +121,7 @@ the design (§9).
 | Q27 | Does `embedding_model=` get a default? The feedback proposes the Gemini model. | "Great! let`s go with the recommended option in all" — the recommended option: no default in version 1; the examples use the Gemini name |
 | Q28 | Does a failed embedding call count as disagreement (the feedback), or does the step fail (Q10)? | "Great! let`s go with the recommended option in all" — the recommended option: the step fails in version 1; a follow-up issue |
 | Q29 | The feedback asks that the Gate reads the minimum pairwise similarity, with the mean. What is in version 1? | "Great! let`s go with the recommended option in all" — the recommended option: version 1 writes `min` and `mean` in the similarity record, with a failed member as 0; the Gate reads them in a follow-up |
+| Q30 | Does a Router accept the step as its synthesizer in version 1? The Router code accepts only `sf.Vote` by name, in fixed checks of the Engine and the SDK. | "ok, let`s go with B now and the Router PR after" — option B: version 1 refuses the step in a Router; the Router support is a separate pull request after the SDK pull request |
 
 Answers that a later answer replaced:
 
@@ -206,3 +207,4 @@ Follow-up work. No issue exists for these items. Each one is filed only with the
 | F3 | A default embedding model. | one issue under the parent, with the label `deferred`, until the comparison of the models on real data |
 | F4 | An offline helper that votes again with a new threshold; a price for each model; `weights=`; a narrow step; a cache; a check of the model id before the Run. | `improvement-ideas` issues, each with no parent |
 | F5 | The URL, the Secret with the OpenRouter key, and the network path from the runner pods to OpenRouter. | a pull request in the infrastructure repository |
+| F6 | A Router accepts the step as its synthesizer: a third call in the Router block, the Router checks of the Engine, and the Router compiler of the SDK. A spec addition comes first. `[stated ans:Q30]` | one pull request (Engine and SDK) under the parent of this feature, directly after the SDK pull request |
