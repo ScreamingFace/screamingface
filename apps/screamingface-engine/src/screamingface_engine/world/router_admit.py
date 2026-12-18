@@ -63,6 +63,7 @@ from screamingface_engine.world.router_spec import (
     VoteSynthesizer,
     parse_router_spec,
 )
+from screamingface_engine.world.router_spec_ref import inline_router_spec
 from screamingface_engine.world.router_steps import (
     NOT_RUN,
     ROUTER_CLASSIFY_ROUTE,
@@ -176,7 +177,7 @@ async def admit(
         failed = failed_document(question.code, question.permanent)
         return remember("admit", router, failed, question)
     try:
-        admitted = _admitted(call.intent, router)
+        admitted, envelope = _admitted(call.intent, router)
         await _checked(ports, admitted, question)
     except _Refused as refusal:
         refused = refused_document(refusal.code, refusal.permanent)
@@ -188,7 +189,8 @@ async def admit(
         # INVARIANT: the parsed definition, not the run's url4 text, names what the occurrence
         # can call, so a block composed at run time admits its files before any provider call.
         await model_files(frozenset(ref.model for ref in _models(admitted.definition)))
-    accepted = accepted_document(question, strict_json(call.intent))
+    # INVARIANT (C4): the accepted spec is the inline envelope, a prepared Router's rebuilt R.
+    accepted = accepted_document(question, strict_json(envelope))
     typed = Accepted(question, admitted)
     return remember("admit", router, accepted, typed, reservation=_reservation(admitted))
 
@@ -210,13 +212,18 @@ def _reservation(admitted: RouterSpec) -> SynthesisReservation | None:
     return SynthesisReservation(admitted.router, binding, "vote", COMBINE_ROUTE) if vote else None
 
 
-def _admitted(intent: str, router: str) -> RouterSpec:
-    """The validated envelope of this occurrence, or a refusal before any read."""
+def _admitted(intent: str, router: str) -> tuple[RouterSpec, str]:
+    """The validated envelope of this occurrence and its inline text, or a refusal before any read.
+
+    FEATURE (C2, Unit 6 prepared definition): a ``router-spec-ref.v1`` intent is admitted as the
+    ``R`` rebuilt from the run's frozen ``D``, so it passes the inline codec and answers as one.
+    """
     if current_operation_calls() is None:
         # INVARIANT (C4): a Router never runs model I/O where its record would be lost.
         raise _Refused(ROUTER_UNSUPPORTED)
     try:
-        admitted = parse_router_spec(intent)
+        envelope = inline_router_spec(intent, _frozen_definition(router))
+        admitted = parse_router_spec(envelope)
     except RouterSpecError:
         raise _Refused(DEFINITION_INVALID) from None
     if admitted.router != router:
@@ -224,7 +231,19 @@ def _admitted(intent: str, router: str) -> RouterSpec:
     if not isinstance(admitted.definition.policy, RouterPolicy):
         raise _Refused(ROUTER_UNSUPPORTED)
     # WHY a subset is admitted (C4): preflight and decision are shared; Unit 6 owns its panel.
-    return admitted
+    return admitted, envelope
+
+
+def _frozen_definition(router: str) -> bytes | None:
+    """The canonical ``D`` the run froze for a prepared ``router``; none outside such a lease.
+
+    INVARIANT (C14): ADMIT never reads a source; only the run's declaration carries a prepared D.
+    """
+    declarations = current_declarations()
+    declaration = None if declarations is None else declarations.by_binding.get(router)
+    if declaration is None or not declaration.prepared:
+        return None
+    return declaration.canonical_definition
 
 
 async def _checked(ports: RouterPorts, admitted: RouterSpec, question: str) -> None:
