@@ -56,6 +56,7 @@ from screamingface_engine.rest.routes import (
     _deps,
     _parse_answer_seed,
     _parse_prefer,
+    _received_target_bytes,
     _result_response,
     _schedule,
     default_clock,
@@ -363,8 +364,10 @@ def _validated(
         ) from None
     credentials = _source_credentials(request)
     raw = request.scope.get("query_string", b"")
-    # Measured on the RAW bytes: a decoded-then-re-encoded query counts a byte >= 0x80 twice.
-    if len(mount.path.encode()) + 1 + len(raw) > job_env.MAX_DIRECT_TARGET_BYTES:
+    # INVARIANT (C16, Unit 3 §3.4): the bound counts the `path?query` bytes the server RECEIVED,
+    # as the root does: an escaped path travels longer than the route it decodes to, and a
+    # decoded-then-re-encoded query counts a byte >= 0x80 twice.
+    if _received_target_bytes(request.scope, mount.path.encode()) > job_env.MAX_DIRECT_TARGET_BYTES:
         raise _Refused(_envelope(414, "uri_too_long", "the path and query exceed 16 KiB"))
     message = _TEXT_ROUTES.get(mount.path)
     if message is not None and undecodable_query(raw):
