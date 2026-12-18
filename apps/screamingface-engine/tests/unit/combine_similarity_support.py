@@ -13,6 +13,9 @@ from typing import Any
 from combine_support import context_text, vote_spec
 
 from screamingface_engine.combine.similarity import SIMILARITY_RESULT_SCHEMA, text_digest
+from screamingface_engine.combine.similarity_spec import SIMILARITY_SPEC_SCHEMA
+
+SIMILARITY_MODEL = "google/gemini-embedding-001"
 
 
 def step(op_id: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -57,3 +60,16 @@ def similarity_context(outputs: Sequence[str], similarity: str | None) -> str:
     if similarity is not None:
         body["similarity"] = similarity
     return json.dumps(body)
+
+
+def similarity_intent(member_count: int = 3, **overrides: Any) -> str:
+    """One SIMILARITY_SPEC text over member_1..member_n (whole, identity)."""
+    spec = {
+        "schema": SIMILARITY_SPEC_SCHEMA,
+        "model": SIMILARITY_MODEL,
+        "members": [f"member_{index}" for index in range(1, member_count + 1)],
+        "extract": step("whole@1"),
+        "normalize": step("identity@1"),
+    }
+    spec.update(overrides)
+    return json.dumps(spec)

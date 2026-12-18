@@ -920,10 +920,16 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def loads_bounded(
-    text: str, *, max_depth: int = MAX_JSON_DEPTH, unique_keys: bool = False
+    text: str,
+    *,
+    max_depth: int = MAX_JSON_DEPTH,
+    unique_keys: bool = False,
+    parse_float: Callable[[str], object] | None = None,
 ) -> object:
     """Decode JSON with no NaN/Infinity and at most ``max_depth`` levels; ``ValueError`` otherwise.
 
+    WHY ``parse_float``: the embedding reply cost is read as an exact Decimal (L3); None keeps
+    the float default.
     WHY catch RecursionError: the C decoder recurses once per level and raises it near depth
     1000, so a hostile ``[[[[...`` fails fast instead of crashing; the walk catches 65..999.
     """
@@ -932,6 +938,7 @@ def loads_bounded(
             text,
             parse_constant=_no_constant,
             object_pairs_hook=_unique_keys if unique_keys else None,
+            parse_float=parse_float,
         )
     except RecursionError as exc:
         raise ValueError("JSON nesting is too deep") from exc

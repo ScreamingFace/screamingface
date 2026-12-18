@@ -54,9 +54,11 @@ from screamingface_engine.world.connector import (
     build_aigateway_world,
 )
 from screamingface_engine.world.corrective import install_corrective_runtime
+from screamingface_engine.world.embeddings_config import EmbeddingsConfig, embeddings_from_env
 from screamingface_engine.world.gateway_endpoints import (
     install_gateway_endpoints,
     install_router_runtime,
+    install_similarity_runtime,
 )
 from screamingface_engine.world.routing_config import RoutingProfile
 from url4.cli._serve import make_data_provider, make_identity_handler, make_shelf_handler
@@ -193,10 +195,23 @@ def _install_internal_routes(node: Url4Node) -> None:
     install_chat_turn(node)
 
 
-async def _install_internal_routes_or_close(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
+async def _install_internal_routes_or_close(
+    world: AigatewayWorld,
+    cfg: AigatewayConfig,
+    embeddings: EmbeddingsConfig,
+    embeddings_transport: httpx.AsyncBaseTransport | None,
+) -> None:
     """Install the internal and final-step routes on a gateway world; a refusal closes it first."""
     try:
         _install_internal_routes(world.node)
+        # The similarity call (OME-2183): an internal route on the world's own aigateway client.
+        install_similarity_runtime(
+            world.node,
+            world._client,
+            embeddings,
+            BUILTIN_OPERATORS,
+            transport=embeddings_transport,
+        )
         # The Router steps (Unit 5.2, C4): they read the world's Gateway client and routes.
         install_router_runtime(world, cfg)
         # The chat final-step routes (tool-calls §3.2): one per declared model, with the gateway
@@ -215,13 +230,15 @@ async def build_world(
     tavily_client: httpx.AsyncClient | None = None,
     benchmarks: BenchmarkRegistry = EMPTY_BENCHMARKS,
     benchmark_assets_root: Path | None = None,
+    embeddings_transport: httpx.AsyncBaseTransport | None = None,
 ) -> World:
     """Build the declared world and install every endpoint it needs.
 
     ``config`` is an injection seam for tests; production passes ``None`` and the Job's own env is
     parsed here. ``client`` and ``tavily_client`` are test-only injection seams for the same
     reason: production leaves them ``None`` and ``build_aigateway_world`` constructs its own
-    ``httpx.AsyncClient``(s).
+    ``httpx.AsyncClient``(s). ``embeddings_transport`` is the same kind of test-only seam for the
+    similarity embedding server; production passes ``None``.
 
     Raises:
         WorldConfigError: a malformed/undeclared config, Benchmarks installed without a
@@ -276,7 +293,9 @@ async def build_world(
     # build.
     _DIRECT_MOUNTS[world.node] = served_routes(world.node)
     # WHY after the snapshot: the internal routes are never direct mounts.
-    await _install_internal_routes_or_close(world, cfg)
+    await _install_internal_routes_or_close(
+        world, cfg, embeddings_from_env(env), embeddings_transport
+    )
     if len(benchmarks):
         # WHY: installation can fail through any concrete Benchmark adapter. AsyncExitStack
         # guarantees the already-open model world closes without a catch-all exception clause.

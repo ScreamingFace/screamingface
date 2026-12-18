@@ -28,11 +28,14 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from typing import cast
 
+import httpx
+
 from screamingface_engine.benchmarks.contract import CANDIDATE_ROUTE
 from screamingface_engine.benchmarks.ensemble.policy import (
     MEMBER_ROUTE as CORRECTIVE_MEMBER_ROUTE,
 )
 from screamingface_engine.benchmarks.ensemble.policy import ROLE_ROUTE as CORRECTIVE_ROLE_ROUTE
+from screamingface_engine.combine.registry import OperatorRegistry
 from screamingface_engine.error_text import CONTROL_PLANE_TERMINAL_CODES
 from screamingface_engine.world import (
     router_admit,
@@ -46,6 +49,8 @@ from screamingface_engine.world.classification import CLASSIFY_ROUTE, Classifica
 from screamingface_engine.world.config import WorldConfigError, routes_for
 from screamingface_engine.world.connector import AigatewayConfig, AigatewayWorld, admit_run_files
 from screamingface_engine.world.corrective import CORRECTIVE_RECIPE_INPUT
+from screamingface_engine.world.embedding_client import OpenAIEmbeddingClient
+from screamingface_engine.world.embeddings_config import EmbeddingsConfig
 from screamingface_engine.world.errors import RunnerRequestError
 from screamingface_engine.world.gateway_transport import _GatewayRefusal
 from screamingface_engine.world.router_admit import (
@@ -74,6 +79,7 @@ from screamingface_engine.world.router_steps import (
 )
 from screamingface_engine.world.routing import ROUTE_ANSWER_ROUTE, RoutedAnswerEndpoint, not_found
 from screamingface_engine.world.routing_config import RoutingBranch, RoutingProfile
+from screamingface_engine.world.similarity import SIMILARITY_ROUTE, SimilarityEndpoint
 from url4.core.errors import ErrorCode, ResolutionError
 from url4.core.nodes import Expression, Node, RelExpr, Source, Text, VarRef
 from url4.dag.execution_carriers import DynamicCall, StaticCall, inspect_execution_carriers
@@ -321,6 +327,42 @@ def install_router_runtime(world: AigatewayWorld, cfg: AigatewayConfig) -> None:
         world.node.endpoint(route)(_converted(route, handler))
 
 
+def install_similarity_runtime(
+    node: Url4Node,
+    gateway_client: httpx.AsyncClient,
+    embeddings: EmbeddingsConfig,
+    registry: OperatorRegistry,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> None:
+    """Register `/ensemble/similarity/v1` once on a gateway world (OME-2183, plan C8, P3).
+
+    INVARIANT (P3, P13): with no base URL, or a refused setting, the route is still registered
+    and refuses each call with `similarity_unsupported`, so a Candidate fails with the declared
+    code. WHY an internal route (CR-S19): it is installed after the direct-mount snapshot, as
+    the combine route is, so no sync caller can spend the platform key directly.
+    WHY the caller passes ``registry`` (as `install_combine_runtime` takes it): importing the
+    built-in operators here pulls google-re2 into every importer of this module, and the SDK
+    tests import it for `install_router_runtime` with no re2 installed.
+    INVARIANT: the client is None exactly when the setting is not enabled; this is the one place
+    that rule is made.
+    """
+    if SIMILARITY_ROUTE in node.processor_routes():
+        return
+    client = (
+        OpenAIEmbeddingClient(embeddings.base_url, embeddings.api_key, transport=transport)
+        if embeddings.state == "enabled" and embeddings.base_url is not None
+        else None
+    )
+    endpoint = SimilarityEndpoint(
+        client=client,
+        price_usd_per_million_tokens=embeddings.price_usd_per_million_tokens,
+        gateway_client=gateway_client,
+        registry=registry,
+    )
+    _register(node, SIMILARITY_ROUTE, "the similarity vote", endpoint)
+
+
 def _evaluate_port(node: Url4Node) -> router_answer.Evaluate:
     """C13's evaluate port: the block in the same world, a Router failure as data.
 
@@ -435,5 +477,6 @@ __all__ = [
     "inspect_router_declarations",
     "install_gateway_endpoints",
     "install_router_runtime",
+    "install_similarity_runtime",
     "is_router_root",
 ]
