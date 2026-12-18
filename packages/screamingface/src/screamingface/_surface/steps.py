@@ -81,6 +81,53 @@ class Vote(Step):
 
 
 @dataclass(frozen=True, slots=True, init=False, repr=False)
+class SimilarityVote(Step):
+    """Similarity vote: the step groups the answers that have the same meaning, and copies the
+    first member (author order) of the largest group, verbatim (OME-2183).
+
+    ``embedding_model=`` is the model name of the embedding server. ``threshold=`` is the
+    similarity that puts two answers in one group: more than 0 and not more than 1. Each argument
+    is necessary: the step has no default model and no default threshold, because a correct
+    threshold depends on the model and on the shape of the answer.
+
+    ``over=`` is the text the step embeds; the default is the whole reply (``"whole"``). It takes a
+    rule name, ``"field:<path>"`` or ``sf.Extract(...)``, but not ``"benchmark"``. ``normalize=``
+    works as in ``sf.Vote``.
+
+    The step is unweighted, so it takes no ``weights=``. It has no narrow step before it. A
+    ``sf.Gate`` and a cascade tier accept it; a ``sf.Router`` does not accept it in this version.
+    """
+
+    _category: ClassVar[_Category] = "reduce"
+    embedding_model: str
+    threshold: float
+    over: Extractor
+    normalize: str | None
+
+    def __init__(
+        self,
+        *,
+        embedding_model: str,
+        threshold: float,
+        over: str | Extract = "whole",
+        normalize: str | None = _DEFAULT_NORMALIZE,
+        **unsupported: object,
+    ) -> None:
+        _refuse_unsupported(unsupported)
+        selected = extractor(over)
+        _refuse_benchmark(selected)
+        # INVARIANT: one home for the normalizer, as in sf.Vote (EX-2).
+        object.__setattr__(self, "normalize", _vote_normalizer(selected, normalize))
+        object.__setattr__(self, "over", _bare(selected))
+        # WHY as given: the node checks the model and the threshold (_check_by_lowering).
+        object.__setattr__(self, "embedding_model", embedding_model)
+        object.__setattr__(self, "threshold", threshold)
+        _check_by_lowering(self)
+
+    __hash__: ClassVar[Any] = None
+
+
+@dataclass(frozen=True, slots=True, init=False, repr=False)
 class Median(Step):
     """Median of the members' numeric answers: the nearest member's text, or the number itself.
 
@@ -355,6 +402,31 @@ def _benchmark_normalizer(*, passed: bool) -> None:
         )
 
 
+def _refuse_unsupported(unsupported: Mapping[str, object]) -> None:
+    """The keyword traps of sf.SimilarityVote: a message that says what to do (ans:Q13)."""
+
+    if "weights" in unsupported:
+        raise TypeError(
+            "sf.SimilarityVote takes no weights=: the similarity vote is unweighted in this "
+            "version; use sf.Vote(weights=...) for a weighted vote"
+        )
+    if "verify" in unsupported:
+        raise TypeError("sf.SimilarityVote takes no verify=")
+    for name in unsupported:
+        raise TypeError(f"sf.SimilarityVote got an unexpected keyword argument {name!r}")
+
+
+def _refuse_benchmark(over: Extractor) -> None:
+    """ST-S15: the similarity call cannot read the benchmark's answer rule."""
+
+    rule = over.rule if isinstance(over, Extract) else over
+    if rule == BENCHMARK_EXTRACT:
+        raise ValueError(
+            "sf.SimilarityVote takes no over='benchmark': the similarity call cannot read the "
+            "benchmark's answer rule; use a rule name such as 'whole' or 'last_line'"
+        )
+
+
 def _bare(over: Extractor) -> Extractor:
     """``over`` with no normalizer of its own: the step holds it (one home)."""
 
@@ -406,5 +478,6 @@ __all__ = [
     "Median",
     "Merge",
     "Rank",
+    "SimilarityVote",
     "Vote",
 ]

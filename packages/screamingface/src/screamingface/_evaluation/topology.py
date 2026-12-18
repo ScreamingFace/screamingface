@@ -35,8 +35,10 @@ type _TopologyKind = Literal[
 # it is only in a reducer node's `samples`.
 # `gate`: a Gate's JOIN (E4c), the operation that carries the gate-decision record; `selector`: a
 # LLMClassifier call (E4c); `router`: a Router's JOIN (C15). None is ever a Recipe node of its own.
+# `similarity`: the similarity call of a sf.SimilarityVote (OME-2183); only in a reducer node's
+# `similarity`.
 type _OperationRole = Literal[
-    "model", "synthesis", "judge", "writer", "sample", "gate", "selector", "router"
+    "model", "synthesis", "judge", "writer", "sample", "gate", "selector", "router", "similarity"
 ]
 # A Gate branch that is not a recipe (E4c, gate-spec.v1): the panel's own reducer, or a word.
 type _BranchWord = Literal["step", "abstain", "fail_closed", "skip"]
@@ -136,6 +138,8 @@ class _RecipeTopology:
     selectors: tuple[_RecipeTopology, ...] = ()
     # C15 Router (kind "router", root only): its call bindings.
     router: _RouterCalls | None = None
+    # OME-2183: the similarity call a sf.SimilarityVote reducer node reads (role "similarity").
+    similarity: _RecipeTopology | None = None
 
     @property
     def join_binding(self) -> str:
@@ -181,8 +185,9 @@ def _operation_shape(node: _RecipeTopology, signal: str | None = None) -> tuple[
         shape = ("judge", "fallback judge" if signal == _FALLBACK_JUDGE_KEY else "judge")
     elif node.role == "synthesis":
         shape = ("synthesis", "synthesis")
-    elif node.role in ("sample", "gate", "selector", "router"):
-        # E4b part 7 sample calls; E4c Gate JOINs and LLMClassifier selectors; C15 Router JOINs.
+    elif node.role in ("sample", "gate", "selector", "router", "similarity"):
+        # E4b part 7 sample calls; E4c Gate JOINs and LLMClassifier selectors; C15 Router JOINs;
+        # the similarity call of a sf.SimilarityVote (OME-2183).
         shape = (node.role, node.role)
     else:
         shape = ("model", "answer")
@@ -378,13 +383,21 @@ class _TopologyWalker:
         for signal in reducer.signals:
             self._signal(signal, fusion_context, member_bindings)
         signal_bindings = tuple(signal.source.binding for signal in reducer.signals)
-        # WHY two orders (erd §7): the context follows the context keys (samples before signals,
-        # P9); the operations keep the members first (S/_case_views.py reads
-        # depends_on[:len(members)] as the member producers), then the signals, then the samples.
+        # OME-2183: the similarity call reads the members (the Fusion context), after the signals.
+        similarity: tuple[str, ...] = ()
+        if reducer.similarity is not None:
+            self._model(reducer.similarity, fusion_context, member_bindings)
+            similarity = (reducer.similarity.binding,)
+        # WHY two orders (erd §7): the context follows the context keys (samples, similarity,
+        # signals; P9, OME-2183 P7); the operations keep the members first (S/_case_views.py reads
+        # depends_on[:len(members)] as the member producers), then the signals, the samples and
+        # the similarity call.
         self._visit(
             reducer,
-            tuple(dict.fromkeys((*fusion_context, *sample_bindings, *signal_bindings))),
-            (*member_bindings, *signal_bindings, *sample_bindings),
+            tuple(
+                dict.fromkeys((*fusion_context, *sample_bindings, *similarity, *signal_bindings))
+            ),
+            (*member_bindings, *signal_bindings, *sample_bindings, *similarity),
         )
 
     def _signal(
@@ -547,6 +560,8 @@ def _encode_reducer(value: _RecipeTopology) -> dict[str, object]:
             {"member": sample.member, "sources": [_encode_model(node) for node in sample.sources]}
             for sample in value.samples
         ]
+    if value.similarity is not None:  # OME-2183: written only for a sf.SimilarityVote
+        encoded["similarity"] = _encode_model(value.similarity)
     return encoded
 
 
@@ -704,8 +719,8 @@ def _decode_fusion(
 def _decode_synthesizer(value: object) -> _RecipeTopology:
     """A Fusion synthesizer is an ordinary node, or a reducer leaf (the only reducer position).
 
-    A reducer node has ``binding``, ``kind`` and ``name``, and may have ``signals`` (OME-1289) and
-    ``samples`` (E4b part 7, erd §7).
+    A reducer node has ``binding``, ``kind`` and ``name``, and may have ``signals`` (OME-1289),
+    ``samples`` (E4b part 7, erd §7) and ``similarity`` (OME-2183).
     """
 
     if not isinstance(value, dict) or value.get("kind") != "reducer":
@@ -719,6 +734,7 @@ def _decode_synthesizer(value: object) -> _RecipeTopology:
             "name",
             "signals",
             "samples",
+            "similarity",
         }
     ):
         raise ValueError(_REDUCER_INVALID)
@@ -727,12 +743,14 @@ def _decode_synthesizer(value: object) -> _RecipeTopology:
         raise ValueError(_REDUCER_INVALID)
     signals = _decode_signals(value["signals"]) if "signals" in value else ()
     samples = _decode_samples(value["samples"]) if "samples" in value else ()
+    similarity = _decode_similarity_source(value["similarity"]) if "similarity" in value else None
     return _RecipeTopology(
         kind="reducer",
         name=_text(value["name"]),
         binding=binding,
         signals=signals,
         samples=samples,
+        similarity=similarity,
     )
 
 
@@ -859,6 +877,26 @@ def _decode_sample_source(source: object) -> _RecipeTopology:
     ):
         raise ValueError(_REDUCER_INVALID)
     return _RecipeTopology(kind="model", name=name, binding=binding, named=named, role="sample")
+
+
+def _decode_similarity_source(source: object) -> _RecipeTopology:
+    """The similarity node of a reducer (OME-2183): the five model keys, kind ``model``, role
+    ``similarity``, binding ``similarity_N``; any break is the reducer error."""
+
+    if not isinstance(source, dict) or set(source) != {"binding", "kind", "name", "named", "role"}:
+        raise ValueError(_REDUCER_INVALID)
+    binding, named = source["binding"], source["named"]
+    if (
+        source["kind"] != "model"
+        or source["role"] != "similarity"
+        or not isinstance(named, bool)
+        or not isinstance(binding, str)
+        or re.fullmatch(r"similarity_\d+", binding) is None
+    ):
+        raise ValueError(_REDUCER_INVALID)
+    return _RecipeTopology(
+        kind="model", name=_text(source["name"]), binding=binding, named=named, role="similarity"
+    )
 
 
 def _decode_corrective_loop(

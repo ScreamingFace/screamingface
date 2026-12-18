@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Literal
 
 from screamingface._surface.selectors import MAX_SELECTOR_LABELS, LLMClassifier, RegexClassifier
-from screamingface._surface.steps import Vote
+from screamingface._surface.steps import SimilarityVote, Vote
 from screamingface.blocks import Extract
 from screamingface.model import Model
 from screamingface.recipe import Recipe, _name
@@ -247,6 +247,11 @@ def _role_model(value: object, role: str) -> Model:
 def _synthesizer(value: object) -> Model | Vote | None:
     if value is None:
         return None
+    if isinstance(value, SimilarityVote):  # ST-S18 (owner decision Q30): follow-up F6
+        raise TypeError(
+            "sf.Router synthesizer= does not take a sf.SimilarityVote in this version: use "
+            "sf.Vote, a model route or a sf.Model"
+        )
     if isinstance(value, Vote):
         over = value.over.rule if isinstance(value.over, Extract) else value.over
         if value.weights is not None or _op_name(str(over)) == BENCHMARK_EXTRACT:

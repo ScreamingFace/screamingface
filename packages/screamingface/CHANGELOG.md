@@ -4,6 +4,13 @@
 
 ### Added
 
+* `sf.SimilarityVote(embedding_model=..., threshold=...)` is a vote that puts answers with the same
+  meaning in one group, with an embedding model. A Gate and a Cascade tier accept it; a Router does
+  not accept it in this version. The combine evidence has a new optional `similarity` record
+  (`CombineSimilarity`, `CombineEvidence.similarity`) with the groups, the pair similarities, and
+  their minimum and mean. The step needs an Engine that advertises `similarity-vote-v1`. An older
+  SDK cannot open a Run that has this step (OME-2183).
+
 * The local leaderboard seed carries a Benchmark's `overview` (its description as a summary
   sentence, facts and titled sections) when the Engine catalogue serves one, so a local
   leaderboard page shows the same overview as the hosted one (OME-2159). No public API changes.

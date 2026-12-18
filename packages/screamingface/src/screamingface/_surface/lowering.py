@@ -38,6 +38,7 @@ from screamingface._surface.steps import (
     Median,
     Merge,
     Rank,
+    SimilarityVote,
     Vote,
     _ArgBest,
     filter_extract,
@@ -64,8 +65,10 @@ from screamingface.reducer import (
     MeanNode,
     MedianNode,
     Reducer,
+    SimilarityVoteNode,
     VoteNode,
     _narrowed,
+    _Step,
 )
 from screamingface.selection import ConcatNode, FilterNode, RankNode
 
@@ -226,6 +229,32 @@ def _vote_extract(step: Vote) -> Extract:
     return with_normalizer(step.over, step.normalize)
 
 
+def _similarity_vote_node(
+    step: SimilarityVote, _judge: JudgeNode | None, gate: GateNode | None = None
+) -> Reducer:
+    """The SimilarityVoteNode of the step (OME-2183). Unlike a vote, any ``over=`` lowers to the
+    one node, because the node holds an operator step with its arguments; it reads no judge."""
+
+    over = step.over
+    if is_rule_name(over):
+        extract = _Step(engine_op(cast("str", over)))
+        normalize = None if step.normalize is None else _Step(step.normalize)
+    else:
+        selected = (
+            field_extract(over, step.normalize)
+            if isinstance(over, str)
+            else with_normalizer(over, step.normalize)
+        )
+        extract, normalize = selected._steps()
+    return SimilarityVoteNode(
+        embedding_model=step.embedding_model,
+        threshold=step.threshold,
+        extract=extract,
+        normalize=normalize,
+        gate=gate,
+    )
+
+
 def _statistic_node(step: Median | Mean, _judge: JudgeNode | None) -> Reducer:
     if is_rule_name(step.over):
         named = MedianNode if isinstance(step, Median) else MeanNode
@@ -262,10 +291,22 @@ def _gate_node(step: Gate, judge: JudgeNode | None) -> Reducer:
         otherwise=_fallback_node(fallback),
         abstain_band=None if band is None else (band.lo, band.hi),
     )
-    if isinstance(decision, Vote) and is_rule_name(decision.over):
-        return _vote_node(decision, judge, gate)
+    gated = _gated_node(decision, judge, gate)
+    if gated is not None:
+        return gated
     node = step_node(decision, judge)
     return DecisionReducer(node, gate)
+
+
+def _gated_node(decision: Step, judge: JudgeNode | None, gate: GateNode) -> Reducer | None:
+    """The node that holds the gate itself (E4b's one-call form): a vote on a rule name, or a
+    similarity vote on any extract; None for every other decision."""
+
+    if isinstance(decision, SimilarityVote):
+        return _similarity_vote_node(decision, judge, gate)
+    if isinstance(decision, Vote) and is_rule_name(decision.over):
+        return _vote_node(decision, judge, gate)
+    return None
 
 
 def _decision_step(gate: Gate) -> Step:
@@ -419,6 +460,7 @@ def _judge_pick_node(step: JudgePick, _judge: JudgeNode | None) -> Reducer:
 _NODES: Mapping[type, Callable[[Any, JudgeNode | None], Reducer]] = MappingProxyType(
     {
         Vote: _vote_node,
+        SimilarityVote: _similarity_vote_node,
         Median: _statistic_node,
         Mean: _statistic_node,
         Rank: _rank_node,

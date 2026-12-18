@@ -50,6 +50,8 @@ _ACCOUNTED_STAGES: Mapping[str, Literal["generation", "synthesis"]] = MappingPro
         "writer": "synthesis",
         # E4c (SL-26): an LLMClassifier selector call is decision work, like a judge.
         "selector": "synthesis",
+        # WHY (OME-2183 P5): the similarity call is reducer work, as a judge call is.
+        "similarity": "synthesis",
     }
 )
 

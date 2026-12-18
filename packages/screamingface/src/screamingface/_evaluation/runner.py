@@ -437,9 +437,16 @@ async def _operators_async(
 
 
 def _plan_capabilities(candidates: Sequence[Candidate], capture: bool) -> frozenset[str]:
-    """The IDs the compiled plan needs: a Router root, and its capture (C12)."""
+    """The IDs the compiled plan needs: a Router root and its capture (C12), a similarity call
+    (OME-2183 C7)."""
 
-    return capabilities_for((candidate.kind for candidate in candidates), frozen_copy=capture)
+    return capabilities_for(
+        (candidate.kind for candidate in candidates),
+        frozen_copy=capture,
+        operation_kinds=(
+            operation.kind for candidate in candidates for operation in candidate.operations
+        ),
+    )
 
 
 def _require_capabilities_sync(

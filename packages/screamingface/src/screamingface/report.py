@@ -51,6 +51,7 @@ from screamingface.combine_evidence import (
     CombineGate,
     CombineNarrow,
     CombineSampleCount,
+    CombineSimilarity,
 )
 from screamingface.discovery import BenchmarkInfo
 from screamingface.operation import OperationInfo, _operation_dag
@@ -1240,6 +1241,7 @@ __all__ = [
     "CombineGate",
     "CombineNarrow",
     "CombineSampleCount",
+    "CombineSimilarity",
     "Evidence",
     "EvidenceProducer",
     "Failure",

@@ -1,0 +1,119 @@
+---
+ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+stack: screamingface
+status: in_progress   # planned | in_progress | done | blocked
+started: 2026-12-17
+finished:
+---
+
+# similarity-vote-sdk — the SDK part of the similarity vote (PR B)
+
+## Intent
+
+The Engine part of the similarity vote (OME-2183) is built (`docs/work/2026-12-17-similarity-vote-engine.md`,
+units 1 to 4). This unit builds the SDK part: the step `sf.SimilarityVote`, its compile to url4 (the
+similarity source before the combine source), the rebuild from url4, the evidence record and the Case view,
+and the documentation. The spec is `docs/spec/2026-12-14-similarity-vote/` and the plan is
+`docs/plan/2026-12-15-similarity-vote.md` (units 5 to 8). The two documents are on pull request #2389 and are
+not on `main` yet. The owner approved the plan on 2026-12-17 ("yeah, let`s do it").
+
+Owner decision Q30 (2026-12-17): "ok, let`s go with B now and the Router PR after". Version 1 refuses the step
+as the synthesizer of a Router (ST-S18, ST-21). The Router support is follow-up F6, a separate pull request.
+
+## Planned changes
+
+The plan §4 has the full list of files for each unit. In short:
+
+- Unit 5, similarity-step: `_surface/steps.py` (`SimilarityVote`), `reducer.py` (`SimilarityVoteNode`),
+  `_surface/lowering.py`, `_surface/gate.py` (one definition of the vote steps), `_surface/router.py` (the
+  refusal of Q30), `__init__.py`, the public surface snapshot.
+- Unit 6, similarity-compile: `_evaluation/candidate.py`, `_evaluation/combine_spec.py`,
+  `_evaluation/topology.py`, `_evaluation/url4.py`, `_surface/rebuild.py`,
+  `_evaluation/capability_requirements.py`, `_evaluation/model.py`, `_results/codec.py`, `accounting.py`.
+- Unit 7, similarity-display: `combine_evidence.py`, `_evaluation/combine_evidence.py`,
+  `_ui/combine_view.py`, `_case_views.py`.
+- Unit 8, documentation: the SDK README section and its test, the Engine README (the three environment
+  names), the CHANGELOG line. The stub embedding server for the kind cluster and the two walkthroughs
+  (ST-19, SC-25) come after the build.
+
+This work is in the worktree of the Engine part, on top of units 1 to 4, because PR B builds on PR A. The two
+parts get separate commits and separate branches.
+
+## Test plan
+
+- The TDD rows of the spec, in the order of each PRD §7 table: ST-1 to ST-21 (`prd/similarity-vote-step.md`)
+  and RD-1 to RD-11 (`prd/report-display.md`). ST-19 and SC-25 are walkthroughs on the kind cluster.
+- RED first for each row. A test uses no network and no paid call.
+- Existing tests are append-only. The pinned files of the plan §7 (the public surface snapshot) need the
+  owner's approval before a push.
+
+## Acceptance
+
+- The exit criteria of the plan §8 for units 5 to 8.
+- `uv run .claude/scripts/run_gates.py screamingface`, `screamingface-engine` and `repo` are green.
+
+## Outcome (fill at the end — required before COMMIT)
+
+State on 2026-12-18: units 5, 6 and 7 and the documentation part of unit 8 are BUILT, reviewed and committed on
+the branch `similarity-vote-sdk`, which is on top of the Engine branch `similarity-vote-engine`. The kind cluster items of unit 8 (the stub embedding server, the walkthroughs ST-19 and SC-25) are
+not done.
+
+### Files (diff base: the working tree after unit 4)
+
+- Changed source (27 files under `packages/screamingface/src/screamingface/`): `__init__.py`, `_case_views.py`,
+  `accounting.py`, `combine_evidence.py`, `fusion.py`, `reducer.py`, `report.py`, `url4.py`,
+  `_evaluation/` (`branch.py`, `candidate.py`, `capability_requirements.py`, `combine_evidence.py`,
+  `combine_spec.py`, `compilation.py`, `model.py`, `runner.py`, `topology.py`, `url4.py`),
+  `_inference/calls.py` (a docstring only), `_results/codec.py`, `_surface/` (`gate.py`, `lowering.py`,
+  `rebuild.py`, `render.py`, `router.py`, `steps.py`), `_ui/combine_view.py`.
+- Documentation: `packages/screamingface/README.md` (section "Similarity vote"),
+  `packages/screamingface/CHANGELOG.md` (one line), `apps/screamingface-engine/README.md` (section
+  "Similarity vote — /ensemble/similarity/v1").
+- New tests (14 files under `packages/screamingface/tests/`): `_similarity_fixtures.py` (support),
+  `test_similarity_case_pane.py`, `test_similarity_case_trace.py`, `test_similarity_evidence.py`,
+  `test_similarity_evidence_contract.py`, `test_similarity_vote_chat_capability.py`,
+  `test_similarity_vote_compile.py`, `test_similarity_vote_gate.py`, `test_similarity_vote_readme.py`,
+  `test_similarity_vote_rebuild.py`, `test_similarity_vote_round_trip.py`,
+  `test_similarity_vote_run_plan.py`, `test_similarity_vote_step.py`,
+  `unit/test_similarity_wire_conformance.py`. 192 tests, all pass.
+- No Router file changed other than `_surface/router.py` (the refusal of Q30). No Engine source file changed.
+
+### Edits of existing pinned test files (the owner approved them on 2026-12-18: "approved, commit and push it")
+
+1. `packages/screamingface/tests/public_surface_snapshot.json`: generated again. The diff adds only
+   `SimilarityVote`, `CombineSimilarity` and the `similarity` field and parameter of `CombineEvidence`.
+2. `packages/screamingface/tests/test_e4c_gate_public.py`, `test_agreement_gate_needs_a_vote`: the expected
+   message now names both vote steps (plan P11), with one comment line.
+
+### Gates (my own runs, 2026-12-17, after the last file change)
+
+- `run_gates.py screamingface --skip-append-only`: ALL GATES GREEN.
+- `run_gates.py screamingface` (no skip): only the append-only check is red, and it lists the two files above.
+- `uv sync --dev --locked` in the Engine, then `run_gates.py screamingface-engine --skip-append-only`: ALL
+  GATES GREEN. Without the skip, the check lists the three pinned files of units 3 and 4.
+- `run_gates.py repo`: ALL GATES GREEN.
+
+### Review
+
+Design review (spec as rubric): ACCEPT-WITH-FIXES, 15 findings, none structural. Fixed: F1 (a chat call now
+asks for `similarity-vote-v1`; before the fix it failed late on an Engine without the capability), F2 (one
+test feeds the compiled spec texts and contexts to the Engine parsers), F3 to F6, F8, F10 to F12, F15. Not
+changed, with the reason: F7 (the `**unsupported` keyword trap in the signature of the step: the spec says the
+step has no `weights=` and no `verify=` parameter, and a test pins the message), F9 (the trace test must use
+the model of the Engine fixture), F13 and F14 (see Deviations).
+
+### Deviations from the plan
+
+- `sf.SimilarityVote` is not in `_CHOOSING_STEPS`. The Engine refuses a `chosen` gate on this reducer
+  (plan C4). The plan text of unit 5 is corrected.
+- The context of the similarity source has only the input, the outputs or the panel, the selection and the
+  floor (contracts C1). The plan text of unit 6 ("the same context") is corrected.
+- The rebuilt step has the operator pins (`over='whole@1'`, `normalize='text@1'`), as a rebuilt `sf.Vote`.
+  The url4 bytes are the same. Spec ST-S11 now says this.
+- The chat path asks for the capability (review F1). The spec (ST-1, the chat bullet) now says this.
+- Size: all new files have 450 lines or fewer. Four existing source files went past 450 lines:
+  `_surface/steps.py` (410 to 483), `_evaluation/combine_evidence.py` (415 to 465), `_evaluation/model.py`
+  (444 to 453), `fusion.py` (450 to 451). I did not split them: no gate checks this, 44 SDK source files are
+  larger on `main`, and a split would move reviewed code. This is an open point for the owner.
+- One open low point of a fix task: `_similarity_call` matches a URL that starts with the route text, as the
+  Router check does. A route named `/ensemble/similarity/v10` would also match; no such route exists.

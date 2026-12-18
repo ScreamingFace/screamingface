@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, overload
 
@@ -10,7 +10,11 @@ from url4 import Expression, Source, Text, build
 
 from screamingface._core.ports import AsyncRunTransport, SyncRunTransport, _RunOutcome
 from screamingface._evaluation.capability_requirements import capabilities_for
-from screamingface._evaluation.combine_spec import COMBINE_MODEL
+from screamingface._evaluation.combine_spec import (
+    COMBINE_MODEL,
+    SIMILARITY_MODEL,
+    decode_similarity_spec,
+)
 from screamingface._evaluation.model import (
     Candidate,
     _candidate_kind,
@@ -44,6 +48,7 @@ from screamingface.operation import OperationInfo
 from screamingface.report import Report
 from screamingface.url4 import (
     _JOIN_MODEL,
+    _Call,
     _combine_operator_pairs,
     _topology_children,
     _validate_topology,
@@ -218,7 +223,11 @@ def _replay_capabilities(
     """The IDs the decoded Candidate needs, in this mode (C12)."""
 
     frozen_copy = capture or replay_frozen_copy is not None
-    return capabilities_for((replay.candidate.kind,), frozen_copy=frozen_copy)
+    return capabilities_for(
+        (replay.candidate.kind,),
+        frozen_copy=frozen_copy,
+        operation_kinds=(operation.kind for operation in replay.candidate.operations),
+    )
 
 
 def _cache_intent(candidate: Candidate, use_cache: bool) -> Candidate:
@@ -438,7 +447,15 @@ def _replayed_url4(value: str) -> _Replay:
     pinned = _combine_operator_pairs(parsed_calls)
     # No I/O here: the form check shares its message with the corrective-loop recompile.
     _OperatorCatalog.from_pinned(pinned)
-    recovered = _candidate_from_topology(url4, topology, bindings, calls, selected, selectors)
+    recovered = _candidate_from_topology(
+        url4,
+        topology,
+        bindings,
+        calls,
+        selected,
+        selectors,
+        embedding_models=_embedding_models(parsed_calls, selected),
+    )
     labels = {operation.id: operation.label for operation in recovered.operations}
     kinds = {operation.id: operation.kind for operation in recovered.operations}
     seeded = tuple(
@@ -474,6 +491,8 @@ def _candidate_from_topology(
     calls: dict[str, tuple[str, tuple[str, ...]]],
     selected: set[str],
     selectors: dict[str, tuple[str, ...]],
+    *,
+    embedding_models: tuple[str, ...] = (),
 ) -> Candidate:
     corrective = topology.kind in {"corrective_loop", "self_corrective"}
     fusion_names = _direct_fusion_output_names(topology)
@@ -500,7 +519,13 @@ def _candidate_from_topology(
     # C15: a Router's models follow its validated bindings, the compiler's author order.
     order = None if topology.router is None else bindings
     models = (
-        tuple(dict.fromkeys(calls[name][0] for name in bindings if calls[name][0] != COMBINE_MODEL))
+        tuple(
+            dict.fromkeys(
+                calls[name][0]
+                for name in bindings
+                if calls[name][0] not in (COMBINE_MODEL, SIMILARITY_MODEL)
+            )
+        )
         if corrective
         else _models(_result_binding(topology), calls, selectors, classifier, order)
     )
@@ -511,6 +536,19 @@ def _candidate_from_topology(
         url4=url4,
         operations=operations,
         members=members,
+        embedding_models=embedding_models,
+    )
+
+
+def _embedding_models(calls: Mapping[str, _Call], selected: set[str]) -> tuple[str, ...]:
+    """The embedding models of the selected similarity calls, in call order (OME-2183, ST-S9)."""
+
+    return tuple(
+        dict.fromkeys(
+            str(decode_similarity_spec(call.raw_intent)["model"])
+            for binding, call in calls.items()
+            if call.model == SIMILARITY_MODEL and binding in selected
+        )
     )
 
 
@@ -676,12 +714,13 @@ def _models(
     for key in calls if order is None else order:
         if key in selected and key not in hoisted and key != excluded:
             ordered.extend((key, *selectors.get(key, ())))
-    # INVARIANT: the combine route is a join, never a model a Run needs available.
+    # INVARIANT: the combine route is a join, never a model a Run needs available; the similarity
+    # route is not a chat model either (OME-2183, ST-S9).
     return tuple(
         dict.fromkeys(
             route
             for route in (calls[binding][0] for binding in ordered)
-            if route not in (COMBINE_MODEL, _JOIN_MODEL, _ROUTER_JOIN_MODEL)
+            if route not in (COMBINE_MODEL, SIMILARITY_MODEL, _JOIN_MODEL, _ROUTER_JOIN_MODEL)
         )
     )
 

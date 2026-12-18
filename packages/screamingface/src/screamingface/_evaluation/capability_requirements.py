@@ -1,6 +1,7 @@
 """The Engine capability IDs one submission needs, from its plan and mode (C12).
 
-FEATURE: the capability gate for a standalone sf.Router (Unit 6).
+FEATURE: the capability gate for a standalone sf.Router (Unit 6), and for a sf.SimilarityVote
+(OME-2183, contracts C7).
 Every submitting path derives its IDs here, so a Recipe evaluation, a linked url4, a replay, a
 re-grade and a chat call ask for the same IDs for the same plan. The Engine reader
 (``_engine/capabilities.py``) checks them; this module sends no request.
@@ -24,6 +25,7 @@ from url4 import (
     walk,
 )
 
+from screamingface._evaluation.combine_spec import SIMILARITY_ROUTE
 from screamingface._evaluation.router_ir import PREFIX
 from screamingface._evaluation.router_topology import _block
 from screamingface._evaluation.topology import _RouterBelowRootError, _topology_from_expression
@@ -32,40 +34,58 @@ from screamingface.errors import PlanningError
 
 ROUTER = "router-v1"
 CLASSIFY_FROZEN_COPY = "classify-frozen-copy-v1"
+# INVARIANT: the Engine's SIMILARITY_VOTE_CAPABILITY_ID (config.py); the wire conformance test binds
+# the two.
+SIMILARITY_VOTE = "similarity-vote-v1"
 _ROUTER_ROUTE = PREFIX + "/"
 
 
-def capabilities_for(kinds: Iterable[str], *, frozen_copy: bool) -> frozenset[str]:
-    """The IDs a plan of these root Candidate kinds needs; ``frozen_copy`` for capture or replay.
+def capabilities_for(
+    kinds: Iterable[str], *, frozen_copy: bool, operation_kinds: Iterable[str] = ()
+) -> frozenset[str]:
+    """The IDs a plan of these root Candidate kinds and operation kinds needs; ``frozen_copy`` for
+    capture or replay.
 
-    INVARIANT (C12): only a Router needs an ID today, so every other plan is empty and asks the
-    Engine nothing. ``classify-frozen-copy-v1`` is never required without ``router-v1``, the ID it
-    depends on.
+    INVARIANT (C12): only a Router and a similarity call (an operation of the kind
+    ``similarity``, OME-2183 C7) need an ID, so every other plan is empty and asks the Engine
+    nothing. ``classify-frozen-copy-v1`` is never required without ``router-v1``, the ID it
+    depends on. A similarity call needs no frozen-copy ID (ST-S14): its capture and replay ride
+    the frozen copy of every other call.
     """
 
-    if "router" not in set(kinds):
-        return frozenset()
-    if frozen_copy:
-        return frozenset({ROUTER, CLASSIFY_FROZEN_COPY})
-    return frozenset({ROUTER})
+    required: set[str] = set()
+    if "router" in set(kinds):
+        required.add(ROUTER)
+        if frozen_copy:
+            required.add(CLASSIFY_FROZEN_COPY)
+    if "similarity" in set(operation_kinds):
+        required.add(SIMILARITY_VOTE)
+    return frozenset(required)
 
 
 def chat_capabilities(text: str) -> frozenset[str]:
     """The IDs one chat call of this Candidate url4 text or gateway model id needs.
 
-    WHY the Recipe metadata, not the routes the text calls: an authored Router is recognized by
-    the same topology reader the evaluation paths use, so the two cannot disagree. Text with no
-    readable metadata is not an authored Router; the Engine stays its authority, as for text that
-    does not parse. A chat call is never a frozen-copy replay.
+    An authored Router is found by the Recipe metadata, and a similarity call (OME-2183 C7) by
+    its route.
+    WHY the Recipe metadata for a Router, not the routes the text calls: an authored Router is
+    recognized by the same topology reader the evaluation paths use, so the two cannot disagree.
+    Text with no readable metadata is not an authored Router; the Engine stays its authority, as
+    for text that does not parse.
+    WHY the route for a similarity call: the Engine runs the calls, and the evaluation paths find
+    the same call by its operation kind ``similarity``.
+    A chat call is never a frozen-copy replay.
     """
 
-    return capabilities_for(_root_kinds(text), frozen_copy=False)
-
-
-def _root_kinds(text: str) -> tuple[str, ...]:
     root = _parsed(text)
     if root is None:
-        return ()
+        return frozenset()
+    return capabilities_for(
+        _root_kinds(root), frozen_copy=False, operation_kinds=_operation_kinds(root)
+    )
+
+
+def _root_kinds(root: Expression) -> tuple[str, ...]:
     try:
         return (_topology_from_expression(root).kind,)
     except (ValueError, RecursionError):
@@ -141,6 +161,19 @@ def _root_router_calls(root: Expression) -> frozenset[int]:
     return frozenset(id(node.value) for node in block.sources if isinstance(node, Source))
 
 
+def _operation_kinds(root: Expression) -> tuple[str, ...]:
+    try:
+        return ("similarity",) if any(map(_similarity_call, _executable(root))) else ()
+    except RecursionError:
+        return ()  # WHY: as for text that does not parse, the Engine stays the authority.
+
+
+def _similarity_call(node: Node) -> bool:
+    if isinstance(node, RelExpr):
+        return node.path == SIMILARITY_ROUTE
+    return isinstance(node, RelUrl) and node.value.startswith(SIMILARITY_ROUTE)
+
+
 def _router_call(node: Node) -> bool:
     if isinstance(node, RelExpr):
         return node.path.startswith(_ROUTER_ROUTE)
@@ -194,6 +227,7 @@ def _parsed(text: str) -> Expression | None:
 __all__ = [
     "CLASSIFY_FROZEN_COPY",
     "ROUTER",
+    "SIMILARITY_VOTE",
     "capabilities_for",
     "chat_capabilities",
     "check_chat_placement",

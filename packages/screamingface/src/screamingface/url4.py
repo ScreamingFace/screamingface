@@ -33,7 +33,9 @@ from screamingface._benchmark_identity import benchmark_id as _flat_benchmark_id
 from screamingface._evaluation.branch import JOIN_ROUTE
 from screamingface._evaluation.combine_spec import (
     COMBINE_MODEL,
+    SIMILARITY_MODEL,
     decode_combine_spec,
+    decode_similarity_spec,
     spec_operator_pairs,
 )
 from screamingface._evaluation.fusion_layers import context_references
@@ -401,6 +403,9 @@ def _validate_topology(
     if (
         budgeted
         or _has_gate(value)
+        # OME-2183: a similarity call names its embedding model and its texts, so it proves its
+        # bytes (a hand edit of one spec would otherwise embed texts the combine call never reads).
+        or _has_similarity(value)
         or _has_fusion_policy(value)
         or _has_executable_fusion_policy(candidate)
         or any(
@@ -526,6 +531,14 @@ def _has_gate(value: _RecipeTopology) -> bool:
     return value.kind == "gate" or any(_has_gate(child) for child in _topology_children(value))
 
 
+def _has_similarity(value: _RecipeTopology) -> bool:
+    """Whether the topology holds a sf.SimilarityVote's similarity call (OME-2183)."""
+
+    return value.similarity is not None or any(
+        _has_similarity(child) for child in _topology_children(value)
+    )
+
+
 def _topology_children(value: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
     children = (*value.members, *value.stages)
     for child in (value.synthesizer, value.judge, value.panel):
@@ -574,7 +587,9 @@ def _leaf_holders(node: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
     )
     samples = tuple(source for sample in node.samples for source in sample.sources)
     others = tuple(
-        child for child in (node.synthesizer, node.judge, node.panel) if child is not None
+        child
+        for child in (node.synthesizer, node.judge, node.panel, node.similarity)
+        if child is not None
     )
     return (*node.members, *node.stages, *others, *node.selectors, *signals, *samples)
 
@@ -589,13 +604,14 @@ def _require_call_kind(
     first. C15: ``router_join`` is the root Router's ADMIT binding, which its Vote call names.
     """
 
-    if node.role in ("gate", "router"):
-        # C15: a Router's JOIN is the same shape on its own route.
-        join = _JOIN_MODEL if node.role == "gate" else _ROUTER_JOIN_MODEL
+    if node.role in ("gate", "router", "similarity"):
+        # C15: a Router's JOIN is the same shape on its own route; so is a similarity call
+        # (OME-2183, contracts C1): one param, its binding.
+        join = {"gate": _JOIN_MODEL, "router": _ROUTER_JOIN_MODEL}.get(node.role, SIMILARITY_MODEL)
         if call.model != join or call.params != ((OPERATION_BINDING_PARAM, call.binding),):
             raise ValueError(_MODEL_CALLS)
         return
-    if (node.kind == "reducer") != (call.model == COMBINE_MODEL):
+    if call.model == SIMILARITY_MODEL or (node.kind == "reducer") != (call.model == COMBINE_MODEL):
         raise ValueError(_MODEL_CALLS)
     if node.kind == "reducer":
         _require_reducer_call(node, call, router_join=router_join)
@@ -659,13 +675,22 @@ def _reducer_from_call(call: _Call) -> Reducer:
 
 
 def _reducer_from_topology(node: _RecipeTopology, calls: dict[str, _Call]) -> Reducer:
-    """Rebuild the reducer a node names from its combine call and the signal calls it reads."""
+    """Rebuild the reducer a node names from its combine call and the signal calls it reads; a
+    similarity vote reads its similarity call too (OME-2183)."""
 
     call = calls.get(node.binding)
     if call is None:
         raise ValueError(_MODEL_CALLS)
     spec = decode_combine_spec(call.raw_intent)
-    return _rebuilt_reducer(spec, tuple(_model_signal(signal, calls) for signal in node.signals))
+    signals = tuple(_model_signal(signal, calls) for signal in node.signals)
+    if node.similarity is not None:
+        similarity = calls.get(node.similarity.binding)
+        if similarity is None:
+            raise ValueError(_MODEL_CALLS)
+        return reducer_module.SimilarityVoteNode._rebuild_with_similarity(
+            spec, decode_similarity_spec(similarity.raw_intent), signals
+        )
+    return _rebuilt_reducer(spec, signals)
 
 
 def _rebuilt_reducer(  # noqa: PLR0911
@@ -682,6 +707,9 @@ def _rebuilt_reducer(  # noqa: PLR0911
     panel gate's decision reducer: the reducer without the gate, wrapped with its gate (P3).
     """
 
+    if spec["reducer"] == "similarity_vote":
+        # OME-2183: only a reducer node with its similarity call rebuilds this reducer.
+        raise reducer_module._cannot_rebuild("similarity_vote")
     if "narrow" in spec:
         return _rebuilt_narrowed(spec, signals)
     # WHY through the module: the registry may be replaced as a whole (tests do).

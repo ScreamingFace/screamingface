@@ -653,6 +653,69 @@ quorum count only failed members. The answer of the Case does not change. Only t
 more. So `sf.Answer.status` can now also be `"excluded"`. This needs an Engine and an SDK from the
 same release: an older SDK cannot read evidence with an excluded member.
 
+### Similarity vote
+
+`sf.SimilarityVote` is a vote that puts answers with the same meaning in one group. An embedding
+model gives each answer a vector. The Engine compares each pair of answers with the cosine
+similarity. Two answers are similar when their similarity is equal to or more than `threshold`. An
+answer joins a group only when it is similar to each answer in the group, so a chain of similar
+answers is not one group. The answer of the step is the text of the first member of the largest
+group.
+
+```python
+import screamingface as sf
+
+small = [
+    "openrouter/openai/gpt-4.1-mini",
+    "openrouter/openai/gpt-4.1-nano",
+    "openrouter/openai/gpt-4o-mini",
+]
+panel = sf.Fanout(small) >> sf.SimilarityVote(
+    embedding_model="google/gemini-embedding-001",
+    threshold=0.85,
+)
+# Keep the answer when the three small models agree; else the large model answers.
+recipe = sf.Cascade(panel, sf.escalate_if(sf.agreement() < 1.0), "openrouter/openai/gpt-5.5")
+```
+
+- `embedding_model=` is necessary and has no default. It is the model name of the embedding server.
+  The hosted Engine uses OpenRouter, so the example uses `google/gemini-embedding-001`.
+- `threshold=` is necessary and has no default. It is a number more than 0 and not more than 1. A
+  correct threshold depends on the embedding model and on the shape of the answers. Example: with
+  `google/gemini-embedding-001`, "Paris" and "It is Paris" have a similarity of about 0.80, so the
+  threshold 0.85 does not put them in one group. Choose the threshold from the numbers of your own
+  Cases.
+- `over="whole"` is the default. The step compares the whole reply. Use `over="last_line"` or
+  `sf.Extract(...)` to compare a shorter part. `over="benchmark"` is refused.
+- `normalize=` works as for `sf.Vote`.
+- The step is unweighted. `weights=` raises `TypeError`. Use `sf.Vote(weights=...)` for a weighted
+  vote.
+- `sf.agreement()` reads the share of the winning group, as for `sf.Vote`.
+- A `sf.Gate` and a `sf.Cascade` tier accept the step. `sf.signal(x).chosen()` does not accept it. A
+  `sf.Router` does not accept the step as its `synthesizer=` in this version.
+
+**Read the numbers.** The Combine section of the Case view shows the group of each member. It shows
+a table with the similarity of each pair. A pair at or above the threshold is marked. It shows chips
+with the embedding model, the threshold, the minimum and the mean similarity. A failed member counts
+as 0 in the minimum and the mean. `report.to_dict()` has the same record in the `similarity` key of
+the combine evidence (`sf.report.CombineSimilarity`). Use these numbers to choose the threshold.
+
+**Cost and failures.** Each Case that reaches the step makes one embeddings request. It makes none
+when all answers are the same text. The Case has one operation of the kind `similarity` with its
+tokens and its cost. The cost is the cost that the server gives, or the Engine price multiplied by
+the tokens, or 0. There is no fallback. A failed embedding call fails the Case with a declared code:
+`embedding_unavailable`, `embedding_refused`, `embedding_input_too_long`, `embedding_model_unknown`,
+`embedding_too_many_inputs` (more than 16 different texts), `embedding_bad_response` or
+`similarity_unsupported`. A long reply can be longer than the input limit of the server. Most
+servers then answer with HTTP 400, so the code is `embedding_refused`, not
+`embedding_input_too_long`. Use `over=` to compare a shorter text.
+
+**Engine.** The step needs an Engine that advertises the capability `similarity-vote-v1`
+(`GET /v1/capabilities`) and serves the operator `similarity_mode@1`. Otherwise the SDK refuses
+before it starts a Run or sends a chat call. `capture=True` stores the similarity result, and a
+replay makes no embedding call. An older SDK cannot read the evidence of this step: it raises
+`ExecutionError` when it opens such a Run.
+
 ### Judge synthesizer
 
 A judge is a model that reads the members. There are two judge steps, and neither one writes the

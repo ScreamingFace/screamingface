@@ -21,6 +21,7 @@ from screamingface.recipe import Recipe, _inferred_name, _name, _optional, _reci
 from screamingface.reducer import (
     _MAX_REDUCER_MEMBERS,
     Reducer,
+    SimilarityVoteNode,
     VoteNode,
     _narrow_steps,
     _read_signal,
@@ -241,7 +242,7 @@ def _check_read_name(signal: Signal, declared: Mapping[str, SignalSource] | None
 def _check_gate_name(reducer: Reducer, declared: Mapping[str, SignalSource] | None) -> None:
     """A vote gate that reads a name this Fusion does not declare fails here, before any call
     (GA-E2)."""
-    gate = reducer.gate if isinstance(reducer, VoteNode) else None
+    gate = reducer.gate if isinstance(reducer, VoteNode | SimilarityVoteNode) else None
     name = None if gate is None else gate._declared_name()
     names = () if declared is None else tuple(declared)
     if gate is None or name is None or name in names:

@@ -45,6 +45,7 @@ from screamingface._surface.steps import (
     Median,
     Merge,
     Rank,
+    SimilarityVote,
     Vote,
 )
 from screamingface._surface.synthesize import Synthesize
@@ -273,6 +274,7 @@ __all__ = [
     "ScoreMetadataEvent",
     "ScreamingFaceError",
     "SelfCorrective",
+    "SimilarityVote",
     "Sum",
     "Synthesize",
     "signal",

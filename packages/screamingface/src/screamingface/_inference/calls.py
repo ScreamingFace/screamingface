@@ -304,8 +304,9 @@ async def _endpoint_async(client: AsyncClient, source: ModelSource) -> Inference
 def _require_sync(client: Client, text: str) -> None:
     """Refuse a model the Engine fleet cannot run, before the call is sent or handed out (C12).
 
-    INVARIANT (C12): only an authored Router reads ``GET /v1/capabilities``, once per call and
-    fresh; a Model, a Gate, a gateway id and other url4 text send no extra request.
+    INVARIANT (C12): only a plan that needs an ID (an authored Router, or a similarity call,
+    OME-2183 C7) reads ``GET /v1/capabilities``, once per call and fresh; a Model, a Gate with
+    no similarity vote, a gateway id and other url4 text send no extra request.
     """
 
     required = chat_capabilities(text)

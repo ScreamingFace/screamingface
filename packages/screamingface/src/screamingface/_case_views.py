@@ -90,7 +90,8 @@ def _output(case: CaseResult, operation_id: str | None) -> str | None:
 _EMPTY_FIELDS = ("provider", "model", "cost_usd", "latency_ms", "tokens_in", "tokens_out")
 # not members: never part of a member's closure. A sample call is a step row with no member (N8):
 # an outer combine that reads its Fusion must not give it that Fusion's label (review P7 #1).
-_UNTRACED_KINDS = frozenset({"judge", "writer", "sample"})
+# WHY similarity (OME-2183): the embedding call of a similarity vote reads every member, as a judge.
+_UNTRACED_KINDS = frozenset({"judge", "writer", "sample", "similarity"})
 _REDUCE_MODES = MappingProxyType(
     {
         "vote": "select",
@@ -98,6 +99,8 @@ _REDUCE_MODES = MappingProxyType(
         "pick": "select",
         "rank": "select",
         "filter": "select",
+        # OME-2183: the step answers with a member of the winning group (first_holder@1)
+        "similarity_vote": "select",
         "merge": "compute",
         "project": "compute",
         "concat": "compute",
@@ -395,7 +398,8 @@ def _label_members(
 
 
 def _closure(graph: Mapping[str, OperationInfo], producer: str) -> set[str]:
-    """The producer plus its ancestors; judge, writer and sample operations are never entered."""
+    """The producer plus its ancestors; judge, writer, sample and similarity operations are never
+    entered."""
 
     seen = {producer}
     pending = [producer]

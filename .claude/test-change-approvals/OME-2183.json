@@ -1,9 +1,9 @@
 {
   "issue": "OME-2183",
-  "branch": "similarity-vote-engine",
+  "branch": "similarity-vote-sdk",
   "approver": "IonesioJunior (owner)",
   "date": "2026-12-18",
-  "scope": "Additions and one-value changes for the similarity vote (reducer similarity_vote, operator similarity_mode@1, route /ensemble/similarity/v1). Engine: test_e4b_catalog_pins.py (the operator count 70 -> 71 -> 78 with comment lines); test_failure_classes.py (eight new declared codes in the agreed set); test_combine_exclusion_never_chosen.py (one _ARGS row for similarity_mode@1); test_combine_evidence_contract_fixture.py (the reducer set line gets similarity_vote); test_deploy_time_chart_contract.py (three chart entries for the embeddings settings); the two combine schema snapshots (the new optional keys); data/combine_contract/binding_names.json (the pattern accepts similarity_N, with new accept and reject cases). SDK: tests/_combine_flow_fixtures.py (the operator id list 40 -> 41). No existing assertion is deleted, renamed, weakened or skipped.",
+  "scope": "Additions and one-value changes for the similarity vote (reducer similarity_vote, operator similarity_mode@1, route /ensemble/similarity/v1). Engine: test_e4b_catalog_pins.py (the operator count 70 -> 71 -> 78 with comment lines); test_failure_classes.py (eight new declared codes in the agreed set); test_combine_exclusion_never_chosen.py (one _ARGS row for similarity_mode@1); test_combine_evidence_contract_fixture.py (the reducer set line gets similarity_vote); test_deploy_time_chart_contract.py (three chart entries for the embeddings settings); the two combine schema snapshots (the new optional keys); data/combine_contract/binding_names.json (the pattern accepts similarity_N, with new accept and reject cases). SDK: tests/_combine_flow_fixtures.py (the operator id list 40 -> 41). No existing assertion is deleted, renamed, weakened or skipped. SDK part: tests/public_surface_snapshot.json is generated again and adds only SimilarityVote, CombineSimilarity and the similarity field and parameter of CombineEvidence; tests/test_e4c_gate_public.py::test_agreement_gate_needs_a_vote expects the message that names both vote steps (sf.Vote or sf.SimilarityVote), with one comment line.",
   "reason": "OME-2183 adds an embedding-based vote. It extends closed sets that existing tests pin by hand (operator ids, failure codes, reducer names, binding names, chart entries, schema snapshots, the public surface) and it changes one message so that it names both vote steps. Owner approval in plain words: 2026-12-17 \"it`s fine to edit the existing tests\" (the eight files of units 1 and 2), and 2026-12-18 \"approved, commit and push it\" (the three files of units 3 and 4 and the two SDK files, after the list of each edit was shown).",
   "files": {
     "apps/screamingface-engine/tests/unit/data/combine_contract/binding_names.json": {
@@ -41,6 +41,14 @@
     "packages/screamingface/tests/_combine_flow_fixtures.py": {
       "base_blob": "0e82e03656fdbbfad061d0c6e7665b8fecc83adc",
       "approved_blob": "02e9b8a332787dc3b2c72241fd37ee734ce2df11"
+    },
+    "packages/screamingface/tests/public_surface_snapshot.json": {
+      "base_blob": "5ed77874f1e703bec20b674bf7b1d41d0029f4cf",
+      "approved_blob": "fc670dfb896a55e6c4a3540787dab606e3ca16f9"
+    },
+    "packages/screamingface/tests/test_e4c_gate_public.py": {
+      "base_blob": "3b043b0f4eb7d811980a622a640e76769e499368",
+      "approved_blob": "650613435d4c7e4e67edce44f608b98f7c4ef082"
     }
   }
 }

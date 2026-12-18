@@ -35,6 +35,7 @@ from screamingface.combine_evidence import (
     CombineResult,
     CombineSampleCount,
     CombineSignal,
+    CombineSimilarity,
     CombineTallyRow,
     GateBranch,
     GateCmp,
@@ -71,8 +72,19 @@ _EVIDENCE_KEYS = {
 # E4b part 7: consistency (written only by a Fusion that declares sf.Consistency).
 # E4b map-reduce surface: narrow (written only by a block with narrow steps before the reducer).
 # E4c skip members (SM-2): skipped (written only when a skip-Gate did not select a member).
+# OME-2183: similarity (written only by a similarity_vote step).
 _OPTIONAL_EVIDENCE_KEYS = frozenset(
-    {"mean", "cut", "narrow", "consistency", "declared", "gate", "verifier", "skipped"}
+    {
+        "mean",
+        "cut",
+        "narrow",
+        "consistency",
+        "declared",
+        "gate",
+        "verifier",
+        "skipped",
+        "similarity",
+    }
 )
 _MEMBER_KEYS = {"member_id", "raw", "value", "status", "reason", "signals", "weight", "score"}
 _OPTIONAL_MEMBER_KEYS = frozenset({"rank"})  # E4b part 2: written only by a top_k@1 step
@@ -89,6 +101,16 @@ _RESULT_STATUSES = frozenset({"answered", "abstain"})
 _TALLY_KEYS = {"value", "score", "holders"}
 _JUDGE_KEYS = {"raw", "returns", "parsed"}
 _FIELD_KEYS = {"field", "rule", "values", "result"}
+_SIMILARITY_KEYS = {
+    "model",
+    "dimensions",
+    "threshold",
+    "members",
+    "matrix",
+    "groups",
+    "min",
+    "mean",
+}
 
 
 def decode_combine_evidence(value: object, label: str) -> CombineEvidence | None:
@@ -126,6 +148,7 @@ def decode_combine_evidence(value: object, label: str) -> CombineEvidence | None
             tie=_boolean(raw["tie"], f"{label} tie"),
             median=_optional_text(raw["median"], f"{label} median"),
             mean=_optional_text(raw.get("mean"), f"{label} mean"),
+            similarity=_similarity(raw.get("similarity"), f"{label} similarity"),
             presentation_order=cast(
                 Literal["author"] | None,
                 _optional_text(raw["presentation_order"], f"{label} presentation_order"),
@@ -236,6 +259,33 @@ def _narrow_record(value: object, label: str) -> CombineNarrow:
             key: _integer(item, f"{label} ranks")
             for key, item in _mapping(ranks, f"{label} ranks").items()
         },
+    )
+
+
+def _similarity(value: object, label: str) -> CombineSimilarity | None:
+    """OME-2183 (C8): the similarity record; CombineSimilarity and CombineEvidence check it."""
+    if value is None:
+        return None
+    raw = _mapping(value, label)
+    _exact_keys(raw, _SIMILARITY_KEYS, label)
+    return CombineSimilarity(
+        model=_text(raw["model"], f"{label} model"),
+        dimensions=_optional_integer(raw["dimensions"], f"{label} dimensions"),
+        threshold=_number(raw["threshold"], f"{label} threshold"),
+        members=_texts(raw["members"], f"{label} members"),
+        matrix=[
+            [
+                _number(item, f"{label} matrix[{i}][{j}]")
+                for j, item in enumerate(_list(row, f"{label} matrix[{i}]"))
+            ]
+            for i, row in enumerate(_list(raw["matrix"], f"{label} matrix"))
+        ],
+        groups=[
+            _texts(group, f"{label} groups[{i}]")
+            for i, group in enumerate(_list(raw["groups"], f"{label} groups"))
+        ],
+        min=_optional_number(raw["min"], f"{label} min"),
+        mean=_optional_number(raw["mean"], f"{label} mean"),
     )
 
 
