@@ -977,6 +977,17 @@ a framework-free port; only `runs/` may import the database stack or own new mig
   a terminal or unreadable stream tail prevents republish.
 - Stop and prepared admission contend on one unique topic decision in that database, or an
   equivalent transaction guard. Separate reads of each other's records are not enough.
+- Runs owns settlement for every `get` admission. Its completion path records success or failure
+  on the durable admission independently of the HTTP handler. This applies after a requested or
+  fallback `202`, a disconnect, or `503 start_unconfirmed` when the admission did commit. Neither
+  a waiting caller nor a subscriber is required. Success, failure and stop compete to set the
+  same terminal outcome while it is unset. The first commit wins. A later stop cannot replace
+  committed success or failure, and a late result cannot replace a committed stop.
+- A worker frame alone does not establish the winner. While the original HTTP response is
+  pending, the Engine must confirm the committed outcome before sending a terminal answer.
+  Confirmation uses the remaining synchronous wait budget. If that budget expires after a
+  confirmed start without a confirmed terminal outcome, the existing `202` fallback applies;
+  settlement continues independently.
 - A repeated execution GET on an admitted topic is refused with `409` and no new enqueue, and the
   first execution is unchanged. This holds after that execution ended and its stream was
   reclaimed, beyond the broker deduplication window and across an App restart. The refusal reads
@@ -1028,18 +1039,28 @@ a framework-free port; only `runs/` may import the database stack or own new mig
 | WebSocket `StopEvent` | Stop decided | Unchanged: no acknowledgement; an attached stream receives the stopped terminal frame |
 | WebSocket `StopEvent` | Stop cannot be confirmed | `ai.url4.error` with `code: stop_unconfirmed` and `ref_id` set to the `StopEvent` id, to the sending connection only. A database failure makes no queue stop |
 | Prepared `GET /?q=` | A marker or terminal state won before admission and before any publish | `409` problem with `code: run_canceled`, before any admission row, hold or enqueue |
-| Prepared `GET /?q=` | Publication or continuation uncertain after the admission commit | `503` problem with `code: start_unconfirmed`, without `Retry-After` or advice to resend |
-| Prepared `GET /?q=` | The topic already has an admission | `409`, no new enqueue |
+| Prepared `GET /?q=` | Stop won the durable terminal decision for this GET's admission while the response is pending | Immediate `409` problem with `code: cancelled` and detail `the run was stopped`; `Cache-Control: private, no-store`, `Vary: X-User-Email`, and no `Retry-After`. Same response for a synchronous GET and `Prefer: respond-async` |
+| Prepared `GET /?q=` | Publication or continuation uncertain after the admission commit, with no confirmed terminal outcome | `503` problem with `code: start_unconfirmed`, without `Retry-After` or advice to resend |
+| Repeated prepared `GET /?q=` | The topic already has an admission, even one that ended | `409` without a code, no new enqueue |
 | Ordinary root `GET /?q=` | Any | Unchanged |
 
 - The root `DELETE` response declaration lists only `204` and `403` today. Declare the `503`, and
   state that `204` means the durable decision is committed and the stop operation completed, with
   the bound stop where one applies. It does not mean that a worker received the stop.
+- Document `cancelled` in the root GET's `409` response alongside the distinct pre-admission
+  `run_canceled` and duplicate responses.
 - The prepared path sends `409 run_canceled` only when the stop won before admission and before
   any publish. Today the root GET also sends that code when a stop lands after a successful queue
-  publish (`StoppedBeforeSchedule`). On the prepared path, a stop that lands after the admission
-  commit or after a publish never yields `run_canceled`, and its answer never claims that the call
-  did not run. The ordinary root GET keeps its existing behavior.
+  publish (`StoppedBeforeSchedule`). A prepared GET never yields `run_canceled` after admission.
+  If stop wins after admission, the original pending GET returns `409 cancelled` even if the
+  publish acknowledgment was lost. A stop attempt, a queue sequence or a missing acknowledgment
+  does not prove which terminal won. A `202` already sent is not rewritten. The ordinary root GET
+  keeps its existing behavior.
+- For a prepared `409 cancelled`, the SDK applies C13's structured HTTP error mapping: it raises
+  `ExecutionError` with `code="cancelled"` and `permanent=True`, states that the call may have
+  run and been billed, and counts `may_have_billed` as `True`. Permanence comes from the SDK
+  mapping, independent of any `permanent` member in the problem. The SDK opens no recovery
+  WebSocket and never resends the execution GET.
 - The prepared path never reuses the ordinary root GET's queue-unavailable branch or its
   `Retry-After`. Only an Engine-authored `start_unconfirmed` marks a start as uncertain; any other
   structured `503` proves nothing about whether the execution started (C13).
@@ -1112,11 +1133,14 @@ mapping only; they do not qualify these availability and redelivery claims.
    is not proof of identity.
 6. **Withdrawal.** Withdraw prepared admission across the fleet before the drain cutoff, then stop
    and recover already accepted work.
+7. **Event delivery after admission.** Before activation, separately specify and verify how the
+   committed outcome reaches an attached subscriber and a reconnecting client when worker frames
+   disagree with it. Cover the wait bound, SDK outcome and billing indication for each winner.
+   The pending HTTP response rules and the database settlement checks do not qualify this path.
 
 **Not fixed here:** the overload mechanism and its limits, the `Retry-After` values, the marker time
 bound, the retention horizon and quotas (input-leaf decision), the preparation wire (candidate
-above), the C11 presentation of reserved input codes and the exact prepared-GET answer when a stop
-lands after the admission commit.
+above), and the C11 presentation of reserved input codes.
 
 ## C15 — Kinds, topology, stored results and reports (Units 6 and 7)
 
