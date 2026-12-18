@@ -1,10 +1,9 @@
-# Evaluation-credit implementation
+# Neutral-credit implementation
 
-1. Add failing DOM and server-rendering tests for role, name/link retention, absence,
-   unknown composition and compact expansion.
-2. Reuse public author formatting in a credit renderer; update ranked headings and
-   initial HTML. Keep history heading neutral without changing its response.
-3. Register additive tests, run full scoreboard/repository gates, inspect mixed
-   production-data preview at desktop/mobile in light/dark and without JavaScript.
-4. Run independent CodeGraph review/fix loop, record outcomes, commit and draft PR.
-   Update OME-1972 with the accepted decision and precise implemented scope.
+1. Update the explicitly superseded role-label tests to require unchanged credit for
+   every composition, including a different submitter and credited author; observe RED.
+2. Remove role inference and styling; retain name/link formatting and compact credit list.
+3. Run full scoreboard/repository gates and inspect desktop/mobile light/dark previews,
+   including expanded linked names and JavaScript-disabled initial HTML.
+4. Independent CodeGraph review/fix loop, then update PR #2405 and OME-1972 with the
+   E30-compatible behavior and new screenshots. Leave merge to a separate instruction.

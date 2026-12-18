@@ -32,13 +32,13 @@ function load(compact = true) {
   }
   return window.ScorePortal;
 }
-for (const [kind,label] of [["model","Evaluated by"],["fusion","Authors"],["unknown",null],[undefined,null],["future-kind",null]]) {
-  test(`credit preserves names and safe links with role ${kind}`, () => {
+for (const kind of ["model","fusion","unknown",undefined,"future-kind"]) {
+  test(`credit preserves names and safe links without inferring a role for ${kind}`, () => {
     const p = load(), entry = {candidate_kind:kind,authors:["alice","bob"],authors_metadata:{alice:{full_name:"Alice",website:"https://alice.example/"}}};
     const before = JSON.stringify(entry), rendered = p.formatCredit(entry);
     const role=walk(rendered).find(n=>n.className==="credit-role");
-    assert.equal(role ? role.textContent : null,label);
-    assert.equal(label ? rendered.children[2].textContent : rendered.textContent,"Alice, bob");
+    assert.equal(role,undefined);
+    assert.equal(rendered.textContent,"Alice, bob");
     const link = walk(rendered).find(n=>n.tagName==="A");
     assert.equal(link.attrs.href,"https://alice.example/");
     assert.equal(link.attrs.rel,"noopener noreferrer nofollow");
@@ -57,8 +57,8 @@ test("full names remain accessible and linked outside the visible name budget", 
   const rendered=load().formatCredit({candidate_kind:"model",authors:[name],authors_metadata:{[name]:{website:"https://example.test/"}}});
   const details=walk(rendered).find(n=>n.tagName==="DETAILS");
   assert.ok(details);
-  assert.equal(rendered.children[0].textContent,"Evaluated by");
-  assert.equal(details.children[0].attrs["aria-label"],"Show full evaluator list");
+  assert.equal(walk(rendered).some(n=>n.className==="credit-role"),false);
+  assert.equal(details.children[0].attrs["aria-label"],"Show full credit list");
   const link=walk(details).find(n=>n.tagName==="A");
   assert.equal(link.textContent,name);
   assert.equal(link.attrs.href,"https://example.test/");
@@ -66,6 +66,13 @@ test("full names remain accessible and linked outside the visible name budget", 
 test("unavailable compact enhancement and unsafe URLs retain plain full credit", () => {
   const name="a very long evaluator name";
   const rendered=load(false).formatCredit({candidate_kind:"model",authors:[name],authors_metadata:{[name]:{website:"javascript:alert(1)"}}});
-  assert.equal(rendered.children[2].textContent,name);
+  assert.equal(rendered.textContent,name);
   assert.equal(walk(rendered).some(n=>n.tagName==="A"),false);
+});
+
+test("explicit credit is not replaced by the submitter or labelled as evaluation", () => {
+  const rendered=load().formatCredit({candidate_kind:"model",submitted_by:"bob",authors:["alice"]});
+  assert.equal(rendered.textContent,"alice");
+  assert.equal(rendered.tagName,"SPAN");
+  assert.equal(walk(rendered).some(n=>n.className==="credit-role"),false);
 });

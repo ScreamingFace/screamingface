@@ -3,7 +3,7 @@ ticket: OME-1972
 stack: scoreboard
 status: done
 started: 2026-12-17
-finished: 2026-12-17
+finished: 2026-12-18
 ---
 
 # Retain evaluation credit for solo-model runs
@@ -13,7 +13,7 @@ finished: 2026-12-17
 The user chose to retain names and links, distinguishing evaluation credit from
 model authorship, and authorized implementation. Chart shapes already shipped.
 
-## Planned changes
+## Original planned changes (superseded by E30 alignment below)
 
 - Ranked table: neutral Credit heading and role labels from each row's existing
   candidate_kind. Retain all name formatting, links, masking and compact expansion.
@@ -23,7 +23,7 @@ model authorship, and authorized implementation. Chart shapes already shipped.
 - Add behavior tests and use the sdlc-python/design workflows, full scoreboard
   gates, desktop/mobile light/dark preview and CodeGraph review loop.
 
-## Test plan and acceptance
+## Original test plan and acceptance (superseded below)
 
 - Solo model: Evaluated by; fusion: Authors; unknown: neutral credit without a role label.
 - Missing credit remains an em dash without an empty role label.
@@ -31,7 +31,7 @@ model authorship, and authorized implementation. Chart shapes already shipped.
 - Imported external results retain no author credit; chart behavior is unchanged.
 - Native server rendering matches the enhanced ranked table. No API/schema change.
 
-## Outcome
+## Original outcome (17 December)
 
 Implemented against base 9e89ef9fd; delivery remains a draft pending remote CI/review.
 
@@ -65,3 +65,39 @@ Wisdom/confidence: reuse existing name and compact renderers; use only declared
 per-row classification rather than guessing model authorship. History stays neutral
 without adding response fields. The small Python/JavaScript label mapping is tested
 on both paths. No new dependencies or permissions. Scope matches the user's decision.
+
+## E30 alignment — 18 December (complete)
+
+The user approved replacing the role-based proposal after comparing E30 (OME-2195).
+Existing authors can differ from submitted_by; candidate kind does not establish a
+person's role. The earlier label contract and its review conclusions are superseded.
+
+Plan: retain neutral Credit headers and all credited names/links, remove inferred
+role labels and role CSS, use neutral credit-list disclosures. Change the PR's new
+role tests to the explicitly approved neutral contract, preserving safety/absence/
+compact/link assertions. Add a distinct submitter-versus-author regression on both
+rendering paths. No new fields, migration, ownership rules or E30 implementation.
+Test plan: failing credit tests first; full scoreboard/repo gates; desktop/mobile
+light/dark and no-JavaScript previews; independent CodeGraph review before PR update.
+Acceptance: Alice credited on Bob's run stays Alice, without an evaluator/author role
+inferred from composition. Existing sorting and historical rendering remain intact.
+
+Validation/outcome: 5 Python and 5 JavaScript failures demonstrated the obsolete role
+behavior before the fix. All 22 updated/new credit cases pass; full scoreboard and
+repository gates are green. Test changes are pinned to this explicitly authorized
+contract replacement; no other existing test expectations were weakened.
+
+Fresh independent CodeGraph review found no actionable issues. It ran 55 Python and
+94 JavaScript cases plus a database → current/historical API → SSR → actual JavaScript
+renderer check for different submitter/author with masked names and safe profile links.
+Full reviewed diff fingerprint: 9a1f17ae1c6a9341b3148c6c7bafd0e5e362e5384dbf97dd1aad040045cd5570.
+No fix round was needed. Desktop 1440×1000/mobile 390×844 light/dark screenshots inspected;
+no page overflow. Native credit disclosure opens/closes by keyboard/click. No-JavaScript
+HTML retains names/links, neutral heading/disclosure and zero role wrappers. New images
+replace the obsolete role-label screenshots on Linear. The local fixture remains a
+public IFEval snapshot, with a separately labelled synthetic long-name/profile case.
+
+Wisdom/confidence: this removes an unsupported interpretation rather than inventing a
+new attribution model. Preserve the existing authors field and submitter independently;
+leave E30's model/run relationship, migration and ownership to E30. No dependencies,
+schema/API changes or extra UI controls. PostgreSQL-only checks await new-head CI.

@@ -12,15 +12,15 @@ client = readable.client
 
 
 @pytest.mark.parametrize(
-    ("kind", "label"),
+    "kind",
     [
-        ("model", "Evaluated by"),
-        ("fusion", "Authors"),
-        ("unknown", None),
-        (None, None),
+        "model",
+        "fusion",
+        "unknown",
+        None,
     ],
 )
-def test_credit_keeps_full_names_and_links(kind: str | None, label: str | None) -> None:
+def test_credit_keeps_full_names_and_links(kind: str | None) -> None:
     name = 'Long <contributor> & name "with quotes"'
     row = {
         "candidate_kind": kind,
@@ -29,7 +29,7 @@ def test_credit_keeps_full_names_and_links(kind: str | None, label: str | None) 
     }
     root = ET.fromstring("<root>" + _authors(row) + "</root>")
     role = root.find(".//span[@class='credit-role']")
-    assert (role.text if role is not None else None) == label
+    assert role is None
     full = root.find(".//details/span/a")
     assert full is not None and full.text == name
     assert full.attrib["href"] == "https://example.test/"
@@ -58,7 +58,7 @@ def test_unsafe_website_is_not_linked() -> None:
         + "</root>"
     )
     assert root.find(".//a") is None
-    assert "".join(root.itertext()) == "Evaluated by alice"
+    assert "".join(root.itertext()) == "alice"
 
 
 def test_imported_results_still_have_no_credit() -> None:
@@ -85,3 +85,24 @@ def test_ranked_and_history_tables_have_neutral_credit_headings(client: TestClie
     history = Headings(client.get("/spec.html").text)
     assert board.headings[4].strip() == "Credit"
     assert history.headings[3].strip() == "Credit"
+
+
+def test_explicit_credit_is_independent_of_submitter() -> None:
+    root = ET.fromstring(
+        "<root>"
+        + _authors({"candidate_kind": "model", "submitted_by": "bob", "authors": ["alice"]})
+        + "</root>"
+    )
+    assert "".join(root.itertext()) == "alice"
+    assert root.find(".//div") is None
+
+
+def test_long_credit_disclosure_uses_neutral_label() -> None:
+    root = ET.fromstring(
+        "<root>"
+        + _authors({"candidate_kind": "fusion", "authors": ["a very long credited contributor"]})
+        + "</root>"
+    )
+    summary = root.find(".//summary")
+    assert summary is not None
+    assert summary.attrib["aria-label"] == "Show full credit list"

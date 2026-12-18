@@ -49,22 +49,8 @@ def _authors(row: dict[str, Any]) -> str:
         if result:
             result.append((", ", None))
         result.append((label, url))
-    if not result:
-        return "—"
-    # WHY: credit belongs to the evaluation, not the underlying solo model's authorship.
-    kind = row.get("candidate_kind")
-    if kind == "model":
-        role, list_name = "Evaluated by", "evaluator list"
-    elif kind == "fusion":
-        role, list_name = "Authors", "author list"
-    else:
-        return compact_parts(result, 20, "contributor list")
-    return (
-        '<div class="entry-credit">'
-        f'<span class="credit-role">{role}</span> '
-        + compact_parts(result, 20, list_name)
-        + "</div>"
-    )
+    # WHY: credited authors can differ from the submitter; do not infer evaluation credit.
+    return compact_parts(result, 20, "credit list") if result else "—"
 
 
 def _cost(value: str | None) -> str:

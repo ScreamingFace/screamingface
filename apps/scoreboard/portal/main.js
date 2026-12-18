@@ -354,18 +354,8 @@ window.ScorePortal = (function () {
   }
   function formatCredit(entry, names) {
     names = names || formatAuthors(entry.authors, entry.authors_metadata);
-    if (!Array.isArray(entry.authors) || !entry.authors.length) return names;
-    // Only the row's declared composition distinguishes evaluation from fusion authorship.
-    var model = entry.candidate_kind === "model", fusion = entry.candidate_kind === "fusion";
-    var role = model ? "Evaluated by" : fusion ? "Authors" : null;
-    var list = model ? "evaluator list" : fusion ? "author list" : "contributor list";
-    var content = window.SFCompactText ? window.SFCompactText.create(names, 20, list) : names;
-    if (!role) return content;
-    var wrap = el("div", "entry-credit");
-    wrap.appendChild(el("span", "credit-role", role));
-    wrap.appendChild(document.createTextNode(" "));
-    wrap.appendChild(content);
-    return wrap;
+    // Credit may differ from the submitter; composition does not establish a person's role.
+    return window.SFCompactText ? window.SFCompactText.create(names, 20, "credit list") : names;
   }
   function formatCount(value, singular, plural) {
     var count = typeof value === "number" && !isNaN(value) ? value : 0;
