@@ -8,6 +8,7 @@ import warnings
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
@@ -17,8 +18,10 @@ from screamingface._environment import SDK_PACKAGE_ROOT
 from screamingface._evaluation.combine_sources import CallFingerprint, _SourceCall, member_sources
 from screamingface._evaluation.combine_spec import (
     COMBINE_ROUTE,
+    SIMILARITY_ROUTE,
     accounting_signal,
     combine_spec_text,
+    similarity_spec_text,
 )
 from screamingface._evaluation.fusion_layers import FusionLayers
 from screamingface._evaluation.model import (
@@ -54,7 +57,7 @@ from screamingface.model import Model
 from screamingface.operation import OperationInfo
 from screamingface.pipeline import Pipeline
 from screamingface.recipe import OPTIONAL_MEMBERS_ONLY, Recipe
-from screamingface.reducer import _JUDGE_CALL_KEYS, Reducer
+from screamingface.reducer import _JUDGE_CALL_KEYS, Reducer, SimilarityVoteNode
 from screamingface.signal_sources import (
     Consistency,
     consistency_seed,
@@ -91,6 +94,9 @@ class _CompiledCandidate:
     operations: tuple[OperationInfo, ...]
     members: tuple[_MemberProjection, ...]
     parameter_assignments: tuple[_ModelParameterAssignment, ...]
+    # OME-2183 (ST-S9): the embedding models of the similarity calls, ordered and unique; never in
+    # ``models``, so the model preflight sends no chat request to them.
+    embedding_models: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,6 +312,17 @@ class _CandidateCompiler:
         self._source_count = 0
         self._source_memo: list[dict[tuple[object, ...], _ResolvedRecipe]] = [{}]
 
+    @cached_property
+    def _similarities(self) -> dict[str, tuple[str, str]]:
+        """OME-2183: each similarity binding of this compile, in order, with its spec text and its
+        embedding model. A Gate's second reducer step reuses a binding with an equal spec.
+
+        WHY a cached property and not a line of ``__init__``: only a recipe with a
+        sf.SimilarityVote needs it, and the binding number is the size of this dict.
+        """
+
+        return {}
+
     @property
     def claims(self) -> Mapping[CallFingerprint, int]:
         """How many model calls of this compile send each (path, params) fingerprint."""
@@ -381,6 +398,9 @@ class _CandidateCompiler:
             operations=tuple(self._operations),
             members=members,
             parameter_assignments=tuple(self._parameter_assignments),
+            embedding_models=_ordered_unique(
+                tuple(model for _, model in self._similarities.values())
+            ),
         )
 
     def _branch_state(self) -> _BranchState:
@@ -1072,6 +1092,10 @@ class _CandidateCompiler:
             )
         finally:
             self._reused_signals = outer
+        # OME-2183 (ST-S13): the similarity call comes after the signals, before the combine call.
+        similarity = self._similarity_source(
+            fusion, reducer, members, input_context, dependencies, panel, skip, reuse
+        )
         # The combine call reads the same question-and-panel value a Model synthesizer does,
         # plus the references of the model calls it reads (the signals).
         self._append_combine(
@@ -1085,12 +1109,19 @@ class _CandidateCompiler:
                 panel=panel,
                 samples=samples.references,
                 skip=skip,
+                similarity=None if similarity is None else f"${similarity.binding}",
             ),
             spec_text=spec,
             label=f"{fusion.name} combine",
             # WHY the samples last (P7): S/_case_views.py takes depends_on[:len(members)] as the
             # member producers, so the members stay first and the signal calls keep their place.
-            depends_on=(*dependencies, *signals.operation_ids, *samples.operation_ids),
+            # The similarity call goes after them (OME-2183), so no other recipe changes.
+            depends_on=(
+                *dependencies,
+                *signals.operation_ids,
+                *samples.operation_ids,
+                *(() if similarity is None else (f"op_{similarity.binding}",)),
+            ),
             # E4c lazy fallback: call #1 of a gated vote with a judge or writer fallback decides.
             phase="decide" if isinstance(reducer, LazyDecision) else None,
         )
@@ -1113,6 +1144,7 @@ class _CandidateCompiler:
                     binding=binding,
                     signals=signals.topology,
                     samples=samples.topology,
+                    similarity=similarity,
                 ),
             ),
             members=members,
@@ -1122,6 +1154,68 @@ class _CandidateCompiler:
             calls=_member_calls(members),
             selection=reducer._step_name() if plan.kind == "selection" else None,
         )
+
+    def _similarity_source(
+        self,
+        fusion: FusionNode,
+        reducer: Reducer,
+        members: tuple[_ResolvedRecipe, ...],
+        input_context: str,
+        dependencies: tuple[str, ...],
+        panel: str | None,
+        skip: _SkipSelection | None,
+        reuse: _Reuse | None,
+    ) -> _RecipeTopology | None:
+        """The similarity call of a sf.SimilarityVote (contracts C1), else None.
+
+        The call reads the step's question and members (``outputs`` or ``panel``, and a skip
+        selection), never ``samples``, ``signals`` or ``sources``: the Engine route refuses them.
+        WHY the reuse (E4c lazy fallback): call #2 of a gated vote reads the matrix of call #1 when
+        the two similarity specs are equal, so the members are embedded once.
+        """
+
+        node = _similarity_node(reducer)
+        if node is None:
+            return None
+        if self._operators is None:
+            raise RuntimeError("the operator catalog is checked before a similarity call compiles")
+        spec = similarity_spec_text(node, member_count=len(members), operators=self._operators)
+        reused = None if reuse is None else reuse.similarity
+        if (
+            reused is not None
+            and reused in self._similarities
+            and self._similarities[reused][0] == spec
+        ):
+            binding = reused
+        else:
+            binding = self._next_binding("similarity")
+            self._similarities[binding] = (spec, node.embedding_model)
+            self._sources.append(
+                src(
+                    RelExpr(
+                        path=SIMILARITY_ROUTE,
+                        context=_fusion_context(input_context, members, panel=panel, skip=skip),
+                        intent=Text(spec),
+                        params=((OPERATION_BINDING_PARAM, binding),),
+                    ),
+                    name=binding,
+                    weight=0.0,
+                )
+            )
+        topology = _RecipeTopology(
+            kind="model", name=fusion.name, binding=binding, role="similarity"
+        )
+        if binding != reused:
+            kind, suffix = _operation_shape(topology)
+            self._operations.append(
+                _compiled_operation(
+                    id=f"op_{binding}",
+                    kind=kind,
+                    label=f"{fusion.name} {suffix}",
+                    depends_on=dependencies,
+                )
+            )
+        return topology
 
     def _claim_accounting_sources(
         self, fusion: FusionNode, reducer: Reducer, members: tuple[_ResolvedRecipe, ...]
@@ -1319,7 +1413,7 @@ class _CandidateCompiler:
             _compiled_operation(id=operation_id, kind="combine", label=label, depends_on=depends_on)
         )
 
-    def _next_binding(self, prefix: Literal["synthesis", "judge", "writer"]) -> str:
+    def _next_binding(self, prefix: Literal["synthesis", "judge", "writer", "similarity"]) -> str:
         """The next ``<prefix>_N`` binding; each prefix counts on its own."""
 
         if prefix == "synthesis":
@@ -1328,6 +1422,9 @@ class _CandidateCompiler:
         elif prefix == "judge":
             self._judge_count += 1
             number = self._judge_count
+        elif prefix == "similarity":
+            # INVARIANT: the caller stores the new binding in ``_similarities`` at once.
+            number = len(self._similarities) + 1
         else:
             self._writer_count += 1
             number = self._writer_count
@@ -1397,10 +1494,13 @@ def _fusion_context(
     panel: str | None = None,
     samples: Mapping[str, str] | None = None,
     skip: _SkipSelection | None = None,
+    similarity: str | None = None,
 ) -> str:
     """Build canonical JSON at runtime so arbitrary answers remain safely escaped.
 
-    Key order is input, outputs (or panel), samples, signals, sources. ``samples`` (the panel
+    Key order is input, outputs (or panel), samples, similarity, signals, sources. ``similarity``
+    (the reference of a sf.SimilarityVote's similarity call, OME-2183 P7) is written only when
+    given, so every other combine call keeps its bytes. ``samples`` (the panel
     reference of each member's consistency samples, E4b part 7) and ``signals`` (the references of
     the model calls a reducer reads) are written only when not empty, and ``sources`` only when
     given, so a Fusion without them keeps its exact bytes (SG#6). WHY ``samples`` before
@@ -1416,14 +1516,12 @@ def _fusion_context(
         }
     else:
         value["panel"] = panel
-    # E4c skip members (C11): each skip-Gate member's DECIDE record, and a numeric quorum's floor.
     # WHY before samples and signals: the replay rule _CONTEXT_SIGNALS finds signals at the end.
-    if skip is not None and skip.selection:
-        value["selection"] = dict(skip.selection)
-    if skip is not None and skip.floor is not None:
-        value["floor"] = skip.floor
+    value.update(_skip_context(skip))
     if samples:
         value["samples"] = dict(samples)
+    if similarity is not None:
+        value["similarity"] = similarity
     if signals:
         value["signals"] = dict(signals)
     if sources is not None:
@@ -1616,6 +1714,25 @@ def _answer_value(stage: Recipe) -> Recipe | Reducer | None:
         stages = stage._stage_values()
         return stages[-1] if stages else None
     return stage.synthesizer if isinstance(stage, FusionNode) else None
+
+
+def _skip_context(skip: _SkipSelection | None) -> dict[str, object]:
+    """E4c skip members (C11): each skip-Gate member's DECIDE record, and a numeric quorum's floor,
+    in that order; empty when there is none."""
+
+    entries: dict[str, object] = {}
+    if skip is not None and skip.selection:
+        entries["selection"] = dict(skip.selection)
+    if skip is not None and skip.floor is not None:
+        entries["floor"] = skip.floor
+    return entries
+
+
+def _similarity_node(reducer: Reducer) -> SimilarityVoteNode | None:
+    """The similarity vote a combine call compiles: the reducer, or a lazy call #1's full vote."""
+
+    inner = reducer.full if isinstance(reducer, LazyDecision) else reducer
+    return inner if isinstance(inner, SimilarityVoteNode) else None
 
 
 def _member_calls(members: tuple[_ResolvedRecipe, ...]) -> tuple[_SourceCall, ...]:

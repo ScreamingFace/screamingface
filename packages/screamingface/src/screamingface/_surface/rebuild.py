@@ -49,6 +49,7 @@ from screamingface._surface.steps import (
     Median,
     Merge,
     Rank,
+    SimilarityVote,
     Vote,
 )
 from screamingface._surface.synthesize import Synthesize
@@ -66,6 +67,7 @@ from screamingface.reducer import (
     MeanNode,
     MedianNode,
     Reducer,
+    SimilarityVoteNode,
     VoteNode,
     _cannot_rebuild,
     _narrow_steps,
@@ -230,7 +232,9 @@ def _panel_gate(
         return Pipeline([fanout, *_judge_step(judges), answered_gate])
     decision = panel.synthesizer
     gate = (
-        decision.gate if isinstance(decision, DecisionReducer | VoteNode | LazyDecision) else None
+        decision.gate
+        if isinstance(decision, DecisionReducer | VoteNode | SimilarityVoteNode | LazyDecision)
+        else None
     )
     if isinstance(decision, LazyDecision):
         # E4c lazy fallback: the otherwise body is the full vote; the surface writes its fallback.
@@ -260,9 +264,9 @@ def _branch_value(value: object, judges: list[JudgeNode]) -> Any:  # noqa: PLR09
     if isinstance(value, DecisionReducer):
         return _converted(value.step, judges)
     if isinstance(value, LazyDecision):
-        return _vote(cast("VoteNode", value.full), judges)
-    if isinstance(value, VoteNode):
-        return _vote(value, judges)  # the decision vote; its gate is the Gate's when=
+        return _decision_vote(value.full, judges)
+    if isinstance(value, VoteNode | SimilarityVoteNode):
+        return _decision_vote(value, judges)  # the decision vote; its gate is the Gate's when=
     if isinstance(value, Reducer):
         return _converted(value, judges)
     return surface_value(cast("Recipe", value))
@@ -455,6 +459,57 @@ def _gated(vote: VoteNode, judges: list[JudgeNode]) -> Vote | Gate:
     )
 
 
+def _decision_vote(value: Reducer, judges: list[JudgeNode]) -> Vote | SimilarityVote:
+    """A panel gate's decision vote with no gate: its gate is the Gate's ``when=``."""
+
+    if isinstance(value, SimilarityVoteNode):
+        return _similarity_vote(value, judges)
+    return _vote(cast("VoteNode", value), judges)
+
+
+def _similarity_vote(node: SimilarityVoteNode, _judges: list[JudgeNode]) -> SimilarityVote:
+    """A similarity vote (OME-2183) with no gate: a step with no args is a rule name with its pin,
+    as ``_vote`` writes it; one with args is the block form (``"field:<path>"`` or
+    ``sf.Extract(...)``) with an unpinned normalizer, as ``_block_form`` writes it."""
+
+    extract, normalize = node.extract, node.normalize
+    if normalize is not None and normalize.args:
+        raise _Unexpressible(f"a normalizer with args: {normalize.op!r}")
+    over: str | Extract
+    if not extract.args:
+        over = _rule(extract.op)
+        normalizer = None if normalize is None else normalize.op
+    else:
+        rule = _REVERSE_RULES.get(_unpinned(extract.op))
+        if rule is None:
+            raise _Unexpressible(f"no extract rule for {extract.op!r}")
+        over = _over(_built(Extract, rule, None, **dict(extract.args)))
+        normalizer = None if normalize is None else _unpinned(normalize.op)
+    return _built(
+        SimilarityVote,
+        embedding_model=node.embedding_model,
+        threshold=node.threshold,
+        over=over,
+        normalize=normalizer,
+    )
+
+
+def _gated_similarity(node: SimilarityVoteNode, judges: list[JudgeNode]) -> SimilarityVote | Gate:
+    """A similarity vote, inside the sf.Gate of its gate when it holds one (as ``_gated``)."""
+
+    gate = node.gate
+    if gate is None:
+        return _similarity_vote(node, judges)
+    when, abstain_if = _gate_when(gate)
+    return _built(
+        Gate,
+        when=when,
+        abstain_if=abstain_if,
+        then=_similarity_vote(node, judges),
+        otherwise=None if gate.otherwise == "abstain" else _fallback(gate.otherwise),
+    )
+
+
 def _gate_when(gate: GateNode) -> tuple[GateCondition, GateBand | None]:
     """The ``when=`` and ``abstain_if=`` of a gate node: one number read by both."""
 
@@ -556,6 +611,7 @@ def _decision(reducer: DecisionReducer, judges: list[JudgeNode]) -> Gate:
 _CONVERSIONS: tuple[tuple[type, Callable[[Any, list[JudgeNode]], Step]], ...] = (
     (DecisionReducer, _decision),
     (VoteNode, _gated),
+    (SimilarityVoteNode, _gated_similarity),
     (MedianNode, _statistic),
     (MeanNode, _statistic),
     (ReduceNode, _block_form),

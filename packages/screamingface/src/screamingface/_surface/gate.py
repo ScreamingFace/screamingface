@@ -47,6 +47,7 @@ from screamingface._surface.steps import (
     Mean,
     Median,
     Merge,
+    SimilarityVote,
     Vote,
     _check_by_lowering,
 )
@@ -64,8 +65,20 @@ _ABSTAIN: Literal["abstain"] = "abstain"
 _WORD_SHAPE = re.compile(r"[^a-z]")
 _WORD_SHAPES = frozenset({"abstain", "failclosed", "fail", "skip"})
 # The reducer steps a panel gate's branch may be (gate GT-6, ans:Q6).
-_REDUCE_STEPS: tuple[type, ...] = (Vote, Median, Mean, ArgMax, ArgMin, First, Merge, JudgePick)
+# The vote steps: the steps that sf.agreement() and an E4b fallback read (OME-2183, ST-S10).
+_VOTE_STEPS: tuple[type, ...] = (Vote, SimilarityVote)
+_REDUCE_STEPS: tuple[type, ...] = (
+    *_VOTE_STEPS,
+    Median,
+    Mean,
+    ArgMax,
+    ArgMin,
+    First,
+    Merge,
+    JudgePick,
+)
 # The steps that choose one member, so a chosen:<name> gate can read the chosen member's value.
+# WHY no sf.SimilarityVote: the Engine refuses a chosen:<name> gate on similarity_vote.
 _CHOOSING_STEPS: tuple[type, ...] = (Vote, ArgMax, ArgMin, First, JudgePick)
 _WHEN_RULE = (
     "sf.Gate when= takes a condition such as sf.agreement() >= 0.7, "
@@ -330,9 +343,14 @@ def _check_panel(gate: Gate) -> None:
     decision = next((step for step in steps if not isinstance(step, Synthesize)), None)
     if not isinstance(when, GateCondition):
         return  # sf.answered() reads the reducer's result, whichever reducer it is
-    if when.ref.observe == "agreement" and decision is not None and not isinstance(decision, Vote):
+    if (
+        when.ref.observe == "agreement"
+        and decision is not None
+        and not isinstance(decision, _VOTE_STEPS)
+    ):
         raise ValueError(
-            "sf.agreement() needs a sf.Vote in then= or otherwise=, or no reducer step at all"
+            "sf.agreement() needs a vote step (sf.Vote or sf.SimilarityVote) in then= or "
+            "otherwise=, or no reducer step at all"
         )
     if (
         when.ref.observe.startswith("chosen:")
@@ -347,11 +365,13 @@ def _check_panel(gate: Gate) -> None:
 def _check_e4b_fallback(then: Branch, otherwise: JudgePick | Synthesize) -> None:
     """The E4b judge or writer fallback: the vote of ``then`` decides, the fallback answers."""
 
-    if not isinstance(then, Vote):
+    if not isinstance(then, _VOTE_STEPS):
         raise TypeError(
-            "sf.Gate with a sf.JudgePick or sf.Synthesize fallback takes a sf.Vote in then="
+            "sf.Gate with a sf.JudgePick or sf.Synthesize fallback takes a vote step "
+            "(sf.Vote or sf.SimilarityVote) in then="
         )
-    if not is_rule_name(then.over):
+    # WHY only sf.Vote: a SimilarityVoteNode holds any extract, a gated VoteNode a rule name.
+    if isinstance(then, Vote) and not is_rule_name(then.over):
         raise ValueError("a vote with a judge or writer fallback reads a rule name in over=")
     if isinstance(otherwise, Synthesize) and not isinstance(otherwise.model, Model):
         raise ValueError(  # GA-4: the writer fallback is one model call

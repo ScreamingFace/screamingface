@@ -495,13 +495,16 @@ def _plan_capabilities(
     candidates: Sequence[Candidate], capture: bool, *, source: bool, prepared: bool
 ) -> frozenset[str]:
     """The IDs the compiled plan needs: a Router root, its capture (C12), a Router bound to a
-    prepared definition (C14), and a SyftHub source (PD42)."""
+    prepared definition (C14), a SyftHub source (PD42) and a similarity call (OME-2183 C7)."""
 
     return capabilities_for(
         (candidate.kind for candidate in candidates),
         frozen_copy=capture,
         source=source,
         prepared=prepared,
+        operation_kinds=(
+            operation.kind for candidate in candidates for operation in candidate.operations
+        ),
     )
 
 

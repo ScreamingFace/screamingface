@@ -1,6 +1,7 @@
 """The Engine capability IDs one submission needs, from its plan and mode (C12).
 
-FEATURE: the capability gate for a standalone sf.Router (Unit 6).
+FEATURE: the capability gate for a standalone sf.Router (Unit 6), and for a sf.SimilarityVote
+(OME-2183, contracts C7).
 Every submitting path derives its IDs here, so a Recipe evaluation, a linked url4, a replay, a
 re-grade and a chat call ask for the same IDs for the same plan. The Engine reader
 (``_engine/capabilities.py``) checks them; this module sends no request.
@@ -24,6 +25,7 @@ from url4 import (
     walk,
 )
 
+from screamingface._evaluation.combine_spec import SIMILARITY_ROUTE
 from screamingface._evaluation.router_ir import PREFIX
 from screamingface._evaluation.router_topology import _block
 from screamingface._evaluation.topology import (
@@ -41,18 +43,29 @@ ROUTER_INPUT_REF = "router-input-ref-v1"
 # FEATURE (SyftHub route, PD42): a plan that reads a SyftHub source needs the Engine to run the
 # route for a benchmark Candidate (spec D16.6).
 SYFTHUB_SOURCE = "syfthub-source-v1"
+# INVARIANT: the Engine's SIMILARITY_VOTE_CAPABILITY_ID (config.py); the wire conformance test binds
+# the two.
+SIMILARITY_VOTE = "similarity-vote-v1"
 _ROUTER_ROUTE = PREFIX + "/"
 
 
 def capabilities_for(
-    kinds: Iterable[str], *, frozen_copy: bool, source: bool = False, prepared: bool = False
+    kinds: Iterable[str],
+    *,
+    frozen_copy: bool,
+    source: bool = False,
+    prepared: bool = False,
+    operation_kinds: Iterable[str] = (),
 ) -> frozenset[str]:
-    """The IDs a plan of these root Candidate kinds needs; ``frozen_copy`` for capture or replay,
-    ``prepared`` when a Router input is stored on the Engine or sent by reference (C14).
+    """The IDs a plan of these root Candidate kinds and operation kinds needs; ``frozen_copy`` for
+    capture or replay, ``prepared`` when a Router input is stored on the Engine or sent by
+    reference (C14).
 
-    INVARIANT (C12): only a Router and a SyftHub source need an ID today; every other plan is empty
-    and asks the Engine nothing. ``classify-frozen-copy-v1`` and ``router-input-ref-v1`` are never
-    required without ``router-v1``, the ID they depend on.
+    INVARIANT (C12): only a Router, a SyftHub source and a similarity call (an operation of the
+    kind ``similarity``, OME-2183 C7) need an ID today; every other plan is empty and asks the
+    Engine nothing. ``classify-frozen-copy-v1`` and ``router-input-ref-v1`` are never required
+    without ``router-v1``, the ID they depend on. A similarity call needs no frozen-copy ID
+    (ST-S14): its capture and replay ride the frozen copy of every other call.
     """
 
     ids: set[str] = set()
@@ -64,32 +77,39 @@ def capabilities_for(
             ids.add(ROUTER_INPUT_REF)
     if source:
         ids.add(SYFTHUB_SOURCE)
+    if "similarity" in set(operation_kinds):
+        ids.add(SIMILARITY_VOTE)
     return frozenset(ids)
 
 
 def chat_capabilities(text: str) -> frozenset[str]:
     """The IDs one chat call of this Candidate url4 text or gateway model id needs.
 
-    WHY the Recipe metadata, not the routes the text calls: an authored Router is recognized by
-    the same topology reader the evaluation paths use, so the two cannot disagree. Text with no
-    readable metadata is not an authored Router; the Engine stays its authority, as for text that
-    does not parse. A chat call is never a frozen-copy replay. A source node anywhere in the
-    metadata (a member, a stage or the context of a model) asks for ``syfthub-source-v1`` (PD42);
-    hand-written URL4 text has no metadata, so it asks nothing (D15). An authored Router whose
-    ADMIT carries a prepared definition's reference asks for ``router-input-ref-v1`` too (C14).
+    An authored Router is found by the Recipe metadata, and a similarity call (OME-2183 C7) by
+    its route.
+    WHY the Recipe metadata for a Router, not the routes the text calls: an authored Router is
+    recognized by the same topology reader the evaluation paths use, so the two cannot disagree.
+    Text with no readable metadata is not an authored Router; the Engine stays its authority, as
+    for text that does not parse. A chat call is never a frozen-copy replay. A source node anywhere
+    in the metadata (a member, a stage or the context of a model) asks for ``syfthub-source-v1``
+    (PD42); hand-written URL4 text has no metadata, so it asks nothing for a source (D15). An
+    authored Router whose ADMIT carries a prepared definition's reference asks for
+    ``router-input-ref-v1`` too (C14).
+    WHY the route for a similarity call: the Engine runs the calls, and the evaluation paths find
+    the same call by its operation kind ``similarity``. Thus text with no readable metadata still
+    asks for ``similarity-vote-v1`` when it calls the route.
     """
 
     root = _parsed(text)
     if root is None:
         return frozenset()
     topology = _root_topology(root)
-    if topology is None:
-        return frozenset()
     return capabilities_for(
-        (topology.kind,),
+        () if topology is None else (topology.kind,),
         frozen_copy=False,
-        source=_has_source(topology),
-        prepared=_by_reference(root),
+        source=topology is not None and _has_source(topology),
+        prepared=topology is not None and _by_reference(root),
+        operation_kinds=_operation_kinds(root),
     )
 
 
@@ -176,6 +196,19 @@ def _root_router_calls(root: Expression) -> frozenset[int]:
     return frozenset(id(node.value) for node in block.sources if isinstance(node, Source))
 
 
+def _operation_kinds(root: Expression) -> tuple[str, ...]:
+    try:
+        return ("similarity",) if any(map(_similarity_call, _executable(root))) else ()
+    except RecursionError:
+        return ()  # WHY: as for text that does not parse, the Engine stays the authority.
+
+
+def _similarity_call(node: Node) -> bool:
+    if isinstance(node, RelExpr):
+        return node.path == SIMILARITY_ROUTE
+    return isinstance(node, RelUrl) and node.value.startswith(SIMILARITY_ROUTE)
+
+
 def _router_call(node: Node) -> bool:
     if isinstance(node, RelExpr):
         return node.path.startswith(_ROUTER_ROUTE)
@@ -230,6 +263,8 @@ __all__ = [
     "CLASSIFY_FROZEN_COPY",
     "ROUTER",
     "ROUTER_INPUT_REF",
+    "SIMILARITY_VOTE",
+    "SYFTHUB_SOURCE",
     "capabilities_for",
     "chat_capabilities",
     "check_chat_placement",

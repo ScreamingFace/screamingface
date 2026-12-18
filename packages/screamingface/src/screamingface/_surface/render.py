@@ -33,6 +33,7 @@ from screamingface._surface.steps import (
     Median,
     Merge,
     Rank,
+    SimilarityVote,
     Vote,
     _ArgBest,
     _vote_normalizer,
@@ -215,10 +216,22 @@ def _judge(step: _JudgeStep, _prefix: str) -> list[str]:
 
 
 def _vote(step: Vote, prefix: str) -> list[str]:
+    return [*_over(step, prefix), *_vote_normalize(step), *_weights(step)]
+
+
+def _similarity_vote(step: SimilarityVote, prefix: str) -> list[str]:
+    return [
+        f"embedding_model={step.embedding_model!r}",
+        f"threshold={step.threshold!r}",
+        *_over(step, prefix),
+        *_vote_normalize(step),
+    ]
+
+
+def _vote_normalize(step: Vote | SimilarityVote) -> list[str]:
     # WHY the normalizer the constructor gives for the default: it depends on over= (EX-2)
     default = _vote_normalizer(step.over, _DEFAULT_NORMALIZE)
-    normalize = [] if step.normalize == default else [f"normalize={step.normalize!r}"]
-    return [*_over(step, prefix), *normalize, *_weights(step)]
+    return [] if step.normalize == default else [f"normalize={step.normalize!r}"]
 
 
 def _statistic(step: Median | Mean, prefix: str) -> list[str]:
@@ -316,6 +329,7 @@ _STEPS: tuple[tuple[type, Callable[[Any, str], list[str]]], ...] = (
     (Concat, _concat),
     (Gate, _gate),
     (Vote, _vote),
+    (SimilarityVote, _similarity_vote),
     (Median, _statistic),
     (Mean, _statistic),
     (_ArgBest, _arg_best),
@@ -344,7 +358,7 @@ def _leaf(value: object, prefix: str) -> str:
     return prefix + text
 
 
-def _over(step: Vote | Median | Mean | Filter, prefix: str) -> list[str]:
+def _over(step: Vote | SimilarityVote | Median | Mean | Filter, prefix: str) -> list[str]:
     """``over=`` as the user wrote it: a rule name, ``"field:<path>"`` or ``sf.Extract(...)``."""
 
     over = step.over

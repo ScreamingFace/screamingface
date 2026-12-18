@@ -202,11 +202,13 @@ class _Reuse:
     """What a Gate's second reducer step reads again from the decision call (E4c).
 
     ``signals``: the signal calls call #1 made (lazy fallback, LF-16); ``samples``: its
-    consistency samples (LF-22), so the members are not sampled a second time.
+    consistency samples (LF-22), so the members are not sampled a second time; ``similarity``:
+    the binding of its similarity call (OME-2183), which call #2 reads when its spec is equal.
     """
 
     signals: Mapping[str, _SignalTopology]
     samples: _CompiledSamples | None
+    similarity: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -525,6 +527,9 @@ class _Gate:
                 ),
                 # LF-22: the consistency samples run once, before the block, and feed both calls.
                 samples=compiler._samples.get(decision_node.binding),
+                similarity=(
+                    None if decision_node.similarity is None else decision_node.similarity.binding
+                ),
             )
         return self._captured(
             "step",

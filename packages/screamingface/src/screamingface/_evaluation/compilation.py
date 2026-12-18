@@ -68,6 +68,7 @@ def compile_evaluation(
                 members=value.members,
                 parameter_assignments=value.parameter_assignments,
                 known_operation_ids=_known_operation_ids(value),
+                embedding_models=value.embedding_models,
             )
         )
     selected_candidates = tuple(candidates)

@@ -26,6 +26,7 @@ if TYPE_CHECKING:
         CombineResult,
         CombineSampleCount,
         CombineSignal,
+        CombineSimilarity,
     )
     from screamingface.operation import OperationInfo
     from screamingface.report import CandidateResult
@@ -39,6 +40,8 @@ _GATE_NOT_RUN = "the vote found no answer, so the gate did not run"
 _GATE_NO_NUMBER = "no number to compare, so the gate took the fallback"
 _EVERY_SAMPLE_FAILED = "every sample failed"  # E4b part 7 (P15, ans:Q4): no sample answered
 _NO_ANSWER_TO_COMPARE = "no answer to compare"  # E4b part 7 (P11): the member has no match value
+_SIMILARITY_SHOWN = 16  # OME-2183 (report-display §4): at most 16 rows and 16 columns
+_HIT_TITLE = "at or above the threshold"
 
 # WHY one "<style>…</style>" constant: the house precedent (accounting_view.STYLE, joined into
 # report_view._STYLE). WHY text-align on th AND td, and the tbody tr background: JupyterLab's
@@ -59,6 +62,9 @@ STYLE = """<style>
 .sf-cmb__na,.sf-cmb__n{cursor:help}
 .sf-cmb__h{font-size:13px;font-weight:600;margin-top:10px}
 .sf-cmb__nn{font-size:11px}
+.sf-cmb__sim{width:auto}
+.sf-cmb__win,.sf-cmb__hit{font-weight:600;color:var(--sf-ink)}
+.sf-cmb__win{cursor:help}
 </style>"""
 
 
@@ -161,9 +167,11 @@ def _label(graph: Mapping[str, OperationInfo], operation_id: str) -> str:
     return operation_id if node is None else node.label
 
 
-def _table(head: str, rows: str) -> str:
-    """One Combine table. ``head`` is the header cells, ``rows`` the ``<tr>`` rows (both HTML)."""
-    return f"<table class='sf-cmb__t'><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>"
+def _table(head: str, rows: str, extra_class: str = "") -> str:
+    """One Combine table. ``head`` is the header cells, ``rows`` the ``<tr>`` rows (both HTML);
+    ``extra_class`` is one more class name after ``sf-cmb__t`` (none: the part 4 bytes)."""
+    classes = "sf-cmb__t" if not extra_class else f"sf-cmb__t {extra_class}"
+    return f"<table class='{classes}'><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>"
 
 
 def _heading(graph: Mapping[str, OperationInfo], operation_id: str) -> str:
@@ -196,20 +204,23 @@ def _section(
         if any(getattr(row, name) is not None for row in evidence.members)
     )
     keys = tuple(dict.fromkeys(key for row in evidence.members for key in row.signals))
+    groups = _group_numbers(evidence)
     head = (
-        "".join(f"<th scope='col'>{name}</th>" for name in ("member", "status", "value", *columns))
+        "".join(f"<th scope='col'>{name}</th>" for name in ("member", "status", "value"))
+        + ("" if groups is None else "<th scope='col'>group</th>")
+        + "".join(f"<th scope='col'>{name}</th>" for name in columns)
         + "".join(_signal_head(evidence, key) for key in keys)
         + "<th scope='col'>chosen</th>"
     )
     left_out = _left_out(evidence)
     rows = "".join(
-        _member_row(row, evidence, columns, keys, left_out, skipped_by or {})
+        _member_row(row, evidence, columns, keys, left_out, skipped_by or {}, groups)
         for row in evidence.members
     )
     return (
         f"<div class='sf-cmb'>{_heading(graph, operation_id)}"
         f"<div class='sf-chips'>{_chips(evidence, link)}</div>"
-        f"{_table(head, rows)}{_tally_html(evidence)}</div>"
+        f"{_table(head, rows)}{_similarity_html(evidence.similarity)}{_tally_html(evidence)}</div>"
     )
 
 
@@ -226,6 +237,7 @@ def _chips(evidence: CombineEvidence, link: Mapping[str, str | None]) -> str:
         "" if evidence.signal is None else _reads_chip(evidence.signal),
         _judge_chip(link),
         "" if evidence.agreement is None else "agreement · " + number_html(evidence.agreement, ""),
+        *_similarity_chips(evidence.similarity),
         _gate_chip(evidence.gate),
         "tie · yes" if evidence.tie else "tie · no",
         f"dropped · {evidence.dropped}",
@@ -280,6 +292,96 @@ def _left_out(evidence: CombineEvidence) -> dict[str, int]:
             if member_id not in record.kept:
                 steps.setdefault(member_id, index)
     return steps
+
+
+# --- the similarity vote (OME-2183, report-display RD-S1..RD-S11) ---------------------------------
+
+
+def _similarity_chips(similarity: CombineSimilarity | None) -> list[str]:
+    """The embedding model, the threshold, the dimensions (or "no embedding call" when the Engine
+    made none, RD-S7), then the minimum and the mean when they are set (RD-S11); none: no chip."""
+    if similarity is None:
+        return []
+    dimensions = (
+        "no embedding call"
+        if similarity.dimensions is None
+        else f"dimensions · {similarity.dimensions}"
+    )
+    return [
+        escape(f"embedding · {similarity.model}"),
+        "threshold · " + number_html(similarity.threshold, ""),
+        escape(dimensions),
+        "" if similarity.min is None else "min similarity · " + number_html(similarity.min, ""),
+        "" if similarity.mean is None else "mean similarity · " + number_html(similarity.mean, ""),
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class _GroupNumbers:
+    """The 1-based group of each member of the similarity record, and the winning group."""
+
+    of: Mapping[str, int]
+    winner: int | None  # the group that holds the answered member; None: no member answered
+
+
+def _group_numbers(evidence: CombineEvidence) -> _GroupNumbers | None:
+    """The group numbers of a similarity vote (RD-S1); any other step: None (no group column)."""
+    similarity = evidence.similarity
+    if similarity is None:
+        return None
+    of = {
+        member_id: number
+        for number, group in enumerate(similarity.groups, start=1)
+        for member_id in group
+    }
+    result = evidence.result
+    winner = of.get(result.member_id) if result.status == "answered" and result.member_id else None
+    return _GroupNumbers(of, winner)
+
+
+def _group_cell(row: CombineAnswerRow, groups: _GroupNumbers) -> str:
+    """RD-S1: the group number; the winning group is marked; a member not in the record (failed or
+    excluded, RD-S6): a dash with the reason."""
+    number = groups.of.get(row.member_id)
+    if number is None:
+        return dash_html(missing_reason(row, "group"))
+    if number == groups.winner:
+        return f"<span class='sf-cmb__win' title='winning group'>{number}</span>"
+    return str(number)
+
+
+def _similarity_html(similarity: CombineSimilarity | None) -> str:
+    """RD-S2: the pairwise similarity of the record members, at most 16 of them (report-display
+    §4); a pair at or above the threshold is marked, the diagonal never. None: no table."""
+    if similarity is None or not similarity.members:
+        return ""
+    shown = similarity.members[:_SIMILARITY_SHOWN]
+    head = "<th scope='col'>similarity</th>" + "".join(
+        f"<th scope='col'>{escape(member)}</th>" for member in shown
+    )
+    rows = "".join(
+        f"<tr><th scope='row'>{escape(member)}</th>"
+        + "".join(f"<td>{_pair_cell(similarity, i, j)}</td>" for j in range(len(shown)))
+        + "</tr>"
+        for i, member in enumerate(shown)
+    )
+    count = len(similarity.members)
+    note = (
+        ""
+        if count <= _SIMILARITY_SHOWN
+        else f"<div class='sf-cmb__nn'>showing {_SIMILARITY_SHOWN} of {count} members;"
+        " the export has the full matrix</div>"
+    )
+    return _table(head, rows, "sf-cmb__sim") + note
+
+
+def _pair_cell(similarity: CombineSimilarity, i: int, j: int) -> str:
+    """One pair: the number; marked when i != j and it is at or above the threshold."""
+    value = similarity.matrix[i][j]
+    cell = number_html(value, "")
+    if i != j and value >= similarity.threshold:
+        return f"<strong class='sf-cmb__hit' title='{_HIT_TITLE}'>{cell}</strong>"
+    return cell
 
 
 def _result_chip(result: CombineResult) -> str:
@@ -420,10 +522,12 @@ def _member_row(
     keys: tuple[str, ...],
     left_out: Mapping[str, int],
     skipped_by: Mapping[str, str],
+    groups: _GroupNumbers | None,
 ) -> str:
     """C1-C8: one member row; a failed or excluded member gets the ``sf-cmb__out`` class. A member
     that a narrow step left out says at which step and why (rebuild-display §4). E4c RP-13: a
-    member a skip-Gate did not select reads ``not_selected``, apart from a narrow step's cut."""
+    member a skip-Gate did not select reads ``not_selected``, apart from a narrow step's cut.
+    OME-2183: a similarity vote adds the group cell after the value (RD-S1)."""
     opening = "<tr>" if row.status == "answered" else "<tr class='sf-cmb__out'>"
     status = "answered" if row.status == "answered" else f"{row.status} · {row.reason}"
     if row.member_id in (evidence.skipped or ()):
@@ -436,10 +540,11 @@ def _member_row(
     numbers = "".join(f"<td>{_number_cell(row, column)}</td>" for column in columns)
     signals = "".join(f"<td>{_signal_cell(row, evidence, key)}</td>" for key in keys)
     chosen = "&check;" if row.member_id in evidence.chosen else ""
+    group = "" if groups is None else f"<td>{_group_cell(row, groups)}</td>"
     return (
         f"{opening}<td>{escape(row.member_id)}</td><td>{escape(status)}</td>"
         f"<td>{text_html(row.value, missing_reason(row, 'value'))}</td>"
-        f"{numbers}{signals}<td>{chosen}</td></tr>"
+        f"{group}{numbers}{signals}<td>{chosen}</td></tr>"
     )
 
 

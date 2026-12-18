@@ -49,6 +49,9 @@ class Candidate:
     name: str
     kind: CandidateKind
     models: tuple[str, ...]
+    # FEATURE (OME-2183, ST-S9): the embedding models of the similarity calls; never in `models`,
+    # so the model preflight sends no chat request to them. Empty for every other Candidate.
+    embedding_models: tuple[str, ...]
     url4: str
     operations: tuple[OperationInfo, ...]
     members: tuple[_MemberProjection, ...]
@@ -136,6 +139,7 @@ def _compiled_candidate(
     members: Sequence[_MemberProjection] = (),
     parameter_assignments: Sequence[_ModelParameterAssignment] = (),
     known_operation_ids: Sequence[str] | None = None,
+    embedding_models: Sequence[str] = (),
 ) -> Candidate:
     """Build one validated Candidate from its locally linked compilation."""
 
@@ -147,6 +151,11 @@ def _compiled_candidate(
     object.__setattr__(candidate, "name", _nonblank(name, "Candidate name"))
     object.__setattr__(candidate, "kind", selected_kind)
     object.__setattr__(candidate, "models", selected_models)
+    object.__setattr__(
+        candidate,
+        "embedding_models",
+        _unique_texts(embedding_models, "Candidate embedding_models", allow_empty=True),
+    )
     object.__setattr__(candidate, "url4", _canonical_url4(url4, "Candidate"))
     object.__setattr__(candidate, "operations", _operation_dag(operations))
     selected_members = _candidate_members(members, selected_kind)
