@@ -301,6 +301,40 @@ after it records a publish and before the runner records a local schedule. Run t
 publish, bound stop and any worker read or dispatch in order. The registered `POST /runs` and
 ordinary root paths are controls. These rows prove order and error mapping only.
 
+A2 loses the acknowledgment with no confirmed terminal outcome. For A6 and A11, also race
+success and stop on the same `get` admission using separate database connections:
+
+1. Pause the success writer before its terminal update. Deliver a result and a `succeeded`
+   frame to the synchronous handler and verify that it has not sent `200`. Commit the stop,
+   resume the writer and check that the GET returns `409 cancelled` and a separate reader
+   still sees `stopped`.
+2. Commit success first, then attempt the stop before releasing the HTTP response. The reader
+   must still see `succeeded` and the GET must return the original result.
+
+For both synchronous and `Prefer: respond-async` requests, hold the initial response until
+the stop wins and check the `409` problem, detail and headers from C14. Repeat the race with a
+failure frame: only the committed winner may determine the terminal answer.
+
+Also check settlement **after the HTTP handler exits**. Pause the terminal writer and use a
+fresh topic for each case: request `202` with an attached subscriber and then detach it,
+reach the synchronous wait bound and get `202`, disconnect during the wait, or lose the publish
+acknowledgment after admission and receive `503 start_unconfirmed`. In the timeout case, deliver
+the worker frame before the bound and check that confirmation does not extend the wait.
+
+For **each** of those four exits, run both a successful and a failed execution, each in both
+commit orders. Use a fresh topic per race. No handler or subscriber waits for the outcome.
+Read the admission through a separate database connection without reconnecting the client
+or sending another execution GET:
+
+1. Release the writer first. Verify `succeeded` for success and `failed` for failure. Attempt
+   the stop, then read again and require the same outcome.
+2. Commit the stop first and verify `stopped`. Release the writer and wait for its attempt to
+   finish. The reader must still see `stopped` after either late success or late failure.
+
+Repeat the requested `202` cases with the App restarted after the handler exits and before
+the worker completes. These are database assertions. Delivery to attached and reconnecting
+clients requires separate qualification before activation (C14, gate 7).
+
 | # | Case | Required observation | Catches |
 |---|---|---|---|
 | A1 | Before enqueue | The committed admission, bindings and holds are visible to a separate reader at publish; the GET creates no public Run. A refused admission commits neither holds nor a queued job | Publish before commit; a partial hold; a new registered Run |
@@ -308,19 +342,23 @@ ordinary root paths are controls. These rows prove order and error mapping only.
 | A3 | Other structured `503` | A database failure before the admission commit answers without `start_unconfirmed` and leaves zero admission rows, holds and publishes. Given any structured `503` without that code, the SDK raises the permanent error and starts no recovery | The code on a definite refusal; recovery without the code |
 | A4 | Duplicate execution GET | Lose the first response, let the execution end, reclaim its stream, pass the broker deduplication window and restart the App, then repeat the same GET: `409`, one admission and one publish in total, the first execution unchanged | A duplicate check read from queue or stream state |
 | A5 | Stop before admission | With a marker committed, a paused prepared GET gets `409` with `code: run_canceled` and leaves zero admission rows, holds and publishes. An ordinary root GET after the same stop starts as on the base, and `POST /runs` is unchanged | A prepared enqueue after the stop; an ordinary start changed by the marker |
-| A6 | Stop with no local schedule, both variants | Terminal state commits before the bound stop. The queue double records the stop, a late acknowledgment creates no local schedule, a worker read after terminal gets zero bytes and reconcile sends no publish. In the late-sequence variant, the resumed prepared GET never answers `409 run_canceled` | A queue-first stop; an unbound stop; resurrection; a post-publish `run_canceled` |
+| A6 | Stop with no local schedule, both variants | When stop wins after admission, terminal state commits before the bound stop. The queue double records the stop, a late acknowledgment creates no local schedule, a worker read after terminal gets zero bytes and reconcile sends no publish. The pending GET returns `409 cancelled` even on `PublishOutcomeUnknown`, never `409 run_canceled` or `503 start_unconfirmed`. Earlier committed success keeps its result | A queue-first stop; an unbound stop; resurrection; a lost acknowledgment masking a confirmed stop; replacing earlier success |
 | A7 | `DELETE /` failures | A database failure gives `503` with `Retry-After` and zero stop or purge calls. A queue failure after the commit gives `503` and terminal state persists; a retry gives `204` with exactly one terminal transition | Destructive work before the commit; terminal state lost on a queue error |
 | A8 | Token scope and identical answers | A wrong-topic token gets `403`, writes nothing and stops nothing. Matching tokens get the same `204` bytes for a prepared, an ordinary and an unknown topic. A dormant root stop performs no new lookup, and registered Run cancellation is unchanged | Split authorization; topic-kind disclosure; a legacy stop regression |
 | A9 | WebSocket stop | A valid session commits terminal state before the bound stop and purges no stream. When the stop cannot be confirmed (database, queue or marker budget), the sending connection receives exactly one `ai.url4.error` with `code: stop_unconfirmed` and `ref_id` equal to the `StopEvent` id; a second connection on the topic receives none; heartbeats continue and the subscriber count is unchanged; a database failure makes zero queue stop calls. A successful stop still sends no acknowledgement | Silent session death; a shared or misattributed error; a stop that bypasses the durable decision |
 | A10 | Orphan reaper | For an admitted prepared GET, terminal state commits before the reaper's bound stop. A database failure re-arms the deadline with zero stop or purge calls | The reaper bypasses the durable decision or loses its retry |
-| A11 | Stop and admission race | Two replicas, paused around the first admission and stop decisions, in both commit orders: when admission wins, terminal state commits before the bound stop; when the stop wins, A5 holds. A worker that accepts the stop and dies before its terminal frame starts no new execution | A stale empty lookup treated as final |
+| A11 | Stop and admission race | Two replicas, paused around the first admission and stop decisions, in both commit orders. If stop wins before admission, A5 holds. After admission, a winning stop commits before the bound stop and gives the pending GET `409 cancelled` both before publication (zero publishes) and after a confirmed publish. An earlier committed success survives a later stop. A worker that accepts the stop and dies before its terminal frame starts no new execution | A stale empty lookup treated as final; answering from a frame before commit; replacing earlier success |
 | A12 | Marker lifetime and budget | Pause a GET after token verification through marker cleanup: the expired marker does not let it enqueue. A `DELETE /` that needs a new marker over the budget gets `503` with `Retry-After` and makes zero queue stop or purge calls; at that budget an admitted execution can still be stopped | Cleanup reopening a stopped topic; the budget blocking admitted stops |
 | A13 | Withdrawal and drain | After new prepared admissions are withdrawn, an admitted prepared GET can still be stopped through the durable path, before and through the drain. After the confirmed drain no runnable admission remains, and the root stop takes the legacy path with no new lookup | Withdrawal sending a pending prepared stop down the legacy path; a lookup kept after the drain |
-| A14 | SDK `409` mapping | On a call that uses a prepared input, `409` with `code: run_canceled` gives the permanent error that says the call did not run, counted as `may_have_billed` false, with no second GET. On an inline call the same code, as the base Engine sends it after a successful publish, keeps `may_have_billed` true. A `409` without that code keeps it true. No case sends a second GET | A no-call claim after a publish; a billing claim on a confirmed no-call refusal; any resend |
+| A14 | SDK `409` mapping | Prepared `409 run_canceled` gives the permanent error that says the call did not run, counted as `may_have_billed` false. Prepared `409 cancelled` raises `ExecutionError` with `code="cancelled"` and `permanent=True` even when the problem omits `permanent` or sets it to false. It says the call may have run and been billed, keeps `may_have_billed` true and opens no recovery WebSocket. Inline `run_canceled` after publish and other `409` responses, including a code-less duplicate, keep it true. Each case sends exactly one execution GET | A no-call claim after admission; a billing claim on a confirmed no-call refusal; any resend or recovery WebSocket on a confirmed stop |
 
 Mutants: a `204` before the commit fails A7; dropping `start_unconfirmed` fails A2 while A3 stays
 green; restoring the base WebSocket exception path fails A9; mapping every `run_canceled` to no
-call fails A14.
+call fails A14; returning `run_canceled` or `start_unconfirmed` for a confirmed post-admission
+stop fails A6 or A11. Returning `200` on a success frame before the stop commits fails the
+paused-writer case. Recording only success independently and leaving failure to the HTTP
+handler fails the first `failed` read after each exit. Replacing a committed failure on stop
+fails the second read.
 
 These local rows are not broker qualification. Generalized X4 covers the generalized key for both
 admission kinds, durable transaction visibility, worker authorization and cleanup on the exact
