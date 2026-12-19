@@ -541,11 +541,13 @@ cannot share an occurrence stream when their classifier bodies are equal.
   determine the Router binding, definition carrier, `D`, revision scheme or Calls declaration. The C4
   compiled form conforms; no public SDK-authored Router exists yet.
 
-  A definition-static `router-spec.v1` intent, including that intent inside a nested carrier, contains
-  no raw `$` byte. A literal dollar inside `D` is written as the JSON escape `\u0024`, so URL4
-  performs no interpolation at any carrier level and strict JSON still decodes the intended `$`
-  value. This rule does not apply to unrelated Router-free text or runtime non-Router values, whose
-  existing URL4 substitution behavior is unchanged.
+  A definition-static `router-spec.v1` or `router-spec-ref.v1` ADMIT intent (C2), including one
+  inside a nested carrier, contains no raw `$` byte. A literal dollar inside an inline `D` is written
+  as the JSON escape `\u0024`, so URL4 performs no interpolation at any carrier level and strict JSON
+  still decodes the intended `$` value. The rule governs only the literal intent text: it does not
+  change the canonical C3 bytes of `D`, including those that C14 stores for a prepared definition.
+  It does not apply to unrelated Router-free text or runtime non-Router values, whose existing URL4
+  substitution behavior is unchanged.
 - **Run declaration set.** The executor inspects the complete static execution closure before copy or
   execution I/O and resolves each definition-static Router site. The closure includes the root,
   iteration body/intent/reducer, executable local call contexts and deferred groups, linked Candidate,
@@ -586,14 +588,19 @@ cannot share an occurrence stream when their classifier bodies are equal.
   cancellation `_drive` revokes the shared lease before resetting its ContextVar, so a late child
   cannot use it. Child-local rebinding is not an allowed operation: copied children retain the same
   shared lease and can only observe its revocation; they cannot replace it or alter seal output.
-- **Membership.** While a run lease is active, ADMIT first requires the occurrence binding and exact
-  final inline intent (or future prepared reconstruction) to match one frozen declaration. This check
-  occurs before `first_run`, the C4 input-failure branch, C2/C3 parsing, metadata preflight,
-  `files()`, the occurrence-model file-admission port, classification/model I/O and C5 publication.
-  A missing, changed or revoked member is a terminal permanent `router_definition_invalid`, not an
-  ADMIT refusal record. An exact member continues through the existing C2/C3 codec; full C2
-  validation remains per occurrence at ADMIT. Outside an executor run lease, component-level readers
-  and tests retain current behavior.
+- **Membership.** While a run lease is active, ADMIT first requires the occurrence binding and the
+  exact final submitted intent bytes, inline or prepared, to match one frozen declaration. This check
+  occurs before `first_run`, the C4 input-failure branch, C2/C3 parsing, prepared `R`
+  reconstruction, metadata preflight, `files()`, the occurrence-model file-admission port,
+  classification/model I/O and C5 publication. It compares bytes, not decoded values or a rebuilt
+  envelope: a `router-spec-ref.v1` intent with reordered keys, or an inline intent substituted for a
+  declared prepared one, fails membership even when either would yield the same `R`. A missing,
+  changed or revoked member is a terminal permanent `router_definition_invalid`, not an ADMIT refusal
+  record. An exact inline member continues through the existing C2/C3 codec. For an exact prepared
+  member, ADMIT rebuilds `R` from the `D` frozen for that binding, verifies the digest and revision
+  and applies the same codec and the exact `R` limit (C16) without rereading the source (C2). Full
+  C2 validation remains per occurrence at ADMIT. Outside an executor run lease, component-level
+  readers and tests retain current behavior.
 - **Dynamic carrier limit.** URL4 paths and `binding=` values are grammar-static; runtime data reaches
   Router only through an ADMIT intent/context or through an Engine evaluator executing runtime-produced
   text. Router-free work in those carriers runs as today, including MedXpertQA's runtime-produced
