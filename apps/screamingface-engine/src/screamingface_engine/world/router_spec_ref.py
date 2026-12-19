@@ -38,6 +38,17 @@ ROUTER_SPEC_REF_SCHEMA = "screamingface.router-spec-ref.v1"
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 _COPIED = ("router", "revision", "revision_scheme", "calls")
+# WHY these patterns: over the limit the claim check reads only the root's grammar, in linear
+# passes with no recursion (`_root_claims`).
+_BLANK = re.compile(r"[ \t\n\r]*")
+# WHY the unrolled loop: one JSON string token, its escapes included, with no backtracking blowup.
+_STRING = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"', re.DOTALL)
+_SCALAR = re.compile(r'[^\s,:{}\[\]"]+')
+# WHY a lone quote: an unterminated string ends the skip instead of being read as structure.
+_NESTED = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|[{}\[\]"]', re.DOTALL)
+# WHY: a JSON spelling of these names spends at most six characters (``\uXXXX``) on each one.
+_KEY_LIMIT = 2 + 6 * len("schema")
+_SCHEMA_LIMIT = 2 + 6 * len(ROUTER_SPEC_REF_SCHEMA)
 
 
 def _digest(value: str) -> str:
@@ -86,6 +97,143 @@ def _reference(text: str) -> dict[str, object] | None:
     return None
 
 
+def definition_reference(text: str) -> RouterSpecRef | None:
+    """The validated reference ``text`` claims, or None when it does not claim the form.
+
+    WHY shared: ADMIT (`inline_router_spec`) and the run's prepared freeze read one closed form
+    through this one parser, so a reference either side accepts is the same reference (C2).
+    INVARIANT: a claim that strict JSON or the byte limit breaks is still a claim,
+    refused here, never read as an inline declaration. ADMIT hands such a text unchanged to the
+    inline codec, which refuses it with the same code, so only the run's scan needs this check.
+
+    Raises:
+        RouterSpecError: ``router_definition_invalid``: it claims the form but is not the closed
+            six-key object with its closed three-key ``definition_ref``, or the claim is over the
+            byte limit or not strict JSON.
+    """
+
+    parsed = _parsed(text)
+    if parsed is None and (broken := _broken_claim(text)) is not None:
+        raise RouterSpecError(f"router spec reference {broken}")
+    return None if parsed is None else parsed[1]
+
+
+def _broken_claim(text: str) -> str | None:
+    """How a claim that strict JSON or the byte limit breaks is broken; None for any other text.
+
+    WHY: over the limit nothing is decoded whole, so the claim is the root object's own ``schema``
+    member (`_root_claims`); within it a loose decode reads past a repeated key or a non-finite
+    number.
+    """
+    if utf8_exceeds(text, MAX_SPEC_BYTES):
+        return "exceeds the byte limit" if _root_claims(text) else None
+    try:
+        strict_json(text)
+    except ValueError:
+        return "is not strict JSON" if _loosely_claims(text) else None
+    return None
+
+
+def _loosely_claims(text: str) -> bool:
+    """Whether ``text``, read as JSON keeping every key, has a top-level reference schema."""
+    pairs: object = None
+    # WHY pairs: the hook keeps an object's repeated keys as tuples, which no JSON array yields.
+    with contextlib.suppress(ValueError, RecursionError):
+        pairs = json.loads(text, object_pairs_hook=lambda found: found)
+    return isinstance(pairs, list) and ("schema", ROUTER_SPEC_REF_SCHEMA) in pairs
+
+
+def _root_claims(text: str) -> bool:
+    """Whether ``text`` is one JSON object with a ``schema`` member naming the reference form.
+
+    INVARIANT (C2-r2): only the root's own member claims; a prompt, a note, a key or a nested
+    object spelling the schema never does, so an over-limit inline envelope scans as before.
+    WHY bounded: one linear pass over the root's grammar with no recursion; it decodes a member
+    key or a ``schema`` value only up to its longest JSON spelling and skips each nested value by
+    bracket depth alone, unchecked, as ADMIT refuses an over-limit text whatever it holds.
+    WHY the root must close: within the limit no decode reads a broken root, so it claims
+    nothing; over the limit it claims nothing either.
+    """
+    members = _root_members(text)
+    return members is not None and any(
+        _decoded(text, *key, _KEY_LIMIT) == "schema"
+        and _decoded(text, *value, _SCHEMA_LIMIT) == ROUTER_SPEC_REF_SCHEMA
+        for key, value in members
+    )
+
+
+_Span = tuple[int, int]
+
+
+def _root_members(text: str) -> list[tuple[_Span, _Span]] | None:
+    """Each root member's key and value span; None unless ``text`` is one closed JSON object."""
+    members: list[tuple[_Span, _Span]] = []
+    pos = _blank(text, 0)
+    if text.startswith("{", pos):
+        pos = _blank(text, pos + 1)
+        while (key := _STRING.match(text, pos)) is not None:
+            colon = _blank(text, key.end())
+            start = _blank(text, colon + 1)
+            end = _value_end(text, start) if text.startswith(":", colon) else None
+            if end is None:
+                break
+            members.append((key.span(), (start, end)))
+            pos = _blank(text, end)
+            if not text.startswith(",", pos):
+                closed = text.startswith("}", pos) and _blank(text, pos + 1) == len(text)
+                return members if closed else None
+            pos = _blank(text, pos + 1)
+    return None
+
+
+def _blank(text: str, pos: int) -> int:
+    """The first position at or after ``pos`` that is not a JSON blank."""
+    found = _BLANK.match(text, pos)
+    return pos if found is None else found.end()
+
+
+def _value_end(text: str, start: int) -> int | None:
+    """Where the JSON value at ``start`` ends; None when it is no value."""
+    if text.startswith(("{", "["), start):
+        return _nested_end(text, start)
+    token = (_STRING if text.startswith('"', start) else _SCALAR).match(text, start)
+    return None if token is None else token.end()
+
+
+def _nested_end(text: str, start: int) -> int | None:
+    """Where the object or array at ``start`` closes, by bracket depth alone, strings skipped."""
+    depth = 0
+    for token in _NESTED.finditer(text, start):
+        mark = text[token.start()]
+        if mark == '"' and token.end() - token.start() == 1:
+            break
+        if mark != '"':
+            depth += 1 if mark in "{[" else -1
+            if depth == 0:
+                return token.end()
+    return None
+
+
+def _decoded(text: str, start: int, end: int, limit: int) -> object:
+    """The JSON string ``text[start:end]`` decoded; None past ``limit`` or for any other value."""
+    if end - start > limit or not text.startswith('"', start):
+        return None
+    with contextlib.suppress(ValueError):
+        return json.loads(text[start:end])
+    return None
+
+
+def _parsed(text: str) -> tuple[dict[str, object], RouterSpecRef] | None:
+    """The decoded and the validated reference, or None when ``text`` does not claim the form."""
+    raw = _reference(text)
+    if raw is None:
+        return None
+    try:
+        return raw, RouterSpecRef.model_validate_json(text)
+    except ValidationError as exc:
+        raise RouterSpecError(f"router spec reference is invalid at {field_rule(exc)}") from None
+
+
 def inline_router_spec(text: str, frozen: bytes | None) -> str:
     """The ``router-spec.v1`` text ADMIT validates: ``text`` itself, or ``R`` for a reference.
 
@@ -101,13 +249,10 @@ def inline_router_spec(text: str, frozen: bytes | None) -> str:
             ``D`` is frozen, or ``D`` does not hash to ``definition_ref.sha256``.
     """
 
-    raw = _reference(text)
-    if raw is None:
+    parsed = _parsed(text)
+    if parsed is None:
         return text
-    try:
-        reference = RouterSpecRef.model_validate_json(text)
-    except ValidationError as exc:
-        raise RouterSpecError(f"router spec reference is invalid at {field_rule(exc)}") from None
+    raw, reference = parsed
     if frozen is None:
         raise RouterSpecError("no prepared definition is frozen for this Router")
     # INVARIANT (C2): the raw digest of the canonical bytes, distinct from the revision.
@@ -127,5 +272,6 @@ __all__ = [
     "ROUTER_SPEC_REF_SCHEMA",
     "DefinitionRef",
     "RouterSpecRef",
+    "definition_reference",
     "inline_router_spec",
 ]

@@ -20,6 +20,7 @@ from screamingface_engine.benchmarks.case_context import current_case_attempt, c
 from screamingface_engine.benchmarks.failure_classes import benchmark_contract_error
 from screamingface_engine.operation_calls import OperationCall, capture_operation_calls
 from screamingface_engine.router_decision import RouterDecision
+from screamingface_engine.world.router_question import HandoffToken, QuestionHandoff, seeded_input
 from screamingface_engine.world.router_steps import (
     ROUTER_JOIN_ROUTE,
     StepCall,
@@ -57,10 +58,7 @@ async def answer(call: StepCall, evaluate: Evaluate) -> str:
             result that disagrees with its record; otherwise the block's own error unchanged.
     """
     question = read_question(call)
-    # INVARIANT (C13): an inline invocation has no Benchmark Case. `case_scope(None)` masks
-    # neither an Attempt nor a grading Case, so refuse rather than mask, before any I/O.
-    if current_case_key() != "" or current_case_attempt() is not None:
-        raise benchmark_contract_error("router answer runs outside a Benchmark Case")
+    refuse_ambient_case()
     # WHY isolated and no `suspend_request_accounting`: the record is this block's alone, while
     # its calls still count toward the run's cost.
     with capture_operation_calls(isolated=True) as calls:
@@ -68,16 +66,55 @@ async def answer(call: StepCall, evaluate: Evaluate) -> str:
     return _document(*_joined(outcome, calls))
 
 
+async def answer_prepared(
+    call: StepCall,
+    evaluate: Evaluate,
+    handoff: QuestionHandoff,
+    token: HandoffToken,
+    binding: str,
+) -> str:
+    """The `router-answer.v1` document of the sole prepared root, over its question's handoff (C3).
+
+    ``call.context`` must be the very document the run's own question delivered; the answer takes
+    it once under ``token`` and evaluates the block over it as ``$input``, exactly as `answer` does
+    over its literal document. Only ``binding``'s ADMIT may carry its reserved failure.
+
+    Raises:
+        ResolutionError: `benchmark_contract_error` for a malformed call, an ambient Case, or a
+            handoff that is not at its delivered step or whose document is not the context.
+    """
+    _require_block(call)
+    refuse_ambient_case()
+    document = handoff.consume(token, call.context)
+    # INVARIANT: the seed lives exactly as long as this block's isolated scope.
+    with capture_operation_calls(isolated=True) as calls, seeded_input(handoff, binding, document):
+        outcome = await evaluate(call.intent, {"input": document})
+    return _document(*_joined(outcome, calls))
+
+
+def refuse_ambient_case() -> None:
+    """INVARIANT (C13): a Router answer has no Benchmark Case; refuse it before any I/O.
+
+    WHY refuse rather than mask: `case_scope(None)` masks neither an Attempt nor a grading Case.
+    """
+    if current_case_key() != "" or current_case_attempt() is not None:
+        raise benchmark_contract_error("router answer runs outside a Benchmark Case")
+
+
 def read_question(call: StepCall) -> str:
     """The question of the C4 strict input document the call carries (C13)."""
-    if call.params:
-        raise benchmark_contract_error("router answer takes no params")
-    if not call.intent.strip():
-        raise benchmark_contract_error("router answer intent is its Router block")
+    _require_block(call)
     document = step_object(call.context, "answer")
     if set(document) != {"input"} or not isinstance(document["input"], str):
         raise benchmark_contract_error("router answer context is the input document")
     return document["input"]
+
+
+def _require_block(call: StepCall) -> None:
+    if call.params:
+        raise benchmark_contract_error("router answer takes no params")
+    if not call.intent.strip():
+        raise benchmark_contract_error("router answer intent is its Router block")
 
 
 def _joined(outcome: Evaluated | Failed, calls: list[OperationCall]) -> tuple[RouterDecision, str]:
@@ -138,4 +175,13 @@ def _may_have_billed(decision: dict[str, Any]) -> bool:
     return any(part is not None and part.get("possibly_billed", False) for part in parts)
 
 
-__all__ = ["CONTRACT", "Evaluate", "Evaluated", "Failed", "answer", "read_question"]
+__all__ = [
+    "CONTRACT",
+    "Evaluate",
+    "Evaluated",
+    "Failed",
+    "answer",
+    "answer_prepared",
+    "read_question",
+    "refuse_ambient_case",
+]

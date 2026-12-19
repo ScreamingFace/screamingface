@@ -25,6 +25,8 @@ rather than describing each Engine endpoint on it.
 
 from __future__ import annotations
 
+import contextlib
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import cast
 
@@ -61,6 +63,8 @@ from screamingface_engine.world.router_definition_set import (
     freeze_declarations,
 )
 from screamingface_engine.world.router_error_origin import note_raised_at, raised_by_router_join
+from screamingface_engine.world.router_prepared_run import QuestionPlan, question_plan
+from screamingface_engine.world.router_question import question_digest
 from screamingface_engine.world.router_steps import (
     ROUTER_ADMIT_ROUTE,
     ROUTER_ANSWER_ROUTE,
@@ -70,18 +74,23 @@ from screamingface_engine.world.router_steps import (
     ROUTER_JOIN_ROUTE,
     ROUTER_MEMBER_ROUTE,
     ROUTER_OPEN_ROUTE,
+    ROUTER_QUESTION_ROUTE,
     StepCall,
 )
 from screamingface_engine.world.routing import ROUTE_ANSWER_ROUTE, RoutedAnswerEndpoint, not_found
 from screamingface_engine.world.routing_config import RoutingBranch, RoutingProfile
-from url4.core.errors import ErrorCode, ResolutionError
+from url4.core.errors import ErrorCode, ResolutionError, Url4Error
 from url4.core.nodes import Expression, Node, RelExpr, Source, Text, VarRef
+from url4.core.parser import build
 from url4.dag.execution_carriers import DynamicCall, StaticCall, inspect_execution_carriers
 from url4.peer.server import Request, Url4Node
 from url4.wire.subrequest import encode_subrequest
 
 ROUTED_CALL_FAILED_MESSAGE = "the routed answer failed after its classifier or branch call was sent"
 """The one message of a relayed classifier or branch failure (spec 3.5)."""
+
+# WHY a boundary: url4 keeps a read's query and intent in its path; a longer name is another route.
+_QUESTION_PATH = re.compile(re.escape(ROUTER_QUESTION_ROUTE) + r"(?:[?;!/(#].*)?", re.DOTALL)
 
 _DECLARATION_EVALUATORS = {
     CANDIDATE_ROUTE: ("input",),
@@ -178,6 +187,62 @@ def run_declarations(url4: object, shape: str) -> DefinitionSet | None:
         return inspect_router_declarations(url4, chat=shape == "chat")
     except RunnerRequestError as exc:
         raise ResolutionError(str(exc), code=exc.code, permanent=exc.permanent) from None
+
+
+def prepared_question_plan(
+    url4: object, shape: str, declarations: DefinitionSet | None, *, served: bool
+) -> QuestionPlan | None:
+    """The sole prepared root's plan, read with no I/O; None for a run that names no question.
+
+    INVARIANT: the question route runs only as the one question call of that
+    exact root, in an expression run that has an authority to read it through. Any other call is
+    refused here, before the run schedules anything, with the route's own not-found answer.
+    WHY url4's carriers, never the text: the route in prose or a malformed root is no call, and a
+    bound or interpolated intent calls it unspelled. A route only the run knows is never mounted.
+    """
+    if shape == "direct" or not isinstance(url4, str):
+        return None
+    # WHY authored sites: url4 states a call's dispatch kind only with its authored site.
+    report = inspect_execution_carriers(
+        url4,
+        evaluator_routes=_DECLARATION_EVALUATORS,
+        dynamic_env=("input",) * (shape == "chat"),
+        include_authored_sites=True,
+    )
+    found = [entry for entry in report.entries if isinstance(entry, StaticCall | DynamicCall)]
+    calls = [entry for entry in found if _QUESTION_PATH.fullmatch(entry.path or "")]
+    if not calls:
+        return None
+    answer = _sole_call(url4, ROUTER_ANSWER_ROUTE) if shape == "expression" else None
+    question = None if answer is None else _sole_call(answer.context, ROUTER_QUESTION_ROUTE)
+    carried = len(calls) == 1 and isinstance(calls[0], StaticCall) and not calls[0].has_raw_dollar
+    if answer is None or question is None or question.context is not None or not carried:
+        raise _question_refused()
+    digest = question_digest(cast(Text, question.intent).value)
+    if digest is None or not served or calls[0].dispatch_kind != "local_expression":
+        raise _question_refused()
+    return question_plan(digest, cast(Text, answer.intent).value, declarations)
+
+
+def _sole_call(text: str | None, path: str) -> RelExpr | None:
+    """The call at ``path`` that is all of ``text``: one source, no intent, broadcast or params."""
+    root: Node | None = None
+    with contextlib.suppress(Url4Error):
+        root = build(text or "")
+    call: Node | None = None
+    if isinstance(root, Expression) and len(root.sources) == 1 and root.broadcast is False:
+        call = root.sources[0] if (root.intent, root.params) == (None, ()) else None
+    if isinstance(call, RelExpr) and (call.path, call.params) == (path, ()):
+        return call if isinstance(call.intent, Text) else None
+    return None
+
+
+def _question_refused() -> ResolutionError:
+    return ResolutionError(
+        f"the route {ROUTER_QUESTION_ROUTE} runs only as the prepared root's question",
+        code=ErrorCode.ENDPOINT_NOT_FOUND,
+        permanent=True,
+    )
 
 
 def install_gateway_endpoints(
@@ -431,9 +496,15 @@ def _register(
     node.endpoint(route)(handle)
 
 
+evaluate_port = _evaluate_port
+"""C13's evaluate port over a world node; the prepared root's answer evaluates its block here."""
+
+
 __all__ = [
+    "evaluate_port",
     "inspect_router_declarations",
     "install_gateway_endpoints",
     "install_router_runtime",
     "is_router_root",
+    "prepared_question_plan",
 ]

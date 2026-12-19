@@ -48,6 +48,7 @@ from screamingface_engine.world.models.registry import decode_route_id
 from screamingface_engine.world.router_definition_set import current_declarations, require_member
 from screamingface_engine.world.router_evidence import bounded_code
 from screamingface_engine.world.router_provenance import first_run, proven_admit, remember
+from screamingface_engine.world.router_question import require_seeded_input
 from screamingface_engine.world.router_spec import (
     DEFINITION_INVALID,
     ROUTER_UNSUPPORTED,
@@ -173,6 +174,9 @@ async def admit(
     first_run("admit", router)
     question = read_input(call.context)
     if isinstance(question, Carried):
+        # INVARIANT (C3): a reserved input code is the run's verified question
+        # failure only, seeded for this binding; any other is refused here, recording nothing.
+        require_seeded_input(router, call.context, question.code)
         # INVARIANT (C4): an input failure takes precedence and reads nothing.
         failed = failed_document(question.code, question.permanent)
         return remember("admit", router, failed, question)
