@@ -214,6 +214,16 @@ def definition_revision(definition: object) -> str:
     return "sha256:" + hashlib.sha256(preimage).hexdigest()
 
 
+def definition_digest(definition: object) -> str:
+    """``"sha256:" + hex(sha256(canonical(D)))``: a prepared reference's digest of ``D`` (C2).
+
+    WHY a second digest: it covers the raw canonical bytes C14 stores, while the revision covers
+    the domain-separated preimage, so neither is derived from the other and both are checked.
+    """
+
+    return "sha256:" + hashlib.sha256(canonical(definition)).hexdigest()
+
+
 def check_definition(value: object, label: str) -> None:
     """Check one decoded ``D`` (C2, C16); a ``unique-argmax-v1`` profile ``D`` is one too."""
 

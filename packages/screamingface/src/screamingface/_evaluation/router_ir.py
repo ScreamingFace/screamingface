@@ -34,6 +34,10 @@ SCORES_CONTRACT = "classification-scores-v1"
 POLICY_TYPE = "router-policy"
 # The C2 envelope keys and the C15 node ``calls`` keys, each in the order C2 lists them.
 ENVELOPE_KEYS = ("schema", "router", "revision", "revision_scheme", "calls", "definition")
+# C2 prepared definition: the literal ADMIT intent names ``D`` by the digest of its C3 bytes.
+REFERENCE_SCHEMA = "screamingface.router-spec-ref.v1"
+REFERENCE_CONTRACT = "router-input-ref-v1"
+REFERENCE_KIND = "definition"
 CALLS_KEYS = ("candidates", "classifier", "default", "synthesizer")
 # INVARIANT (E1): the one Vote synthesizer of the slice: each step's rule name (any version, no
 # args). The compiler (``supports_vote``) and rule 4 (``_check_vote``) both read it.
