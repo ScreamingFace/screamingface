@@ -176,6 +176,8 @@ _PUBLISHED_REVISIONS: dict[str, str] = {
     "zebralogic": "7e3edc5ed31a9683",
     # BRIGHT reranking: a local Task over BM25 candidates we published; first id.
     "bright_rerank": "38457929649529a4",
+    # la diaria news: a local Task; first id, with web search on for the Candidate (spec §3.1).
+    "ladiaria_news": "ae6845c86ed37ac4",
     # OME-1733: LABBench2 FigQA2 and TableQA2 image, a local Task judged by Sonnet 4.5.
     "labbench2_figqa2_img": "770667413b4b1e51",
     "labbench2_tableqa2_img": "742c148e87b15f69",

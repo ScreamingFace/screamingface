@@ -343,6 +343,8 @@ def test_every_builtin_benchmark_declares_its_actual_policy() -> None:
         # but 0.765 on the largest grids: headroom, not hard.
         "zebralogic": ("coverage_declare", "single_shot", "medium"),
         "bright_rerank": ("coverage_declare", "single_shot", "hard"),
+        # la diaria news, closed-book: a per-Case mean over the judge's verdict — withhold.
+        "ladiaria_news": ("withhold", "single_shot", "hard"),
         "inspect-math": ("withhold", "single_shot", "medium"),
     }
     actual = {

@@ -168,4 +168,14 @@ STAND_IN_METADATA: dict[str, dict[str, object]] = {
     # BRIGHT reranking: the scorer maps the reply's passage numbers to these document ids and
     # the headline groups by subject.
     "bright_rerank": {"task": "biology", "doc_ids": ["doc-a", "doc-b", "doc-c"]},
+    # ladiaria_news: the judge is shown the question and the reference from the metadata;
+    # the stand-in Cases are open questions.
+    "ladiaria_news": {
+        "type": "open_question",
+        "expected_behavior": "answer",
+        "question": "What is the answer?",
+        "choices": [],
+        "answer_index": None,
+        "reference_answer": "A",
+    },
 }

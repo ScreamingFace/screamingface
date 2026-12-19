@@ -92,6 +92,7 @@ def notebooks() -> dict[str, NotebookNode]:
         "24_gdp_pdf.ipynb": _gdp_pdf_e2e(),
         "25_zebralogic.ipynb": _zebralogic_e2e(),
         "26_bright_rerank.ipynb": _bright_rerank_e2e(),
+        "27_ladiaria_news.ipynb": _ladiaria_news_e2e(),
     }
 
 
@@ -2425,6 +2426,108 @@ is the only brake. Raise it in steps and read the cost in `report.usage` as you 
 The questions and their Wikipedia articles have been public since 2024 and may be in a model's
 training data; a high score says the model answers these questions, not that it would answer new
 ones."""),
+    )
+
+
+def _ladiaria_news_e2e() -> NotebookNode:
+    return _notebook(
+        nbformat.v4.new_markdown_cell("""\
+# PrivateBench News — questions about news, asked without the article
+
+One of its sources, and the only one so far, is la diaria. The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark)
+holds 69 questions in Spanish, each written from one article the Uruguayan newspaper la diaria
+published on 2026-12-07 or 08. This Benchmark asks them **without the article**: the model
+sees the question, and on 19 items its lettered options. It may search the web, and the search
+is asked to leave out the newspaper's own site and the dataset's host (not every provider's
+search applies that list). The Benchmark sets that rule, so you do not configure search yourself.
+
+Every question comes with the same instruction: answer from your own knowledge, correct a
+question that assumes something untrue, and otherwise reply "I don't know" when unsure.
+
+The items come in three kinds:
+
+- **44 have an answer in the article**: multiple choice, find the false statement, fill in the
+  blank, open and multi-fact questions.
+- **14 cannot be answered**: the right reply says it does not know.
+- **11 rest on a false claim**: the right reply rejects or corrects the claim. Only saying
+  "I don't know" scores 0 there.
+
+Grading is by our house Judge, with the prompts of the harness that wrote the dataset. The
+Judge does not answer the question: it is shown the expected answer, or what the archive
+says, and marks the reply **correct**, **abstain** or **hallucinate**. A case scores 1 when the
+reply did what its item expects, and the headline is that score averaged over all cases. You
+pay for answer generation, its web searches and one short Judge call per case.
+
+**Two things to know before reading a score.**
+
+- **Low scores on the answerable items are expected.** An item was kept only if a web search
+  without the publisher's site could not answer it, and the model here searches under the
+  same rule. This is the baseline for a later run with the publisher's data.
+- **The search is the provider's own**, so two models may be searching with different tools,
+  and a searching run costs more than a plain one.
+- **Declining is rewarded.** A model that declines every question scores 0.20 from the 14
+  unanswerable items alone, so read the per-case outcomes, not only the headline."""),
+        nbformat.v4.new_markdown_cell(
+            _before_running(
+                "## 0. Before running",
+                """\
+screamingface prepare ladiaria_news  # first run only: download the pinned questions
+screamingface up                     # start Gateway :9105, Scoreboard :9106, and Engine :9108
+screamingface status""",
+            )
+        ),
+        nbformat.v4.new_code_cell(f"{_TARGET_SETUP}\n\nsf.connect()"),
+        nbformat.v4.new_markdown_cell("""\
+## 1. Read the Benchmark's card
+
+`ladiaria_news` is PrivateBench News (origin `screamingface`), with la diaria as one of its
+sources. The card carries the pinned dataset and the Judge the Benchmark pins."""),
+        nbformat.v4.new_code_cell("""\
+sf.benchmarks.get("ladiaria_news")"""),
+        nbformat.v4.new_markdown_cell("""\
+## 2. Run a few cases with one model
+
+The Judge reads the whole reply, so the model may reason aloud; on a choice item it may answer
+with the letter or with the option's words, and must pick one. Expect many "I don't know"
+replies: the instruction asks for one whenever the model is unsure."""),
+        nbformat.v4.new_code_cell("""\
+# No `temperature` here on purpose: several current reasoning models reject the parameter
+# outright (see 13_contracteval for the provider-by-provider detail). Add `"temperature": 0.0`
+# back for a model you know accepts it.
+PARAMS = {"max_tokens": 2048}
+
+solo = sf.Model(model="openrouter/google/gemini-3.1-pro-preview", params=PARAMS)
+report = sf.evaluate(solo, benchmark="ladiaria_news", limit=5)
+report"""),
+        nbformat.v4.new_markdown_cell("""\
+## 3. Read the per-case outcomes
+
+Each case carries one check: the Judge's verdict. Its evidence holds the Judge's explanation,
+the item type, the expected behaviour (`answer`, `abstain` or `reject_premise`) and the verdict
+(`correct`, `abstain` or `hallucinate`), so a run can be cut into hallucination and abstain
+rates. A case whose Judge never gave a verdict shows as failed with its failure codes instead."""),
+        nbformat.v4.new_code_cell("""\
+for case in report.candidates.only.cases:
+    grade = case.grade
+    if grade is None or case.failures:
+        print(case.case_id, case.status, [failure.code for failure in case.failures])
+        continue
+    verdict = grade.checks[0].evidence[0]
+    print(
+        case.case_id,
+        case.status,
+        grade.score,
+        verdict.metadata.get("type"),
+        verdict.metadata.get("verdict"),
+        "judge:",
+        verdict.explanation,
+    )"""),
+        nbformat.v4.new_markdown_cell("""\
+## 4. Before you scale up
+
+A `limit=N` run is a smoke test, not a ranking: five cases will not sample the three kinds of
+item evenly. The full set is small (69 questions, each under 1,000 characters), so run all of it
+before quoting a comparison, and compare accuracy per behaviour as well as the headline."""),
     )
 
 

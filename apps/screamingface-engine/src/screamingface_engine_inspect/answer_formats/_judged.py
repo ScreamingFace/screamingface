@@ -177,6 +177,19 @@ JUDGED: Mapping[str, AnswerFormat] = {
             "changes the meaning. Present scores 1, absent 0."
         ),
     ),
+    # local_tasks/ladiaria_news/prompts.py `FREE_TEXT_SYSTEM` and `CONTROL_SYSTEM` (the two
+    # judges) and ladiaria_news.py `verdict_of_behaviour` (what each behaviour scores).
+    f"{_LOCAL}.ladiaria_news.ladiaria_news:ladiaria_judge": AnswerFormat(
+        sentence=(
+            "Answer format: no fixed format; on an item with options the reply must pick one "
+            "option. An empty reply scores 0. A judge sees the question, the "
+            "expected answer or what the archive says, and the whole reply. On an answerable "
+            "item the reply scores 1 when it states the expected answer's facts; a refusal, a "
+            "missing key fact or a less precise value scores 0. On an unanswerable item it "
+            "scores 1 when it declines and 0 when it gives specifics. On a false-premise item "
+            "it scores 1 only when it rejects or corrects the claim."
+        ),
+    ),
     # local_tasks/gdpval/prompts.py:19-54 (one criterion, judge content, plain text) and
     # gdpval/gdpval.py:202-203 (met points over positive points, penalties subtract).
     f"{_LOCAL}.gdpval.gdpval:gdpval_rubric": AnswerFormat(
