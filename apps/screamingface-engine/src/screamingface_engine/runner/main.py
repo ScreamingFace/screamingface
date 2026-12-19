@@ -66,6 +66,7 @@ from screamingface_engine.world.factory import (
     shared_world_serves,
     world_reads_answer_seed,
 )
+from screamingface_engine.world.router_prepared_input import PreparedInputContext
 from screamingface_engine.world.web_tools import tavily_key
 from url4.streaming.interfaces import EventPublisher
 from url4.streaming.lifecycle import run
@@ -463,6 +464,7 @@ def build_executor(
     io_gate: FairShareGate | None = None,
     observers: tuple[ObserverFactory, ...] = (),
     shared_world_provider: Callable[[], SharedWorld | None] | None = None,
+    prepared_inputs: PreparedInputContext | None = None,
 ) -> OperationCapturingExecutor:
     """Wire an executor over the DECLARED world — without building it yet.
 
@@ -489,6 +491,10 @@ def build_executor(
     section half, which silently dropped the run's world line, item 1, with no signal anywhere).
     ``None`` (every non-local caller) leaves the per-run world's own ``resolved()`` read in
     place, unchanged.
+
+    ``prepared_inputs`` opens one run's authority over its prepared Router inputs (Unit 6 C2). It
+    is entered only by a run that names a prepared input; ``None`` (every caller today) serves no
+    prepared question and leaves a prepared definition for ADMIT to refuse.
 
     The concrete return type (not the ``Executor`` port) is deliberate: the composition root
     reads the run's process-level summary back off the wrapper after the run (OME-1069), and
@@ -568,6 +574,7 @@ def build_executor(
             result_sink=result_sink,
             chat_input=_chat_input_or_none(env),
             chat_input_reader=functools.partial(chat_input_reader_from_env, env) if chat else None,
+            prepared_inputs=prepared_inputs,
         ),
         observers=observers,
         media_writer=artifact_store,

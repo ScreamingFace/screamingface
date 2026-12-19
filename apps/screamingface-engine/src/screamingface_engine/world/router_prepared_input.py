@@ -19,26 +19,32 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Final, Literal, Protocol
+from typing import Final, Literal, Protocol, cast
 
 from screamingface_engine.router_definition import (
     MAX_DEFINITION_BYTES,
     canonical,
     definition_revision,
 )
-from screamingface_engine.router_vocabulary import strict_json
+from screamingface_engine.router_vocabulary import ROUTER_BINDING, strict_json
 
 INPUT_UNAVAILABLE: Final = "router_input_unavailable"
 INPUT_INVALID: Final = "router_input_invalid"
 DEFINITION_KIND: Final = "definition"
+QUESTION_KIND: Final = "question"
+# WHY a fixed binding: a run has at most one prepared question, the sole standalone root's; a
+# Router binding is ``router_N``, so the two never collide.
+QUESTION_BINDING: Final = "question"
 
 InputKind = Literal["definition", "question"]
 
 # C2: a ``definition_ref.sha256`` is ``sha256:`` and 64 lowercase hexadecimal digits.
 _REFERENCE = re.compile(r"sha256:([0-9a-f]{64})")
+_HEX = re.compile(r"[0-9a-f]{64}")
 
 _UNAVAILABLE_TEXT = "a prepared Router definition is not available"
 _INVALID_TEXT = "a prepared Router definition is not the canonical C3 bytes of its digest"
@@ -151,6 +157,171 @@ async def resolve_prepared_definitions(
     return MappingProxyType(frozen)
 
 
+@dataclass(frozen=True, slots=True)
+class SourceBinding:
+    """One prepared input a run asks for: the binding that names it, its kind, its bare digest (C2).
+
+    INVARIANT: a validated value. A definition's binding is ``router_N``; the run's one question
+    has `QUESTION_BINDING`; ``sha256`` is 64 lowercase hex digits without ``sha256:``. The slot,
+    principal, admission, claim and worker are the trusted adapter's, never fields here.
+
+    Raises:
+        ValueError: any other kind, binding or digest.
+    """
+
+    binding: str
+    kind: InputKind
+    sha256: str
+
+    def __post_init__(self) -> None:
+        if self.kind == DEFINITION_KIND:
+            named = ROUTER_BINDING.fullmatch(self.binding) is not None
+        else:
+            named = self.kind == QUESTION_KIND and self.binding == QUESTION_BINDING
+        if not named or _HEX.fullmatch(self.sha256) is None:
+            raise ValueError("a source binding is a binding, its kind and 64 lowercase hex digits")
+
+
+@dataclass(frozen=True, slots=True)
+class BoundSource:
+    """The authority's grant for one `SourceBinding`: its generation and its scope-bound proof.
+
+    WHY opaque: only the authority that issued ``proof`` can check it, and it rechecks every one
+    at the read; the run only passes back exactly what it was given.
+    """
+
+    source: SourceBinding
+    generation: str
+    proof: object
+
+
+class PreparedInputAuthority(Protocol):
+    """The point-in-time authority over a run's prepared inputs (C2), implemented outside the world.
+
+    WHY two steps: every binding is authorized before any byte is read, and the read rechecks the
+    whole group against current authority, so a revocation between them releases nothing.
+    """
+
+    async def authorize(self, refs: tuple[SourceBinding, ...]) -> tuple[BoundSource, ...]:
+        """One grant for each of ``refs``, in order.
+
+        Raises:
+            PreparedInputUnavailable: a binding is denied, missing or expired.
+            PreparedInputOutage: the authority could not answer.
+        """
+        ...
+
+    async def read_verified(self, group: tuple[BoundSource, ...]) -> bytes | None:
+        """The bytes of one generation, kind and digest, for every grant in ``group``, else None.
+
+        Raises:
+            PreparedInputOutage: the authority or its store could not answer.
+        """
+        ...
+
+
+PreparedInputContext = Callable[[], AbstractAsyncContextManager[PreparedInputAuthority]]
+"""Opens one run's authority; entered only by a run that names a prepared input."""
+
+
+async def resolve_authorized_definitions(
+    authority: PreparedInputAuthority, references: Mapping[str, str]
+) -> Mapping[str, PreparedDefinition]:
+    """Authorize, read, verify and freeze the prepared ``D`` of each binding (C2, C14).
+
+    ``references`` maps each binding to its ``definition_ref.sha256``. All of them are authorized
+    in one call, sorted by binding, before any read; each generation, kind and digest is then read
+    once with every grant it covers, and each binding gets its own frozen entry.
+
+    Raises:
+        ValueError: a reference is not ``sha256:`` and 64 lowercase hex digits; nothing is asked.
+        PreparedInputUnavailable: a binding is denied, its bytes are not released, or one digest
+            was granted under two generations.
+        PreparedInputInvalid: a definition's bytes fail #2420's verification.
+        PreparedInputOutage: the authority could not answer, or its reply is not the request.
+    """
+
+    # INVARIANT: the caller's mapping is read once, before the first await (as #2420's reader).
+    pinned = dict(references)
+    refs = tuple(
+        SourceBinding(binding, DEFINITION_KIND, _digest(pinned[binding]))
+        for binding in sorted(pinned)
+    )
+    if not refs:
+        return MappingProxyType({})
+    granted = _granted(refs, await authority.authorize(refs))
+    verified: dict[str, tuple[bytes, str]] = {}
+    for digest, group in _groups(granted).items():
+        stored = await authority.read_verified(group)
+        if stored is None:
+            raise PreparedInputUnavailable()
+        # WHY a copy: an adapter may hand back a buffer it reuses, and a frozen D never changes.
+        data = bytes(stored)
+        verified[digest] = (data, _revision(data, digest))
+    return MappingProxyType(
+        {
+            ref.binding: PreparedDefinition(ref.binding, pinned[ref.binding], *verified[ref.sha256])
+            for ref in refs
+        }
+    )
+
+
+async def read_authorized(authority: PreparedInputAuthority, source: SourceBinding) -> bytes:
+    """The released bytes of one source, authorized alone and then read once (C2, C3).
+
+    Raises:
+        PreparedInputUnavailable: the source is denied, or its bytes are not released.
+        PreparedInputOutage: the authority could not answer, or its reply is not the request.
+    """
+
+    refs = (source,)
+    stored = await authority.read_verified(_granted(refs, await authority.authorize(refs)))
+    if stored is None:
+        raise PreparedInputUnavailable()
+    # WHY a copy: as for a definition, the bytes the run verifies are the bytes it keeps.
+    return bytes(stored)
+
+
+def _granted(refs: tuple[SourceBinding, ...], reply: object) -> tuple[BoundSource, ...]:
+    """The authority's grants when they are exactly ``refs``, in order, and nothing else."""
+    # WHY an outage: a reply that is not the request is the authority failing to answer it; no
+    # grant in it is trusted, and no byte is read.
+    if not isinstance(reply, tuple) or len(reply) != len(refs):
+        raise PreparedInputOutage()
+    granted = cast("tuple[object, ...]", reply)
+    for source, ref in zip(granted, refs, strict=True):
+        if not isinstance(source, BoundSource) or source.source != ref:
+            raise PreparedInputOutage()
+    return cast("tuple[BoundSource, ...]", granted)
+
+
+def _groups(granted: tuple[BoundSource, ...]) -> dict[str, tuple[BoundSource, ...]]:
+    """The grants of each digest, which must share one generation (C2)."""
+    groups: dict[str, list[BoundSource]] = {}
+    for source in granted:
+        groups.setdefault(source.source.sha256, []).append(source)
+    for group in groups.values():
+        # INVARIANT (C2): one digest under two generations fails closed; the first generation is
+        # never read for the others.
+        if len({source.generation for source in group}) != 1:
+            raise PreparedInputUnavailable()
+    return {digest: tuple(group) for digest, group in groups.items()}
+
+
+def verified_revision(data: bytes, reference: str) -> str:
+    """The C3 revision of ``data`` once it is proven the canonical ``D`` ``reference`` names.
+
+    WHY public: the run's prepared freeze rechecks each `PreparedDefinition` it is handed with the
+    reader's own rule, so a row built anywhere else cannot pass as verified.
+
+    Raises:
+        ValueError: ``reference`` is not ``sha256:`` and 64 lowercase hex digits.
+        PreparedInputInvalid: as `resolve_prepared_definitions`.
+    """
+
+    return _revision(data, _digest(reference))
+
+
 def _digest(reference: str) -> str:
     match = _REFERENCE.fullmatch(reference)
     if match is None:
@@ -201,13 +372,21 @@ __all__ = [
     "DEFINITION_KIND",
     "INPUT_INVALID",
     "INPUT_UNAVAILABLE",
+    "QUESTION_BINDING",
+    "QUESTION_KIND",
+    "BoundSource",
     "InputKind",
     "PreparedDefinition",
+    "PreparedInputAuthority",
+    "PreparedInputContext",
     "PreparedInputError",
     "PreparedInputInvalid",
     "PreparedInputOutage",
     "PreparedInputReader",
     "PreparedInputRefusal",
     "PreparedInputUnavailable",
+    "SourceBinding",
+    "resolve_authorized_definitions",
     "resolve_prepared_definitions",
+    "verified_revision",
 ]

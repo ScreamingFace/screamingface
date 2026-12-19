@@ -67,15 +67,28 @@ from screamingface_engine.world.connector import (
     seal_frozen_copy,
 )
 from screamingface_engine.world.factory import WorldFactory, direct_mount_paths
-from screamingface_engine.world.gateway_endpoints import run_declarations
+from screamingface_engine.world.gateway_endpoints import (
+    evaluate_port,
+    prepared_question_plan,
+    run_declarations,
+)
 from screamingface_engine.world.refused_key_stop import refused_key_scope
 from screamingface_engine.world.router_definition_set import (
     DefinitionSet,
     bind_declarations,
 )
+from screamingface_engine.world.router_prepared_input import (
+    PreparedInputContext,
+    PreparedInputError,
+)
+from screamingface_engine.world.router_prepared_run import (
+    PreparedQuestion,
+    QuestionPlan,
+    open_prepared_inputs,
+)
 from screamingface_engine.world.router_replay_manifest import check_replay_manifest
 from url4.core.errors import ErrorCode, ResolutionError
-from url4.dag import refuse_remote_nodes
+from url4.dag import DagNode, refuse_remote_nodes
 from url4.dag import run as url4_run
 from url4.io.layer import IOLayer
 from url4.observe import (
@@ -1029,8 +1042,13 @@ class Url4Executor(Executor):
         result_sink: ResultSink | None = None,
         chat_input: str | None = None,
         chat_input_reader: Callable[[], BlobReader] | None = None,
+        prepared_inputs: PreparedInputContext | None = None,
     ) -> None:
         self._io = io
+        # FEATURE (Router Recipe extension, Unit 6 C2): opens one run's authority over its
+        # prepared inputs. Entered only by a run that names one; None serves no prepared question
+        # and leaves a prepared definition for ADMIT to refuse.
+        self._prepared_inputs = prepared_inputs
         # E5 P2 spec R5: a driver-started run's result also goes to the run-results store,
         # before its frame. None for every other run, which writes exactly what it did.
         self._result_sink = result_sink
@@ -1106,36 +1124,87 @@ class Url4Executor(Executor):
         bridge = _Bridge(self._queue_cap, memory_budget=self._memory_budget)
         state = _RunState()
         started = time.monotonic()
+
+        def record(outcome: RunOutcome, error: BaseException | None) -> None:
+            self._record_summary(outcome, trace, started, bridge, state, error=error)
+
+        declarations, plan = self._scan(url4, record)
+        # INVARIANT (C2): the authority stays open for the whole run and closes after its world.
+        async with contextlib.AsyncExitStack() as inputs:
+            declarations, question = await self._open_inputs(inputs, declarations, plan, record)
+            # INVARIANT: only scan and prepared-input failures gain a pre-sink summary; sink/world
+            # setup retains its existing no-summary configuration lifecycle.
+            if self._result_sink is not None:
+                await _check_sink(self._result_sink)
+            await self._resolve_world()
+            try:
+                async for step in self._run_steps(
+                    url4, trace, bridge, state, started, declarations, question
+                ):
+                    yield step
+            except asyncio.CancelledError:
+                # The run was stopped (deadline, an external stop, the caller's cancellation).
+                # `lifecycle.run` publishes Terminated(stopped) and re-raises; the summary
+                # records the outcome so the composition root can log it.
+                self._record_summary("stopped", trace, started, bridge, state)
+                raise
+            except Exception as exc:
+                # A failed run states no cost and no cache counts: neither is exact, and a
+                # partial figure would read as a complete one. The error code/type follow the
+                # stream's own `_error_info` vocabulary (code, or None when the exception
+                # carries none). The one exception is a run refused for its run summary: it made
+                # every call, so its cost is exact (OME-1988); its cache counts stay unstated.
+                spent = exc.subtree if isinstance(exc, SummaryRefusedError) else None
+                self._record_summary(
+                    "failed", trace, started, bridge, state, subtree=spent, error=exc
+                )
+                raise
+            finally:
+                await self._aclose_world()
+
+    def _scan(
+        self, url4: str, record: Callable[[RunOutcome, BaseException | None], None]
+    ) -> tuple[DefinitionSet | None, QuestionPlan | None]:
+        """The run's scanned declarations and its prepared root's plan, read with no I/O.
+
+        FEATURE (Unit 6, C3): any use of the question route but the sole prepared root is refused
+        here, before the run schedules anything. A refusal gains a pre-sink summary.
+        """
         try:
             declarations = run_declarations(url4, self._run_shape)
+            served = self._prepared_inputs is not None
+            return declarations, prepared_question_plan(
+                url4, self._run_shape, declarations, served=served
+            )
         except Exception as exc:
-            self._record_summary("failed", trace, started, bridge, state, error=exc)
+            record("failed", exc)
             raise
-        # INVARIANT: only scan failures gain a pre-sink summary; sink/world setup retains its
-        # existing no-summary configuration lifecycle.
-        if self._result_sink is not None:
-            await _check_sink(self._result_sink)
-        await self._resolve_world()
+
+    async def _open_inputs(
+        self,
+        stack: contextlib.AsyncExitStack,
+        declarations: DefinitionSet | None,
+        plan: QuestionPlan | None,
+        record: Callable[[RunOutcome, BaseException | None], None],
+    ) -> tuple[DefinitionSet | None, PreparedQuestion | None]:
+        """Open the run's authority on ``stack`` and freeze its prepared ``D`` (C2, B1-B3).
+
+        INVARIANT: a definition the run cannot verify fails the run before the sink, the
+        world, the copy or any question read, with the input's code and permanence and a summary.
+        WHY a url4 error: the stream states the code and permanence a C11 input failure carries.
+        """
         try:
-            async for step in self._run_steps(url4, trace, bridge, state, started, declarations):
-                yield step
+            return await open_prepared_inputs(stack, self._prepared_inputs, declarations, plan)
         except asyncio.CancelledError:
-            # The run was stopped (deadline, an external stop, the caller's cancellation).
-            # `lifecycle.run` publishes Terminated(stopped) and re-raises; the summary
-            # records the outcome so the composition root can log it.
-            self._record_summary("stopped", trace, started, bridge, state)
+            record("stopped", None)
             raise
+        except PreparedInputError as exc:
+            error = ResolutionError(str(exc), code=exc.code, permanent=exc.permanent)
+            record("failed", error)
+            raise error from None
         except Exception as exc:
-            # A failed run states no cost and no cache counts: neither is exact, and a
-            # partial figure would read as a complete one. The error code/type follow the
-            # stream's own `_error_info` vocabulary (code, or None when the exception
-            # carries none). The one exception is a run refused for its run summary: it made
-            # every call, so its cost is exact (OME-1988); its cache counts stay unstated.
-            spent = exc.subtree if isinstance(exc, SummaryRefusedError) else None
-            self._record_summary("failed", trace, started, bridge, state, subtree=spent, error=exc)
+            record("failed", exc)
             raise
-        finally:
-            await self._aclose_world()
 
     def _scope_context(self) -> contextlib.AbstractContextManager[RequestScope | None]:
         """The request scope bound around one run, or a no-op when no producer was supplied.
@@ -1157,6 +1226,7 @@ class Url4Executor(Executor):
         state: _RunState,
         started: float,
         declarations: DefinitionSet | None,
+        question: PreparedQuestion | None = None,
     ) -> AsyncIterator[ExecStep]:
         """Drive the engine task and yield its wire frames, ending with `Completed`.
 
@@ -1190,9 +1260,14 @@ class Url4Executor(Executor):
                     state.capture_tally = tally
                     try:
                         # WHY a None set binds nothing: only a direct or non-text run is unscanned.
-                        with bind_declarations(declarations, terminal=True):
+                        # INVARIANT: the question pair lives with the lease and is
+                        # revoked however the run ends.
+                        with (
+                            bind_declarations(declarations, terminal=True),
+                            self._question_pair(question) as target,
+                        ):
                             return await self._evaluate_in_copy(
-                                url4, trace, bridge, tally, declarations
+                                url4, trace, bridge, tally, declarations, target
                             )
                     finally:
                         # INVARIANT (OME-1970 PR 7 review): however the run ends, it ends only
@@ -1249,6 +1324,23 @@ class Url4Executor(Executor):
             elif not task.cancelled():
                 task.exception()
 
+    def _question_pair(
+        self, question: PreparedQuestion | None
+    ) -> contextlib.AbstractContextManager[DagNode | None]:
+        """The run's prepared root as its url4 target, or nothing for every other run.
+
+        FEATURE (Unit 6, C3): the answer node over the question node, both run by `url4.dag.run`
+        in place of the root's text, so url4 observes, bounds and cancels them like any node.
+        """
+        if question is None:
+            return contextlib.nullcontext()
+        node = self._node
+        if not isinstance(node, Url4Node):
+            raise ResolutionError(
+                "a prepared question needs a url4 node world", code="internal_error", permanent=True
+            )
+        return question.pair(evaluate_port(node))
+
     async def _evaluate_in_copy(
         self,
         url4: str,
@@ -1256,6 +1348,7 @@ class Url4Executor(Executor):
         bridge: _Bridge,
         tally: CaptureTally,
         scanned: DefinitionSet | None,
+        target: DagNode | None = None,
     ) -> _EvalResult:
         """Run the run's work, in a capture run between the opening and the sealing of its copy.
 
@@ -1267,12 +1360,12 @@ class Url4Executor(Executor):
         if tally.mode == "replay":
             await check_replay_manifest(self._node, tally.frozen_copy_id)
         if tally.mode != "capture":
-            return await self._evaluate(url4, trace, bridge)
+            return await self._evaluate(url4, trace, bridge, target)
         tally.frozen_copy_id = await open_frozen_copy(self._node)
         tally.open_failed = tally.frozen_copy_id is None
         cancelled = False
         try:
-            return await self._evaluate(url4, trace, bridge)
+            return await self._evaluate(url4, trace, bridge, target)
         except asyncio.CancelledError:
             cancelled = True
             raise
@@ -1282,10 +1375,17 @@ class Url4Executor(Executor):
                 tally.sealed = await seal_frozen_copy(self._node, tally.frozen_copy_id, scanned)
 
     async def _evaluate(
-        self, url4: str, trace: TraceContext | None, bridge: _Bridge
+        self,
+        url4: str,
+        trace: TraceContext | None,
+        bridge: _Bridge,
+        target: DagNode | None = None,
     ) -> _EvalResult:
         """Run the run's work on this task: a DAG for an expression, one handler for a direct
-        run (PRD 04). Either way the observation events reach `bridge`."""
+        run (PRD 04). Either way the observation events reach `bridge`.
+
+        A prepared root runs its ``target`` pair in place of its text, under the same scopes.
+        """
         if self._run_shape == "chat":
             return await self._dispatch_chat(url4, trace, bridge)
         if self._run_shape == "direct":
@@ -1299,11 +1399,14 @@ class Url4Executor(Executor):
         # `provider_key_refused`, raised as the scope closes, never a Report of failed Cases.
         # FEATURE (SyftHub route, plan PD29): a SyftHub credential refusal ends the run the same
         # way, with the route code (`syfthub_credential_missing` or `syfthub_credential_refused`).
+        # INVARIANT (Unit 6): the pair keeps the root's text for the run's own scope, so a
+        # prepared run is scoped exactly as its inline run's root.
+        root: str | DagNode = url4 if target is None else target
         with run_expression_scope(url4), key_refusal_as_url4_error(), refused_key_scope():
             if trace is not None:
                 body = await refuse_remote_nodes(
                     url4_run(
-                        url4,
+                        root,
                         self._io,
                         observer=bridge,
                         trace_id=trace.trace_id,
@@ -1313,7 +1416,7 @@ class Url4Executor(Executor):
                 )
             else:
                 body = await refuse_remote_nodes(
-                    url4_run(url4, self._io, observer=bridge, **self._run_kwargs)
+                    url4_run(root, self._io, observer=bridge, **self._run_kwargs)
                 )
         return _EvalResult(body)
 
