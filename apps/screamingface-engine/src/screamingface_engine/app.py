@@ -40,6 +40,7 @@ from screamingface_engine.artifacts.wiring import (
 from screamingface_engine.auth import Clock, default_clock, install_problem_handlers
 from screamingface_engine.benchmarks import EMPTY_BENCHMARKS, BenchmarkRegistry
 from screamingface_engine.benchmarks.builtins import BUILTIN_BENCHMARKS
+from screamingface_engine.benchmarks.registry import declared_assets_root
 from screamingface_engine.candidate_outcomes import CandidateOutcomeStream
 from screamingface_engine.catalog import build_executable_catalog_service
 from screamingface_engine.catalog.cache import CatalogService
@@ -84,6 +85,7 @@ from screamingface_engine.rest import (
     operator_router,
 )
 from screamingface_engine.rest import router as rest_router
+from screamingface_engine.rest.benchmarks import install_benchmark_assets_root
 from screamingface_engine.rest.cache_entries import router as cache_entries_router
 from screamingface_engine.rest.chat_completions import install_chat_state
 from screamingface_engine.rest.chat_completions import router as chat_router
@@ -1105,6 +1107,10 @@ def create_app_from_env() -> FastAPI:  # pragma: no cover - env/NATS wiring (INF
         span_sink=control_plane_span_sink(os.environ),
         outcomes=outcomes,
     )
+    # REGRESSION (OME-1821, PR #2327 review): the benchmark image serves this App beside its
+    # bundles, so its dataset-id lookup checks the committed table against them; the
+    # control-plane image declares no root and stays on the committed table.
+    install_benchmark_assets_root(app, declared_assets_root(os.environ))
     # The App owns the configured limits: declare the shared events stream (and apply a
     # changed limit) before the first request, and fail startup on a config it cannot apply.
     app.router.on_startup.append(stream.declare_events_stream)
