@@ -40,8 +40,8 @@ from screamingface._evaluation.policy import (
     DEFAULT_SYNTHESIS_PROMPT,
     resolved_params,
 )
+from screamingface._evaluation.router_carrier import carrier_text
 from screamingface._evaluation.router_definitions import (
-    MAX_DEFINITION_BYTES,
     REVISION_SCHEME,
     definition_revision,
 )
@@ -354,18 +354,9 @@ def _admit(compiler: _CandidateCompiler, router: Router, bindings: _RouterCalls)
         "calls": bindings.payload(),
         "definition": value,
     }
-    text = canonical_json(envelope)
-    try:
-        encoded = text.encode("utf-8")
-    except UnicodeEncodeError:
-        # WHY: canonical JSON keeps a lone surrogate, and the Engine's JSON reader refuses it.
-        # The Router's own text is refused when authored; a Model's or a classifier's is here.
-        raise ValueError(
-            "sf.Router definition must be valid UTF-8 text: a prompt, a parameter or a pattern "
-            "holds a lone surrogate"
-        ) from None
-    if len(encoded) > MAX_DEFINITION_BYTES:
-        raise ValueError("sf.Router definition is larger than 64 KiB: shorten its text fields")
+    # WHY the shared encoder: the stored-Recipe reader proves these very bytes, in this
+    # carrier or in the reference carrier it writes for the same R.
+    text = carrier_text(envelope)
     return _helper(_ADMIT, ADMIT_ROUTE, render(struct({"input": "$input"})), text, bound=True)
 
 

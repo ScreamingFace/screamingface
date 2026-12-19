@@ -7,7 +7,9 @@ decoder and the replay) run the same rules in the same order:
 2. the closed Router node (``read_router_node``);
 3. the result binding, the Router block (``router_final_binding``);
 4. the ADMIT envelope: its one call, its strict JSON, its ``D`` (``check_router_admit``); then a
-   ``select="all"`` ``D`` outside the slice is refused (``check_router_select``);
+   ``select="all"`` ``D`` outside the slice is refused (``check_router_select``). A stored
+   result's trusted rows make the literal a prepared reference, proved and rebuilt into the
+   inline ``R`` first (``router_stored``); without rows a prepared reference is refused;
 5. the general binding and call-kind check (public url4 ``_validate_topology``);
 6. the byte-for-byte recompile of the Router rebuilt from ``D`` and the node name.
 
@@ -18,7 +20,7 @@ hand edit broke; the inner checks are wrapped, never left to raise from a helper
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -41,6 +43,7 @@ from screamingface._evaluation.router_ir import (
     VOTE_RULES,
     rebuilt_router,
 )
+from screamingface._evaluation.router_stored import stored_envelope
 from screamingface._evaluation.topology import _RecipeTopology, _RouterCalls
 from screamingface._operation_bindings import OPERATION_BINDING_PARAM, ROUTER_BLOCK, block_join
 from screamingface.errors import ExecutionError
@@ -183,16 +186,22 @@ def _block(candidate: Expression, binding: str) -> Expression | None:
 
 
 def check_router_admit(
-    candidate: Expression, topology: _RecipeTopology, routes: Mapping[str, str]
+    candidate: Expression,
+    topology: _RecipeTopology,
+    routes: Mapping[str, str],
+    *,
+    router_definitions: Sequence[Mapping[str, object]] = (),
 ) -> dict[str, Any]:
     """Rule 4: the one ADMIT call holds a C2 envelope that agrees with the node; returns it.
 
     ``routes`` maps each call binding to its model route, so a Vote ``D`` can be held to a
-    synthesis call on the combine route.
+    synthesis call on the combine route. ``router_definitions`` are a stored result's trusted
+    rows (C15): with them the ADMIT's literal is a prepared reference that its row proves, and
+    the checks run on the inline ``R`` rebuilt from that row (``router_stored``).
     """
 
     try:
-        envelope = _admitted_envelope(candidate, topology)
+        envelope = _admitted_envelope(candidate, topology, router_definitions)
         _check_envelope(envelope, topology)
         synthesizer = envelope["definition"]["synthesizer"]
         if synthesizer is not None and synthesizer["kind"] == "vote":
@@ -202,7 +211,11 @@ def check_router_admit(
     return envelope
 
 
-def _admitted_envelope(candidate: Expression, topology: _RecipeTopology) -> dict[str, Any]:
+def _admitted_envelope(
+    candidate: Expression,
+    topology: _RecipeTopology,
+    rows: Sequence[Mapping[str, object]],
+) -> dict[str, Any]:
     join = block_join(topology.binding)
     block = _block(candidate, topology.binding)
     if block is None:
@@ -224,6 +237,9 @@ def _admitted_envelope(candidate: Expression, topology: _RecipeTopology) -> dict
     if len(text.encode("utf-8")) > MAX_DEFINITION_BYTES:
         raise ValueError(_DEFINITION)
     envelope = strict_json(text, "Router envelope")
+    if rows:
+        # C15 rule 4: only a trusted stored row turns a prepared literal into the R it proves.
+        envelope = stored_envelope(text, envelope, join, rows)
     if not isinstance(envelope, dict) or set(envelope) != set(ENVELOPE_KEYS):
         raise ValueError(_DEFINITION)
     return envelope
@@ -297,12 +313,21 @@ def check_router_select(envelope: Mapping[str, Any]) -> None:
 
 
 def checked_router(
-    candidate: Expression, topology: _RecipeTopology, routes: Mapping[str, str]
+    candidate: Expression,
+    topology: _RecipeTopology,
+    routes: Mapping[str, str],
+    *,
+    router_definitions: Sequence[Mapping[str, object]] = (),
 ) -> tuple[Router, _RecipeTopology]:
     """Rules 4 and select, then the ``sf.Router`` that ``D`` and the node name describe, and the
-    node's topology with the synthesizer kind that ``D`` names (C1: the node stays closed)."""
+    node's topology with the synthesizer kind that ``D`` names (C1: the node stays closed).
 
-    envelope = check_router_admit(candidate, topology, routes)
+    ``router_definitions``: a stored result's trusted rows (``check_router_admit``).
+    """
+
+    envelope = check_router_admit(
+        candidate, topology, routes, router_definitions=router_definitions
+    )
     check_router_select(envelope)
     definition = envelope["definition"]
     try:

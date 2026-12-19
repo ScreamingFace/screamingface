@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, overload
 
@@ -451,13 +451,18 @@ def _stamped_sitting(replay: _Replay, answer_seed: int) -> Candidate:
     return _with_answer_seed(replay.candidate, answer_seed)
 
 
-def _replayed_url4(value: str) -> _Replay:
+def _replayed_url4(
+    value: str, *, router_definitions: Sequence[Mapping[str, object]] = ()
+) -> _Replay:
     """Recover the embedded Candidate with what a replay must check before it spends.
 
     The benchmark owns the outer expression. Its zero-weight ``candidate`` binding
     carries the independently compiled Candidate expression as text, which is the
     stable seam needed to rebuild Report metadata without changing the URL4 that runs.
     The pairs are what the Engine's operator catalog must hold before the replay spends.
+    ``router_definitions``: the trusted rows of the stored result this url4 came from (C15).
+    INVARIANT: only a caller that read them from a stored result passes them, and the
+    recovered Candidate keeps ``value``'s prepared reference as stored, never the inline ``R``.
     """
 
     from screamingface._evaluation.runner import _SEED_PARAM
@@ -478,7 +483,9 @@ def _replayed_url4(value: str) -> _Replay:
         else _final_binding(candidate.intent.value, calls, topology)
     )
     # C15 (C1): walk the topology the check returns; a Router's names its checked synthesizer kind.
-    topology = _validate_topology(candidate, topology, parsed_calls, final)
+    topology = _validate_topology(
+        candidate, topology, parsed_calls, final, router_definitions=router_definitions
+    )
     bindings = _topology_bindings(topology)
     selectors = _gate_selectors(topology)
     calls = _with_join_edges(calls, bindings, selectors)
