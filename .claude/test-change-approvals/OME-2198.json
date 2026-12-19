@@ -1,0 +1,14 @@
+{
+  "issue": "OME-2198",
+  "branch": "OME-2198-run-result-lost",
+  "approver": "Tauquir Ahmed (owner)",
+  "date": "2026-12-17",
+  "scope": "Expected code only: the gone-from-store and foreign-digest cases leave test_a_result_the_run_does_not_name_is_not_found (and its now-unused `store` local) for the new test_a_result_its_record_names_but_the_store_lost_is_lost, which expects run_result_lost and still asserts another Run's bytes are never served; test_a_result_replaced_in_the_store_is_not_served expects run_result_lost instead of result_not_found, its warning assertion unchanged, and its docstring says so. No other edits.",
+  "reason": "OME-1967 item 4 (filed as OME-2198): a Run's rows go a day before its objects (spec R13), so a result its record still names but the store no longer holds, or holds at another size, was lost, not expired; the result route now answers run_result_lost. The owner approved moving these prior expectations on 2026-12-17.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_runs_context_and_results.py": {
+      "base_blob": "91500e799413ef1d803c8bd77e4f7000998cd4a6",
+      "approved_blob": "87c08ce31ac91949ddec6a336db9bd274bd4a63b"
+    }
+  }
+}

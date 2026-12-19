@@ -44,6 +44,7 @@ from screamingface_engine.runs.records import MAX_CANDIDATES
 _logger = logging.getLogger(__name__)
 CONTEXT_NOT_FOUND = "context_not_found"
 RESULT_NOT_FOUND = "result_not_found"
+RUN_RESULT_LOST = "run_result_lost"
 _CONTEXT_MEDIA_TYPE = "text/plain; charset=utf-8"
 _OCTETS = "application/octet-stream"
 # A media type as a runner records it. WHY checked: it becomes a response header, so anything
@@ -103,7 +104,7 @@ def _as_recorded(content: ArtifactContent, size: int, what: str) -> ArtifactCont
 
     WHY (#1759 review): the store's own length is the object's, so an object damaged or replaced
     in the store would be served past the size the Run bounds. The Client checks the checksum.
-    The warning tells a damaged object from one past retention, which both answer 404.
+    The warning tells a damaged object from one the store lost, which both answer 404.
     """
     found: int | None
     if isinstance(content, LocalFile):
@@ -184,8 +185,8 @@ async def get_context(request: Request, run_id: str) -> Response:
         },
         **private_problems(
             {
-                404: "The Candidate has not ended, has no result, or its result is past "
-                "retention (`result_not_found`).",
+                404: "The Candidate has not ended or has no result (`result_not_found`), or "
+                "the run-results store lost the result its record names (`run_result_lost`).",
                 422: "An invalid index (`invalid_request`).",
             }
         ),
@@ -207,8 +208,17 @@ async def get_result(
     content = None if named is None else await _open(request, named[0])
     if named is not None and content is not None:
         content = _as_recorded(content, named[2], f"result of Candidate {index} of Run {run_id}")
-    if named is None or content is None:
+    if named is None:
         raise _not_found(f"Candidate {index} of this Run has no result", RESULT_NOT_FOUND)
+    if content is None:
+        # WHY lost, not expired (OME-1967): a Run's rows go a day before its objects (spec R13),
+        # so while its record names a result, a missing or damaged object is a loss (a store
+        # crash loses the last seconds of writes, OME-1966); the Candidate must run again.
+        raise _not_found(
+            f"The run-results store lost the result of Candidate {index} of this Run; "
+            "run that Candidate again",
+            RUN_RESULT_LOST,
+        )
     return content_response(content, named[1], PRIVATE_HEADERS)
 
 
