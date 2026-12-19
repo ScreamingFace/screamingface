@@ -7,7 +7,7 @@ import json
 import math
 import re
 import warnings
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -41,6 +41,10 @@ from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.policy import role_default_prompt
 from screamingface._evaluation.reducer_signals import _ProjectionReducer
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
+from screamingface._evaluation.router_stored import with_reference_carriers
+from screamingface._evaluation.router_topology import (
+    _DEFINITION as _ROUTER_DEFINITION,
+)
 from screamingface._evaluation.router_topology import (
     checked_router,
     router_final_binding,
@@ -171,9 +175,16 @@ class _DecodedCandidate:
     topology: _RecipeTopology
 
 
-def _decode_candidate(value: str) -> _DecodedCandidate:
+def _decode_candidate(
+    value: str, *, router_definitions: Sequence[Mapping[str, object]] = ()
+) -> _DecodedCandidate:
     """Decode and check a url4: the ONE decode path of ``to_python`` and the new-surface rebuild
-    (``S/_surface/rebuild.py``)."""
+    (``S/_surface/rebuild.py``).
+
+    ``router_definitions``: the trusted rows of the stored result this url4 came from (C15).
+    INVARIANT: only a caller that read them from a stored result passes them; every other
+    reader passes none, so a prepared Router stays refused (bare url4).
+    """
 
     try:
         root = build(value)
@@ -188,7 +199,9 @@ def _decode_candidate(value: str) -> _DecodedCandidate:
         if topology.kind == "router"
         else _final_binding(candidate, calls, topology)
     )
-    topology = _validate_topology(candidate, topology, calls, final)
+    topology = _validate_topology(
+        candidate, topology, calls, final, router_definitions=router_definitions
+    )
     return _DecodedCandidate(root, candidate, linked, calls, topology)
 
 
@@ -367,22 +380,22 @@ def _validate_topology(
     value: _RecipeTopology,
     calls: dict[str, _Call],
     final: str,
+    *,
+    router_definitions: Sequence[Mapping[str, object]] = (),
 ) -> _RecipeTopology:
     """Check the Candidate against its Recipe topology; return the topology the readers walk.
 
     C15 (C1): a Router's is the node with the synthesizer kind its checked ``D`` names.
+    ``router_definitions``: a stored result's trusted rows (``_decode_candidate``).
     """
 
     if value.binding != final:
         raise ValueError("URL4 Candidate Recipe topology does not match its result binding")
+    # C15 rule 4 and the supported-mode check come before rule 5 (the general check below).
+    router, value = _router_rules(candidate, value, calls, router_definitions)
     if value.kind in {"corrective_loop", "self_corrective"}:
         _validate_compiled_corrective(candidate, value, calls)
         return value
-    # C15 rule 4 and the supported-mode check come before rule 5 (the general check below).
-    routes = {name: call.model for name, call in calls.items()}
-    router, value = (
-        checked_router(candidate, value, routes) if value.kind == "router" else (None, value)
-    )
     bindings = _topology_bindings(value)
     if set(bindings) != set(calls):
         raise ValueError("URL4 Candidate Recipe topology does not match its model calls")
@@ -396,8 +409,9 @@ def _validate_topology(
         _require_node_call(binding.node, calls[name], gated=gated_call, router_join=router_join)
     if router is not None:
         # C15 rule 6: a Router always proves its bytes; WHY no _with_budget: sf.WithBudget takes
-        # no Router, so a budgeted Router url4 cannot recompile and is refused here.
-        _require_recompiles(candidate, router, calls)
+        # no Router, so a budgeted Router url4 cannot recompile and is refused here. A stored
+        # Router proves them in its original (reference) carrier: rule 4 refused rows otherwise.
+        _require_recompiles(candidate, router, calls, stored=bool(router_definitions))
         return value
     # INVARIANT: default-valued metadata cannot conceal executable policy.
     # WHY the signals clause (E4b part 7 unit 5): a declared source adds calls, so it must prove
@@ -430,12 +444,34 @@ def _validate_topology(
     return value
 
 
+def _router_rules(
+    candidate: Expression,
+    value: _RecipeTopology,
+    calls: Mapping[str, _Call],
+    router_definitions: Sequence[Mapping[str, object]],
+) -> tuple[Recipe | None, _RecipeTopology]:
+    """C15 rule 4 and the select check for a Router: the rebuilt Router and its topology.
+
+    ``(None, value)`` for any other Candidate. INVARIANT (C15 rule 4): a stored row proves a
+    prepared Router ADMIT, so a Candidate with no Router has no binding for it. WHY before the
+    corrective check: that check returns early, and would never see the rows.
+    """
+
+    if value.kind != "router":
+        if router_definitions:
+            raise ValueError(_ROUTER_DEFINITION)
+        return None, value
+    routes = {name: call.model for name, call in calls.items()}
+    return checked_router(candidate, value, routes, router_definitions=router_definitions)
+
+
 def _require_recompiles(
     candidate: Expression,
     recipe: Recipe,
     calls: Mapping[str, _Call],
     *,
     check_surface: _CheckSurface | None = None,
+    stored: bool = False,
 ) -> None:
     """Refuse a url4 unless the Recipe it describes recompiles to it byte for byte.
 
@@ -443,10 +479,11 @@ def _require_recompiles(
     ids the url4 itself pins, so the check needs no I/O. WHY the warnings are silenced: this
     recompile only proves the url4 is canonical; the researcher already heard about a duplicate
     member or a writer that uses the judge's model when they compiled the Candidate, and recovery
-    runs far from their code.
+    runs far from their code. ``stored``: a prepared Router proved by its stored row, compared in
+    its reference carrier (``_recompiles``).
     """
 
-    if not _recompiles(candidate, recipe, calls, check_surface=check_surface):
+    if not _recompiles(candidate, recipe, calls, check_surface=check_surface, stored=stored):
         raise ValueError("URL4 Candidate does not match its Recipe metadata")
 
 
@@ -456,6 +493,7 @@ def _recompiles(
     calls: Mapping[str, _Call],
     *,
     check_surface: _CheckSurface | None = None,
+    stored: bool = False,
 ) -> bool:
     """Whether ``recipe`` compiles to ``candidate`` byte for byte (see ``_require_recompiles``).
 
@@ -469,6 +507,9 @@ def _recompiles(
         warnings.simplefilter("ignore", DuplicateMembersWarning)
         warnings.simplefilter("ignore", JudgeWriterWarning)
         expected = compile_candidate(recipe, check_surface=check_surface, operators=operators).url4
+    if stored:
+        # C15 rule 6: the original carrier, its digest re-derived from the compiled D.
+        expected = with_reference_carriers(expected)
     return render(candidate) == expected
 
 
