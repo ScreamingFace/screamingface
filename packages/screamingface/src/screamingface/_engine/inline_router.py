@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 
     from screamingface._engine.classifiers import ClassifierInfo
     from screamingface._engine.direct_get import EngineGet
+    from screamingface._surface.prepared import PreparedRouterQuestion
     from screamingface._surface.router import Router
     from screamingface.routing import RouterAnswer
 
@@ -71,7 +72,7 @@ class InlineEngine:
 def route_inline(
     engine: InlineEngine,
     router: Router,
-    question: str,
+    question: str | PreparedRouterQuestion,
     *,
     capture: bool = False,
     pinned_cache: str | None = None,
@@ -79,24 +80,33 @@ def route_inline(
     """``router``'s answer to ``question``, from one root GET on the Engine; the modes are
     already checked (``check_modes``)."""
 
-    check_question(question)
+    if isinstance(question, str):
+        check_question(question)
     path = root_path(engine.engine_url, inline_expression(router, question))
     recorded = capture or pinned_cache is not None
-    engine.require(capabilities_for(("router",), frozen_copy=recorded))
+    # WHY: a stored definition or question is read by reference only on an Engine that has both.
+    by_reference = router._prepared is not None or not isinstance(question, str)
+    engine.require(capabilities_for(("router",), frozen_copy=recorded, prepared=by_reference))
     if pinned_cache is None:
         # WHY not for a replay: it reads the classifier's sealed answer, never the classifier,
         # and the Engine checks the copy against the Router itself.
         check_classifier(router, question, engine.classifiers)
     token = _mint_sync(engine.http)
     if recorded:
-        return _recorded(engine, path, token, capture, pinned_cache)
-    sent = send(engine.get, engine.engine_url, path, token)
+        return _recorded(engine, path, token, capture, pinned_cache, prepared=by_reference)
+    sent = send(engine.get, engine.engine_url, path, token, prepared=by_reference)
     body = sent if isinstance(sent, bytes) else _recovered(engine, token, sent)
     return router_answer(_decoded(body), None)
 
 
 def _recorded(
-    engine: InlineEngine, path: str, token: str, capture: bool, pinned_cache: str | None
+    engine: InlineEngine,
+    path: str,
+    token: str,
+    capture: bool,
+    pinned_cache: str | None,
+    *,
+    prepared: bool,
 ) -> RouterAnswer:
     """A capture or replay call: its events attached first, then its one GET."""
 
@@ -105,7 +115,13 @@ def _recorded(
     events.attach()
     try:
         sent = send(
-            engine.get, engine.engine_url, path, token, capture=capture, pinned_cache=pinned_cache
+            engine.get,
+            engine.engine_url,
+            path,
+            token,
+            capture=capture,
+            pinned_cache=pinned_cache,
+            prepared=prepared,
         )
         if isinstance(sent, bytes):
             # INVARIANT: the metadata budget starts when the body has been read.

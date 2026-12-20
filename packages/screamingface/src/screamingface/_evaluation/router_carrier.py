@@ -13,7 +13,7 @@ digest, derived here from ``D``: never the revision, never copied from a url4.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from screamingface._evaluation.combine_spec import canonical_json
 from screamingface._evaluation.router_definitions import MAX_DEFINITION_BYTES, definition_digest
@@ -22,6 +22,10 @@ from screamingface._evaluation.router_ir import (
     REFERENCE_KIND,
     REFERENCE_SCHEMA,
 )
+from screamingface.errors import PlanningError
+
+if TYPE_CHECKING:
+    from screamingface._surface.prepared import PreparedRouterDefinition
 
 # The envelope members a C2 reference keeps as they are; `schema` and `definition_ref` change.
 REFERENCE_MEMBERS = ("router", "revision", "revision_scheme", "calls")
@@ -71,4 +75,35 @@ def reference_carrier(envelope: Mapping[str, Any]) -> str:
     return carrier_text(reference_envelope(envelope))
 
 
-__all__ = ["REFERENCE_MEMBERS", "carrier_text", "reference_carrier", "reference_envelope"]
+def admit_carrier(envelope: Mapping[str, Any], prepared: PreparedRouterDefinition | None) -> str:
+    """The literal intent an ADMIT carries: ``R`` itself, or its reference for a Router bound to
+    the prepared ``D``.
+
+    INVARIANT: ``R`` is measured either way (C16), and a bound Router's reference names only the
+    ``D`` this compile derives: a revision or digest the value does not hold is refused, never
+    prepared again here.
+    """
+
+    text = carrier_text(envelope)
+    if prepared is None:
+        return text
+    digest = definition_digest(envelope["definition"])
+    if (prepared.revision, prepared.sha256) != (envelope["revision"], digest):
+        raise PlanningError(
+            "sf.Router definition is not the one this prepared definition holds: it changed "
+            "after it was prepared",
+            code="invalid_request",
+            permanent=True,
+            details={"field": "definition"},
+            hint="Prepare this sf.Router again with Client.prepare_router_definition.",
+        )
+    return reference_carrier(envelope)
+
+
+__all__ = [
+    "REFERENCE_MEMBERS",
+    "admit_carrier",
+    "carrier_text",
+    "reference_carrier",
+    "reference_envelope",
+]

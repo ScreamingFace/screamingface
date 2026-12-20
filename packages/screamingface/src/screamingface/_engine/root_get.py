@@ -14,7 +14,8 @@ The SyftHub test call (`source_fetch.py`, PD44) sends the same one GET with its 
 INVARIANT: the execution GET is paid and is sent exactly once. Nothing here re-sends it: the auth
 layer re-sends only a request marked safe to replay, and an ``EngineGet`` never marks one.
 INVARIANT: "no live provider call was made" is said only for the Engine's own structured
-replay refusal of a replay call; every other answer keeps the may-have-billed wording.
+replay refusal of a replay call, and "did not run" only for its ``run_canceled`` refusal of a
+call that uses a prepared input (C14); every other answer keeps the may-have-billed wording.
 """
 
 from __future__ import annotations
@@ -77,6 +78,10 @@ _REFUSED_BEFORE_RUN = frozenset({400, 414})
 #: WHY the SDK's own words for the root's 503: the Engine's detail advises a retry, which holds
 #: for the Engine's own topic, while asking again mints a new one. The detail stays in `details`.
 _UNCONFIRMED = "the SF Engine answered HTTP 503 and did not confirm whether the run started"
+#: The Engine's C14 codes on a call that uses a prepared input: a start it could not confirm
+#: (`503`), and a stop that won before admission and before any publish (`409`).
+_START_UNCONFIRMED = "start_unconfirmed"
+_RUN_CANCELED = "run_canceled"
 
 
 @dataclass(frozen=True)
@@ -122,10 +127,13 @@ def send(
     pinned_cache: str | None = None,
     extra_headers: Mapping[str, str] | None = None,
     label: str = _ROUTER_LABEL,
+    prepared: bool = False,
 ) -> bytes | Pending:
     """The run's result body, or ``Pending`` when it must be read from the capability's events.
 
     ``extra_headers`` are sent with the GET, and ``label`` names the call in each error text.
+    ``prepared`` says that the call reads a prepared input by reference, so the Engine's C14
+    answers keep their meaning (C13).
     """
 
     # WHY the capability is set last: an extra header can never replace it.
@@ -145,7 +153,8 @@ def send(
     except httpx.HTTPError:
         # WHY not an error: the request left the client, so the run may exist and go on.
         return Pending(accepted=False)
-    return _answer(status, answered, body, replay=pinned_cache is not None, label=label)
+    replay = pinned_cache is not None
+    return _answer(status, answered, body, replay=replay, prepared=prepared, label=label)
 
 
 def read_bounded(response: httpx.Response, *, label: str = _ROUTER_LABEL) -> bytes:
@@ -167,21 +176,53 @@ def read_bounded(response: httpx.Response, *, label: str = _ROUTER_LABEL) -> byt
 
 
 def _answer(
-    status: int, headers: httpx.Headers, body: bytes, *, replay: bool, label: str
+    status: int, headers: httpx.Headers, body: bytes, *, replay: bool, prepared: bool, label: str
 ) -> bytes | Pending:
     if status == 200:
         return body
     if status == 202:
         return Pending(accepted=True)
     problem = _problem(headers, body)
+    if _unconfirmed(status, problem, prepared=prepared):
+        return Pending(accepted=False)
     if problem is None:
-        if status >= 500:
-            # WHY followed: an edge answered for an Engine it could not reach in time; the root
-            # may have received the call and started the run.
-            return Pending(accepted=False)
         _refused(status, f"HTTP {status}", None, {}, label=label)
     detail = _text(problem, "detail") or f"HTTP {status}"
-    _refused(status, detail, _text(problem, "code"), problem, replay=replay, label=label)
+    code = _text(problem, "code")
+    if prepared and (status, code) == (409, _RUN_CANCELED):
+        _not_run(problem, label=label)
+    _refused(status, detail, code, problem, replay=replay, label=label)
+
+
+def _unconfirmed(status: int, problem: dict[str, object] | None, *, prepared: bool) -> bool:
+    """Whether the run may exist though the answer does not say it does, so it is followed."""
+
+    if problem is None:
+        # WHY followed: an edge answered for an Engine it could not reach in time; the root
+        # may have received the call and started the run.
+        return status >= 500
+    # WHY only by reference (C13, C14): the Engine names an unconfirmed start of a prepared call;
+    # any other structured 503 never proves that nothing started, and is not followed.
+    return prepared and (status, _text(problem, "code")) == (503, _START_UNCONFIRMED)
+
+
+def _not_run(problem: dict[str, object], *, label: str) -> NoReturn:
+    """A prepared call the Engine stopped before admission and before any publish (C13, C14).
+
+    INVARIANT: said only for a call that reads a prepared input: on any other call the same code
+    can follow a queue publish, so there it keeps the may-have-billed wording.
+    """
+
+    raise ExecutionError(
+        f"The {label} call did not run: it was stopped before the SF Engine admitted it, so it "
+        "was not billed",
+        code=_RUN_CANCELED,
+        status=409,
+        permanent=True,
+        details=problem,
+        hint="Asking again starts a new call.",
+        trace_id=_text(problem, "trace_id"),
+    )
 
 
 def _refused(

@@ -100,6 +100,13 @@ def _envelopes(tree: Node, definitions: Mapping[str, object]) -> dict[str, str]:
     return envelopes
 
 
+def holds_reference(tree: Node) -> bool:
+    """Whether an ADMIT in ``tree`` carries a ``router-spec-ref.v1`` reference: the Engine then
+    reads the definition it names, by reference (C12: ``router-input-ref-v1``)."""
+
+    return next(_references(tree), None) is not None
+
+
 def _references(tree: Node) -> Iterator[tuple[str | None, str, Mapping[str, object]]]:
     """Each ADMIT whose literal intent is a ``router-spec-ref.v1`` reference: binding, text, value.
 

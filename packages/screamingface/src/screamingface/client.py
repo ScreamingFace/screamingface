@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from screamingface._engine.runs import RunRecord
     from screamingface._engine.source_fetch import SourceEngine
     from screamingface._scoreboard.leaderboards import AsyncLeaderboards, Leaderboards
+    from screamingface._surface.prepared import PreparedRouterDefinition, PreparedRouterQuestion
     from screamingface._surface.router import Router
     from screamingface._ui.connections import ConnectionPanel
     from screamingface.classification import Classification
@@ -133,6 +134,8 @@ class Client:
             auth=self._engine_auth,
             transport=http_transport,
         )
+        # WHY kept: a Router input PUT retries on this transport (_engine/router_inputs.py).
+        self._http_transport = http_transport
         self._scoreboard_http = httpx.Client(
             base_url=self._scoreboard_url,
             timeout=30.0,
@@ -799,18 +802,82 @@ class Client:
         self._require_open()
         return classify(self._engine_get, self._engine_url, model, input)
 
+    def prepare_router_definition(self, router: Router) -> PreparedRouterDefinition:
+        """Store ``router``'s definition on the engine once, to send it by reference later.
+
+        FEATURE (C14): e.g. ``router.with_prepared_definition(client.prepare_router_definition(
+        router))`` is the same Router, carrying a short reference to its stored definition. It
+        reads the operator catalog (for a Router that ends in a ``sf.Vote``), then the engine's
+        capabilities, then stores the definition with one request; a lost answer is asked again,
+        at most three sends in all, and preparing the same definition again returns its receipt.
+
+        Raises:
+            TypeError: ``router`` is not a sf.Router.
+            PlanningError: this SDK cannot send the Router (``recipe_not_supported``), its
+                definition is too large or holds a character UTF-8 cannot encode
+                (``invalid_request``), the engine refused it, or its receipt is malformed
+                (``engine_contract_error``).
+            EngineCapabilityError: this engine cannot store sf.Router inputs.
+            AuthenticationError: the engine refused the caller.
+            EngineUnavailableError: the engine could not be reached, or its answer was lost: the
+                definition may have been stored.
+        """
+
+        from screamingface._engine.router_inputs import InputsPort
+        from screamingface._engine.router_prepare import prepare_definition
+
+        self._require_open()
+        return prepare_definition(
+            router,
+            load_operators=lambda: self._operator_catalog.load(fresh=True),
+            require=self._capabilities.require,
+            port=InputsPort(self._engine_url, self._engine_auth, self._http_transport),
+        )
+
+    def prepare_router_question(self, input: str) -> PreparedRouterQuestion:
+        """Store one question on the engine once, to send it by reference later.
+
+        FEATURE (C14): e.g. ``client.route_answer(router, client.prepare_router_question(text))``.
+        The question is stored as written, as UTF-8; the value keeps no text.
+
+        Raises:
+            TypeError: ``input`` is not a str.
+            PlanningError: the question is empty, larger than 16,384 bytes or holds a character
+                UTF-8 cannot encode (``invalid_request``), the engine refused it, or its receipt
+                is malformed (``engine_contract_error``).
+            EngineCapabilityError: this engine cannot store sf.Router inputs.
+            AuthenticationError: the engine refused the caller.
+            EngineUnavailableError: the engine could not be reached, or its answer was lost: the
+                question may have been stored.
+        """
+
+        from screamingface._engine.router_inputs import InputsPort
+        from screamingface._engine.router_prepare import prepare_question
+
+        self._require_open()
+        return prepare_question(
+            input,
+            require=self._capabilities.require,
+            port=InputsPort(self._engine_url, self._engine_auth, self._http_transport),
+        )
+
     @overload
     def route_answer(self, profile: str, input: str) -> RoutedAnswer: ...
 
     @overload
     def route_answer(
-        self, profile: Router, input: str, *, capture: bool = False, pinned_cache: str | None = None
+        self,
+        profile: Router,
+        input: str | PreparedRouterQuestion,
+        *,
+        capture: bool = False,
+        pinned_cache: str | None = None,
     ) -> RouterAnswer: ...
 
     def route_answer(
         self,
         profile: str | Router,
-        input: str,
+        input: str | PreparedRouterQuestion,
         *,
         capture: bool = False,
         pinned_cache: str | None = None,
@@ -861,19 +928,31 @@ class Client:
             return self._route_inline(profile, input, capture, pinned_cache)
         if capture is not False or pinned_cache is not None:
             raise TypeError("capture= and pinned_cache= apply only when profile is a sf.Router")
+        if not isinstance(input, str):
+            # WHY here too: the profile route refuses any non-str input itself, before any
+            # request; this narrows the widened Router type for it.
+            raise TypeError("route_answer with a profile ID takes the input text as a str")
         from screamingface._engine.routed_answer import route_answer
 
         return route_answer(self._engine_get, self._engine_url, profile, input)
 
     def _route_inline(
-        self, router: Router, question: str, capture: bool, pinned_cache: str | None
+        self,
+        router: Router,
+        question: str | PreparedRouterQuestion,
+        capture: bool,
+        pinned_cache: str | None,
     ) -> RouterAnswer:
         from screamingface._engine.classifiers import ClassifierCatalog
         from screamingface._engine.inline_router import InlineEngine, route_inline
         from screamingface._evaluation.inline_router_checks import check_modes
+        from screamingface._surface.prepared import PreparedRouterQuestion
 
-        if not isinstance(question, str):
-            raise TypeError("route_answer takes a sf.Router and an input text (str)")
+        if not isinstance(question, str | PreparedRouterQuestion):
+            raise TypeError(
+                "route_answer takes a sf.Router and an input text (str) or a "
+                "sf.PreparedRouterQuestion"
+            )
         check_modes(capture, pinned_cache)
         auth = self._engine_auth
         engine = InlineEngine(
@@ -1051,6 +1130,8 @@ class AsyncClient:
             auth=self._engine_auth,
             transport=http_transport,
         )
+        # WHY kept: a Router input PUT retries on this transport (_engine/router_inputs.py).
+        self._http_transport = http_transport
         self._scoreboard_http = httpx.AsyncClient(
             base_url=self._scoreboard_url,
             timeout=30.0,
@@ -1553,6 +1634,39 @@ class AsyncClient:
         if provider == SYFTHUB_PROVIDER:
             return self._source_connection.disconnect()
         return await self.connections.disconnect(provider)
+
+    async def prepare_router_definition(self, router: Router) -> PreparedRouterDefinition:
+        """Store ``router``'s definition on the engine once, to send it by reference later.
+
+        Asynchronous twin of ``Client.prepare_router_definition``, with the same errors.
+        """
+
+        from screamingface._engine.router_inputs import AsyncInputsPort
+        from screamingface._engine.router_prepare import prepare_definition_async
+
+        self._require_open()
+        return await prepare_definition_async(
+            router,
+            load_operators=lambda: self._operator_catalog.load(fresh=True),
+            require=self._capabilities.require,
+            port=AsyncInputsPort(self._engine_url, self._engine_auth, self._http_transport),
+        )
+
+    async def prepare_router_question(self, input: str) -> PreparedRouterQuestion:
+        """Store one question on the engine once, to send it by reference later.
+
+        Asynchronous twin of ``Client.prepare_router_question``, with the same errors.
+        """
+
+        from screamingface._engine.router_inputs import AsyncInputsPort
+        from screamingface._engine.router_prepare import prepare_question_async
+
+        self._require_open()
+        return await prepare_question_async(
+            input,
+            require=self._capabilities.require,
+            port=AsyncInputsPort(self._engine_url, self._engine_auth, self._http_transport),
+        )
 
     async def __aenter__(self) -> AsyncClient:
         self._require_open()

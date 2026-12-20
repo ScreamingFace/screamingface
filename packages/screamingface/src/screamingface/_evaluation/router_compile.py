@@ -40,7 +40,7 @@ from screamingface._evaluation.policy import (
     DEFAULT_SYNTHESIS_PROMPT,
     resolved_params,
 )
-from screamingface._evaluation.router_carrier import carrier_text
+from screamingface._evaluation.router_carrier import admit_carrier
 from screamingface._evaluation.router_definitions import (
     REVISION_SCHEME,
     definition_revision,
@@ -70,6 +70,7 @@ from screamingface.model import Model
 
 if TYPE_CHECKING:
     from screamingface._evaluation.candidate import _CandidateCompiler
+    from screamingface._evaluation.operators import _OperatorCatalog
     from screamingface._surface.router import Router
 
 # INVARIANT (C15): this slice compiles one Router, at the root, so it is always number 1.
@@ -130,7 +131,7 @@ def compile_router(compiler: _CandidateCompiler, router: Router) -> _ResolvedRec
     if not supports_router(router):
         raise ValueError(SELECT_ALL)
     bindings = _bindings(router)
-    sources: list[Node] = [_admit(compiler, router, bindings)]
+    sources: list[Node] = [_admit(compiler, router)]
     calls: list[_SourceCall] = []
     evidence = _evidence(compiler, router, sources, calls)
     context = render(struct({"admit": f"${_ADMIT}", "evidence": f"${evidence}"}))
@@ -342,21 +343,27 @@ def _bindings(router: Router) -> _RouterCalls:
     )
 
 
-def _admit(compiler: _CandidateCompiler, router: Router, bindings: _RouterCalls) -> Node:
-    """ADMIT, whose inline intent is the whole C2 envelope (C4: never a prepared source)."""
+def admit_envelope(router: Router, operators: _OperatorCatalog | None) -> dict[str, Any]:
+    """The C2 envelope ``R`` this Router's ADMIT carries: shared by the compile and preparation,
+    so a prepared definition is the very ``D`` and ``R`` its Router compiles to."""
 
-    value = definition(router, compiler._operators)
-    envelope = {
+    value = definition(router, operators)
+    return {
         "schema": ENVELOPE_SCHEMA,
         "router": _JOIN,
         "revision": definition_revision(value),
         "revision_scheme": REVISION_SCHEME,
-        "calls": bindings.payload(),
+        "calls": _bindings(router).payload(),
         "definition": value,
     }
+
+
+def _admit(compiler: _CandidateCompiler, router: Router) -> Node:
+    """ADMIT, whose literal intent is the C2 envelope, or its reference for a bound Router."""
+
     # WHY the shared encoder: the stored-Recipe reader proves these very bytes, in this
     # carrier or in the reference carrier it writes for the same R.
-    text = carrier_text(envelope)
+    text = admit_carrier(admit_envelope(router, compiler._operators), router._prepared)
     return _helper(_ADMIT, ADMIT_ROUTE, render(struct({"input": "$input"})), text, bound=True)
 
 
