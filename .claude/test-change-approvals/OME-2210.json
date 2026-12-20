@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2210",
+  "branch": "OME-2210-engine-prepared-router-inputs-storage",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-20",
+  "reason": "Approve _fresh_postgres() teardown update in run_registry_support.py to drop schema c14_g4_candidate_v2 before dropping public across session-scoped PostgreSQL 16 test fixtures.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/run_registry_support.py": {
+      "base_blob": "5393bfcac7e46da60c6df8e407707b6d330d552f",
+      "approved_blob": "1da933a55b4d88168ff2f120821878c72127e3bf"
+    }
+  }
+}

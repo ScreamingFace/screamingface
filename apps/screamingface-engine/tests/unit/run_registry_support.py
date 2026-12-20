@@ -116,7 +116,12 @@ async def _fresh_postgres(url: str) -> None:
 
     conn = await asyncpg.connect(url)
     try:
-        await conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        # WHY the prepared-input schema too: migration 0005 creates it beside `public`, and a
+        # dropped `public` alone would leave it for the next migrate's 0005 to collide with.
+        await conn.execute(
+            "DROP SCHEMA IF EXISTS c14_g4_candidate_v2 CASCADE; "
+            "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
+        )
     finally:
         await conn.close()
 
