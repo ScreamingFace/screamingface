@@ -89,6 +89,7 @@ from screamingface_engine.rest.chat_completions import install_chat_state
 from screamingface_engine.rest.chat_completions import router as chat_router
 from screamingface_engine.rest.limits import router as limits_router
 from screamingface_engine.rest.mounts import install_mounts
+from screamingface_engine.rest.router_inputs import router as router_inputs_router
 from screamingface_engine.rest.runs import router as runs_router
 from screamingface_engine.rest.runs_events import router as runs_events_router
 from screamingface_engine.rest.runs_objects import router as runs_objects_router
@@ -128,6 +129,7 @@ _ROUTERS = (
     runs_router,
     runs_objects_router,
     runs_events_router,
+    router_inputs_router,
     ws_router,
     ops_router,
 )

@@ -958,10 +958,12 @@ prepared-question read failure is phase `input` of its occurrence (C11).
   raw bytes for SHA-256; validate size, digest and decoded format before committed visibility.
   `PUT` and the reader accept definition bytes only when they equal the canonical C3 encoding of
   their own strict decode, so the raw digest is the C2 `definition_ref.sha256` of that `D`.
-  The closed receipt has `contract="router-input-ref-v1"`, `kind`, `sha256="sha256:<hex>"`,
-  integer `size_bytes` and `expires_at` (RFC 3339 UTC with `Z`). A same-scope retry while valid
-  returns the existing receipt without extending expiry; explicit authorized re-preparation can
-  restore an expired source. This never retries a run.
+  The closed receipt has exactly `contract="router-input-ref-v1"`, `kind`, `sha256="sha256:<hex>"`,
+  integer `size_bytes` and `expires_at`, a whole-second UTC time `YYYY-MM-DDTHH:MM:SSZ` (RFC 3339
+  without fractional seconds). The Engine truncates only the displayed `expires_at` to the second;
+  the stored expiry is never shortened or rounded. A same-scope retry while valid returns the
+  existing receipt without extending expiry; explicit authorized re-preparation can restore an
+  expired source. This never retries a run.
 - The internal resource ref `/ensemble/router/v1/input/question` takes a closed
   `{contract, kind, sha256}` value under the receipt's types and delivers the C4 input document.
   A definition reference is not a resource ref: it is only the `definition_ref` of a literal

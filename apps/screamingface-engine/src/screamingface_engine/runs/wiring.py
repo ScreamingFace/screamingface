@@ -35,6 +35,7 @@ from screamingface_engine.ports import IdentityAwareJobRunner
 from screamingface_engine.runs import db
 from screamingface_engine.runs.consumer import DEFAULT_RETRY_S, OutcomeWriter
 from screamingface_engine.runs.driver import DriverSettings, RunDrivers
+from screamingface_engine.runs.prepared_inputs import prepared_input_store
 from screamingface_engine.runs.sealing import EmailSeal, decode_key
 from screamingface_engine.runs.store import TortoiseRunStore
 from screamingface_engine.runs.sweeps import RunSweeper
@@ -257,6 +258,10 @@ class _RunsLifecycle:
             migrate_first=self._local,
         )
         self._app.state.run_registry = store
+        # WHY: None on every node of this release, which refuses to advertise the capability.
+        self._app.state.prepared_inputs = prepared_input_store(
+            self._settings.advertised_capabilities, store.context, local=self._local
+        )
         writer = OutcomeWriter(self._outcomes, store, retry_s=self._writer_retry_s)
         loop = asyncio.get_running_loop()
         self._app.state.outcome_writer_task = loop.create_task(writer.run())
@@ -316,6 +321,8 @@ class _RunsLifecycle:
                 await drivers.aclose()
             await self._cancel_task("outcome_writer_task")
         finally:
+            # WHY first: the prepared input store shares the registry's context, closed below.
+            self._app.state.prepared_inputs = None
             store = self._app.state.run_registry
             self._app.state.run_registry = None
             try:
@@ -356,6 +363,8 @@ def install_runs(
     app.state.run_sweep_task = None
     app.state.run_drivers = None
     app.state.run_driver_task = None
+    # The prepared Router input store (C14), or None while the PUT is dormant (`rest`).
+    app.state.prepared_inputs = None
     # Where the Run routes read results and contexts from (E5 P2 spec D9a, D9b).
     app.state.run_results = run_results
     # Spec D6: a hosted Run belongs to the verified `X-User-Email`; local mode is single-user.
