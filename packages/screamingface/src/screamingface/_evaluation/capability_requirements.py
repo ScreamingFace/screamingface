@@ -37,6 +37,7 @@ from screamingface.errors import PlanningError
 
 ROUTER = "router-v1"
 CLASSIFY_FROZEN_COPY = "classify-frozen-copy-v1"
+ROUTER_INPUT_REF = "router-input-ref-v1"
 # FEATURE (SyftHub route, PD42): a plan that reads a SyftHub source needs the Engine to run the
 # route for a benchmark Candidate (spec D16.6).
 SYFTHUB_SOURCE = "syfthub-source-v1"
@@ -44,13 +45,14 @@ _ROUTER_ROUTE = PREFIX + "/"
 
 
 def capabilities_for(
-    kinds: Iterable[str], *, frozen_copy: bool, source: bool = False
+    kinds: Iterable[str], *, frozen_copy: bool, source: bool = False, prepared: bool = False
 ) -> frozenset[str]:
-    """The IDs a plan of these root Candidate kinds needs; ``frozen_copy`` for capture or replay.
+    """The IDs a plan of these root Candidate kinds needs; ``frozen_copy`` for capture or replay,
+    ``prepared`` when a Router input is stored on the Engine or sent by reference (C14).
 
     INVARIANT (C12): only a Router and a SyftHub source need an ID today; every other plan is empty
-    and asks the Engine nothing. ``classify-frozen-copy-v1`` is never required without
-    ``router-v1``, the ID it depends on.
+    and asks the Engine nothing. ``classify-frozen-copy-v1`` and ``router-input-ref-v1`` are never
+    required without ``router-v1``, the ID they depend on.
     """
 
     ids: set[str] = set()
@@ -58,6 +60,8 @@ def capabilities_for(
         ids.add(ROUTER)
         if frozen_copy:
             ids.add(CLASSIFY_FROZEN_COPY)
+        if prepared:
+            ids.add(ROUTER_INPUT_REF)
     if source:
         ids.add(SYFTHUB_SOURCE)
     return frozenset(ids)
@@ -71,23 +75,36 @@ def chat_capabilities(text: str) -> frozenset[str]:
     readable metadata is not an authored Router; the Engine stays its authority, as for text that
     does not parse. A chat call is never a frozen-copy replay. A source node anywhere in the
     metadata (a member, a stage or the context of a model) asks for ``syfthub-source-v1`` (PD42);
-    hand-written URL4 text has no metadata, so it asks nothing (D15).
+    hand-written URL4 text has no metadata, so it asks nothing (D15). An authored Router whose
+    ADMIT carries a prepared definition's reference asks for ``router-input-ref-v1`` too (C14).
     """
 
-    topology = _root_topology(text)
-    if topology is None:
-        return frozenset()
-    return capabilities_for((topology.kind,), frozen_copy=False, source=_has_source(topology))
-
-
-def _root_topology(text: str) -> _RecipeTopology | None:
     root = _parsed(text)
     if root is None:
-        return None
+        return frozenset()
+    topology = _root_topology(root)
+    if topology is None:
+        return frozenset()
+    return capabilities_for(
+        (topology.kind,),
+        frozen_copy=False,
+        source=_has_source(topology),
+        prepared=_by_reference(root),
+    )
+
+
+def _root_topology(root: Expression) -> _RecipeTopology | None:
     try:
         return _topology_from_expression(root)
     except (ValueError, RecursionError):
         return None
+
+
+def _by_reference(root: Expression) -> bool:
+    # WHY lazy: that module imports `screamingface.url4`, whose evaluation readers import this one.
+    from screamingface._evaluation.router_reference import holds_reference
+
+    return holds_reference(root)
 
 
 def check_chat_placement(text: str) -> None:
@@ -212,6 +229,7 @@ def _parsed(text: str) -> Expression | None:
 __all__ = [
     "CLASSIFY_FROZEN_COPY",
     "ROUTER",
+    "ROUTER_INPUT_REF",
     "capabilities_for",
     "chat_capabilities",
     "check_chat_placement",

@@ -4,6 +4,32 @@
 
 ### Added
 
+* A `sf.Router` definition and an input text can be stored on the Engine before a call, and the
+  call then sends them by reference. `Client.prepare_router_definition(router)` stores the
+  definition and returns a `sf.PreparedRouterDefinition`. `Client.prepare_router_question(text)`
+  stores the text and returns a `sf.PreparedRouterQuestion`. `AsyncClient` has the same two
+  methods. Each value has the `sha256` digest, the `size_bytes` and the `expires_at` time (UTC,
+  whole seconds) of the stored input, and a prepared definition also has the `revision` of its
+  Router. Their constructors raise `TypeError`, so only these methods make one. `router.with_prepared_definition(ref)` returns a copy of the Router that sends its
+  definition by reference. It checks at once that `ref` holds the definition of this Router; a
+  Router with a `sf.Vote` synthesizer is checked when the call is compiled.
+  `client.route_answer(router, question)` takes a `PreparedRouterQuestion` as `input`, and the
+  classifier text limit counts its code points as for text. With a profile ID, `input` stays a
+  `str`: a prepared question raises `TypeError` before any request. `Client.evaluate` takes a
+  Router with a prepared definition as a candidate and raises `TypeError` for a prepared question.
+  A plain string that looks like a reference stays text. Preparation limits: a definition is at
+  most 65,536 bytes as canonical JSON and as the escaped text of the call; a question is not
+  empty, has no lone surrogate, is at most 16,384 bytes as UTF-8, and is stored as given (no
+  Unicode normalization). Preparing an input over a limit raises `PlanningError` with the code
+  `invalid_request` and `details["field"]` set to `definition` or `input`, before any request. A
+  prepared definition that no longer matches its Router raises the same error with the field
+  `definition` before the run starts; the client never prepares it again by itself. Storing an
+  input retries like other Engine requests. A stored answer cut off on the way back raises
+  `EngineUnavailableError`, because the input may have been stored. This needs an Engine that
+  advertises the capabilities `router-v1` and `router-input-ref-v1`; else the call raises
+  `EngineCapabilityError`. New public names: `PreparedRouterDefinition` and
+  `PreparedRouterQuestion`.
+
 * A call that the SDK sends as one Engine URL can be up to 16,384 bytes once encoded, up from 8,192
   (OME-2196): `sf.classify`, `route_answer` with a named profile, and an inline `sf.Router` call.
   The Engine doubled its URL limit, and the SDK's local check follows it: a longer call still

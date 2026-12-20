@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal
 
+from screamingface._surface.prepared import PreparedRouterDefinition
 from screamingface._surface.selectors import MAX_SELECTOR_LABELS, LLMClassifier, RegexClassifier
 from screamingface._surface.source_positions import source_refused
 from screamingface._surface.steps import Vote
@@ -126,6 +127,9 @@ class Router(Recipe):
     default: Model | None
     name: str
     optional: bool
+    # INVARIANT: set only by `with_prepared_definition`, to a value whose revision this Router's
+    # definition had when bound; compared, so a bound Router never equals its unbound original.
+    _prepared: PreparedRouterDefinition | None = field(repr=False)
 
     def __init__(  # noqa: PLR0913 - the C1 keyword surface
         self,
@@ -156,7 +160,22 @@ class Router(Recipe):
         set_(self, "default", None if default is None else _role_model(default, "default="))
         set_(self, "name", DEFAULT_NAME if name is None else _name(name, "router name"))
         set_(self, "optional", False)
+        set_(self, "_prepared", None)
         _check_rules(self)
+
+    def with_prepared_definition(self, ref: PreparedRouterDefinition) -> Router:
+        """This Router, sending its definition by the reference ``ref`` holds.
+
+        ``ref`` comes from ``Client.prepare_router_definition`` for a Router with this
+        definition; the Models stay as authored. Nothing is sent. A Router whose
+        ``synthesizer`` is a ``sf.Vote`` is checked when it is submitted, since its definition
+        pins the Engine's operator catalog; any other Router is checked here.
+        """
+
+        # WHY lazy: the check reads the compiled definition, which the evaluation layer owns.
+        from screamingface._evaluation.router_prepare import bound_router
+
+        return bound_router(self, ref)
 
     @property
     def _recipe_marker(self) -> None:
