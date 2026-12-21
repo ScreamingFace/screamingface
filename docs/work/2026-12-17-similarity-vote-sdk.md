@@ -117,3 +117,43 @@ the model of the Engine fixture), F13 and F14 (see Deviations).
   larger on `main`, and a split would move reviewed code. This is an open point for the owner.
 - One open low point of a fix task: `_similarity_call` matches a URL that starts with the route text, as the
   Router check does. A route named `/ensemble/similarity/v10` would also match; no such route exists.
+
+### Kind walkthroughs (2026-12-21, on the owner's word: "yeah, do the kind walkthroughs")
+
+**Setup.** Cluster `sf-prod` (kind, `~/sf-kind`). The Engine images are a thin overlay: the Engine source and
+the url4 package of commit `41bc87ee2` on top of the images `local-f786e0997e01` that were on the cluster (tag
+`local-41bc87ee289f-ovl`). aigateway, its console and the databases did not change. The chart is the chart of
+this branch, with `config.embeddingsBaseUrl: http://embeddings-stub:8080`, no key and no price. The App
+advertises `similarity-vote-v1`. The embedding server is the new stub
+`apps/screamingface-engine/deploy/kind/embeddings-stub` (not committed): the model name selects how a text
+becomes a vector. The scripts and the report dumps are in `~/sf-kind/ome-2183/` (outside the repository).
+
+**Recipe.** The cascade of the step PRD §1: three small models (`gpt-4o-mini`, `gpt-4.1-nano`,
+`mistral-small-3.2-24b-instruct`, web search off) into `sf.SimilarityVote(threshold=0.85)`, then
+`sf.escalate_if(sf.agreement() < 1.0)`, then `gpt-4.1-mini`. Benchmark `inspect-gsm8k`, the first 3 Cases.
+The owner approved real chat calls of less than $0.02; the runs cost about $0.0034.
+
+| Check | Run | Result |
+|---|---|---|
+| ST-19, keep | model `stub-last-number` (equal last numbers give equal vectors) | 3 of 3 Cases: each pair 1.0, one group, agreement 1.0, the Gate took `then`, the large model did not run. 3 embedding requests. |
+| ST-19, escalate | model `stub-text-hash` (each different text gets a different vector) | 3 of 3 Cases: pairs from -0.20 to 0.18, three groups of one, agreement 0.333, the Gate took `otherwise`, `model_4` ran. |
+| SC-25, capture | the keep recipe with `capture=True` | `capture_status: complete`; the aigateway stored 3 tool results. |
+| SC-25, replay | `sf.evaluate(pinned_cache=..., url4=...)` | For each of the 3 Cases the output, the grade, the three model outputs, the similarity result and the combine evidence are equal to the capture. The stub request count stayed at 10. The aigateway log shows 9 replayed chat calls and 3 tool-result lookups. Cost 0. The similarity operation shows a cache hit and 0 provider attempts. |
+| Failure code | model `no-such-model` (the stub answers 404) | The Case fails with `embedding_model_unknown`. |
+| Cost rule (ans:Q24) | no price, then `config.embeddingsPriceUsdPerMillionTokens: "0.02"` | No price: the similarity operation has its tokens and the cost `0`. With the price: 263, 202 and 350 tokens give 0.00000526, 0.00000404 and 0.000007; the run total is 0.0000163. The price was removed after the check. |
+
+**Findings.**
+
+1. The SDK replay of a capture that was never submitted asks the Scoreboard for the pinned cache first; HTTP
+   404 means "not submitted". The kind cluster has no Scoreboard, so the script starts a local stand-in that
+   answers 404. This is existing behavior, not a part of this feature.
+2. An Engine build refuses to start with a capability id that it does not know. `~/sf-kind/up.sh` had set
+   `syfthub-source-v1` by hand on the App, so the first Helm upgrade stopped until the list was changed.
+   `deploy.sh` and `restore.sh` now set the list before they wait.
+
+**Not covered on the cluster.** A key (a Secret and an HTTPS server), a real embedding model, a network policy
+on the runner egress (the Engine chart has none; this is a part of the infrastructure handoff), and a clean
+image build (the benchmark data of the image is from the older build).
+
+**Cluster state after the walkthroughs.** The similarity build stays on the cluster (Helm release `sf`,
+revision 22). `~/sf-kind/ome-2183/restore.sh` goes back to revision 18 (the SyftHub build); it was not run.
