@@ -9,6 +9,7 @@ from fastapi import APIRouter, WebSocket
 
 from screamingface_engine.auth import AuthError, JwtCodec, default_clock
 from screamingface_engine.config import Settings
+from screamingface_engine.rest.runs_boundary import request_stopper
 from screamingface_engine.ws.bridge import run_bridge
 from screamingface_engine.ws.registry import ConnectionRegistry
 from url4.streaming.interfaces import EventConsumer, JobRunner
@@ -22,8 +23,9 @@ _INTERNAL_ERROR = 1011
 _logger = logging.getLogger(__name__)
 
 
-def _ticket_topic(websocket: WebSocket, ticket: str | None) -> str | None:
-    """Verify the connect-time ticket and derive the topic to subscribe to.
+def _ticket_claims(websocket: WebSocket, ticket: str | None) -> dict[str, object] | None:
+    """Verify the connect-time ticket and return its claims: the topic to subscribe to, and
+    the signed expiry a stop sent on the connection is kept by (Unit 6, C14).
 
     Returns None on a missing ticket or a failed verification (expired, bad
     signature, outside the iat window); the caller treats both the same way —
@@ -40,7 +42,7 @@ def _ticket_topic(websocket: WebSocket, ticket: str | None) -> str | None:
         capability_lifetime_s=settings.capability_lifetime_s,
     )
     try:
-        return str(codec.verify(ticket, clock())["sub"])
+        return codec.verify(ticket, clock())
     except AuthError:
         return None
 
@@ -63,8 +65,8 @@ async def ws_endpoint(websocket: WebSocket, ticket: str | None = None) -> None:
     otherwise registers the topic, accepts the socket, and blocks for the
     lifetime of the connection inside `run_bridge`.
     """
-    topic = _ticket_topic(websocket, ticket)
-    if topic is None:
+    claims = _ticket_claims(websocket, ticket)
+    if claims is None:
         # WHY worth a log line: this is invisible from the client, which sees only a
         # refused handshake. A burst of these says capabilities are arriving stale —
         # the ticket's `iat_window_s` is short enough that anything delaying the
@@ -75,6 +77,7 @@ async def ws_endpoint(websocket: WebSocket, ticket: str | None = None) -> None:
         )
         await websocket.close(code=_POLICY_VIOLATION)
         return
+    topic = str(claims["sub"])
     stream: EventConsumer | None = websocket.app.state.stream
     if stream is None:
         await websocket.close(code=_INTERNAL_ERROR)
@@ -98,6 +101,9 @@ async def ws_endpoint(websocket: WebSocket, ticket: str | None = None) -> None:
             sessions=registry,
             clock=clock,
             heartbeat_s=heartbeat_s,
+            # None unless Runs owns stop decisions (Unit 6, C14): then a `stop` asks Runs first.
+            stops=getattr(websocket.app.state, "prepared_stops", None),
+            stopper=request_stopper(websocket, claims),
         )
     finally:
         # INVARIANT: the registry count is decremented exactly once per successful

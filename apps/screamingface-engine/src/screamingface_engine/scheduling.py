@@ -17,7 +17,7 @@ from screamingface_engine import job_env
 from screamingface_engine.benchmarks.expression_routes import local_route_paths
 from screamingface_engine.catalog.admission import RunModelAdmission, is_dynamically_admissible
 from screamingface_engine.catalog.port import Credential
-from screamingface_engine.ports import IdentityAwareJobRunner
+from screamingface_engine.ports import IdentityAwareJobRunner, PreparedAdmit, PreparedStopped
 from screamingface_engine.world.models.registry import decode_route_id
 from url4.streaming.protocol import CachePolicy
 
@@ -113,4 +113,56 @@ async def schedule_run(
     )
 
 
-__all__ = ["admit_named_models", "named_dynamic_models", "schedule_run"]
+async def schedule_prepared_run(
+    job_runner: IdentityAwareJobRunner,
+    model_admission: RunModelAdmission | None,
+    topic: str,
+    url4: str,
+    deadline_s: int,
+    *,
+    admit: PreparedAdmit,
+    cache: CachePolicy,
+    stopped: PreparedStopped | None = None,
+    traceparent: str | None = None,
+    identity: Mapping[str, str] | None = None,
+    answer_seed: int | None = None,
+    client_version: str | None = None,
+    capture: bool = False,
+    replay_frozen_copy: str | None = None,
+    source_credentials: Mapping[str, str] | None = None,
+    result_prefix: str | None = None,
+    exclusive: bool = False,
+    deadline_at: datetime | None = None,
+) -> None:
+    """Admit the models ``url4`` names, then start the run of a prepared start: an admitted root
+    GET, or a Run's marked Candidate.
+
+    FEATURE: Unit 6 prepared Router inputs (C14), on the hop `schedule_run` is for other runs.
+    INVARIANT (order): model admission commits nothing and never raises on a refusal, so it runs
+    before the start, whose ``admit`` decides the prepared admission: a root GET's commits it
+    and its input holds, and a Candidate's reads the one its Run committed.
+    """
+    # INVARIANT (spec 02 section 5.3 1a): a frozen-copy replay never asks the gateway to admit one.
+    if replay_frozen_copy is None:
+        await admit_named_models(model_admission, url4, identity=identity, traceparent=traceparent)
+    await job_runner.schedule_prepared(
+        topic,
+        url4,
+        deadline_s,
+        admit=admit,
+        stopped=stopped,
+        traceparent=traceparent,
+        identity=identity,
+        cache=cache,
+        answer_seed=answer_seed,
+        client_version=client_version,
+        capture=capture,
+        replay_frozen_copy=replay_frozen_copy,
+        source_credentials=source_credentials,
+        result_prefix=result_prefix,
+        exclusive=exclusive,
+        deadline_at=deadline_at,
+    )
+
+
+__all__ = ["admit_named_models", "named_dynamic_models", "schedule_prepared_run", "schedule_run"]

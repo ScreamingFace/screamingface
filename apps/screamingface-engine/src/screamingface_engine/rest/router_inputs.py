@@ -13,8 +13,10 @@ INVARIANT: every answer is its caller's alone (``PRIVATE_HEADERS``). Capacity an
 carry no code; each other refusal is ``invalid_request`` or ``request_too_large``.
 WHY not a `RunsRoute`: that boundary answers Runs off with 404 and reads the body before the
 handler, and this PUT must answer its dormant 400 with no Run registry and no body byte read.
-WHY a stalled body ends in a 503: under the pinned uvicorn an ASGI App cannot close a connection
-without answering. Closing it with zero bytes instead is later work, before activation.
+INVARIANT: a stalled body, or a client that left, ends with zero bytes on the Engine's own server
+(`rest/closing_protocol.py`), after the store released the reservation; with
+``Expect: 100-continue`` the client has had its interim 100 and gets no final answer. A server
+that offers no close (`rest/close_unanswered.py`) gets the closing 503 instead.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from starlette.requests import ClientDisconnect
 
 from screamingface_engine.auth.problem import ProblemException
 from screamingface_engine.rest.capped_body import BodyTooLarge
+from screamingface_engine.rest.close_unanswered import close_unanswered
 from screamingface_engine.rest.runs_boundary import (
     INVALID_REQUEST,
     PRIVATE_HEADERS,
@@ -115,6 +118,10 @@ async def put_router_input(
     try:
         stored = await put(owner, hexdigest, length, _BodyReader(request, cap).read)
     except _REFUSALS as exc:
+        if isinstance(exc, _UNREAD):
+            # WHY the 503 below is still raised: on a closed connection the server drops it
+            # unsent; a server that offers no close answers with it.
+            close_unanswered(request.scope)
         raise _refusal(exc, cap) from None
     return JSONResponse(_receipt(stored), headers=PRIVATE_HEADERS)
 
@@ -160,6 +167,8 @@ _REFUSALS = (
     TimeoutError,
     ClientDisconnect,
 )
+# A body that stalled or whose client left: the connection ends with no answer where it can.
+_UNREAD = (TimeoutError, ClientDisconnect)
 
 
 def _refusal(exc: Exception, cap: int) -> ProblemException:

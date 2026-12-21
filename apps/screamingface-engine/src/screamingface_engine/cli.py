@@ -25,6 +25,7 @@ image's ``CMD ["screamingface-engine"]`` and the chart's
 """
 
 import argparse
+import socket
 import sys
 from types import FrameType
 
@@ -48,8 +49,15 @@ def _run_server(app: str, *, factory: bool, host: str, port: int) -> None:
     from uvicorn.config import STARTUP_FAILURE
 
     from screamingface_engine.rest.chat_drain import request_all_drains
+    from screamingface_engine.rest.closing_protocol import engine_protocol
 
     class _DrainingServer(uvicorn.Server):
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            # WHY here: `serve` loads the config just before, so this is the pinned parser's own
+            # protocol; the Engine's adds the close a stalled prepared input PUT ends with.
+            self.config.http_protocol_class = engine_protocol(self.config.http_protocol_class)
+            await super().startup(sockets)
+
         def handle_exit(self, sig: int, frame: FrameType | None) -> None:
             # INVARIANT: the drain is requested first, then uvicorn does its normal shutdown. This
             # runs as a signal handler, not on the event loop; `ChatDrain.request` is safe there.

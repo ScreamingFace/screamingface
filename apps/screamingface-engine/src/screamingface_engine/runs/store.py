@@ -15,9 +15,11 @@ both databases. So a terminal Candidate never moves (R4), and a bind cannot over
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import timedelta
+from functools import partial
 from typing import Any, cast
 
+from tortoise.backends.base.client import BaseDBAsyncClient
 from tortoise.exceptions import IntegrityError
 from tortoise.expressions import Q, Subquery
 from tortoise.queryset import QuerySet
@@ -38,6 +40,7 @@ from screamingface_engine.runs.registry import (
     CandidateAlreadyStarted,
     ClientKeyConflict,
     InvalidCursor,
+    PreparedRegistration,
     RunCanceled,
     RunNotFound,
     UnknownCandidate,
@@ -51,20 +54,17 @@ from screamingface_engine.runs.store_core import (
     start_to_json,
     touch,
 )
-from screamingface_engine.runs.store_driver import DriverStore
+from screamingface_engine.runs.store_expiry import ExpiryStore
 from screamingface_engine.source_credentials import source_credentials_to_json
 
 # How many Runs one state-filtered `list` reads per query.
 _SCAN_BATCH = 200
-# How many Runs one retention pass lists, so its id list stays under every driver's
-# bound-parameter limit.
-_EXPIRY_BATCH = 500
 # A Candidate whose start was sent: reconcile may settle it `lost` (spec R6, E5 P2 spec R8).
 _SENT = ("scheduled", "running")
 
 
-class TortoiseRunStore(DriverStore):
-    """The one `RunRegistry` implementation."""
+class TortoiseRunStore(ExpiryStore):
+    """The one `RunRegistry` implementation. Retention's queries are in `runs/store_expiry.py`."""
 
     # --- reads -------------------------------------------------------------------------------
 
@@ -84,49 +84,19 @@ class TortoiseRunStore(DriverStore):
         return record
 
     @in_context
-    async def register(self, owner: OwnerKey, spec: RunSpec) -> tuple[RunRecord, bool]:
+    async def register(
+        self, owner: OwnerKey, spec: RunSpec, *, prepared: PreparedRegistration | None = None
+    ) -> tuple[RunRecord, bool]:
         existing = await self._by_client_key(owner, spec)
         if existing is not None:
             return existing, False
-        now = self._clock()
         run_id = spec.run_id or new_run_id()
-        deadline = self._deadline(spec)
+        write = partial(self._write, owner, spec, run_id)
         try:
-            async with in_transaction(CONNECTION) as conn:
-                await Run.create(
-                    using_db=conn,
-                    id=run_id,
-                    owner=owner,
-                    client_key=spec.client_key,
-                    benchmark=spec.benchmark,
-                    case_count=spec.case_count,
-                    client_version=spec.client_version,
-                    created_at=now,
-                    last_activity_at=now,
-                    detached=spec.detach,
-                    deadline_at=None if deadline is None else now + deadline,
-                    sealed_owner_email=(
-                        None if spec.owner_email is None else self._seal.seal(spec.owner_email)
-                    ),
-                    context_sha256=None if spec.context is None else spec.context.sha256,
-                    context_bytes=None if spec.context is None else spec.context.size_bytes,
-                    source_credentials=source_credentials_to_json(spec.source_credentials),
-                )
-                starts = spec.starts or (None,) * len(spec.candidates)
-                await Candidate.bulk_create(
-                    [
-                        Candidate(
-                            run_id=run_id,
-                            index=index,
-                            name=name,
-                            start=None if start is None else start_to_json(start),
-                        )
-                        for index, (name, start) in enumerate(
-                            zip(spec.candidates, starts, strict=True)
-                        )
-                    ],
-                    using_db=conn,
-                )
+            # INVARIANT (C14): a prepared Run's admission commits with it, or neither stands.
+            if prepared is None or not await prepared.register(run_id, write):
+                async with in_transaction(CONNECTION) as conn:
+                    await write(conn)
         except IntegrityError:
             # WHY: a concurrent retry of the same `POST /runs` inserted first. Its Run is ours.
             raced = await self._by_client_key(owner, spec)
@@ -138,6 +108,44 @@ class TortoiseRunStore(DriverStore):
         created = await self.summary(owner, run_id)
         assert created is not None
         return created, True
+
+    async def _write(
+        self, owner: OwnerKey, spec: RunSpec, run_id: str, conn: BaseDBAsyncClient
+    ) -> None:
+        now = self._clock()
+        deadline = self._deadline(spec)
+        await Run.create(
+            using_db=conn,
+            id=run_id,
+            owner=owner,
+            client_key=spec.client_key,
+            benchmark=spec.benchmark,
+            case_count=spec.case_count,
+            client_version=spec.client_version,
+            created_at=now,
+            last_activity_at=now,
+            detached=spec.detach,
+            deadline_at=None if deadline is None else now + deadline,
+            sealed_owner_email=(
+                None if spec.owner_email is None else self._seal.seal(spec.owner_email)
+            ),
+            context_sha256=None if spec.context is None else spec.context.sha256,
+            context_bytes=None if spec.context is None else spec.context.size_bytes,
+            source_credentials=source_credentials_to_json(spec.source_credentials),
+        )
+        starts = spec.starts or (None,) * len(spec.candidates)
+        await Candidate.bulk_create(
+            [
+                Candidate(
+                    run_id=run_id,
+                    index=index,
+                    name=name,
+                    start=None if start is None else start_to_json(start),
+                )
+                for index, (name, start) in enumerate(zip(spec.candidates, starts, strict=True))
+            ],
+            using_db=conn,
+        )
 
     def _deadline(self, spec: RunSpec) -> timedelta | None:
         """How long after its creation the Run stops, unless a follower holds it (E5 P2 spec
@@ -359,33 +367,6 @@ class TortoiseRunStore(DriverStore):
         # call is for those Runs, and for each ended Run that a write did not clear.
         await forget_ended_credentials()
         return lost
-
-    @in_context
-    async def expiring(self, older_than: datetime) -> list[str]:
-        """The ids of the Runs created before ``older_than``, oldest first, at most one batch
-        (E5 P2 spec R13). The sweep `expire`s them; their results go by age."""
-        rows = (
-            Run.filter(created_at__lt=older_than)
-            .order_by("created_at", "id")
-            .limit(_EXPIRY_BATCH)
-            .values_list("id", flat=True)
-        )
-        return cast(list[str], await rows)
-
-    @in_context
-    async def expire(self, run_ids: Sequence[str]) -> int:
-        if not run_ids:
-            return 0
-        expired = Run.filter(id__in=list(run_ids))
-        async with in_transaction(CONNECTION) as conn:
-            # INVARIANT (lock order): the Runs first, as every write does, so a sweep and a
-            # `settle` on an expiring Run never wait on each other in a cycle.
-            await expired.using_db(conn).select_for_update().only("id")
-            await Candidate.filter(run_id__in=list(run_ids)).using_db(conn).delete()
-            # WHY the Runs' own count: SQLite counts the rows a cascade deletes, so it is the one
-            # count both databases agree on, and it is what this call deleted, not what a
-            # concurrent sweep did.
-            return await expired.using_db(conn).delete()
 
     # WHY last: a method named `list` shadows the builtin in annotations of the methods below it.
     @in_context

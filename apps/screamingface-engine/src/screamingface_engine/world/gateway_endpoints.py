@@ -61,10 +61,18 @@ from screamingface_engine.world.router_definition_set import (
     DefinitionSet,
     DispatchKind,
     freeze_declarations,
+    prepared_references,
 )
 from screamingface_engine.world.router_error_origin import note_raised_at, raised_by_router_join
+from screamingface_engine.world.router_prepared_input import (
+    DEFINITION_KIND,
+    QUESTION_BINDING,
+    QUESTION_KIND,
+    SourceBinding,
+)
 from screamingface_engine.world.router_prepared_run import QuestionPlan, question_plan
 from screamingface_engine.world.router_question import question_digest
+from screamingface_engine.world.router_spec_ref import names_prepared_definition
 from screamingface_engine.world.router_steps import (
     ROUTER_ADMIT_ROUTE,
     ROUTER_ANSWER_ROUTE,
@@ -82,12 +90,20 @@ from screamingface_engine.world.routing_config import RoutingBranch, RoutingProf
 from url4.core.errors import ErrorCode, ResolutionError, Url4Error
 from url4.core.nodes import Expression, Node, RelExpr, Source, Text, VarRef
 from url4.core.parser import build
-from url4.dag.execution_carriers import DynamicCall, StaticCall, inspect_execution_carriers
+from url4.dag.execution_carriers import (
+    DynamicCall,
+    ExecutionCarrierReport,
+    StaticCall,
+    inspect_execution_carriers,
+)
 from url4.peer.server import Request, Url4Node
 from url4.wire.subrequest import encode_subrequest
 
 ROUTED_CALL_FAILED_MESSAGE = "the routed answer failed after its classifier or branch call was sent"
 """The one message of a relayed classifier or branch failure (spec 3.5)."""
+
+PREPARED_ROOT_UNREADABLE = "the prepared root is not one its run can read"
+"""The one message of a prepared root ``GET`` the admission scan refuses (C14)."""
 
 # WHY a boundary: url4 keeps a read's query and intent in its path; a longer name is another route.
 _QUESTION_PATH = re.compile(re.escape(ROUTER_QUESTION_ROUTE) + r"(?:[?;!/(#].*)?", re.DOTALL)
@@ -100,15 +116,23 @@ _DECLARATION_EVALUATORS = {
 }
 
 
-def inspect_router_declarations(expression: str, *, chat: bool) -> DefinitionSet:
-    """Inspect one exact Run root without executing a URL4 resolver or I/O."""
-
-    report = inspect_execution_carriers(
+def _carriers(expression: str, *, chat: bool) -> ExecutionCarrierReport:
+    # WHY authored sites: url4 states a call's dispatch kind only with its authored site.
+    return inspect_execution_carriers(
         expression,
         evaluator_routes=_DECLARATION_EVALUATORS,
         dynamic_env=("input",) if chat else (),
         include_authored_sites=True,
     )
+
+
+def inspect_router_declarations(
+    expression: str, *, chat: bool, report: ExecutionCarrierReport | None = None
+) -> DefinitionSet:
+    """Inspect one exact Run root without executing a URL4 resolver or I/O (from ``report``, the
+    root's carrier report, when the caller already built it)."""
+
+    report = _carriers(expression, chat=chat) if report is None else report
     observations = []
     for entry in report.entries:
         if isinstance(entry, StaticCall):
@@ -189,6 +213,65 @@ def run_declarations(url4: object, shape: str) -> DefinitionSet | None:
         raise ResolutionError(str(exc), code=exc.code, permanent=exc.permanent) from None
 
 
+def prepared_get_sources(q: str, *, question: bool = True) -> tuple[SourceBinding, ...]:
+    """The inputs a marked root ``q`` holds: its question, then each definition by binding (C14).
+
+    INVARIANT: no downgrade: a ``q`` refused here is never admitted as an ordinary run either.
+    ``question=False`` reads a Run's Candidate start, which holds no prepared question.
+
+    Raises:
+        RunnerRequestError: ``invalid_request``, permanent: the run would refuse ``q``, url4
+            cannot read it within its depth, or it names no prepared input.
+    """
+    sources = prepared_root_sources(q, question=question)
+    if sources is None:
+        raise _unreadable()
+    return sources
+
+
+def prepared_root_sources(q: str, *, question: bool = True) -> tuple[SourceBinding, ...] | None:
+    """The inputs root ``q`` holds, as `prepared_get_sources` reads them; None when the scan
+    reads all of ``q`` and finds no site: no question call and no prepared definition claim.
+
+    WHY the run's own two reads (`run_declarations`, `prepared_question_plan`) over one carrier
+    report: the admission holds exactly what its run reads before it schedules, at half the scan.
+    INVARIANT: only a whole read proves no site. A root url4 cannot read, a malformed carrier (a
+    part url4 cannot compile, or one nested past the scan's depth) and a claim no declaration
+    holds are refused, never None: the bound is url4's own scan, the one the run makes.
+
+    Raises:
+        RunnerRequestError: ``invalid_request``, permanent: the run would refuse ``q``, the scan
+            cannot read it whole, or an ADMIT claims a definition no declaration holds.
+    """
+    try:
+        report = _carriers(q, chat=False)
+        declarations = inspect_router_declarations(q, chat=False, report=report)
+        plan = _question_plan(q, "expression", report, declarations, served=question)
+        references = prepared_references(declarations)
+        sources = [SourceBinding(QUESTION_BINDING, QUESTION_KIND, plan.digest)] if plan else []
+        sources += [
+            SourceBinding(binding, DEFINITION_KIND, reference.removeprefix("sha256:"))
+            for binding, reference in references.items()
+        ]
+    # WHY RecursionError: url4 refuses most too-deep roots itself, but not a deep source nesting.
+    except (Url4Error, ValueError, RecursionError):
+        raise _unreadable() from None
+    if sources:
+        return tuple(sources)
+    if report.root_malformed or report.malformed_carriers or any(map(_claims, report.static_calls)):
+        raise _unreadable()
+    return None
+
+
+def _claims(call: StaticCall) -> bool:
+    """Whether ``call`` is an ADMIT whose intent names a prepared definition."""
+    return call.path == ROUTER_ADMIT_ROUTE and names_prepared_definition(call.final_intent or "")
+
+
+def _unreadable() -> RunnerRequestError:
+    return RunnerRequestError(PREPARED_ROOT_UNREADABLE, code="invalid_request", permanent=True)
+
+
 def prepared_question_plan(
     url4: object, shape: str, declarations: DefinitionSet | None, *, served: bool
 ) -> QuestionPlan | None:
@@ -202,13 +285,18 @@ def prepared_question_plan(
     """
     if shape == "direct" or not isinstance(url4, str):
         return None
-    # WHY authored sites: url4 states a call's dispatch kind only with its authored site.
-    report = inspect_execution_carriers(
-        url4,
-        evaluator_routes=_DECLARATION_EVALUATORS,
-        dynamic_env=("input",) * (shape == "chat"),
-        include_authored_sites=True,
-    )
+    report = _carriers(url4, chat=shape == "chat")
+    return _question_plan(url4, shape, report, declarations, served=served)
+
+
+def _question_plan(
+    url4: str,
+    shape: str,
+    report: ExecutionCarrierReport,
+    declarations: DefinitionSet | None,
+    *,
+    served: bool,
+) -> QuestionPlan | None:
     found = [entry for entry in report.entries if isinstance(entry, StaticCall | DynamicCall)]
     calls = [entry for entry in found if _QUESTION_PATH.fullmatch(entry.path or "")]
     if not calls:
@@ -501,10 +589,13 @@ evaluate_port = _evaluate_port
 
 
 __all__ = [
+    "PREPARED_ROOT_UNREADABLE",
     "evaluate_port",
     "inspect_router_declarations",
     "install_gateway_endpoints",
     "install_router_runtime",
     "is_router_root",
+    "prepared_get_sources",
     "prepared_question_plan",
+    "prepared_root_sources",
 ]

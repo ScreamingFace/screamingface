@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 from typing import Any, cast
+from uuid import UUID
 
 from tortoise.backends.base.client import BaseDBAsyncClient
 from tortoise.expressions import Q
@@ -19,6 +20,7 @@ from tortoise.transactions import in_transaction
 
 from screamingface_engine.runs.db import CONNECTION
 from screamingface_engine.runs.models import Candidate, Run
+from screamingface_engine.runs.prepared_admission_rows import PreparedSlotRefused, dispatchable
 from screamingface_engine.runs.records import (
     P1_PENDING_GRACE,
     DueRun,
@@ -38,6 +40,7 @@ from screamingface_engine.runs.store_core import (
     touch,
 )
 from screamingface_engine.source_credentials import source_credentials_from_json
+from screamingface_engine.world.router_prepared_input import INPUT_UNAVAILABLE
 
 logger = logging.getLogger(__name__)
 
@@ -215,6 +218,18 @@ class DriverStore(StoreCore):
             run_id=run_id, state__in=_IN_FLIGHT, topic__isnull=False, bound_at__lt=before
         ).values_list("topic", flat=True)
         return sorted(cast(list[str], rows))
+
+    @in_context
+    async def prepared_slot(self, run_id: str, index: int) -> UUID:
+        """The admission of the Run's marked Candidate ``index``, before the driver sends it
+        (Unit 6, C14): `prepared_admission_rows.dispatchable`.
+
+        WHY a refusal off PostgreSQL: only it holds admissions, so a marked Candidate there has
+        none, and is never started as an ordinary one."""
+        async with in_transaction(CONNECTION) as conn:
+            if conn.capabilities.dialect != "postgres":
+                raise PreparedSlotRefused(INPUT_UNAVAILABLE)
+            return await dispatchable(conn, run_id, index)
 
     # --- writes ------------------------------------------------------------------------------
 

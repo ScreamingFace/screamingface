@@ -18,9 +18,8 @@ before the failure propagates.
 INVARIANT: each store transaction, its pool wait included, ends within `TRANSACTION_S`; giving
 its connection back to the pool, a ROLLBACK included, takes at most `CLEANUP_S` more. No path
 keeps a connection out of the pool or leaves a transaction open on one.
-WHY no crash reclaim here: reclaiming a reservation at ``staged_at`` + 120 s belongs to a later
-sweeper, which activation requires; until then a crashed App's reservation keeps counting, and a
-commit against a reclaimed one refuses.
+WHY no crash reclaim here: the sweep reclaims a crashed App's reservation at ``staged_at`` + 120 s
+(`runs/prepared_input_sweep.py`), and a commit against a reclaimed one refuses.
 """
 
 from __future__ import annotations
@@ -199,6 +198,22 @@ class PreparedInputStore:
         """
         return await self._transaction(_release_in, reservation)
 
+    async def transact[T](self, work: Callable[[BaseDBAsyncClient], Awaitable[T]]) -> T:
+        """Run ``work`` in one store transaction: how the sweep runs each batch.
+
+        Raises:
+            TimeoutError: the transaction did not end within `TRANSACTION_S`.
+        """
+        return await self._transaction(work)
+
+    def pool_size(self) -> int:
+        """How many connections the Runs pool, which every store transaction takes one of, holds."""
+        with using(self._context):
+            client = get_connections().get(CONNECTION)
+        # INVARIANT: `prepared_input_store` opens the store on PostgreSQL only.
+        assert isinstance(client, AsyncpgDBClient)
+        return client.pool_maxsize
+
     async def _transaction[**P, T](
         self,
         work: Callable[Concatenate[BaseDBAsyncClient, P], Awaitable[T]],
@@ -335,7 +350,9 @@ async def _commit_in(
 ) -> StoredInput:
     key = await key_row(conn, r.logical_key_id)
     own = await generation_row(conn, r.generation_id, lock=True)
-    if own is None or own["state"] != "staged":
+    # WHY a missing key too: once the sweep reclaims a reservation, the key it leaves empty goes
+    # in the same pass.
+    if key is None or own is None or own["state"] != "staged":
         raise ReservationLost()
     now = await db_now(conn)
     current = await generation_row(conn, key["current_generation_id"], lock=True)
@@ -348,7 +365,8 @@ async def _commit_in(
 
 
 async def _release_in(conn: BaseDBAsyncClient, reservation: Reservation) -> bool:
-    await key_row(conn, reservation.logical_key_id)
+    if await key_row(conn, reservation.logical_key_id) is None:
+        return False
     return await release(conn, reservation)
 
 
