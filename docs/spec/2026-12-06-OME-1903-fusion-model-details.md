@@ -22,10 +22,13 @@ Scoreboard only. No new model identity system, diagram, model-card pages, histor
 The user confirmed that abbreviation work is proceeding separately. Keep this feature independent of OME-2144/OME-2145: existing submission names remain unchanged, and the disclosure shows full declared model routes. The current naming project does not block this work.
 
 ## Approved placement — 21 December
-The user approved implementation of the current-style mock: a compact native disclosure beneath the fusion name, labelled with the distinct declared model count. Opening it reveals full provider-qualified routes and a short declaration disclaimer. Missing information gets an explicit non-interactive unavailable label. Solo, unknown and external rows gain no disclosure. No new dependencies, migrations, model naming or role inference.
+The user approved implementation of the current-style mock: a compact native disclosure beneath the fusion name, labelled with the distinct declared model count. Opening it reveals full provider-qualified routes without a separate declaration disclaimer. Missing information gets an explicit non-interactive unavailable label. Solo, unknown and external rows gain no disclosure. No new dependencies, migrations, model naming or role inference.
 
 ## Wire contract
 An optional `declared_models` list is added only to public ranked fusion rows with usable declarations. It reuses the exact source score's already-read model list, deduplicating identical routes in order. Other responses retain their existing fields. The UI supports an older server that omits the field.
 
 ## Display cleanup approved — 21 December
 Hide a leading `openrouter/` in the visible route label, keeping the model publisher. Expose the exact full route in the label's native hover title. Count and deduplicate by the full stored route, before display formatting; other provider prefixes are unchanged. This supersedes displaying the full routing prefix inline.
+
+## Note removal approved — 21 December
+Remove the separate “Declared by the submitter; not verified execution.” paragraph. Keep “declared models” in the disclosure label and preserve all route data and hover titles.

@@ -23,7 +23,7 @@ test('native disclosure shows full exact routes as text, deduplicated in order',
   assert.equal(node.children[0].textContent, '2 declared models');
   assert.deepEqual(node.children[1].children.map(n => [n.tag, n.children[0].tag, n.children[0].textContent]),
     [['li','code',routes[0]], ['li','code',routes[1]]]);
-  assert.equal(node.children[2].textContent, 'Declared by the submitter; not verified execution.');
+  assert.deepEqual(node.children.map(n=>n.tag), ['summary', 'ul']);
   assert.equal(Object.hasOwn(node.attrs, 'open'), false);
 });
 test('repeated single-model fusion is one distinct model, not a solo model', () => {

@@ -1045,5 +1045,4 @@ td.col-authors { white-space: nowrap; }
 .model-details__list { list-style: none; margin: var(--space-1) 0; padding: 0 0 0 var(--space-2); border-left: 1px solid var(--line); }
 .model-details__list li + li { margin-top: var(--space-1); }
 .model-details__list code { background: none; border: 0; padding: 0; color: inherit; font-family: var(--f-mono); font-size: var(--text-micro); white-space: normal; overflow-wrap: anywhere; }
-.model-details__note { margin: var(--space-2) 0 0; white-space: normal; }
 @media (pointer: coarse) { .model-details > summary { min-height: 44px; align-content: center; } }

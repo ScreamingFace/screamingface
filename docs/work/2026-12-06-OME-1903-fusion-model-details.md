@@ -81,3 +81,8 @@ User approved hiding only the leading `openrouter/` in displayed model names, re
 - Two consecutive clean passes; no corrector or scope expansion was needed. Coordinator's full scoreboard and repository gates passed on the reviewed snapshot. Earlier published head's PostgreSQL CI passed; the prefix-cleanup commit must receive its own CI result.
 - Display cleanup validation: 15 API/HTML and 6 JS tests passed; all supported themes/sizes and no-JavaScript labels retain full exact hover routes. Screenshots updated for the reviewed display. The default HEAD append-only check cannot parse a JS test append; the full gate run used the pinned PR base, matching CI and preserving all prior tests.
 - Draft status retained. No ready transition, merge or deployment authorized by this review loop.
+
+## Remove redundant note — 21 December
+User explicitly requested removing “Declared by the submitter; not verified execution.” Keep the declared-model count, shortened visible names and full hover routes. Remove the paragraph from both renderers and its unused style; adapt the existing structural assertions to the approved layout. Validate locally before updating PR #2454. The earlier independent passes covered the preceding version.
+
+Validation: all required scoreboard gates passed after the removal, including formatting, types, coverage and portal tests. The 15 focused API/HTML tests and 6 model-disclosure tests passed. Local desktop/mobile light/dark and no-JavaScript previews show the list without the paragraph; full routes remain available on hover.

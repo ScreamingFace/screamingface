@@ -30,10 +30,6 @@
       list.appendChild(item);
     });
     node.appendChild(list);
-    var note = document.createElement("p");
-    note.className = "model-details__note meta";
-    note.textContent = "Declared by the submitter; not verified execution.";
-    node.appendChild(note);
     return node;
   }
   window.SFModelDetails = { create: create };

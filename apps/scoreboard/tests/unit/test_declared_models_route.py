@@ -143,6 +143,7 @@ async def test_server_table_has_native_disclosure_with_literal_routes(
     assert details is not None
     assert "open" not in details.attrib
     assert details.findtext("summary") == "2 declared models"
+    assert [child.tag for child in details] == ["summary", "ul"]
     codes = details.findall("ul/li/code")
     assert [item.text for item in codes] == [hostile, "openai/gpt-5.5"]
     assert [item.attrib["title"] for item in codes] == [hostile, ROUTES[0]]

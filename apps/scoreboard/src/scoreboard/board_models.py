@@ -22,7 +22,6 @@ def model_details(row: dict[str, Any]) -> str:
     return (
         '<details class="model-details">'
         f'<summary>{label}</summary><ul class="model-details__list">{items}</ul>'
-        '<p class="model-details__note meta">Declared by the submitter; not verified execution.</p>'
         "</details>"
     )
 
