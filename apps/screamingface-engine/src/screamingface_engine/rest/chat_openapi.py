@@ -226,7 +226,9 @@ CHAT_RESPONSES: dict[int | str, dict[str, Any]] = {
     502: _error(
         "`result_unavailable`, `result_invalid`, `result_too_large` (the result is larger "
         "than 8 MiB), `final_step_ambiguous`, `internal_error`, or a run error code that the "
-        "Engine vouches for."
+        "Engine vouches for. Provider failures can carry bad_request, unsupported_parameters, "
+        "incompatible_parameters, insufficient_credits, rate_limited, provider_unavailable, "
+        "or provider_error."
     ),
     503: _error(
         "`chat_unavailable`, `catalog_unavailable`, `queue_unavailable`, `run_failed`, "
