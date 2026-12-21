@@ -1,6 +1,6 @@
 ---
 status: approved   # owner approved 2026-12-21 (§10)
-issue: unfiled     # filed at PR-open; one sub-issue per PR
+issue: OME-2220    # this docs PR; one sub-issue per later PR (the Case id list: OME-2221)
 related: OME-2214  # large cases= lists exceed the request URL size limit
 amends: docs/spec/2026-11-04-e5-p2-detached-run.md   # D1, D8, D16, §4.1
 date: 2026-12-21

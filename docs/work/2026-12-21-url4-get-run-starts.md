@@ -1,5 +1,5 @@
 ---
-ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2220
 stack: repo
 status: in_progress
 started: 2026-12-21
@@ -49,7 +49,10 @@ so that a `cases=` run fits the URL limit (`OME-2214`). Docs only.
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:**
-- **Commits:**
-- **Gates:**
-- **Deviations:**
+- **Actual files:** the spec, the plan, this ledger and the task mirror
+  `docs/tasks/2026-12-21-OME-2220-url4-get-run-starts.md`. No code.
+- **Commits:** `9b3207275` `docs(spec): url4 recipes go through GET (Run-bound starts)`; then the
+  records commit (task mirror, ticket numbers).
+- **Gates:** none apply; the change is docs only. The pre-commit checks passed.
+- **Deviations:** none. The owner approved the spec and the plan in session on 2026-12-21. The
+  first code unit (the Case id list, plan unit S1) is built on `OME-2221`.

@@ -2,7 +2,7 @@
 
 Status: APPROVED. The owner approved it on 2026-12-21.
 
-Spec (approved 2026-12-21): `docs/spec/2026-12-21-url4-get-run-starts.md`. Issue: unfiled; the
+Spec (approved 2026-12-21): `docs/spec/2026-12-21-url4-get-run-starts.md`. Issue: `OME-2220` (this docs PR; PR 2 is `OME-2221`); the
 sub-issues are filed under the E5 epic `OME-1294` when each PR opens. `OME-2214` closes with PR 2.
 
 ## Shape
