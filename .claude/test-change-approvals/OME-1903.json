@@ -1,0 +1,23 @@
+{
+  "issue": "OME-1903",
+  "branch": "OME-1903-fusion-model-details",
+  "reason": "User approved implementing the fusion model disclosure beneath submission names on 21 December. The submission cell intentionally gains text. Keep existing rank, count and eligibility assertions, but read submission identity from its parsed link instead of treating all cell text as a name. Extend the shared test parser to retain per-cell links; no assertions removed or weakened. The user subsequently approved hiding the OpenRouter prefix in visible labels, retaining full routes on hover. Update the existing escaping test to assert both the new visible label and exact escaped title; preserve the script-node exclusion. The user explicitly requested removing the redundant disclaimer paragraph. Existing server/browser rendering tests now require exactly summary and list children, retaining route/count/escaping assertions.",
+  "files": {
+    "apps/scoreboard/tests/unit/test_homepage_activity.py": {
+      "base_blob": "8a567b18ad7ed64a1530d521c0549767ca8c9e77",
+      "approved_blob": "2129c348ac67fe230a5e1e4ba8af0c30f8e823fc"
+    },
+    "apps/scoreboard/tests/unit/test_readable_pages.py": {
+      "base_blob": "39a9fdd233511287d50726f7894d2b4343bc5743",
+      "approved_blob": "7b7cc0e2610438477b57fa5a6be7a756e6c83af6"
+    },
+    "apps/scoreboard/tests/unit/test_declared_models_route.py": {
+      "base_blob": "e2844a6497fadf649ac3729c3f39bae4a26acf20",
+      "approved_blob": "3eaf96c6f57f2c00e81821616cee11d78473822e"
+    },
+    "apps/scoreboard/tests/portal/model-details.test.js": {
+      "base_blob": "52a1990a695ae6e92289f28dff9507df4b078745",
+      "approved_blob": "aa384a3ccbf5ec171d964749ab8d4819a02c44c7"
+    }
+  }
+}

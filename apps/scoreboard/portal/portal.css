@@ -1034,3 +1034,15 @@ td.col-authors { white-space: nowrap; }
 .board-citation__preview .board-citation__text { max-height: 16rem; overflow: auto; margin: var(--space-2) 0 0; padding: var(--space-3); border: var(--border-hairline) solid var(--line); background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--f-mono); font-size: var(--text-sm); line-height: var(--leading-body); }
 .board-citation__text code { padding: 0; border: 0; background: none; font-size: inherit; white-space: inherit; }
 .board-citation__text:focus-visible { outline: var(--border-strong) solid var(--focus); outline-offset: var(--space-1); }
+
+/* In-flow disclosure preserves the table's existing horizontal scroll.
+   Full routes wrap inside the submission column, rather than widening the table. */
+.model-details, .model-details-unavailable { display: block; margin-top: var(--space-1); white-space: normal; }
+.model-details { max-width: 25ch; }
+.model-details > summary { cursor: pointer; min-height: 24px; padding-block: var(--space-1); color: var(--ink-2); font: inherit; font-size: var(--text-micro); }
+.model-details > summary:hover { color: var(--ink); }
+.model-details > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.model-details__list { list-style: none; margin: var(--space-1) 0; padding: 0 0 0 var(--space-2); border-left: 1px solid var(--line); }
+.model-details__list li + li { margin-top: var(--space-1); }
+.model-details__list code { background: none; border: 0; padding: 0; color: inherit; font-family: var(--f-mono); font-size: var(--text-micro); white-space: normal; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .model-details > summary { min-height: 44px; align-content: center; } }

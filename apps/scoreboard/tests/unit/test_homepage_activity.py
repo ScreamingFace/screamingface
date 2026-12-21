@@ -458,9 +458,7 @@ def test_activity_rank_matches_retained_null_scores_on_displayed_board(
     assert {row["spec_id"] for row in board["entries"]} == {"nonfinite", "valid"}
     assert next(row for row in board["entries"] if row["spec_id"] == "nonfinite")["score"] is None
     page = Page(homepage_client.get(f"/benchmarks/{BOARD}/").text)
-    rendered = {
-        page.cells[i + 2].strip(): int(page.cells[i].strip()) for i in range(0, len(page.cells), 9)
-    }
+    rendered = _displayed_ranks(page)
     assert rendered["valid"] == expected_rank
     # Homepage already tolerates malformed providers independently of the board read.
     homepage_client.portal.call(add_unreadable_provider)
@@ -518,9 +516,7 @@ def test_activity_rank_uses_linked_board_candidate_and_display_limits(
     assert board["entries"][-1]["spec_id"] == "recent-fusion"
     assert not any(row["spec_id"] == "outside" for row in board["entries"])
     page = Page(homepage_client.get(f"/benchmarks/{BOARD}/").text)
-    displayed = {
-        page.cells[i + 2].strip(): int(page.cells[i].strip()) for i in range(0, len(page.cells), 9)
-    }
+    displayed = _displayed_ranks(page)
     assert len(displayed) == 50
     assert displayed.get("recent-fusion") == (None if imported else 50)
     recent = homepage_client.get("/v1/homepage").json()["latest_submissions"]
@@ -560,3 +556,15 @@ def test_activity_does_not_refill_the_candidate_window_after_decoding(
     recent = homepage_client.get("/v1/homepage").json()["latest_submissions"]
     assert [row["spec_id"] for row in recent] == ["recent-fusion"]
     assert recent[0]["rank"] is None
+
+
+def _displayed_ranks(page: Any) -> dict[str, int]:
+    """Use each submission link's identity; the cell now also holds its model disclosure."""
+    from urllib.parse import parse_qs, urlsplit
+
+    result = {}
+    for i in range(0, len(page.cells), 9):
+        links = page.cell_links[i + 2]
+        name = parse_qs(urlsplit(links[0]).query)["spec"][0] if links else page.cells[i + 2].strip()
+        result[name] = int(page.cells[i].strip())
+    return result

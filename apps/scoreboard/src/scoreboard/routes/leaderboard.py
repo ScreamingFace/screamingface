@@ -116,8 +116,8 @@ class RankedLeaderboardEntry(BaseModel):
     # row cannot read open while the card counted it closed. `unidentified` means the entry
     # declared no models, which is not the same claim as closed.
     #
-    # WHY the verdict and not `models` (B2, owner 2026-09-26): OME-1181 Q2 kept the model list
-    # internal. The verdict is the only new fact the board needs to publish.
+    # WHY: openness remains a classification, separate from the optional public fusion
+    # declaration added by OME-1903. Neither field verifies execution.
     #
     # AIDEV-NOTE: this is NOT a verification claim. It says what the entry declares, not that
     # anyone re-ran it (OME-1146, OME-1319); the portal renders it without success green.
@@ -137,6 +137,9 @@ class RankedLeaderboardEntry(BaseModel):
     # the wire, not merely in the portal's own fallback, so an older or non-portal client cannot
     # mistake an absent field for "model".
     candidate_kind: CandidateKindVerdict
+    # FEATURE: OME-1903 — public fusion lineups from this exact ranked score's declaration.
+    # WHY separate from LeaderboardEntry: private submissions and exports keep their contract.
+    declared_models: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     # FEATURE: OME-1596 — the pinned cache (frozen copy) a researcher replays this row from, with
     # `sf.evaluate(pinned_cache=...)`. The portal's Reproduce button copies exactly that.
@@ -318,12 +321,17 @@ def _ranked_entry(
     candidate_kind: CandidateKindVerdict,
     is_hybrid: bool = False,
     pinned_cache: str | None = None,
+    models: tuple[str, ...] | None = None,
 ) -> RankedLeaderboardEntry:
     return RankedLeaderboardEntry(
         rank=rank,
         on_pareto_frontier=on_pareto_frontier,
         openness=openness,
         candidate_kind=candidate_kind,
+        # INVARIANT: distinct declared routes, in order; one route can still be a fusion.
+        declared_models=(list(dict.fromkeys(models)) or None)
+        if candidate_kind == "fusion" and models
+        else None,
         is_hybrid=is_hybrid,
         pinned_cache=pinned_cache,
         **entry.model_dump(),
@@ -552,6 +560,7 @@ async def get_leaderboard(
                 openness=verdicts.get(row.source_id, ("unidentified", ()))[0],
                 is_hybrid=row.source_id in hybrid_ids,
                 pinned_cache=pinned_caches.get(row.source_id),
+                models=members[row.source_id].models if row.source_id in members else None,
                 # Same "deleted between the reads" fallback as `openness` above: absent reads as
                 # unknown, never guessed into either shape.
                 candidate_kind=candidate_kinds.get(row.source_id, "unknown"),
