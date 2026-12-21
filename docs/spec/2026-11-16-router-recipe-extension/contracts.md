@@ -1084,7 +1084,7 @@ a framework-free port; only `runs/` may import the database stack or own new mig
 | WebSocket `StopEvent` | Stop decided | Unchanged: no acknowledgement; an attached stream receives the stopped terminal frame |
 | WebSocket `StopEvent` | Stop cannot be confirmed | `ai.url4.error` with `code: stop_unconfirmed` and `ref_id` set to the `StopEvent` id, to the sending connection only. A database failure makes no queue stop |
 | Prepared `GET /?q=` | A marker or terminal state won before admission and before any publish | `409` problem with `code: run_canceled`, before any admission row, hold or enqueue |
-| Prepared `GET /?q=` | Stop won the durable terminal decision for this GET's admission while the response is pending | Immediate `409` problem with `code: cancelled` and detail `the run was stopped`; `Cache-Control: private, no-store`, `Vary: X-User-Email`, and no `Retry-After`. Same response for a synchronous GET and `Prefer: respond-async` |
+| Prepared `GET /?q=` | Stop won the durable terminal decision for this GET's admission, and the pending response's last read of that decision sees it | Immediate `409` problem with `code: cancelled` and detail `the run was stopped`; `Cache-Control: private, no-store`, `Vary: X-User-Email`, and no `Retry-After`. Same response for a synchronous GET and `Prefer: respond-async` |
 | Prepared `GET /?q=` | Publication or continuation uncertain after the admission commit, with no confirmed terminal outcome | `503` problem with `code: start_unconfirmed`, without `Retry-After` or advice to resend |
 | Repeated prepared `GET /?q=` | The topic already has an admission, even one that ended | `409` without a code, no new enqueue |
 | Ordinary root `GET /?q=` | Any | Unchanged |
@@ -1099,8 +1099,12 @@ a framework-free port; only `runs/` may import the database stack or own new mig
   publish (`StoppedBeforeSchedule`). A prepared GET never yields `run_canceled` after admission.
   If stop wins after admission, the original pending GET returns `409 cancelled` even if the
   publish acknowledgment was lost. A stop attempt, a queue sequence or a missing acknowledgment
-  does not prove which terminal won. A `202` already sent is not rewritten. The ordinary root GET
-  keeps its existing behavior.
+  does not prove which terminal won. A `202` already sent is not rewritten. The pending response's
+  last read of the terminal decision is the final read of a synchronous wait or the single read
+  of a `Prefer: respond-async` start. A stop that this read does not see, because the stop
+  commits after it (even before the response is written) or the read fails, is not this GET's
+  answer: the GET answers `202` after a confirmed start, or `503 start_unconfirmed` after an
+  uncertain one. The ordinary root GET keeps its existing behavior.
 - For a prepared `409 cancelled`, the SDK applies C13's structured HTTP error mapping: it raises
   `ExecutionError` with `code="cancelled"` and `permanent=True`, states that the call may have
   run and been billed, and counts `may_have_billed` as `True`. Permanence comes from the SDK
