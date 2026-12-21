@@ -27,7 +27,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import IO, Protocol, runtime_checkable
 
@@ -56,6 +56,9 @@ RESULT_STORE_MISSING = "result_store_missing"
 RESULT_STORE_UNAVAILABLE = "result_store_unavailable"
 """The code of a run whose result the store refused for the whole write budget (R5). Not
 permanent: another attempt may find the store back."""
+OBJECT_LIFETIME = timedelta(days=31)
+"""How long the store keeps an object: the bucket's lifecycle rule (R13). INVARIANT: an object is
+written after its Run is created, so none of a younger Run's can have been removed by age."""
 
 
 def result_prefix(run_id: str, index: int) -> str:
@@ -144,7 +147,11 @@ class S3RunResultStore:
         self._store.put_object_file(check_key(key), handle, size, sha256)
 
     def open(self, key: str) -> ArtifactContent | None:
-        return self._store.object_content(check_key(key))
+        content = self._store.object_content(check_key(key))
+        if content is None and self._store.bucket_missing(key):
+            # WHY raised: a missing bucket is the App's configuration, not an absent object.
+            raise S3StorageError(f"the run-results bucket does not exist (NoSuchBucket) for {key}")
+        return content
 
     def delete_older_than(self, cutoff: datetime) -> int:
         """Always 0: the bucket's lifecycle rule removes by age (R13)."""

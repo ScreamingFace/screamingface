@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, Path, Request, Response
 
 from screamingface_engine.artifacts.ports import ArtifactContent, LocalFile, RemoteStream
 from screamingface_engine.artifacts.run_results import (
+    OBJECT_LIFETIME,
     RunResultStore,
     context_key,
     recorded_result_key,
@@ -39,7 +40,8 @@ from screamingface_engine.rest.runs_boundary import (
     run_not_found,
 )
 from screamingface_engine.runs.ids import RUN_ID_PATTERN
-from screamingface_engine.runs.records import MAX_CANDIDATES
+from screamingface_engine.runs.records import MAX_CANDIDATES, OwnerKey
+from screamingface_engine.runs.registry import RunRegistry
 
 _logger = logging.getLogger(__name__)
 CONTEXT_NOT_FOUND = "context_not_found"
@@ -76,7 +78,9 @@ def _not_found(detail: str, code: str) -> ProblemException:
 async def _open(request: Request, key: str) -> ArtifactContent | None:
     store: RunResultStore | None = getattr(request.app.state, "run_results", None)
     if store is None:
-        return None
+        # WHY not absent (OME-2198 review): an App with no store cannot tell a Run's object is
+        # gone, so it must not report it lost; `POST /runs` refuses a context the same way.
+        raise result_store_unavailable(None)
     try:
         return await asyncio.to_thread(store.open, key)
     except Exception as exc:
@@ -146,6 +150,17 @@ async def _at_most(stream: AsyncIterator[bytes], size: int) -> AsyncIterator[byt
             await close()
 
 
+async def _past_lifetime(registry: RunRegistry, owner: OwnerKey, run_id: str) -> bool:
+    """Whether the store's lifecycle rule may have removed the Run's objects by age.
+
+    WHY the Run's age (OME-2198 review): the Runs' retention is a setting and the bucket's rule
+    is the operator's, so rows can outlive objects; a result is written after its Run is
+    created, so before `OBJECT_LIFETIME` no rule can have removed it. Read only on that path.
+    """
+    run = await registry.summary(owner, run_id)
+    return run is None or registry.now() - run.created_at >= OBJECT_LIFETIME
+
+
 @router.get(
     "/{run_id}/context",
     summary="Read a Run's context",
@@ -210,8 +225,13 @@ async def get_result(
         content = _as_recorded(content, named[2], f"result of Candidate {index} of Run {run_id}")
     if named is None:
         raise _not_found(f"Candidate {index} of this Run has no result", RESULT_NOT_FOUND)
+    if content is None and await _past_lifetime(registry, owner, run_id):
+        raise _not_found(
+            f"Candidate {index}'s result is past the run-results store's retention",
+            RESULT_NOT_FOUND,
+        )
     if content is None:
-        # WHY lost, not expired (OME-1967): a Run's rows go a day before its objects (spec R13),
+        # WHY lost, not expired (OME-1967): no lifecycle rule can have removed the object yet,
         # so while its record names a result, a missing or damaged object is a loss (a store
         # crash loses the last seconds of writes, OME-1966); the Candidate must run again.
         raise _not_found(

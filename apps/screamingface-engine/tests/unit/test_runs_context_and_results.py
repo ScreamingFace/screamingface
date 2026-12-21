@@ -304,3 +304,40 @@ async def test_a_streamed_object_is_cut_at_the_size_the_run_recorded() -> None:
     assert isinstance(served, RemoteStream)
     assert b"".join([chunk async for chunk in served.stream]) == b"abcde"
     assert _as_recorded(RemoteStream(body(), 8), 5, "object") is None
+
+
+# --- lost or not (OME-2198 review) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["context", "candidates/0/result"])
+async def test_an_app_without_a_store_cannot_serve_what_a_run_names(
+    registry: Registry, tmp_path: Path, path: str
+) -> None:
+    """An App with no run-results store cannot tell whether an object is there, so it says so
+    and does not report it lost, as `POST /runs` refuses a context it cannot keep."""
+    engine = _engine(registry, tmp_path)
+    run_id = await _run(engine, context="ctx")
+    engine.app.state.run_results.put(result_key(result_prefix(run_id, 0), DIGEST), RESULT)
+    await _settle(registry, run_id, 0, _with_result())
+    engine.app.state.run_results = None
+
+    resp = await engine.client.get(f"/runs/{run_id}/{path}", headers=ALICE)
+
+    assert _code(resp) == (503, "result_store_unavailable")
+    assert resp.headers["Retry-After"]
+
+
+@pytest.mark.parametrize(("age", "code"), [(30, "run_result_lost"), (31, "result_not_found")])
+async def test_a_result_is_lost_only_while_no_lifecycle_rule_can_have_removed_it(
+    registry: Registry, tmp_path: Path, age: int, code: str
+) -> None:
+    """OME-2198 review: the bucket removes objects at 31 days whatever the Runs' retention, and
+    a result is written after its Run is created, so only a younger Run's is surely lost."""
+    engine = _engine(registry, tmp_path)
+    run_id = await _run(engine)
+    await _settle(registry, run_id, 0, _with_result())
+    registry.clock.advance(days=age, minutes=1 if age == 31 else -1)
+
+    resp = await engine.client.get(f"/runs/{run_id}/candidates/0/result", headers=ALICE)
+
+    assert _code(resp) == (404, code)

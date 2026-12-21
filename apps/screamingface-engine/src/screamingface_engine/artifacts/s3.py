@@ -212,6 +212,19 @@ class S3ArtifactStore:
             stream=self._stream(key), size_bytes=int(head.headers.get("content-length", 0))
         )
 
+    def bucket_missing(self, key: str) -> bool:
+        """Whether a 404 on `key` was its bucket's, not the key's.
+
+        WHY a GET: a HEAD's 404 has no body, and only the store's error XML (`NoSuchBucket`)
+        tells an App pointed at the wrong bucket from an object that is gone (OME-2198 review).
+        Called only after a HEAD found nothing, so it costs a round trip on that path alone.
+        """
+        try:
+            self._request("GET", key)
+        except S3StorageError as exc:
+            return "NoSuchBucket" in str(exc)
+        return False
+
     def put_object_if_absent(self, key: str, data: bytes) -> bool:
         """Create `key` only if no object holds it yet; True when this call created it.
 

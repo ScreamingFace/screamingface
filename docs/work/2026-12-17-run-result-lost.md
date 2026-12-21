@@ -56,3 +56,13 @@ again.
   same loss. Its invariant (another Run's bytes are never served) is still asserted. With no
   store configured, a record that names a result also answers `run_result_lost`; no runner writes
   one then, so that only follows a store taken away under live Runs.
+- **Review of #2408 (2026-12-21), fixed in a second commit:**
+  - The Client turned every 404 from the result route into `result_expired`, so the new code
+    never reached a user. `result_download` now reads a 404 Problem's bounded body and raises
+    `run_result_lost` with the Engine's hint; a bare 404 or 410 is still an expiry, its body unread.
+  - An App with no store, or one pointed at a bucket that does not exist, reported every result
+    lost. No store now answers `503 result_store_unavailable` on both object routes; the S3 store
+    reads `NoSuchBucket` off a GET after a HEAD's 404 and raises, which the route answers 503.
+  - Rows can outlive objects when retention is set past the bucket's 31-day rule. `lost` now
+    holds only while the Run is younger than `OBJECT_LIFETIME` (31 days), by the registry's
+    clock (a new `RunRegistry.now()`); an older Run's missing result is `result_not_found`.
