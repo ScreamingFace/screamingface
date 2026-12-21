@@ -204,7 +204,7 @@ def test_portal_renders_author_lists_in_leaderboard_and_history() -> None:
     assert "P.formatSubmitter(s.submitted_by)" in (portal / "spec.js").read_text()
     assert "P.formatAuthors(s.authors, s.authors_metadata)" in (portal / "spec.js").read_text()
     assert "<th>Submitter</th>" in (portal / "spec.html").read_text()
-    assert "<th>Authors</th>" in (portal / "spec.html").read_text()
+    assert "<th>Credit</th>" in (portal / "spec.html").read_text()
 
 
 @pytest.mark.asyncio
