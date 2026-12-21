@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -45,6 +45,8 @@ class HistoryRow:
     run_cost_usd: Decimal | None
     submitted_at: datetime
     enriched_at: datetime | None = None
+    use_current_models: bool = True
+    prior_states: tuple[HistoryRow, ...] = ()
 
     @property
     def effective_at(self) -> datetime:
@@ -152,6 +154,7 @@ class FrontierReplay:
     """
 
     steps: tuple[tuple[datetime, frozenset[str]], ...]
+    models_from: dict[str, datetime] = field(default_factory=dict)
 
     @property
     def member_ids(self) -> frozenset[str]:
@@ -173,8 +176,17 @@ def replay_frontier(history: Sequence[HistoryRow]) -> FrontierReplay:
     """
     best: dict[str, HistoryRow] = {}
     steps: list[tuple[datetime, frozenset[str]]] = []
-    ordered = sorted(history, key=lambda r: (r.effective_at, r.source_id))
+    versions = (version for row in history for version in (*row.prior_states, row))
+    ordered = sorted(versions, key=lambda r: (r.effective_at, r.source_id))
+    # Model routes are fill-only. If a prior snapshot lacked them, the current
+    # classification can first be used at the next snapshot that has them.
+    missing_models: set[str] = set()
+    models_from: dict[str, datetime] = {}
     for index, row in enumerate(ordered):
+        if not row.use_current_models:
+            missing_models.add(row.source_id)
+        elif row.source_id in missing_models:
+            models_from.setdefault(row.source_id, row.effective_at)
         held = best.get(row.spec_id)
         # WHY compare `submitted_at` on a tie, not arrival order: rows now arrive by
         # `effective_at`, so an old row enriched late would otherwise beat a newer submission of
@@ -193,7 +205,7 @@ def replay_frontier(history: Sequence[HistoryRow]) -> FrontierReplay:
             ]
         )
         steps.append((row.effective_at, frontier))
-    return FrontierReplay(tuple(steps))
+    return FrontierReplay(tuple(steps), models_from)
 
 
 def _day(at: datetime) -> date:
@@ -209,12 +221,23 @@ def frontier_member_ids(
     return frozenset(compute_pareto_frontier_ids(current)) | replay.member_ids
 
 
-def _trend(replay: FrontierReplay, verdicts: Mapping[str, _Verdict]) -> list[FrontierPoint]:
+def _trend(
+    replay: FrontierReplay, verdicts: Mapping[str, _Verdict], members: Mapping[str, FrontierMember]
+) -> list[FrontierPoint]:
     """A point each day the frontier's open share changed (D-L, daily since review round 1)."""
     points: list[FrontierPoint] = []
     last: float | None = None
     for at, frontier in replay.steps:
-        split = _split(frontier, verdicts)
+        # An entry can dominate other rows before anyone knows its models.
+        # Its override, when present, classifies it independently of model routes.
+        classifiable = frozenset(
+            key
+            for key in frontier
+            if key not in replay.models_from
+            or replay.models_from[key] <= at
+            or (key in members and members[key].openness_override is not None)
+        )
+        split = _split(classifiable, verdicts)
         share = split.open_share
         if share == last and (points or share is None):
             continue
@@ -268,5 +291,5 @@ def compute_frontier_openness(
         unidentified_count=split.unidentified_count,
         unrecognised_models=sorted(split.unrecognised)[:MAX_UNRECOGNISED_MODELS],
         open_share=split.open_share,
-        trend=_trend(replay, verdicts),
+        trend=_trend(replay, verdicts, members),
     )
