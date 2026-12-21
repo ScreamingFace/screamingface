@@ -4,15 +4,33 @@ from __future__ import annotations
 
 from collections.abc import Hashable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal
 
 from screamingface_engine.router_definition import MAX_ROUTERS, canonical, definition_revision
+from screamingface_engine.router_definition_lease import (
+    Declaration,
+    DefinitionSet,
+    current_declarations,
+    current_lease,
+    declaration_lease,
+)
+
+# WHY re-exported: the lease moved to a shared leaf so benchmarks/ can read it (C15); world
+# callers and tests keep importing these names from here.
+from screamingface_engine.router_definition_lease import (
+    has_declaration_lease as has_declaration_lease,
+)
 from screamingface_engine.router_vocabulary import ROUTER_BINDING, strict_json
 from screamingface_engine.world.errors import RunnerRequestError
-from screamingface_engine.world.router_spec import DEFINITION_INVALID
+from screamingface_engine.world.router_prepared_input import (
+    PreparedDefinition,
+    PreparedInputInvalid,
+    verified_revision,
+)
+from screamingface_engine.world.router_spec import DEFINITION_INVALID, RouterSpecError
+from screamingface_engine.world.router_spec_ref import RouterSpecRef, definition_reference
 from screamingface_engine.world.router_steps import ROUTER_ADMIT_ROUTE
 
 DispatchKind = Literal[
@@ -33,41 +51,13 @@ class CallObservation:
 
 
 @dataclass(frozen=True, slots=True)
-class Declaration:
-    binding: str
-    exact_intent: bytes
-    canonical_definition: bytes | None
-    revision: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class DefinitionSet:
-    by_binding: Mapping[str, Declaration]
-    manifest: tuple[tuple[str, str], ...]
-
-    def __getitem__(self, binding: str) -> Declaration:
-        return self.by_binding[binding]
-
-    def __len__(self) -> int:
-        return len(self.by_binding)
-
-
-@dataclass(frozen=True, slots=True)
 class _Candidate:
     binding: str
     exact_intent: bytes
     raw_intent: str | None
 
 
-@dataclass(slots=True)
-class _Lease:
-    declarations: DefinitionSet | None
-    revoked: bool = False
-    failed: bool = False
-
-
 _EMPTY = DefinitionSet(MappingProxyType({}), ())
-_LEASE: ContextVar[_Lease | None] = ContextVar("router_definition_lease", default=None)
 
 
 def _invalid() -> RunnerRequestError:
@@ -103,6 +93,11 @@ def _literal_candidate(call: CallObservation) -> _Candidate | None:
 
 
 def _declaration(candidate: _Candidate) -> Declaration:
+    # INVARIANT (C2, C14): a claimed reference is read by ADMIT's own parser and must name its own
+    # site; a broken one refuses the run here, before any input read, never passing as inline.
+    reference = _reference(candidate.exact_intent)
+    if reference is not None and reference.router != candidate.binding:
+        raise _invalid()
     try:
         envelope = strict_json(candidate.exact_intent.decode("utf-8"))
     except ValueError:
@@ -150,12 +145,92 @@ def freeze_declarations(
             raise _invalid()
         declarations[candidate.binding] = _declaration(candidate)
     frozen = MappingProxyType(dict(declarations))
-    manifest = tuple(
+    return DefinitionSet(frozen, _manifest(frozen))
+
+
+def _manifest(frozen: Mapping[str, Declaration]) -> tuple[tuple[str, str], ...]:
+    return tuple(
         (binding, declaration.revision)
         for binding, declaration in sorted(frozen.items())
         if declaration.revision is not None
     )
-    return DefinitionSet(frozen, manifest)
+
+
+def prepared_references(declarations: DefinitionSet) -> Mapping[str, str]:
+    """Each scanned reference's ``definition_ref.sha256``, by binding, sorted (C14).
+
+    WHY from the exact intent: the scan already proved each one the closed form naming its own
+    binding, so this is the reader's input and nothing an inline declaration carries.
+
+    Raises:
+        RunnerRequestError: ``router_definition_invalid``, permanent: no scan made this set.
+    """
+
+    found: dict[str, str] = {}
+    for binding, declaration in sorted(declarations.by_binding.items()):
+        reference = _reference(declaration.exact_intent)
+        if reference is not None:
+            found[binding] = reference.definition_ref.sha256
+    return MappingProxyType(found)
+
+
+def _reference(exact_intent: bytes) -> RouterSpecRef | None:
+    try:
+        return definition_reference(exact_intent.decode("utf-8"))
+    # WHY ValueError: the UnicodeDecodeError of a non-UTF-8 intent.
+    except (RouterSpecError, ValueError):
+        raise _invalid() from None
+
+
+def freeze_prepared(
+    declarations: DefinitionSet, verified: Mapping[str, PreparedDefinition]
+) -> DefinitionSet:
+    """The run's declarations with each verified prepared ``D`` frozen into its binding (C14).
+
+    ``verified`` maps a binding to the reader's `PreparedDefinition` for it
+    (`resolve_prepared_definitions`); every other declaration is kept as scanned.
+
+    INVARIANT (C15): the only place a declaration becomes ``prepared``. Each row is rechecked: its
+    binding's exact ADMIT intent is the closed reference naming the row's digest, and the row's
+    bytes are the canonical ``D`` of that digest with the row's revision.
+    INVARIANT: all or nothing; a refusal freezes no binding, and ``declarations`` never changes.
+
+    Raises:
+        RunnerRequestError: ``router_definition_invalid``, permanent.
+    """
+
+    if not verified:
+        return declarations
+    frozen = dict(declarations.by_binding)
+    for binding, row in sorted(verified.items()):
+        declaration = frozen.get(binding)
+        if declaration is None or declaration.prepared or row.binding != binding:
+            raise _invalid()
+        frozen[binding] = _prepared(declaration, row)
+    by_binding = MappingProxyType(frozen)
+    return DefinitionSet(by_binding, _manifest(by_binding))
+
+
+def _prepared(declaration: Declaration, row: PreparedDefinition) -> Declaration:
+    try:
+        reference = definition_reference(declaration.exact_intent.decode("utf-8"))
+        revision = verified_revision(row.canonical, row.sha256)
+    # WHY ValueError: a malformed digest, and the UnicodeDecodeError of a non-UTF-8 intent.
+    except (RouterSpecError, PreparedInputInvalid, ValueError):
+        raise _invalid() from None
+    if (
+        reference is None
+        or reference.definition_ref.sha256 != row.sha256
+        or revision != row.revision
+    ):
+        raise _invalid()
+    return Declaration(
+        declaration.binding,
+        declaration.exact_intent,
+        row.canonical,
+        row.revision,
+        prepared=True,
+    )
 
 
 @contextmanager
@@ -165,45 +240,28 @@ def bind_declarations(
     if declarations is None:
         yield
         return
-    if _LEASE.get() is not None:
-        raise RuntimeError("a Router definition lease is already bound")
-    lease = _Lease(declarations)
-    token = _LEASE.set(lease)
-    try:
+    with declaration_lease(declarations) as lease:
         yield
-    finally:
-        # INVARIANT: copied child contexts retain this cell, so revoke before token reset.
-        lease.revoked = True
-        lease.declarations = None
-        _LEASE.reset(token)
     if terminal and lease.failed:
         raise _invalid()
 
 
-def current_declarations() -> DefinitionSet | None:
-    lease = _LEASE.get()
-    return None if lease is None or lease.revoked else lease.declarations
-
-
 def current_manifest() -> tuple[tuple[str, str], ...] | None:
+    # WHY defined here, not re-exported: it reads this module's ``current_declarations``.
     declarations = current_declarations()
     return None if declarations is None else declarations.manifest
-
-
-def has_declaration_lease() -> bool:
-    return _LEASE.get() is not None
 
 
 def require_live_binding(binding: str) -> None:
     declarations = current_declarations()
     if declarations is None or binding not in declarations.by_binding:
-        if (lease := _LEASE.get()) is not None:
+        if (lease := current_lease()) is not None:
             lease.failed = True
         raise _invalid()
 
 
 def require_member(binding: str, intent: str) -> None:
-    lease = _LEASE.get()
+    lease = current_lease()
     if lease is None:
         return
     if lease.revoked or lease.declarations is None:

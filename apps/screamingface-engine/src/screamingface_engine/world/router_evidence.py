@@ -9,6 +9,8 @@ INVARIANT: a model reply is untrusted. It can select declared labels only, never
 leaves at most 32 unknown tokens of at most 64 characters each.
 INVARIANT: a failure keeps a bounded code and its permanence only; a row's message is dropped,
 and a Router code never comes from a row (C11: a body cannot claim an ADMIT refusal).
+INVARIANT (C4, C14): a prepared-input code never comes from a row either; only the Engine's own
+input reader puts one at phase ``input``, so an upstream body cannot claim the question failed.
 """
 
 from __future__ import annotations
@@ -30,9 +32,14 @@ from screamingface_engine.router_vocabulary import (
     MAX_UNKNOWN_LABELS,
     strict_json,
 )
+from screamingface_engine.world.router_prepared_input import INPUT_INVALID, INPUT_UNAVAILABLE
 from screamingface_engine.world.routing_policy import SelectorEvidence
 
 _ROW_KEYS = frozenset({"kind", "message", "code", "retryable"})
+# WHY private, not a shared code set: the reader codes stay outside `ENGINE_RESERVED_CODES`, so
+# the declared-code union and the per-Case fold keep reading them as before (C11); only this
+# upstream-row path refuses to carry them.
+_INPUT_CODES = frozenset({INPUT_UNAVAILABLE, INPUT_INVALID})
 _KEYWORDS_SUMMARY = "summary"
 
 
@@ -129,8 +136,14 @@ def _error_shape(error: Mapping[str, object]) -> bool:
 
 
 def bounded_code(code: object) -> str:
-    """The row's code, or `upstream_error` for none, an unbounded one, or a Router code."""
-    if not isinstance(code, str) or CODE.fullmatch(code) is None or code in ROUTER_CODES:
+    """The row's code, or `upstream_error` for none, an unbounded one, a Router code or a
+    prepared-input code."""
+    if (
+        not isinstance(code, str)
+        or CODE.fullmatch(code) is None
+        or code in ROUTER_CODES
+        or code in _INPUT_CODES
+    ):
         return UPSTREAM_FALLBACK_CODE
     return code
 

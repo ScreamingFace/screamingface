@@ -13,6 +13,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 from screamingface._evaluation.router_accounting import router_accounting_plan
+from screamingface._evaluation.router_reference import inline_router_url4
 from screamingface._report_primitives import CaseId, Usage
 from screamingface.case_result import CaseGrade, CaseOperation, CaseResult
 from screamingface.operation_accounting import OperationAccounting, OperationCache
@@ -338,7 +339,11 @@ def _iter_rows(
     operation_models: Mapping[str, str],
     judge_models: Mapping[str, str],
 ) -> Iterator[AccountingRow]:
-    plan = router_accounting_plan(candidate.kind, candidate.url4, candidate.operations)
+    # WHY: a prepared Router's ADMIT references D; the row's D, rebuilt inline, gives its plan.
+    url4 = inline_router_url4(candidate.kind, candidate.url4, candidate.router_definitions)
+    plan = (
+        None if url4 is None else router_accounting_plan(candidate.kind, url4, candidate.operations)
+    )
     for case in cases:
         for answer in _billed_answers(case):
             # INVARIANT: loop internals are not attributable by this retained contract.

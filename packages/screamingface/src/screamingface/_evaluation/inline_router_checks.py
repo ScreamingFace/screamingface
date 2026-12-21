@@ -32,6 +32,7 @@ from screamingface._evaluation.capture_metadata import CANONICAL_UUID
 from screamingface._evaluation.combine_spec import canonical_json
 from screamingface._evaluation.router_compile import _ADMIT, _BLOCK, SELECT_ALL, supports_router
 from screamingface._evaluation.router_ir import PREFIX
+from screamingface._surface.prepared import PreparedRouterQuestion, code_points, input_ref
 from screamingface._surface.router import ScoringClassifier
 from screamingface._surface.steps import Vote
 from screamingface.errors import PlanningError
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
     from screamingface._surface.router import Router
 
 ANSWER_ROUTE = f"{PREFIX}/answer"
+QUESTION_ROUTE = f"{PREFIX}/input/question"
 _CATALOG_PATH = "/v1/classifiers"
 
 
@@ -80,7 +82,7 @@ def check_question(question: str) -> None:
         )
 
 
-def inline_expression(router: Router, question: str) -> str:
+def inline_expression(router: Router, question: str | PreparedRouterQuestion) -> str:
     """The one URL4 expression that answers ``question`` with ``router``; refuses what the
     Engine would refuse, before any request."""
 
@@ -94,6 +96,12 @@ def inline_expression(router: Router, question: str) -> str:
         # WHY the definition: the compile refuses a Router definition over 64 KiB, or one whose
         # text is not UTF-8, which the Engine's ADMIT refuses too.
         raise _invalid(str(exc), {"field": "definition"}) from exc
+    if isinstance(question, PreparedRouterQuestion):
+        # INVARIANT (C14 prepared root): the question route reads the stored bytes by the closed
+        # reference, and the answer route takes the block as parsed, with no root pass between,
+        # so the block's `$` stay single here.
+        reference = _literal(canonical_json(input_ref("question", question)))
+        return f"{ANSWER_ROUTE}({QUESTION_ROUTE}()!{reference})!{_literal(_block(compiled.url4))}"
     if not _utf8(question):
         raise _invalid(
             "The question holds a lone surrogate, which UTF-8 cannot encode", {"field": "input"}
@@ -159,7 +167,9 @@ def _invalid(message: str, details: Mapping[str, object]) -> PlanningError:
 
 
 def check_classifier(
-    router: Router, question: str, read: Callable[[], Sequence[ClassifierInfo]]
+    router: Router,
+    question: str | PreparedRouterQuestion,
+    read: Callable[[], Sequence[ClassifierInfo]],
 ) -> None:
     """Refuse a scoring classifier the Engine cannot run on ``question`` (C17); a selector
     classifier reads nothing."""
@@ -167,6 +177,8 @@ def check_classifier(
     classifier = router.classifier
     if not isinstance(classifier, ScoringClassifier):
         return
+    # WHY code points, never bytes: the classifier's `max_text_chars` counts them (C17).
+    chars = len(question) if isinstance(question, str) else code_points(question)
     rows = [row for row in read() if row.id == classifier.classifier]
     details = {"path": _CATALOG_PATH, "classifier": classifier.classifier}
     if not rows:
@@ -177,7 +189,7 @@ def check_classifier(
             details=details,
         )
     (row,) = rows
-    if not _fits(row, router, question, classifier.instructions):
+    if not _fits(row, router, chars, classifier.instructions):
         raise PlanningError(
             f"Classifier {classifier.classifier!r} cannot take this sf.Router call: its "
             "contract or limits do not fit the candidates, their text or the question",
@@ -187,7 +199,7 @@ def check_classifier(
         )
 
 
-def _fits(row: ClassifierInfo, router: Router, question: str, instructions: str | None) -> bool:
+def _fits(row: ClassifierInfo, router: Router, chars: int, instructions: str | None) -> bool:
     """The Engine's C7 fit for the contract the classifier needs: ``choice`` when it has
     instructions (each candidate is an option with its description), else fixed ``text``."""
 
@@ -199,7 +211,7 @@ def _fits(row: ClassifierInfo, router: Router, question: str, instructions: str 
     common = (
         len(labels) <= _limit(limits, "max_labels")
         and all(len(label.encode()) <= _limit(limits, "max_label_bytes") for label in labels)
-        and len(question) <= _limit(limits, "max_text_chars")
+        and chars <= _limit(limits, "max_text_chars")
     )
     if instructions is None or not common:
         return common

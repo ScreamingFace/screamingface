@@ -93,6 +93,8 @@
       "OperationInfo",
       "Pipeline",
       "PlanningError",
+      "PreparedRouterDefinition",
+      "PreparedRouterQuestion",
       "ProviderConnectionError",
       "REQUEST",
       "Rank",
@@ -214,6 +216,8 @@
           "evaluate": "method (self, candidates: 'Recipe | Sequence[Recipe] | str | None' = None, *, benchmark: 'str | None' = None, limit: 'int | None' = None, cases: 'Sequence[int] | None' = None, on_event: 'Callable[[Event], None | Awaitable[None]] | None' = None, progress: 'bool | None' = None, answer_seed: 'int | None' = None, capture: 'bool | None' = None, pinned_cache: 'str | None' = None, score_id: 'UUID | str | None' = None, url4: 'str | None' = None, record_reproduction: 'bool' = True, use_cache: 'bool' = True, detach: 'bool' = False, deadline: 'timedelta | None' = None) -> 'Report | Run'",
           "login": "method (self, *, timeout: 'float' = 300.0) -> 'None'",
           "logout": "method (self) -> 'None'",
+          "prepare_router_definition": "method (self, router: 'Router') -> 'PreparedRouterDefinition'",
+          "prepare_router_question": "method (self, input: 'str') -> 'PreparedRouterQuestion'",
           "regrade": "method (self, score_id: 'UUID | str', *, on_event: 'Callable[[Event], None | Awaitable[None]] | None' = None, progress: 'bool | None' = None, expected_target_revision: 'str | None' = None) -> 'LeaderboardScore'",
           "scoreboard_url": "property",
           "set_credit_management_key": "method (self, provider: 'str', *, api_key: 'str') -> 'None'"
@@ -594,8 +598,10 @@
           "fetch_media": "method (self, media: 'CaseMedia') -> 'FetchedMedia'",
           "login": "method (self, *, timeout: 'float' = 300.0) -> 'None'",
           "logout": "method (self) -> 'None'",
+          "prepare_router_definition": "method (self, router: 'Router') -> 'PreparedRouterDefinition'",
+          "prepare_router_question": "method (self, input: 'str') -> 'PreparedRouterQuestion'",
           "regrade": "method (self, score_id: 'UUID | str', *, on_event: 'Callable[[Event], None] | None' = None, progress: 'bool | None' = None, expected_target_revision: 'str | None' = None) -> 'LeaderboardScore'",
-          "route_answer": "method (self, profile: 'str | Router', input: 'str', *, capture: 'bool' = False, pinned_cache: 'str | None' = None) -> 'RoutedAnswer | RouterAnswer'",
+          "route_answer": "method (self, profile: 'str | Router', input: 'str | PreparedRouterQuestion', *, capture: 'bool' = False, pinned_cache: 'str | None' = None) -> 'RoutedAnswer | RouterAnswer'",
           "scoreboard_url": "property",
           "set_credit_management_key": "method (self, provider: 'str', *, api_key: 'str') -> 'None'"
         }
@@ -1316,6 +1322,25 @@
           "user_message": "property"
         }
       },
+      "PreparedRouterDefinition": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self) -> 'NoReturn'",
+          "expires_at": "field",
+          "revision": "field",
+          "sha256": "field",
+          "size_bytes": "field"
+        }
+      },
+      "PreparedRouterQuestion": {
+        "kind": "class",
+        "members": {
+          "__init__": "method (self) -> 'NoReturn'",
+          "expires_at": "field",
+          "sha256": "field",
+          "size_bytes": "field"
+        }
+      },
       "ProviderConnectionError": {
         "catches_as": [
           "ScreamingFaceError",
@@ -1424,7 +1449,8 @@
           "policy": "field",
           "quorum": "field",
           "select": "field",
-          "synthesizer": "field"
+          "synthesizer": "field",
+          "with_prepared_definition": "method (self, ref: 'PreparedRouterDefinition') -> 'Router'"
         }
       },
       "RouterAnswer": {

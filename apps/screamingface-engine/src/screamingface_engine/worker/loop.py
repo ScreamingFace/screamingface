@@ -818,6 +818,22 @@ def _serve_metrics(settings: Settings, metrics: WorkerMetrics) -> None:
         start_http_server(settings.worker_metrics_port, registry=metrics.registry)
 
 
+async def _close_in_order(*closes: Callable[[], Awaitable[None]]) -> None:
+    """Await every close, first to last.
+
+    INVARIANT: a close that raises never skips the closes after it, and its error is not
+    swallowed: the last error surfaces, with an earlier one as its context.
+    WHY nested `finally` and not an exit stack: on Python 3.12 `AsyncExitStack` drops the
+    earlier error when a later callback raises a fresh one; a `finally` chains it implicitly.
+    """
+    if not closes:
+        return
+    try:
+        await closes[0]()
+    finally:
+        await _close_in_order(*closes[1:])
+
+
 def run_worker(settings: Settings | None = None) -> None:
     """The worker's composition root: build the queue, publisher, control channel, and
     worker from Settings.
@@ -904,9 +920,7 @@ def run_worker(settings: Settings | None = None) -> None:
             )
             await worker.run()
         finally:
-            await claims.close()
-            await outcomes.close()
-            await nc.close()
+            await _close_in_order(claims.close, outcomes.close, nc.close)
 
     asyncio.run(_main())
 

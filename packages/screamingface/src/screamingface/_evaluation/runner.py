@@ -48,6 +48,7 @@ from screamingface._evaluation.outcome import (
     raise_candidates_failed,
     settle,
 )
+from screamingface._evaluation.router_prepare import recipes_bind_definitions, recipes_pin_catalog
 from screamingface._evaluation.source_run import sent_source_auth
 from screamingface.discovery import ModelDetails, ModelInfo
 from screamingface.events import Event
@@ -71,6 +72,20 @@ type _AsyncBenchmarkLoading = Callable[
 ]
 type _SyncOperatorLoading = Callable[[], _OperatorCatalog]
 type _AsyncOperatorLoading = Callable[[], Awaitable[_OperatorCatalog]]
+
+
+class _SyncOperatorReading(Protocol):
+    """The Client's catalog read: ``fresh`` asks the Engine even within the copy's max-age."""
+
+    def __call__(self, *, fresh: bool = ...) -> _OperatorCatalog: ...
+
+
+class _AsyncOperatorReading(Protocol):
+    """The async twin of ``_SyncOperatorReading``."""
+
+    def __call__(self, *, fresh: bool = ...) -> Awaitable[_OperatorCatalog]: ...
+
+
 # FEATURE (C12 capability gate): the Client's reader, which refuses unless the Engine advertises
 # every ID it is given.
 type _SyncCapabilityCheck = Callable[[frozenset[str]], None]
@@ -93,7 +108,7 @@ def evaluate_sync(
     progress: bool | None,
     answer_seed: int | None = None,
     capture: bool = False,
-    load_operators: _SyncOperatorLoading | None = None,
+    load_operators: _SyncOperatorReading | None = None,
     use_cache: bool = True,
     cases: object = None,
     detach: Literal[False] = False,
@@ -117,7 +132,7 @@ def evaluate_sync(
     progress: bool | None,
     answer_seed: int | None = None,
     capture: bool = False,
-    load_operators: _SyncOperatorLoading | None = None,
+    load_operators: _SyncOperatorReading | None = None,
     use_cache: bool = True,
     cases: object = None,
     detach: Literal[True] = ...,
@@ -141,7 +156,7 @@ def evaluate_sync(
     progress: bool | None,
     answer_seed: int | None = None,
     capture: bool = False,
-    load_operators: _SyncOperatorLoading | None = None,
+    load_operators: _SyncOperatorReading | None = None,
     use_cache: bool = True,
     cases: object = None,
     detach: bool = False,
@@ -164,7 +179,7 @@ def evaluate_sync(  # noqa: PLR0915 - the Evaluation's phases, in order
     progress: bool | None,
     answer_seed: int | None = None,
     capture: bool = False,
-    load_operators: _SyncOperatorLoading | None = None,
+    load_operators: _SyncOperatorReading | None = None,
     use_cache: bool = True,
     cases: object = None,
     detach: bool = False,
@@ -202,7 +217,13 @@ def evaluate_sync(  # noqa: PLR0915 - the Evaluation's phases, in order
     # FEATURE (C12): a plan that needs Engine capabilities reads them once, fresh, now that it
     # compiled: before the Model listing, the mint, registration and the follow.
     _require_capabilities_sync(
-        required_capabilities | _plan_capabilities(evaluation.candidates, capture, source=source),
+        required_capabilities
+        | _plan_capabilities(
+            evaluation.candidates,
+            capture,
+            source=source,
+            prepared=recipes_bind_definitions(values),
+        ),
         require_capabilities,
     )
     # FEATURE (OME-1193, OME-1307): stamp the declared sitting (`answer_seed`) and the capture
@@ -274,7 +295,7 @@ async def evaluate_async(
     progress: bool | None,
     answer_seed: int | None = None,
     capture: bool = False,
-    load_operators: _AsyncOperatorLoading | None = None,
+    load_operators: _AsyncOperatorReading | None = None,
     use_cache: bool = True,
     cases: object = None,
     detach: Literal[False] = False,
@@ -298,7 +319,7 @@ async def evaluate_async(
     progress: bool | None,
     answer_seed: int | None = None,
     capture: bool = False,
-    load_operators: _AsyncOperatorLoading | None = None,
+    load_operators: _AsyncOperatorReading | None = None,
     use_cache: bool = True,
     cases: object = None,
     detach: Literal[True] = ...,
@@ -322,7 +343,7 @@ async def evaluate_async(
     progress: bool | None,
     answer_seed: int | None = None,
     capture: bool = False,
-    load_operators: _AsyncOperatorLoading | None = None,
+    load_operators: _AsyncOperatorReading | None = None,
     use_cache: bool = True,
     cases: object = None,
     detach: bool = False,
@@ -345,7 +366,7 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
     progress: bool | None,
     answer_seed: int | None = None,
     capture: bool = False,
-    load_operators: _AsyncOperatorLoading | None = None,
+    load_operators: _AsyncOperatorReading | None = None,
     use_cache: bool = True,
     cases: object = None,
     detach: bool = False,
@@ -380,7 +401,13 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
     source = source_auth is not None
     # FEATURE (C12): see the sync twin.
     await _require_capabilities_async(
-        required_capabilities | _plan_capabilities(evaluation.candidates, capture, source=source),
+        required_capabilities
+        | _plan_capabilities(
+            evaluation.candidates,
+            capture,
+            source=source,
+            prepared=recipes_bind_definitions(values),
+        ),
         require_capabilities,
     )
     # FEATURE (OME-1193, OME-1307): see the sync twin — one stamped tuple (seed and capture) for
@@ -439,36 +466,42 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
 
 
 def _operators_sync(
-    values: Sequence[Recipe], load_operators: _SyncOperatorLoading | None
+    values: Sequence[Recipe], load_operators: _SyncOperatorReading | None
 ) -> _OperatorCatalog | None:
     """The Engine's operator catalog, only when a Candidate has a reducer.
 
     INVARIANT: a Candidate without a reducer never requests `/v1/operators`.
+    FEATURE (C14): a Router bound to a prepared Vote definition reads the catalog it pins again,
+    conditionally, so a catalog that changed since preparing is refused by the revision check;
+    every other evaluation reuses the Client's copy within its max-age.
     """
 
     if load_operators is None or not recipes_need_operators(values):
         return None
-    return load_operators()
+    return load_operators(fresh=recipes_pin_catalog(values))
 
 
 async def _operators_async(
-    values: Sequence[Recipe], load_operators: _AsyncOperatorLoading | None
+    values: Sequence[Recipe], load_operators: _AsyncOperatorReading | None
 ) -> _OperatorCatalog | None:
     """The async twin of ``_operators_sync``."""
 
     if load_operators is None or not recipes_need_operators(values):
         return None
-    return await load_operators()
+    return await load_operators(fresh=recipes_pin_catalog(values))
 
 
 def _plan_capabilities(
-    candidates: Sequence[Candidate], capture: bool, *, source: bool
+    candidates: Sequence[Candidate], capture: bool, *, source: bool, prepared: bool
 ) -> frozenset[str]:
-    """The IDs the compiled plan needs: a Router root, its capture (C12), and a SyftHub source
-    (PD42)."""
+    """The IDs the compiled plan needs: a Router root, its capture (C12), a Router bound to a
+    prepared definition (C14), and a SyftHub source (PD42)."""
 
     return capabilities_for(
-        (candidate.kind for candidate in candidates), frozen_copy=capture, source=source
+        (candidate.kind for candidate in candidates),
+        frozen_copy=capture,
+        source=source,
+        prepared=prepared,
     )
 
 

@@ -49,7 +49,8 @@ def _authors(row: dict[str, Any]) -> str:
         if result:
             result.append((", ", None))
         result.append((label, url))
-    return compact_parts(result, 20, "author list") if result else "—"
+    # WHY: credited authors can differ from the submitter; do not infer evaluation credit.
+    return compact_parts(result, 20, "credit list") if result else "—"
 
 
 def _cost(value: str | None) -> str:
@@ -183,7 +184,7 @@ def leaderboard_page(
         "",
         "Submission",
         "Backends",
-        "Authors",
+        "Credit",
         "Score",
         "Cost",
         "Added",

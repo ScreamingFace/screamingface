@@ -268,16 +268,21 @@ MAX_ROOT_TARGET_BYTES = 16 * 1024
 
 
 def _root_target_bytes(scope: Mapping[str, Any]) -> int:
+    """:func:`_received_target_bytes` of the root route ``/``."""
+    return _received_target_bytes(scope, b"/")
+
+
+def _received_target_bytes(scope: Mapping[str, Any], route_path: bytes) -> int:
     """The bytes of the origin-form ``path?query`` the server received, from the raw ASGI scope.
 
-    INVARIANT: never the bound ``q`` and never a decode and re-encode; an escape counts as the
-    bytes it travelled as. ``root_path`` is removed once when it prefixes ``raw_path`` (uvicorn
-    prepends it). An empty query adds nothing. A server that omits ``raw_path`` counts the route
-    path ``/`` as one byte.
+    INVARIANT: never a bound parameter and never a decode and re-encode; an escape counts as the
+    bytes it travelled as, in the path as in the query. ``root_path`` is removed once when it
+    prefixes ``raw_path`` (uvicorn prepends it). An empty query adds nothing. A server that
+    omits ``raw_path`` counts ``route_path``, the path its route matched.
     """
     raw_path = scope.get("raw_path")
     if raw_path is None:
-        path_bytes = 1
+        path_bytes = len(route_path)
     else:
         root = str(scope.get("root_path") or "").encode()
         path_bytes = len(raw_path) - (len(root) if root and raw_path.startswith(root) else 0)

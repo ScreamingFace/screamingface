@@ -231,9 +231,16 @@ class JetStreamTopicClaims:
             return
 
     async def close(self) -> None:
-        if self._nc is not None and not self._nc.is_closed:
-            await self._nc.drain()
-        self._nc = self._kv = None
+        # WHY close, not drain: nats-py's drain() raises ConnectionReconnectingError while the
+        # client is still connecting or reconnecting (its link was cut), so a shutdown would
+        # depend on the broker answering. Every claim call awaits its reply, so nothing is
+        # left to drain; the other NATS adapters close their clients the same way.
+        # INVARIANT: the handles are dropped even when closing fails.
+        try:
+            if self._nc is not None and not self._nc.is_closed:
+                await self._nc.close()
+        finally:
+            self._nc = self._kv = None
 
 
 __all__ = [

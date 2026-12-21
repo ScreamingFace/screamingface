@@ -67,7 +67,7 @@ from screamingface_engine.grading_accounting import (
     reconcile_candidate_grading_accounting,
     reconcile_case_accounting_text,
 )
-from screamingface_engine.router_definition import read_definition_rows
+from screamingface_engine.router_definition_lease import result_router_definitions
 
 
 class CaseParkingError(RuntimeError):
@@ -180,7 +180,7 @@ class CandidateResultBuilder:
         inverted_grade: bool = False,
         parked: bool = False,
         store: CaseResultStore | None = None,
-        router_definitions: Sequence[Mapping[str, Any]] = (),
+        router_definitions: Sequence[Mapping[str, Any]] | None = None,
     ) -> None:
         self._benchmark_id = benchmark_id
         self._benchmark_revision = benchmark_revision
@@ -192,8 +192,8 @@ class CandidateResultBuilder:
         self._parked = parked
         self._store = store
         # FEATURE (C15): each prepared Router's stored row, read as the stored result reads it.
-        rows = [*router_definitions]
-        self._definitions = read_definition_rows(rows) if rows else []
+        # INVARIANT: read once, here, before any contract choice; None is the run's own (C9 lease).
+        self._definitions = result_router_definitions(router_definitions)
         self._marked: list[_Marked] = []
         self._added = 0
         self._filled: tuple[CaseResult, ...] = ()

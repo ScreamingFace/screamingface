@@ -299,8 +299,25 @@ def _readings(text: str) -> list[str]:
 
 def _unquoted(text: str) -> str:
     """``text`` with every terminated ``'…'`` quote run blanked (``\\'`` / ``\\\\`` escapes
-    honoured), as the grammar reads quotes (C4); an unterminated quote stays a literal."""
-    return _QUOTE_RUN.sub(" ", text)
+    honoured), as the grammar reads quotes (C4); an unterminated quote stays a literal.
+
+    WHY a loop, not ``sub``: a substitution retries the pattern at every later ``'``, and each
+    failed try of an unterminated quote scans to the end, so a run of ``\\'`` pairs cost
+    quadratic time. Once one quote never closes no later one does (the argument is in
+    ``core._scan.skip_quoted``, which this pattern mirrors), so the walk stops at the first
+    failed try: the rest stays as written, exactly as ``sub`` left it.
+    """
+    parts: list[str] = []
+    last = 0
+    i = text.find("'")
+    while i != -1:
+        run = _QUOTE_RUN.match(text, i)
+        if run is None:
+            break
+        parts += (text[last:i], " ")
+        last = run.end()
+        i = text.find("'", last)
+    return "".join(parts) + text[last:]
 
 
 __all__ = ["RemoteWalk", "SupportsEvalPath"]

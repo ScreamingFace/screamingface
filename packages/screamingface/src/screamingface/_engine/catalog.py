@@ -404,10 +404,12 @@ class OperatorCatalogResource:
         self._clock = clock
         self._cached: _CachedOperators | None = None
 
-    def load(self) -> _OperatorCatalog:
+    def load(self, *, fresh: bool = False) -> _OperatorCatalog:
+        """The catalog; ``fresh`` asks the Engine even within max-age (a 304 keeps the copy)."""
+
         now = self._clock()
         cached = self._cached
-        if cached is not None and now < cached.fresh_until:
+        if not fresh and cached is not None and now < cached.fresh_until:
             return cached.catalog
         try:
             response = self._http.get(
@@ -431,10 +433,10 @@ class AsyncOperatorCatalogResource:
         self._clock = clock
         self._cached: _CachedOperators | None = None
 
-    async def load(self) -> _OperatorCatalog:
+    async def load(self, *, fresh: bool = False) -> _OperatorCatalog:
         now = self._clock()
         cached = self._cached
-        if cached is not None and now < cached.fresh_until:
+        if not fresh and cached is not None and now < cached.fresh_until:
             return cached.catalog
         try:
             response = await self._http.get(
@@ -461,16 +463,19 @@ def _next_cache(
     response: httpx.Response, cached: _CachedOperators | None, now: float
 ) -> _CachedOperators:
     fresh_until = now + _max_age(response)
-    etag = response.headers.get("ETag")
+    # WHY: an empty or blank ETag names no version, so it is kept as none and never sent back.
+    etag = response.headers.get("ETag", "").strip() or None
     if response.status_code == 304:
-        if cached is None:
-            raise PlanningError(
-                "SF Engine answered 304 for an operator catalog it never sent",
-                code="engine_contract_error",
-                status=304,
-                permanent=True,
-            )
-        return _CachedOperators(cached.catalog, etag or cached.etag, fresh_until)
+        # INVARIANT: a 304 answers only a conditional read: one that sent the ETag of the copy
+        # it keeps. With no copy, or one sent without an ETag, the read named no version.
+        if cached is None or cached.etag is None:
+            _refused_304("that named no version")
+        # INVARIANT: a 304 naming another version contradicts the read, and the copy keeps the
+        # tag it was sent with. If-None-Match compares weakly (RFC 9110 13.1.2), so a weak
+        # marker alone is not another version.
+        if etag is not None and etag.removeprefix("W/") != cached.etag.removeprefix("W/"):
+            _refused_304(f"that named {cached.etag}, naming {etag} instead")
+        return _CachedOperators(cached.catalog, cached.etag, fresh_until)
     if response.status_code == 404:
         raise EngineCapabilityError(
             "this SF Engine does not support reducers",
@@ -484,6 +489,15 @@ def _next_cache(
         )
     catalog = decode_operator_catalog(_response_json(response, "operator catalog"))
     return _CachedOperators(catalog, etag, fresh_until)
+
+
+def _refused_304(read: str) -> NoReturn:
+    raise PlanningError(
+        f"SF Engine answered 304 for an operator catalog read {read}",
+        code="engine_contract_error",
+        status=304,
+        permanent=True,
+    )
 
 
 def _unreachable(engine_url: str, label: str, cause: Exception) -> NoReturn:

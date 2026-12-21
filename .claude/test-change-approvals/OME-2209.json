@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2209",
+  "branch": "OME-2209-sdk-prepared-router-inputs",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-20",
+  "reason": "Approve additive public surface snapshot update for PreparedRouterDefinition, PreparedRouterQuestion, prepare_router_definition, prepare_router_question, Router.with_prepared_definition, and widened Router route_answer overload.",
+  "files": {
+    "packages/screamingface/tests/public_surface_snapshot.json": {
+      "base_blob": "f440f1b5ff2d79d0d5eb7aef257c51a8f49b613b",
+      "approved_blob": "09f33f9a5dcab125475d5c28786e14ebb7b5ba02"
+    }
+  }
+}

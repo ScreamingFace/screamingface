@@ -268,9 +268,16 @@ class JetStreamCandidateOutcomeStream:
         return OutcomeDelivery(topic, outcome, msg.ack)
 
     async def close(self) -> None:
-        if self._nc is not None and not self._nc.is_closed:
-            await self._nc.drain()
-        self._nc = self._js = None
+        # WHY close, not drain: nats-py's drain() raises ConnectionReconnectingError while the
+        # client is still connecting or reconnecting, so a shutdown would depend on the broker
+        # answering. Each publish awaits the stream's ack, and a fetched outcome that was never
+        # acked is redelivered after `ack_wait`, so closing loses nothing a drain would keep.
+        # INVARIANT: the handles are dropped even when closing fails.
+        try:
+            if self._nc is not None and not self._nc.is_closed:
+                await self._nc.close()
+        finally:
+            self._nc = self._js = None
 
 
 __all__ = [

@@ -109,6 +109,11 @@ class StoreCore:
         """The time by the registry's clock, the one every Run's timestamps are written by."""
         return self._clock()
 
+    @property
+    def context(self) -> TortoiseContext | None:
+        """The store's own Tortoise context, which other Run-registry stores share."""
+        return self._context
+
     async def aclose(self) -> None:
         """Close the store's own database connections, when it owns a context."""
         if self._context is not None:

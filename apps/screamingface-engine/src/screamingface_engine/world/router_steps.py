@@ -53,6 +53,9 @@ ROUTER_ANSWER_ROUTE = f"{ROUTER_PREFIX}/answer"
 """C13: the inline entry, which evaluates one compiled block (`router_answer`)."""
 ROUTER_MEMBER_ROUTE = f"{ROUTER_PREFIX}/member"
 """C18: a placed Router's member read of its block's JOIN record (`router_member`)."""
+ROUTER_QUESTION_ROUTE = f"{ROUTER_PREFIX}/input/question"
+"""C14: the internal resource ref of a prepared question; no endpoint serves it. Only the sole
+standalone root's private pair reads it (`router_question`)."""
 MAX_ROUTER_CONTEXT_BYTES = 1024 * 1024
 """Every step context's bound, as an E4c branch step's (`branch.MAX_BRANCH_CONTEXT_BYTES`)."""
 
@@ -249,6 +252,7 @@ __all__ = [
     "ROUTER_MEMBER_ROUTE",
     "ROUTER_OPEN_ROUTE",
     "ROUTER_PREFIX",
+    "ROUTER_QUESTION_ROUTE",
     "Accepted",
     "Admission",
     "Carried",

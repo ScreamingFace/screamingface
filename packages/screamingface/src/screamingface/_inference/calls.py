@@ -10,6 +10,7 @@ them, so the IgnoredParameterWarning names the line of the caller (see _CALLER_S
 from __future__ import annotations
 
 import asyncio
+import functools
 from collections.abc import Callable, Coroutine, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -17,6 +18,7 @@ from urllib.parse import urlsplit
 
 from screamingface import _default_client
 from screamingface._evaluation.capability_requirements import chat_capabilities
+from screamingface._evaluation.router_prepare import recipes_pin_catalog
 from screamingface._evaluation.source_run import SOURCE_TOKEN_NEEDED
 from screamingface._inference import transport
 from screamingface._inference.error_map import client_timeout
@@ -177,7 +179,7 @@ def create_sync(
     client._require_open()
     max_tries, limit = _limits(client, max_retries, timeout)
     started = transport._clock()
-    text = model_text(source, client._operator_catalog.load)
+    text = model_text(source, _catalog(client._operator_catalog.load, source))
     auth = _source_auth(client, text)
     _require_sync(client, text)
     call = build(text, max_tries, _time_left(limit, started), auth)
@@ -260,7 +262,7 @@ async def _resolve_async(
     scope = asyncio.timeout(limit)
     try:
         async with scope:
-            text = await model_text_async(source, client._operator_catalog.load)
+            text = await model_text_async(source, _catalog(client._operator_catalog.load, source))
             auth = _source_auth(client, text)
             await _require_async(client, text)
             return text, auth
@@ -286,7 +288,7 @@ def endpoint_sync(client: Client | None, model: object) -> InferenceEndpoint:
         # WHY first (C1.5): the sign-in learns the audience of the token, so the catalogue
         # load and the headers below carry the token.
         client.login()
-    text = model_text(source, client._operator_catalog.load)
+    text = model_text(source, _catalog(client._operator_catalog.load, source))
     auth = _source_auth(client, text)
     _require_sync(client, text)
     headers = client._engine_auth.websocket_headers() if hosted else {}
@@ -310,11 +312,23 @@ async def _endpoint_async(client: AsyncClient, source: ModelSource) -> Inference
     hosted = _hosted(client.engine_url)
     if hosted:
         await client.login()
-    model = await model_text_async(source, client._operator_catalog.load)
+    model = await model_text_async(source, _catalog(client._operator_catalog.load, source))
     auth = _source_auth(client, model)
     await _require_async(client, model)
     headers = await client._engine_auth.websocket_headers_async() if hosted else {}
     return _endpoint(client.engine_url, model, headers, auth)
+
+
+def _catalog[T](load: Callable[..., T], source: ModelSource) -> Callable[[], T]:
+    """The catalog read of one chat call, from the Client's ``load``.
+
+    FEATURE (C14): a Router bound to a prepared Vote definition reads the catalog its definition
+    pins again, conditionally, so the revision check sees the catalog as it is now; every other
+    model reuses the Client's copy within its max-age.
+    """
+
+    fresh = not isinstance(source, str) and recipes_pin_catalog([source])
+    return functools.partial(load, fresh=fresh)
 
 
 def _require_sync(client: Client, text: str) -> None:

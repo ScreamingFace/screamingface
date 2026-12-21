@@ -32,6 +32,7 @@ from screamingface._surface.fusion import Fusion
 from screamingface._surface.gate import Gate
 from screamingface._surface.judge import Judge, JudgePick
 from screamingface._surface.outcomes import abstain, fail
+from screamingface._surface.prepared import PreparedRouterDefinition, PreparedRouterQuestion
 from screamingface._surface.refs import agreement, answered, field
 from screamingface._surface.router import Router, RoutingPolicy, ScoringClassifier
 from screamingface._surface.selectors import LLMClassifier, RegexClassifier, label, labels
@@ -223,6 +224,8 @@ __all__ = [
     "RegexClassifier",
     "LLMClassifier",
     "Router",
+    "PreparedRouterDefinition",
+    "PreparedRouterQuestion",
     "RoutingPolicy",
     "ScoringClassifier",
     "Judge",
