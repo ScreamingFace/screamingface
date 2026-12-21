@@ -46,6 +46,7 @@ from screamingface_engine.worker.metrics import (
     register_events_publish_conflicts_metrics,
 )
 from screamingface_engine.worker.outcome_retry import OutcomeRetries
+from screamingface_engine.worker.prepared_start import BEGIN_BUDGET_S, PreparedBegin, PreparedStarts
 from screamingface_engine.worker.slot_report import SlotReportPublisher
 from screamingface_engine.worker.supervisor import (
     DEADLINE_MARGIN_S,
@@ -172,6 +173,7 @@ class Worker:
         slot_report: SlotReportPublisher | None = None,
         claims: TopicClaims | None = None,
         topic_claim_budget_s: float = DEFAULT_CLAIM_BUDGET_S,
+        prepared: PreparedStarts | None = None,
     ) -> None:
         if slots < 1:
             raise ValueError(f"worker slots must be >= 1, got {slots}")
@@ -296,6 +298,7 @@ class Worker:
                     budget_s=topic_claim_budget_s,
                 )
             ),
+            prepared=prepared,
         )
 
     async def run(self) -> None:
@@ -917,6 +920,8 @@ def run_worker(settings: Settings | None = None) -> None:
                 ),
                 claims=claims,
                 topic_claim_budget_s=settings.topic_claim_budget_s,
+                # FEATURE (Unit 6, C14): a prepared run's begin, on the control connection.
+                prepared=PreparedBegin(nc, budget_s=BEGIN_BUDGET_S),
             )
             await worker.run()
         finally:

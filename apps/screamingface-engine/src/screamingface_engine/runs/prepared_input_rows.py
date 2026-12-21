@@ -82,14 +82,14 @@ async def lock_key(conn: BaseDBAsyncClient, owner: str, kind: InputKind, sha256:
     return key
 
 
-async def key_row(conn: BaseDBAsyncClient, key_id: int) -> Row:
-    """Lock an existing logical key by id."""
-    (key,) = await conn.execute_query_dict(
+async def key_row(conn: BaseDBAsyncClient, key_id: int) -> Row | None:
+    """Lock a logical key by id; None once the sweep dropped it as empty."""
+    rows = await conn.execute_query_dict(
         f"SELECT id, current_generation_id, next_generation FROM {SCHEMA}.logical_keys "
         "WHERE id = $1 FOR UPDATE",
         [key_id],
     )
-    return key
+    return rows[0] if rows else None
 
 
 async def generation_row(

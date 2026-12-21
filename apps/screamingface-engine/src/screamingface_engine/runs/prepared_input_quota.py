@@ -17,6 +17,7 @@ room comes only from expiry and the sweep, hours away. It promises nothing and r
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal
@@ -191,6 +192,50 @@ async def shift(
     )
 
 
+Charge = tuple[str, int, int]
+"""One stored object's charge: its owner, its quota shard and its size in bytes (the sweep)."""
+
+
+async def lock_charges(conn: BaseDBAsyncClient, charges: Sequence[Charge]) -> None:
+    """Lock the global and owner shard rows ``charges`` name, in lock order, in one statement.
+
+    WHY one statement: rows locked owner by owner would take a global shard after a principal
+    one, out of the order every writer keeps.
+    """
+    await conn.execute_query(
+        f"SELECT 1 FROM {SCHEMA}.quota_shards WHERE (scope = 'global' AND subject = "
+        f"'{GLOBAL_SUBJECT}' AND shard = ANY($2::smallint[])) OR (scope = 'principal' AND "
+        "(subject, shard) IN (SELECT * FROM unnest($1::text[], $2::smallint[]))) "
+        "ORDER BY scope, subject, shard FOR UPDATE",
+        [[owner for owner, _, _ in charges], [shard for _, shard, _ in charges]],
+    )
+
+
+async def release_charges(
+    conn: BaseDBAsyncClient, bucket: Bucket, charges: Sequence[Charge]
+) -> None:
+    """Take each charge's object out of ``bucket`` on both scopes. The caller holds the rows'
+    locks (`lock_charges`)."""
+    if not charges:
+        return
+    objects, size_column = _COLUMNS[bucket]
+    await conn.execute_query(
+        f"UPDATE {SCHEMA}.quota_shards AS q SET {objects} = q.{objects} - d.n, "
+        f"{size_column} = q.{size_column} - d.b FROM (SELECT scope, subject, shard, "
+        "count(*)::bigint AS n, sum(size)::bigint AS b FROM ("
+        f"SELECT 'global' AS scope, '{GLOBAL_SUBJECT}' AS subject, s AS shard, z AS size "
+        "FROM unnest($2::smallint[], $3::bigint[]) AS u (s, z) UNION ALL "
+        "SELECT 'principal', o, s, z FROM unnest($1::text[], $2::smallint[], $3::bigint[]) "
+        "AS u (o, s, z)) AS c GROUP BY scope, subject, shard) AS d "
+        "WHERE q.scope = d.scope AND q.subject = d.subject AND q.shard = d.shard",
+        [
+            [owner for owner, _, _ in charges],
+            [shard for _, shard, _ in charges],
+            [size for _, _, size in charges],
+        ],
+    )
+
+
 async def check_capacity(
     conn: BaseDBAsyncClient, owner: str, need: int, limits: QuotaLimits, now: datetime
 ) -> None:
@@ -279,9 +324,12 @@ __all__ = [
     "Bucket",
     "CapacityRefused",
     "Ceiling",
+    "Charge",
     "QuotaLimits",
     "check_capacity",
     "ensure_shards",
+    "lock_charges",
     "lock_shards",
+    "release_charges",
     "shift",
 ]

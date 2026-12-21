@@ -254,11 +254,18 @@ class WarmChildPool:
 
     # --- the hand-off ------------------------------------------------------------------------
 
-    async def launch(self, env: Mapping[str, str], *, io_budget: Callable[[], int]) -> _Process:
+    async def launch(
+        self,
+        env: Mapping[str, str],
+        *,
+        io_budget: Callable[[], int],
+        grant: str | None = None,
+    ) -> _Process:
         """Hand the run to a warm child (or one spawned now) and return it once it ACKed.
 
         `io_budget` is read at the hand-off itself — after any wait for a READY — so the fair
-        share divides by the runs alive when the run starts (WRM-18).
+        share divides by the runs alive when the run starts (WRM-18). ``grant`` is the App's
+        prepared input grant for this worker's claim of the run (C14), sent in the RUN_SPEC.
 
         Retries ONCE on a new child when the first EXITS before its ACK — no run code has run
         (WC-D2). Everything else is final, because a retry could run the run twice or hand the
@@ -271,7 +278,7 @@ class WarmChildPool:
         for attempt in (1, 2):
             handle = await self._take()
             try:
-                proc = await self._hand_off(handle, env, io_budget)
+                proc = await self._hand_off(handle, env, io_budget, grant)
             except _Retry as exc:
                 logger.warning("warm child died before its ACK (attempt %d): %s", attempt, exc)
                 continue
@@ -359,12 +366,16 @@ class WarmChildPool:
                 future.cancel()
 
     async def _hand_off(
-        self, handle: WarmHandle, env: Mapping[str, str], io_budget: Callable[[], int]
+        self,
+        handle: WarmHandle,
+        env: Mapping[str, str],
+        io_budget: Callable[[], int],
+        grant: str | None,
     ) -> _Process:
         proc = handle.proc
         # INVARIANT: the spec goes over the private pipe and NOWHERE else — it carries the
-        # caller's identity, so no log line may include it (WRM-19).
-        line = child_protocol.encode_spec(dict(env), io_concurrency=io_budget())
+        # caller's identity, and may carry a grant, so no log line may include it (WRM-19).
+        line = child_protocol.encode_spec(dict(env), io_concurrency=io_budget(), grant=grant)
         if len(line) > child_protocol.MAX_SPEC_BYTES:
             # Checked HERE, before any child sees it: the child would refuse it, but it reads
             # only the limit — the rest of the write breaks the pipe, which reads as a crash

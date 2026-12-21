@@ -95,6 +95,7 @@ from screamingface_engine.rest.runs_events import router as runs_events_router
 from screamingface_engine.rest.runs_objects import router as runs_objects_router
 from screamingface_engine.runner_demand import DemandSource, RunnerDemandSampler
 from screamingface_engine.runner_slots import SlotReportTable
+from screamingface_engine.runs.prepared_stops import PreparedReapControl, prepared_failure
 from screamingface_engine.runs.wiring import install_runs
 from screamingface_engine.schemas import customize_openapi
 from screamingface_engine.tracing.loader import load_span_sink
@@ -593,8 +594,11 @@ def _install_orphan_reaper(
         # the reaper off with `URL4_CLOUD_ORPHAN_GRACE_S=0`. Either way, no task is created — the
         # many tests that inject no runner must not grow a background task.
         return
+    # WHY wrapped, and read per sweep: a prepared GET's topic is decided by Runs (C14), whose
+    # stops exist only while Runs are started.
+    control = PreparedReapControl(job_runner, lambda: getattr(app.state, "prepared_stops", None))
     reaper = RunReaper(
-        job_runner, registry, grace_s=settings.orphan_grace_s, driven=_driven_topic(app)
+        control, registry, grace_s=settings.orphan_grace_s, driven=_driven_topic(app)
     )
     app.state.reaper = reaper
     registry.listen(reaper)
@@ -769,6 +773,9 @@ def _install_lost_run_sweeper(
         return
     sweeper = LostRunSweeper(job_runner, grace_s=settings.unclaimed_run_warn_s)
     app.state.lost_run_sweeper = sweeper
+    # WHY: a prepared GET's failure is Runs' to decide first (C14); this sweep is its writer here.
+    if (use := getattr(job_runner, "use_prepared_failure", None)) is not None:
+        use(prepared_failure(lambda: getattr(app.state, "prepared_stops", None)))
 
     def _armed() -> None:
         # AIDEV-NOTE: the limits are LOGGED, like the warner's: only the replica that accepted
@@ -905,7 +912,10 @@ def _install_max_deliveries_advisor(
     from screamingface_engine.adapters.max_deliveries import MaxDeliveriesAdvisor
 
     advisor = MaxDeliveriesAdvisor(
-        settings.nats_url, run_queue_stream=settings.run_queue_stream, outcomes=outcomes
+        settings.nats_url,
+        run_queue_stream=settings.run_queue_stream,
+        outcomes=outcomes,
+        prepared=prepared_failure(lambda: getattr(app.state, "prepared_stops", None)),
     )
     app.state.max_deliveries_advisor = advisor
 

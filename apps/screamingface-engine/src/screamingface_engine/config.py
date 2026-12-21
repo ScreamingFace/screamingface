@@ -450,6 +450,11 @@ class Settings(BaseSettings):
     # The key that seals each Run's owner email at rest (spec R16): 32 bytes, base64. A hosted App
     # with Runs on refuses to start without it (`runs.wiring`). Never logged.
     run_email_key: SecretStr | None = None
+    # The App's key for the grants it gives a worker's prepared Router input begin (Unit 6, C14):
+    # at least 32 bytes, held by the App alone and never by a worker or its runs. Unset, no
+    # prepared input is served; set but shorter, the App refuses to start
+    # (`runs.prepared_input_serving`). Never logged.
+    prepared_input_grant_key: SecretStr | None = None
     # The outcome stream `url4-candidate-outcomes` (spec R11), declared by the App and the runner
     # pool at startup from these values (`candidateOutcomes.*` in the chart). When it is full, a
     # publish is refused rather than an older, unwritten outcome dropped.

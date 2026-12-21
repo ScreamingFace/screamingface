@@ -19,6 +19,8 @@ from fastapi import WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from screamingface_engine import notices
+from screamingface_engine.runs.prepared_stops import PreparedStops, StopAnswer, Stopper
+from screamingface_engine.ws.replay import resume_frames
 from url4.streaming.codec import encode
 from url4.streaming.interfaces import EventConsumer, JobRunner, StreamNotFoundError
 from url4.streaming.protocol import (
@@ -38,6 +40,11 @@ Clock = Callable[[], datetime]
 _InboundEvent = AttachEvent | StopEvent
 
 _logger = logging.getLogger(__name__)
+
+# The advisory nack for a `stop` this App could not confirm (docs/protocol.md section 5.5, C14).
+# The text is fixed and names no internal state: it reaches the sending connection only.
+STOP_UNCONFIRMED = "stop_unconfirmed"
+_STOP_UNCONFIRMED_TEXT = "the stop could not be confirmed; send it again or use DELETE /"
 
 
 def _closure_of(cause: BaseException) -> str:
@@ -138,11 +145,17 @@ class Bridge:
         sessions: TopicSession,
         clock: Clock,
         heartbeat_s: float,
+        stops: PreparedStops | None = None,
+        stopper: Stopper | None = None,
     ) -> None:
         self._ws = ws
         self._stream = stream
         self._topic = topic
         self._job_runner = job_runner
+        # None while prepared stops are off: a `stop` then takes the queue path alone.
+        self._stops = stops
+        # WHY no expiry when none is given: a marker the stop needs is then refused, not guessed.
+        self._stopper = stopper or Stopper(caller="", expires_at=None)
         self._sessions = sessions
         self._clock = clock
         self._heartbeat_s = heartbeat_s
@@ -247,7 +260,9 @@ class Bridge:
             self._declare_cache(event.data.cache)
             self._resubscribe(event.data.from_sequence)
         elif isinstance(event, StopEvent):
-            if self._job_runner is not None:
+            if self._job_runner is not None and self._stops is not None:
+                await self._stop_through_runs(self._job_runner, self._stops, event.id)
+            elif self._job_runner is not None:
                 await self._job_runner.stop(self._topic)
             else:
                 self._offer(
@@ -259,6 +274,26 @@ class Bridge:
                         event.id,
                     )
                 )
+
+    async def _stop_through_runs(self, runner: JobRunner, stops: PreparedStops, ref: str) -> None:
+        """A `stop` while prepared stops are on: Runs decides first (Unit 6, C14).
+
+        INVARIANT: no frame of its own: a decided stop's outcome is the run's `terminated` frame.
+        One that cannot be confirmed tells this connection alone, and the socket stays open; a
+        store that cannot answer stops nothing.
+        """
+        try:
+            answer = await stops.stop(self._topic, self._stopper)
+        except Exception as exc:
+            # INVARIANT: the type only; a driver's text is not this log's to keep.
+            _logger.warning("ws stop not decided topic=%s (%s)", self._topic, type(exc).__name__)
+            answer = StopAnswer.NOT_SENT
+        if answer is StopAnswer.ORDINARY:
+            await runner.stop(self._topic)
+        elif answer is StopAnswer.NOT_SENT:
+            self._offer(
+                _error(self._topic, self._clock, STOP_UNCONFIRMED, _STOP_UNCONFIRMED_TEXT, ref)
+            )
 
     def _declare_cache(self, policy: CachePolicy | None) -> None:
         """Carry the attach frame's cache intent into the topic's session state.
@@ -336,7 +371,7 @@ class Bridge:
 
     async def _pump(self, cursor: int | None) -> None:
         """Forward stream events for `_topic`, from `cursor` onward, into `_out`."""
-        async for event in self._stream.subscribe(self._topic, cursor):
+        async for event in resume_frames(self._stream, self._stops, self._topic, cursor):
             await self._out.put(event)
 
     async def _writer(self) -> None:
@@ -393,11 +428,14 @@ async def run_bridge(
     sessions: TopicSession,
     clock: Clock,
     heartbeat_s: float,
+    stops: PreparedStops | None = None,
+    stopper: Stopper | None = None,
 ) -> None:
     """Construct a `Bridge` for an already-accepted socket and run it to completion.
 
     The public entry point for the WS endpoint; blocks until the connection ends
-    (client disconnect or an unrecoverable send failure).
+    (client disconnect or an unrecoverable send failure). ``stopper``: the verified caller and
+    its ticket's signed ``exp``, which a `stop` on the connection is decided with (C14).
     """
     await Bridge(
         ws,
@@ -407,4 +445,6 @@ async def run_bridge(
         sessions=sessions,
         clock=clock,
         heartbeat_s=heartbeat_s,
+        stops=stops,
+        stopper=stopper,
     ).run()

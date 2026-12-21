@@ -76,6 +76,16 @@ CLAIM_SUBJECT_PREFIX = "url4.runclaim"
 SLOT_REPORT_SUBJECT_PREFIX = "url4.runslots"
 
 
+# The prepared Router input channel (C14, Unit 6): core NATS request/reply on which a runner that
+# won a run's claim asks the App to bind it (`begin`), then reads the inputs its grant covers
+# (`read`). The App replicas answer as one queue group, so each request is answered once.
+# INVARIANT: outside every stream's filter. A stored begin or read could be delivered again, and
+# its answer carries a grant or input bytes.
+PREPARED_INPUT_SUBJECT_PREFIX = "url4.runinput"
+PREPARED_INPUT_BEGIN_SUBJECT = f"{PREPARED_INPUT_SUBJECT_PREFIX}.begin"
+PREPARED_INPUT_READ_SUBJECT = f"{PREPARED_INPUT_SUBJECT_PREFIX}.read"
+
+
 def slot_report_subject_for(runner_id: str) -> str:
     return f"{SLOT_REPORT_SUBJECT_PREFIX}.{runner_id}"
 
@@ -128,6 +138,9 @@ __all__ = [
     "EVENTS_STREAM",
     "ENQUEUED_AT_HEADER",
     "OWNERSHIP_SUBJECT_PREFIX",
+    "PREPARED_INPUT_BEGIN_SUBJECT",
+    "PREPARED_INPUT_READ_SUBJECT",
+    "PREPARED_INPUT_SUBJECT_PREFIX",
     "RUN_QUEUE_STREAM",
     "RUN_QUEUE_SUBJECT",
     "RUN_QUEUE_SUBJECT_PREFIX",

@@ -28,6 +28,7 @@ from typing import Any, Protocol
 from nats.errors import NoRespondersError
 
 from screamingface_engine.ports import QueueReadError
+from screamingface_engine.prepared_begin import BeginKey, ClaimProof
 from screamingface_engine.subjects import claim_subject_for
 from screamingface_engine.topic_claims import Claim, TopicClaims, TopicClaimsUnavailable
 
@@ -69,6 +70,16 @@ class ClaimGate:
         self._claimed = claimed
         self._budget_s = budget_s
         self._answer_timeout_s = answer_timeout_s
+        # INVARIANT: a topic has a proof only from its confirming write until its claim ends.
+        self._proofs: dict[str, ClaimProof] = {}
+
+    def proof(self, topic: str) -> ClaimProof | None:
+        """The confirmed claim of ``topic`` and its begin key, or None.
+
+        None also when the copy runs because the bucket could not tell (R3): such a copy has no
+        claim to prove, and its prepared input begin is refused.
+        """
+        return self._proofs.get(topic)
 
     async def admit(self, topic: str) -> bool:
         """Whether this copy runs. False: another worker has, or had, the run, and the caller
@@ -104,7 +115,14 @@ class ClaimGate:
         now on is answered, so exactly one of the two runs.
         """
         self._claimed.add(topic)
-        if await self._claims.take_over(topic, self._worker_id, won.revision) is not None:
+        # FEATURE: Unit 6 prepared Router inputs (C14). The confirming write carries the public
+        # half of this claim's own begin key; the App checks a begin against it.
+        key = BeginKey()
+        confirmed = await self._claims.take_over(
+            topic, self._worker_id, won.revision, begin_key=key.public
+        )
+        if confirmed is not None:
+            self._proofs[topic] = ClaimProof(topic, self._worker_id, confirmed.revision, key)
             return True
         self._claimed.discard(topic)
         logger.warning("the claim of %s was taken over before this worker could answer", topic)
@@ -140,21 +158,33 @@ class ClaimGate:
         except QueueReadError:
             return False
 
-    async def finish(self, topic: str) -> None:
+    async def finish(self, topic: str, *, revision: int | None = None) -> None:
         """Mark this worker's claim finished, once the run's terminal frame is published and
-        before its message is acked. A failure is logged: the ack must still happen."""
+        before its message is acked. A failure is logged: the ack must still happen.
+
+        ``revision`` is the claim the acking delivery confirmed. INVARIANT (C14): an older
+        delivery's late ack leaves a newer claim of the topic, and its proof, as they are.
+        """
+        proof = self._proofs.get(topic)
+        if revision is not None and proof is not None and proof.revision != revision:
+            return
+        self._proofs.pop(topic, None)
         if topic not in self._claimed:
             return
         self._claimed.discard(topic)
         try:
             async with asyncio.timeout(self._budget_s):
-                await self._claims.finish(topic, self._worker_id)
+                if revision is None:
+                    await self._claims.finish(topic, self._worker_id)
+                else:
+                    await self._claims.finish(topic, self._worker_id, revision=revision)
         except (TopicClaimsUnavailable, TimeoutError) as exc:
             logger.warning("could not mark the claim of %s finished: %r", topic, exc)
 
     def release(self, topic: str) -> None:
         """Stop answering for ``topic`` without marking it finished: its run ended without its
         message being acked, and another worker may take the claim over."""
+        self._proofs.pop(topic, None)
         self._claimed.discard(topic)
 
 
@@ -179,9 +209,18 @@ class FinishingMessage:
         self.metadata = inner.metadata
         # The enqueue stamp the expiry check reads (`subjects.ENQUEUED_AT_HEADER`).
         self.headers = getattr(inner, "headers", None)
+        # The claim revision this delivery confirmed, once it has; None finishes as before.
+        self._revision: int | None = None
+        # FEATURE (Unit 6, C14): the grant this delivery's begin returned, for its child's
+        # RUN_SPEC only. It lives as long as the delivery, so no other run can ever see it.
+        self.grant: str | None = None
+
+    def bind(self, revision: int) -> None:
+        """Bind this delivery's ack to the claim it confirmed (C14)."""
+        self._revision = revision
 
     async def ack(self) -> None:
-        await self._gate.finish(self._topic)
+        await self._gate.finish(self._topic, revision=self._revision)
         await self._inner.ack()
 
     async def in_progress(self) -> None:

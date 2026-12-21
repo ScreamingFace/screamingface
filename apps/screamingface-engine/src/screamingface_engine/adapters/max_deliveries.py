@@ -40,6 +40,7 @@ from screamingface_engine.candidate_outcomes import (
     CandidateOutcomeStream,
     publish_outcome,
 )
+from screamingface_engine.ports import PreparedFailure
 from screamingface_engine.run_evidence import publish_landed
 from screamingface_engine.runner_queue import UNDECODABLE_BODY_ERRORS, topic_of_message
 from screamingface_engine.subjects import RUN_QUEUE_STREAM
@@ -72,6 +73,7 @@ def advisory_subject_for(stream: str) -> str:
 MAX_DELIVERIES_ADVISORY_SUBJECT = advisory_subject_for(RUN_QUEUE_STREAM)
 # The named failure code on the frame the advisor publishes: the queue gave up on the run.
 MAX_DELIVERIES = "max_deliveries"
+MAX_DELIVERIES_MESSAGE = "the queue gave up on this run after max_deliver attempts"
 # How long the subscription loop waits before retrying after a connection failure.
 RETRY_DELAY_S = 5.0
 
@@ -165,10 +167,13 @@ class MaxDeliveriesAdvisor:
         run_queue_stream: str = RUN_QUEUE_STREAM,
         clock: Callable[[], datetime] | None = None,
         outcomes: CandidateOutcomeStream | None = None,
+        prepared: PreparedFailure | None = None,
     ) -> None:
         self._url = nats_url
         # FEATURE (OME-1785): where the named failure's Candidate outcome goes.
         self._outcomes = outcomes
+        # FEATURE (Unit 6, C14): Runs' decision of a prepared root GET's failure, asked first.
+        self._prepared = prepared
         self._run_queue_stream = run_queue_stream
         # The advisory subject follows the CONFIGURED stream name (review follow-up P2-4):
         # a renamed queue publishes advisories on a different subject, and a subscription
@@ -302,21 +307,46 @@ class MaxDeliveriesAdvisor:
         real outcome stands. An UNREADABLE tail is not "no frame" — it skips (logged)
         rather than gambling a failure frame onto a possibly-finished run.
         """
-        try:
-            last = await publisher.last_frame(topic)
-        except QueueReadError:
-            logger.warning("max-deliveries advisory for %s skipped: stream tail unreadable", topic)
-            return
-        if isinstance(last, TerminatedEvent):
+        if await self._decided_by_runs(topic) or await self._tail_ended(publisher, topic):
             return
         await publish_named_failure(
             publisher,
             topic,
             code=MAX_DELIVERIES,
-            message="the queue gave up on this run after max_deliver attempts",
+            message=MAX_DELIVERIES_MESSAGE,
             clock=self._clock,
             outcomes=self._outcomes,
         )
+
+    async def _decided_by_runs(self, topic: str) -> bool:
+        """Whether Runs decided the failure: True for a prepared root GET's topic (Unit 6, C14),
+        whose kind that stands is then on the stream, and for one whose decision could not be
+        read, which writes nothing; False for any other topic.
+
+        WHY before the tail: the decision, not the tail, says whether a prepared GET ended.
+        """
+        if self._prepared is None:
+            return False
+        try:
+            decided = await self._prepared(topic, MAX_DELIVERIES, MAX_DELIVERIES_MESSAGE)
+        except Exception as exc:
+            logger.warning(
+                "max-deliveries advisory for %s skipped: run decision unreadable (%s)",
+                topic,
+                type(exc).__name__,
+            )
+            return True
+        return decided is not None
+
+    @staticmethod
+    async def _tail_ended(publisher: Any, topic: str) -> bool:
+        """Whether the run's stream ends in a terminal frame, or cannot be read (logged)."""
+        try:
+            last = await publisher.last_frame(topic)
+        except QueueReadError:
+            logger.warning("max-deliveries advisory for %s skipped: stream tail unreadable", topic)
+            return True
+        return isinstance(last, TerminatedEvent)
 
     async def aclose(self) -> None:
         """Close the publisher and the core connection."""
@@ -331,6 +361,7 @@ class MaxDeliveriesAdvisor:
 __all__ = [
     "MAX_DELIVERIES",
     "MAX_DELIVERIES_ADVISORY_SUBJECT",
+    "MAX_DELIVERIES_MESSAGE",
     "MaxDeliveriesAdvisor",
     "RETRY_DELAY_S",
     "advisory_subject_for",
