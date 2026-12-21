@@ -1,5 +1,5 @@
 ---
-ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2219
 stack: screamingface-engine
 status: in_progress   # planned | in_progress | done | blocked
 started: 2026-12-17
@@ -30,9 +30,10 @@ the url4 default of 32 open calls. Spec: `docs/spec/2026-12-17-remove-per-run-io
 
 ## Outcome (fill at the end — required before COMMIT)
 
-State on 2026-12-17: units U1 to U5 and the test changes of U7 are built and committed. U6 (the
-check on kind) is done and all four points pass, A4 (the merge condition) included. The PR-open
-steps are open.
+State on 2026-12-21: units U1 to U5 and the test changes of U7 are built and committed. U6 (the
+check on kind) is done and all four points pass, A4 (the merge condition) included. The issue is
+filed (`OME-2219`) and the PR-open steps are done (see "PR-open" below). Open: the merge on green
+on the owner's word, then the close steps.
 
 - **Actual files:** as planned (spec section 5, plan U1 to U5 and U7): 12 source files, 3 chart
   files, 40 test files, 5 texts. Also removed, not named in the plan: `RunSupervisor._spawning`
@@ -112,3 +113,24 @@ From 4 to 32 open calls the peak grows by about 8.3 MiB for each more open call 
   the run come later in the RUN_SPEC; tests T2 and T3 cover them.
 - The map default of url4 is 8 rows. A run reaches 32 open calls only when the expression asks
   for a wider map, or when a Fusion has that many members.
+
+### PR-open (2026-12-21)
+
+- **Owner's word:** "let`s open now" (2026-12-21). The Linear connector was not signed in; on the
+  owner's instruction ("use the /linear-cli to achieve that") the issue was filed with the Linear
+  CLI.
+- **Issue:** `OME-2219`, a sub-issue of `OME-2189` (owner decision of 2026-12-17), labels
+  `screamingface-engine`, `agentic`, `autonomous`, priority High, self-assigned, state In Progress.
+  `OME-2189` is a leaf issue, not an epic; the parent is the owner's decision.
+- **Rebase:** on `origin/main` `25a5df4b7` (19 new commits, the SyftHub route included). One
+  conflict, in `job_env.py`: main added `SYFTHUB_URL` and `SYFTHUB_SPACE_URL` adjacent to the
+  removed `IO_CONCURRENCY` block. The two keys stay and the block is removed. The branch still
+  changes the same 40 existing test files.
+- **Gates after the rebase (Python 3.13):** `run_gates.py screamingface-engine` all green
+  (ruff check, ruff format, pyright, layering, full pytest with coverage); inspect lane 4,281
+  passed (18 min 44 s), then `uv sync --dev --locked`; `helm lint` clean; chart wiring 165 of 165.
+- **Approval record:** `.claude/test-change-approvals/OME-2219.json`, 40 files, blobs against the
+  merge-base `25a5df4b7`. Approver: the owner, 2026-12-17 ("plan approved! also the changing in
+  the existing tests").
+- **Branch:** renamed to `OME-2219-remove-per-run-io-budget`.
+- **Mirror:** `docs/tasks/2026-12-21-OME-2219-remove-per-run-io-budget.md`.

@@ -1,6 +1,6 @@
 ---
 status: approved
-ticket: unfiled
+ticket: OME-2219
 approved: 2026-12-17, by the owner ("plan approved! also the changing in the existing tests")
 spec: docs/spec/2026-12-17-remove-per-run-io-budget.md
 ---
