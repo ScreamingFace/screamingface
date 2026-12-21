@@ -101,3 +101,12 @@ Wisdom/confidence: this removes an unsupported interpretation rather than invent
 new attribution model. Preserve the existing authors field and submitter independently;
 leave E30's model/run relationship, migration and ownership to E30. No dependencies,
 schema/API changes or extra UI controls. PostgreSQL-only checks await new-head CI.
+
+## Merge and closure — 21 December
+
+PR #2405 squash-merged as 5b77782726ffd6d64184f27e36fca82b341afe0b after all
+21 active CI checks passed (5 intentional skips). The final additional independent
+CodeGraph review passed 55 Python and 101 Node tests and a current/archived SSR
+reproduction with distinct submitter/author. No findings or code changes were needed.
+OME-1972 is Done; E30 remains separate. Deployment has not been verified.
+This documentation follow-up only synchronizes the task mirror with Linear.
