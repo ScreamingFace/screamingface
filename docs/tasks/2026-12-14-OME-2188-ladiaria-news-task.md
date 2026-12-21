@@ -10,7 +10,7 @@ created: 2026-12-14
 closed:
 ---
 
-# Add the la diaria news benchmark as a local inspect Task with web search
+# Add PrivateBench News as a local inspect Task with web search
 
 The la diaria news benchmark (`alex-om/ladiaria-news-benchmark`, 69 questions in Spanish written from
 la diaria articles) as the Benchmark `privatebench_news`. The Candidate sees the question and its
