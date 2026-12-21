@@ -137,7 +137,13 @@ class PreparedStops:
             # WHY not a stop-time expiry: no token's lifetime would bound it.
             raise UnboundedMarker
         with self._budget.slot(stopper.caller):
-            return await self._terminals.mark(topic, stopper.expires_at, self._budget.cap)
+            return await self._terminals.mark(
+                topic,
+                stopper.expires_at,
+                self._budget.cap,
+                caller=stopper.caller,
+                caller_cap=self._budget.caller_cap,
+            )
 
     async def live(self, topic: str) -> bool | None:
         """The orphan reaper's question: whether the topic's prepared GET has no terminal yet,

@@ -134,13 +134,13 @@ def _apps(url: str, migrations: str | None) -> dict[str, dict[str, Any]]:
 
 
 def _previous_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    """The previous Engine's migrations package: every shipped migration except 0005."""
+    """The previous Engine's migrations package: every shipped migration before 0005."""
     package = tmp_path / "previous_engine_migrations"
     package.mkdir()
     (package / "__init__.py").write_text("")
     copied = []
     for source in sorted(MIGRATIONS.glob("0*.py")):
-        if source.stem != NAME:
+        if source.stem < NAME:
             shutil.copyfile(source, package / source.name)
             copied.append(source.stem)
     assert tuple(copied) == PREVIOUS_ENGINE

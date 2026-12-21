@@ -41,6 +41,9 @@ payload: how a pending GET on any App learns of it before its next poll."""
 MARKER_LOCK: Final = 0x4331_344D_4B52
 """The transaction-scoped advisory lock every marker write takes (`lock_markers`); no other lock
 uses this key."""
+MARKER_CALLERS: Final = "public.c14_marker_callers"
+"""The caller each attributed marker is charged to (migration 0006); a marker's row goes with it.
+A marker without one (written by an Engine before 0006) counts against the global cap only."""
 
 _LOCK: Final = (
     f"SELECT a.admission_id FROM {SCHEMA}.admission_decisions a "
@@ -110,22 +113,36 @@ async def decision_of(conn: BaseDBAsyncClient, topic: str) -> Decision | None:
 
 
 async def mark_stopped(
-    conn: BaseDBAsyncClient, topic: str, expires_at: datetime, grace: timedelta
+    conn: BaseDBAsyncClient,
+    topic: str,
+    expires_at: datetime,
+    grace: timedelta,
+    caller: str | None = None,
 ) -> bool:
     """Record a stop marker on a topic no decision holds yet: the stop token's signed
-    ``expires_at``, kept to ``grace`` past it; True when this one was written.
+    ``expires_at``, kept to ``grace`` past it, charged to ``caller`` when one is given; True
+    when this one was written.
 
     WHY ON CONFLICT: the topic's one decision row is the arbiter; a GET's admission that
     commits first keeps it, and this stop then decides on that admission instead.
     WHY the token's own expiry: no token for the topic passes an admission past it, and the
     admission checks it, as the cleanup checks the marker's, on the database clock.
+    INVARIANT: the marker and its caller are one statement: a marker this returns True for is
+    charged, and a conflict charges nothing.
     """
-    rows = await conn.execute_query_dict(
+    insert = (
         f"INSERT INTO {SCHEMA}.admission_decisions (topic, marker_token_expires_at, "
         "marker_keep_until) VALUES ($1, $2::timestamptz, $2::timestamptz + $3::interval) "
-        "ON CONFLICT (topic) DO NOTHING RETURNING decision_id",
-        [topic, expires_at, grace],
+        "ON CONFLICT (topic) DO NOTHING RETURNING decision_id"
     )
+    if caller is None:
+        rows = await conn.execute_query_dict(insert, [topic, expires_at, grace])
+    else:
+        rows = await conn.execute_query_dict(
+            f"WITH m AS ({insert}) INSERT INTO {MARKER_CALLERS} (decision_id, caller) "
+            "SELECT decision_id, $4::text FROM m RETURNING decision_id",
+            [topic, expires_at, grace, caller],
+        )
     return bool(rows)
 
 
@@ -135,16 +152,20 @@ async def lock_markers(conn: BaseDBAsyncClient) -> None:
     await conn.execute_query("SELECT pg_advisory_xact_lock($1)", [MARKER_LOCK])
 
 
-async def marker_wait(conn: BaseDBAsyncClient, cap: int, lag: timedelta) -> int | None:
+async def marker_wait(
+    conn: BaseDBAsyncClient, cap: int, lag: timedelta, *, caller: str | None = None
+) -> int | None:
     """None while fewer than ``cap`` markers stand; else the whole seconds, at least 1, until
-    enough of them are released for one more.
+    enough of them are released for one more. ``caller``: count only the markers charged to
+    that caller; None counts every marker, charged or not.
 
     A marker is released by its keep-until plus the sweep's ``lag``; one whose release is
     already past (an overdue sweep) by ``lag`` from now. With ``used`` standing, room for one
     more needs the ``used - cap + 1``-th release, on the database clock.
     """
+    scope = [] if caller is None else [caller]
     (row,) = await conn.execute_query_dict(
-        f"SELECT count(*) AS used FROM {SCHEMA}.admission_decisions WHERE admission_id IS NULL"
+        f"SELECT count(*) AS used FROM {_standing(caller, 1)}", scope
     )
     used = int(row["used"])
     if used < cap:
@@ -154,9 +175,9 @@ async def marker_wait(conn: BaseDBAsyncClient, cap: int, lag: timedelta) -> int 
         "SELECT GREATEST(1, ceil(extract(epoch FROM r.released - c.now)))::bigint AS wait "
         "FROM (SELECT CASE WHEN m.marker_keep_until + $1::interval > c.now "
         "THEN m.marker_keep_until + $1::interval ELSE c.now + $1::interval END AS released "
-        f"FROM {SCHEMA}.admission_decisions m, c WHERE m.admission_id IS NULL) AS r, c "
+        f"FROM c, {_standing(caller, 3)}) AS r, c "
         "ORDER BY r.released OFFSET $2 LIMIT 1",
-        [lag, used - cap],
+        [lag, used - cap, *scope],
     )
     # WHY the lag when no row answers: a sweep deleted markers since the count; one lag is
     # the longest any of them could still take.
@@ -327,6 +348,18 @@ async def delete_spent_markers(
     return len(rows)
 
 
+def _standing(caller: str | None, at: int) -> str:
+    """The markers a cap counts, as ``m``: every one, or, with a ``caller``, those charged to
+    the caller the parameter ``at`` holds."""
+    markers = f"{SCHEMA}.admission_decisions m"
+    if caller is None:
+        return f"{markers} WHERE m.admission_id IS NULL"
+    return (
+        f"{markers} JOIN {MARKER_CALLERS} o ON o.decision_id = m.decision_id "
+        f"WHERE m.admission_id IS NULL AND o.caller = ${at}::text"
+    )
+
+
 def _after(at: str, key: str, first: int) -> str:
     """The keyset filter: every row after the position the parameters ``first`` and ``first + 1``
     hold, or every row when they are NULL."""
@@ -351,6 +384,7 @@ def _due(row: Row) -> Due:
 
 __all__ = [
     "KINDS",
+    "MARKER_CALLERS",
     "MARKER_LOCK",
     "SIGNAL_CHANNEL",
     "Committed",
