@@ -66,3 +66,9 @@ again.
   - Rows can outlive objects when retention is set past the bucket's 31-day rule. `lost` now
     holds only while the Run is younger than `OBJECT_LIFETIME` (31 days), by the registry's
     clock (a new `RunRegistry.now()`); an older Run's missing result is `result_not_found`.
+- **Review round 2 of #2408 (2026-12-21):** the bucket check failed open: any answer but a body
+  naming `NoSuchBucket` (a 503, no answer, a compressed body) read as a lost result. Inverted:
+  `S3ArtifactStore.key_absent` confirms an absent key only from a 404 naming `NoSuchKey`, asked
+  for uncompressed; anything else makes `open` raise, which the route answers 503. The test
+  fake's GET of an absent key now answers `NoSuchKey` (prior helper changed, owner-approved,
+  pinned in `OME-2198.json`).

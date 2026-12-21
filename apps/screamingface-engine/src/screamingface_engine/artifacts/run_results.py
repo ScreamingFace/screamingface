@@ -148,9 +148,10 @@ class S3RunResultStore:
 
     def open(self, key: str) -> ArtifactContent | None:
         content = self._store.object_content(check_key(key))
-        if content is None and self._store.bucket_missing(key):
-            # WHY raised: a missing bucket is the App's configuration, not an absent object.
-            raise S3StorageError(f"the run-results bucket does not exist (NoSuchBucket) for {key}")
+        if content is None and not self._store.key_absent(key):
+            # WHY raised (OME-2198 review): only a confirmed absence may read as a lost result;
+            # a missing bucket or a refusal is the store's, and the route answers 503.
+            raise S3StorageError(f"the run-results store did not confirm {key} is absent")
         return content
 
     def delete_older_than(self, cutoff: datetime) -> int:

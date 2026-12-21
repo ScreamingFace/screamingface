@@ -65,7 +65,8 @@ class _FakeS3:
 
     def _get(self, path: str, _request: httpx.Request) -> httpx.Response:
         if path not in self.objects:
-            return httpx.Response(404)
+            # As S3 and Garage answer a GET of an absent key: only this says it is absent.
+            return httpx.Response(404, text="<Error><Code>NoSuchKey</Code></Error>")
         return httpx.Response(200, content=self.objects[path])
 
 
@@ -249,7 +250,7 @@ def test_a_missing_bucket_is_unavailable_not_an_absent_key() -> None:
     must not report every result its Runs name as lost. The store reads the cause off a GET."""
     fake = _NoBucketS3()
 
-    with pytest.raises(S3StorageError, match="NoSuchBucket"):
+    with pytest.raises(S3StorageError, match="not confirm"):
         _s3(fake).open(result_key(result_prefix(RUN, 0), DIGEST))
 
     assert [request.method for request in fake.requests] == ["HEAD", "GET"]
@@ -260,3 +261,29 @@ def test_a_missing_key_in_a_bucket_that_exists_reads_as_absent() -> None:
 
     assert _s3(fake).open(result_key(result_prefix(RUN, 0), DIGEST)) is None
     assert [request.method for request in fake.requests] == ["HEAD", "GET"]
+    assert fake.requests[1].headers["accept-encoding"] == "identity"
+
+
+class _UnconfirmedS3(_FakeS3):
+    """A HEAD finds nothing, and the GET that should say why does not say `NoSuchKey`."""
+
+    def __init__(self, answer: str) -> None:
+        super().__init__()
+        self.answer = answer
+
+    def _get(self, path: str, request: httpx.Request) -> httpx.Response:
+        if self.answer == "unreachable":
+            raise httpx.ConnectError("refused", request=request)
+        if self.answer == "compressed":
+            return httpx.Response(
+                404, content=b"\x1f\x8b compressed", headers={"content-encoding": "gzip"}
+            )
+        return httpx.Response(503, text="<Error><Code>SlowDown</Code></Error>")
+
+
+@pytest.mark.parametrize("answer", ["slow-down", "compressed", "unreachable"])
+def test_an_absence_the_store_does_not_confirm_is_unavailable(answer: str) -> None:
+    """OME-2198 review round 2: only a 404 that names `NoSuchKey` is an absent key. Anything else
+    (a refusal, an unreadable body, no answer) must not be reported as a lost result."""
+    with pytest.raises(S3StorageError):
+        _s3(_UnconfirmedS3(answer)).open(result_key(result_prefix(RUN, 0), DIGEST))
