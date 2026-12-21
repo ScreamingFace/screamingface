@@ -91,7 +91,9 @@ class _Terminals(PreparedTerminals):
         self._log.append(("decide", topic))
         return self._holds
 
-    async def mark(self, topic: str, expires_at: datetime, cap: int) -> StopDecision:
+    async def mark(
+        self, topic: str, expires_at: datetime, cap: int, **charge: object
+    ) -> StopDecision:
         self._log.append(("mark", topic, expires_at, cap))
         if isinstance(self._marked, Exception):
             raise self._marked

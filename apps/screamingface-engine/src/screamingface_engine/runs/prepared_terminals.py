@@ -3,7 +3,7 @@
 FEATURE: Unit 6 prepared Router inputs (C14). Runs owns one decision per prepared GET: the stop
 entries, the App's outcome consumer, the lost settlement and the delivery repair all commit
 through `commit` or `stop`, and read what stands with `decision`. A stop of a topic nothing holds
-marks it with `mark`, within the global marker cap.
+marks it with `mark`, within the global marker cap and its verified caller's.
 
 INVARIANT: a commit whose COMMIT was sent and whose answer was lost is read again on a new
 transaction: a kind that stands is answered as not won (its writer's own code is unknown), and
@@ -30,6 +30,7 @@ from tortoise.backends.base.client import BaseDBAsyncClient
 from screamingface_engine.runs import prepared_terminal_rows as rows
 from screamingface_engine.runs.prepared_inputs import PreparedInputStore
 from screamingface_engine.runs.prepared_marker_budget import (
+    CALLER_MARKERS,
     MARKER_GRACE,
     SWEEP_LAG,
     MarkerRefused,
@@ -90,13 +91,26 @@ class PreparedTerminals:
 
         return await self._sent(work, partial(self._reread, topic))
 
-    async def mark(self, topic: str, expires_at: datetime, cap: int) -> StopDecision:
+    async def mark(
+        self,
+        topic: str,
+        expires_at: datetime,
+        cap: int,
+        *,
+        caller: str | None = None,
+        caller_cap: int = CALLER_MARKERS,
+    ) -> StopDecision:
         """Mark ``topic`` stopped, so a prepared GET started on it later is refused: kept for the
         stop token's signed ``expires_at`` plus `MARKER_GRACE`. When an admission or a marker
         holds the topic by then, decide on it as `stop` does instead.
 
+        ``caller``: the verified caller a new marker is charged to, of whom at most
+        ``caller_cap`` markers stand. None charges no caller; the marker still counts against
+        ``cap``.
+
         Raises:
-            MarkerRefused: ``cap`` markers or more stand; nothing was written.
+            MarkerRefused: ``cap`` markers or more stand, or ``caller_cap`` of ``caller``'s; its
+                wait is the latest of the refusing scopes'. Nothing was written.
         """
 
         async def work(conn: BaseDBAsyncClient) -> StopDecision:
@@ -104,10 +118,8 @@ class PreparedTerminals:
             found = await rows.decision_of(conn, topic)
             if found is None:
                 # INVARIANT: the budget only for a new marker; what holds the topic is decided.
-                wait = await rows.marker_wait(conn, cap, SWEEP_LAG)
-                if wait is not None:
-                    raise MarkerRefused(wait)
-                if await rows.mark_stopped(conn, topic, expires_at, MARKER_GRACE):
+                await _room_for_marker(conn, cap, caller, caller_cap)
+                if await rows.mark_stopped(conn, topic, expires_at, MARKER_GRACE, caller):
                     return StopDecision(None)
                 # WHY again: a GET's admission took the topic after the read above.
                 found = await rows.decision_of(conn, topic)
@@ -264,6 +276,22 @@ async def committed_kind_in(store: PreparedInputStore, admission_id: UUID) -> Ki
     """The kind that stands for the GET in ``store``, None while none does: one statement with no
     lock, how a pending GET reads it on every wake."""
     return await store.transact(lambda conn: rows.committed_kind(conn, admission_id))
+
+
+async def _room_for_marker(
+    conn: BaseDBAsyncClient, cap: int, caller: str | None, caller_cap: int
+) -> None:
+    """Raise `MarkerRefused` unless one more marker fits every scope: all markers within ``cap``
+    and, when charged, ``caller``'s within ``caller_cap``; under the marker lock.
+
+    WHY the latest wait: a retry before it is still refused by the scope that set it.
+    """
+    waits = [await rows.marker_wait(conn, cap, SWEEP_LAG)]
+    if caller is not None:
+        waits.append(await rows.marker_wait(conn, caller_cap, SWEEP_LAG, caller=caller))
+    refusing = [wait for wait in waits if wait is not None]
+    if refusing:
+        raise MarkerRefused(max(refusing))
 
 
 def _newest(listed: list[Due]) -> Position | None:
