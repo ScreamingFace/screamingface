@@ -18,8 +18,9 @@ by embedding similarity (`sf.SimilarityVote`), for Steven Kolawole's experiments
 
 Unit 1 (this mirror's first unit) is the spec: a new SDK step, and a new Engine route and pure operator. The
 Engine calls an OpenAI-compatible embedding server directly; there is no new component (owner decision of
-2026-12-15). No code is built yet. The sub-issues for the build (Engine, Client SDK) and their parent are
-decided when the build PRs open.
+2026-12-15). The build followed: the Engine part (units 1 to 4) and the Client SDK part (units 5 to 8). Since
+2026-12-21 the whole feature is in one pull request, #2389 (owner decision Q31). Sub-issues for the Engine
+and the Client SDK are not filed; that is an open point for the owner.
 
 Spec: docs/spec/2026-12-14-similarity-vote/00-overview.md
 

@@ -10,10 +10,12 @@ Short names in this plan: `E/` = `apps/screamingface-engine/src/screamingface_en
 
 ## 1. Approach
 
-- **Two pull requests, Engine first.** The spec makes the Engine release a condition for the SDK release
-  (overview §6, assumption 5). PR A has the Engine units 1 to 4. PR B has the SDK units 5 to 7 and the
-  documents of unit 8. PR B starts after PR A is merged, because the SDK contract tests read fixture files
-  that PR A writes.
+- **One pull request (ans:Q31, 2026-12-21).** The spec, the plan and the eight units are in pull request
+  #2389, on the branch `OME-2183-similarity-vote-spec`. The owner's words: "the whole feature must be in a single PR (the one that currently holds on the specs). we must have everything together there."
+  The first text of this plan had two pull requests, the Engine first. In the text below, "PR A" means the
+  Engine part (units 1 to 4) and "PR B" means the SDK part (units 5 to 8) of that one pull request. The order
+  of the units did not change: the SDK contract tests read fixture files that the Engine part writes. The
+  spec makes the Engine release a condition for the SDK release (overview §6, assumption 5).
 - **One worktree and one branch for each PR**, from `origin/main`: `.claude/worktrees/similarity-vote-engine`
   (branch `similarity-vote-engine`) and `.claude/worktrees/similarity-vote-sdk` (branch
   `similarity-vote-sdk`). Each branch gets its `OME-N` name at PR-open.
@@ -129,8 +131,8 @@ Short names in this plan: `E/` = `apps/screamingface-engine/src/screamingface_en
 
 ```mermaid
 flowchart LR
-    U0[0 plan] --> U1[1 operator] --> U2[2 config] --> U3[3 route] --> U4[4 capture and replay] --> PRA([PR A: Engine])
-    PRA --> U5[5 step] --> U6[6 compile] --> U7[7 display] --> U8[8 docs and walkthroughs] --> PRB([PR B: SDK])
+    U0[0 plan] --> U1[1 operator] --> U2[2 config] --> U3[3 route] --> U4[4 capture and replay] --> PRA([Engine part])
+    PRA --> U5[5 step] --> U6[6 compile] --> U7[7 display] --> U8[8 docs and walkthroughs] --> PRB([SDK part]) --> PR([PR 2389])
 ```
 
 - Unit 1 is first: each other unit uses its words (the reducer name, the context key, the schema ids, the
@@ -138,7 +140,7 @@ flowchart LR
 - Unit 2 is before unit 3: the route reads the settings section, and the names must be in the chart when
   they join `DEPLOY_TIME`.
 - Unit 3 is before unit 4: capture and replay wrap the live path.
-- PR A is merged before unit 5 starts. Units 5 to 7 read the fixture files of unit 1 from the Engine tree,
+- The Engine part is built before unit 5 starts. Units 5 to 7 read the fixture files of unit 1 from the Engine tree,
   and the kind walkthrough of unit 8 needs an Engine image with the route.
 - Unit 5 is before unit 6: the compile reads the step and its node. Unit 7 is after unit 6 to keep one
   linear order; it depends only on unit 1.
@@ -218,7 +220,7 @@ pytest tests/test_public_surface.py`, then run it plainly.
    merge together. The other choice is a separate documents PR.
 3. **Approve the edits to pinned files** after each PR is built. I give you the exact list from the
    append-only check. I write the approval record only after your approval in plain words.
-4. **At PR-open of PR A and PR B:** confirm the Linear issues. I propose one sub-issue for the Engine and one
+4. **Linear issues (first text: at PR-open of PR A and PR B; now one pull request, ans:Q31):** confirm the Linear issues. I propose one sub-issue for the Engine and one
    for the Client SDK. Their parent is not decided: OME-1290 is Done. I am not allowed to create an epic on
    your behalf; I propose a parent at PR-open, and I create it only with your direct consent.
 5. **One live call to the OpenRouter embeddings endpoint, before unit 3.** It confirms the reply shape, the

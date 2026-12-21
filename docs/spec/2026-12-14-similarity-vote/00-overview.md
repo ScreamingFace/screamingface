@@ -2,7 +2,7 @@
 
 **Ticket:** OME-2183 "Add embedding-based voting for model response agreement" · **Date:** 2026-12-14
 **Status:** approved by the owner on 2026-12-14; revised on 2026-12-15 (Q20 to Q24: no embeddings component, a cost for
-each call) and on 2026-12-17 (Q25 to Q29: feedback on the design, §9; Q30: the Router) · **Work ledger:** `docs/work/2026-12-14-similarity-vote.md`
+each call) and on 2026-12-17 (Q25 to Q29: feedback on the design, §9; Q30: the Router) and on 2026-12-21 (Q31: one pull request) · **Work ledger:** `docs/work/2026-12-14-similarity-vote.md`
 
 ## 1. Summary
 
@@ -88,7 +88,8 @@ SDK report: Case view, JSON export                 prd/report-display.md
 Each `ans:Qn` tag in the documents refers to a row of this table. The answers are the owner's words. The
 questions are in a short form. Q1 to Q19 are from 2026-12-14. Q20 to Q24 are from 2026-12-15, after the
 first approval. Q25 to Q29 are from 2026-12-17: one answer of the owner to five questions, after feedback on
-the design (§9). Q30 is from 2026-12-17, after the build of the Engine part.
+the design (§9). Q30 is from 2026-12-17, after the build of the Engine part. Q31 is from 2026-12-21, after the
+kind walkthroughs.
 
 | Q | Question (short form) | Answer |
 |---|---|---|
@@ -122,6 +123,7 @@ the design (§9). Q30 is from 2026-12-17, after the build of the Engine part.
 | Q28 | Does a failed embedding call count as disagreement (the feedback), or does the step fail (Q10)? | "Great! let`s go with the recommended option in all" — the recommended option: the step fails in version 1; a follow-up issue |
 | Q29 | The feedback asks that the Gate reads the minimum pairwise similarity, with the mean. What is in version 1? | "Great! let`s go with the recommended option in all" — the recommended option: version 1 writes `min` and `mean` in the similarity record, with a failed member as 0; the Gate reads them in a follow-up |
 | Q30 | Does a Router accept the step as its synthesizer in version 1? The Router code accepts only `sf.Vote` by name, in fixed checks of the Engine and the SDK. | "ok, let`s go with B now and the Router PR after" — option B: version 1 refuses the step in a Router; the Router support is a separate pull request after the SDK pull request |
+| Q31 | How many pull requests has the feature? The plan had three: the spec and the plan (#2389), the Engine, and the Client SDK. | "the whole feature must be in a single PR (the one that currently holds on the specs). we must have everything together there." — one pull request, #2389, has the spec, the plan, the Engine part and the SDK part. The Router support (F6) stays a later pull request |
 
 Answers that a later answer replaced:
 
@@ -207,4 +209,4 @@ Follow-up work. No issue exists for these items. Each one is filed only with the
 | F3 | A default embedding model. | one issue under the parent, with the label `deferred`, until the comparison of the models on real data |
 | F4 | An offline helper that votes again with a new threshold; a price for each model; `weights=`; a narrow step; a cache; a check of the model id before the Run. | `improvement-ideas` issues, each with no parent |
 | F5 | The URL, the Secret with the OpenRouter key, and the network path from the runner pods to OpenRouter. | a pull request in the infrastructure repository |
-| F6 | A Router accepts the step as its synthesizer: a third call in the Router block, the Router checks of the Engine, and the Router compiler of the SDK. A spec addition comes first. `[stated ans:Q30]` | one pull request (Engine and SDK) under the parent of this feature, directly after the SDK pull request |
+| F6 | A Router accepts the step as its synthesizer: a third call in the Router block, the Router checks of the Engine, and the Router compiler of the SDK. A spec addition comes first. `[stated ans:Q30]` | one pull request (Engine and SDK) under the parent of this feature, directly after the pull request of this feature (#2389) |

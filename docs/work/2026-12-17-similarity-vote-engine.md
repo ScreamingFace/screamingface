@@ -1,12 +1,12 @@
 ---
-ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2183   # the feature ticket; the build is in pull request #2389 (owner decision Q31, 2026-12-21)
 stack: screamingface-engine
-status: in_progress   # planned | in_progress | done | blocked
+status: in_review   # planned | in_progress | in_review | done | blocked
 started: 2026-12-17
 finished:
 ---
 
-# similarity-vote-engine — the Engine part of the similarity vote (PR A)
+# similarity-vote-engine — the Engine part of the similarity vote (first plan: PR A; now a part of PR #2389)
 
 ## Intent
 

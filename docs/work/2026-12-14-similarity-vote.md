@@ -60,8 +60,9 @@ The full table, with the owner's words, is in `docs/spec/2026-12-14-similarity-v
 
 ## Plan (2026-12-15)
 
-- Plan: `docs/plan/2026-12-15-similarity-vote.md`. Eight build units in two pull requests: PR A (Engine,
-  units 1 to 4), then PR B (Client SDK, units 5 to 8).
+- Plan: `docs/plan/2026-12-15-similarity-vote.md`. Eight build units. The first plan had two build pull
+  requests: PR A (Engine, units 1 to 4), then PR B (Client SDK, units 5 to 8). Since 2026-12-21 the build is
+  in pull request #2389 with the spec (see "One pull request" below).
 - Seven read-only scouts gave the code anchors on `origin/main` 8d1b739c0. I read 44 of the cited lines again.
 - Findings that change the spec text (the plan lists them as F1 to F11):
   - F1: a call with no price makes the full cost of the Candidate null. The report and the leaderboard show
@@ -133,3 +134,17 @@ The full table, with the owner's words, is in `docs/spec/2026-12-14-similarity-v
 - **Deviations:** no diagram was made for `docs/diagrams/`; the overview has a text diagram and the ERD has a
   Mermaid block. Six items are deferred (overview §7). No live call was made; three assumptions are not
   confirmed (overview §6, items 1 and 2; `contracts.md` C8).
+
+## One pull request (2026-12-21)
+
+- Owner decision Q31: "the whole feature must be in a single PR (the one that currently holds on the specs). we must have everything together there."
+- Pull request #2389 (branch `OME-2183-similarity-vote-spec`) now has the spec, the plan, the Engine part
+  (units 1 to 4), the SDK part (units 5 to 8), the stub embedding server and the walkthrough results. The
+  ledgers of the two parts are `docs/work/2026-12-17-similarity-vote-engine.md` and
+  `docs/work/2026-12-17-similarity-vote-sdk.md`.
+- The branch is rebased on `origin/main` 25a5df4b7. The SDK ledger has the list of the merge conflicts and
+  the gate results.
+- The branches `similarity-vote-engine` and `similarity-vote-sdk` on the remote are not necessary any more.
+  They are deleted only on the owner's word.
+- Open for the owner: the repository rule asks for one Linear sub-issue for each changed package (Engine,
+  Client SDK). This pull request refers to OME-2183 only.

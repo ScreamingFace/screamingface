@@ -1,12 +1,12 @@
 ---
-ticket: unfiled   # slug-named ledger; set to OME-N when the issue is filed at PR-open
+ticket: OME-2183   # the feature ticket; the build is in pull request #2389 (owner decision Q31, 2026-12-21)
 stack: screamingface
-status: in_progress   # planned | in_progress | done | blocked
+status: in_review   # planned | in_progress | in_review | done | blocked
 started: 2026-12-17
 finished:
 ---
 
-# similarity-vote-sdk — the SDK part of the similarity vote (PR B)
+# similarity-vote-sdk — the SDK part of the similarity vote (first plan: PR B; now a part of PR #2389)
 
 ## Intent
 
@@ -157,3 +157,32 @@ image build (the benchmark data of the image is from the older build).
 
 **Cluster state after the walkthroughs.** The similarity build stays on the cluster (Helm release `sf`,
 revision 22). `~/sf-kind/ome-2183/restore.sh` goes back to revision 18 (the SyftHub build); it was not run.
+
+### One pull request and the rebase (2026-12-21)
+
+Owner decision Q31: "the whole feature must be in a single PR (the one that currently holds on the specs). we must have everything together there." The Engine commits, the SDK commit and the walkthrough commit are now on the branch
+`OME-2183-similarity-vote-spec` (pull request #2389), after the spec commits. The branch is rebased on
+`origin/main` 25a5df4b7 (19 commits after the old base 26566b555).
+
+`main` got the SyftHub route and the prepared Router input in that time. Each conflict had the same form: the
+two sides added a different item at the same place, and the result keeps the two items.
+
+- Engine: `config.py` (the capability ids `syfthub-source-v1` and `similarity-vote-v1`), the runner ConfigMap
+  template, `world/factory.py` and `world/gateway_endpoints.py` (imports and one docstring), and the pinned
+  test `test_deploy_time_chart_contract.py` (the SyftHub entries of `main` and the three embeddings entries).
+- SDK: `_evaluation/capability_requirements.py` (`capabilities_for` now has `source=`, `prepared=` and
+  `operation_kinds=`; a chat call asks for the ids of the three features), `_evaluation/runner.py`,
+  `_evaluation/url4.py`, `_evaluation/topology.py` (the roles `query` and `similarity`; `_has_similarity` is
+  now next to `_has_gate`, where `main` moved the helpers), `url4.py`, `_surface/router.py`,
+  `_inference/calls.py` (a docstring) and `CHANGELOG.md`.
+- One change that is not a conflict: `_CandidateCompiler.__init__` went past the statement limit of the lint
+  rule, because `main` added two lines to it. The similarity state is now one cached property
+  (`_similarities`), and the binding number is the size of that dict. The compiled url4 is the same.
+- One test double of this work (`tests/test_similarity_vote_run_plan.py`) got the new `source_auth` parameter
+  of the run port.
+
+Gates after the rebase (my own runs): `run_gates.py screamingface --skip-append-only` ALL GATES GREEN;
+`uv sync --dev --locked` in the Engine, then `run_gates.py screamingface-engine --skip-append-only` ALL GATES
+GREEN. The append-only check lists the same 11 pinned files; the approval record
+`.claude/test-change-approvals/OME-2183.json` now names this branch and the new blobs. The kind walkthroughs
+ran on the code before the rebase (commit `41bc87ee2`); they were not run again after it.
