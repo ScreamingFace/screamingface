@@ -49,7 +49,8 @@ FIXED_MESSAGES: dict[str, str] = {
     "queue_unavailable": "the run queue is unavailable; retry shortly",
     "model_token_cap": (
         "The model reached its output token limit before producing an answer. "
-        "Try increasing max_tokens. Reasoning tokens count toward this limit."
+        "Increase max_tokens in the model step of your recipe. "
+        "Reasoning tokens count toward this limit."
     ),
     "internal_error": "the request failed",
     "timeout": "the request did not finish in time; the run was stopped",

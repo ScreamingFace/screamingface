@@ -74,7 +74,7 @@ _PROVIDER_FAILURE_MESSAGES = {
     "insufficient_credits": "The provider reported insufficient credits for this request.",
     "rate_limited": "The provider reported a rate limit. Wait before sending another request.",
     "provider_unavailable": "The model provider was unavailable for this request.",
-    "provider_error": "The model provider returned an error while processing the request.",
+    "provider_error": "The model call failed.",
 }
 
 type _Row = tuple[int, str, bool]

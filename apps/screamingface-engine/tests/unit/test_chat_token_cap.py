@@ -15,7 +15,7 @@ async def test_output_budget_error_is_actionable_on_both_chat_transports() -> No
     assert plain.headers["x-should-retry"] == "false"
     error = plain.json()["error"]
     assert error["code"] == "model_token_cap"
-    assert "max_tokens" in error["message"]
+    assert "max_tokens in the model step of your recipe" in error["message"]
     assert "private diagnostic text" not in error["message"]
     assert streamed.status_code == 200
     (event,) = [p for p in data_payloads(streamed.content) if isinstance(p, dict) and "error" in p]

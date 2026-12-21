@@ -17,7 +17,7 @@ from test_chat_tools_sdk import HEADERS, MEMBER, QUESTION, _Gateway, _stack
         (402, "insufficient_credits", "insufficient_credits", "credits"),
         (429, "rate_limited", "rate_limited", "rate limit"),
         (503, "provider_unavailable", "provider_unavailable", "unavailable"),
-        (502, "provider_error", "provider_error", "provider"),
+        (502, "provider_error", "provider_error", "the model call failed."),
         (502, "private_unknown_code", "internal_error", "request failed"),
     ],
 )
