@@ -22,7 +22,10 @@
     routes.forEach(function (route) {
       var item = document.createElement("li");
       var code = document.createElement("code");
-      code.textContent = route;
+      // Hide routing noise in the label; identity and counting still use the full route.
+      var prefix = "openrouter/";
+      code.textContent = route.startsWith(prefix) ? (route.slice(prefix.length) || route) : route;
+      code.setAttribute("title", route);
       item.appendChild(code);
       list.appendChild(item);
     });

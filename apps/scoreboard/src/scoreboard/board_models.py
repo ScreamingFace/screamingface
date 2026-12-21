@@ -18,10 +18,16 @@ def model_details(row: dict[str, Any]) -> str:
         return '<span class="model-details-unavailable meta">Models unavailable</span>'
     count = len(routes)
     label = f"{count} declared model{'s' if count != 1 else ''}"
-    items = "".join(f"<li><code>{text(route)}</code></li>" for route in routes)
+    items = "".join(_model_item(route) for route in routes)
     return (
         '<details class="model-details">'
         f'<summary>{label}</summary><ul class="model-details__list">{items}</ul>'
         '<p class="model-details__note meta">Declared by the submitter; not verified execution.</p>'
         "</details>"
     )
+
+
+def _model_item(route: str) -> str:
+    # WHY: shorten presentation only; different routing providers remain distinct declarations.
+    label = route.removeprefix("openrouter/") or route
+    return f'<li><code title="{text(route)}">{text(label)}</code></li>'

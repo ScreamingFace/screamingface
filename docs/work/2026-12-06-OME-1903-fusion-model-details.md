@@ -32,7 +32,7 @@ Make the models used in a fusion readable from the leaderboard, using existing d
 - Local preview: http://localhost:9298/benchmarks/ifeval/ (actual application, in-memory copy of 39 public IFEval rows; all seven fusion declarations matched by revision, timestamp, score and recipe). Temporary captures and preview server stay outside tracked source.
 - Desktop 1440px/mobile 390px, light/dark visually checked. Keyboard, touch (44px targets), no-JavaScript disclosures, sorting, Run open/Escape and page overflow checks passed. Browser-only analytics was blocked during checks; its blocked-resource console message is expected.
 - CodeGraph self-review: traced get_leaderboard → exact source-row member read → _ranked_entry → server bootstrap/_community_cells and renderBody. Confirmed privacy recheck, selected revision, existing page bounds, no additional model read, text escaping, and no inferred roles/names. No remaining actionable finding in this pass. This was a self-review, not an independent review loop.
-- Commit/PR: pending publication. No merge or deployment performed.
+- Commit/PR: draft PR #2454; initial implementation commit `6b77b3a8f`. No merge or deployment performed.
 - Remaining limitations: only explicit fusion declarations receive the control; omitted model data is unavailable. The list describes declarations, not verified execution or topology. Wider naming and E30 model identity remain outside this task.
 
 ## Resumed — 11 December
@@ -65,3 +65,19 @@ Make the models used in a fusion readable from the leaderboard, using existing d
 - User approved implementation of the current-style fusion lineup mock. Existing worktree fast-forwarded to origin/main `25a5df4b7`; unrelated shared-checkout work preserved.
 - Scope: optional public-ranked `declared_models`, exact source-row identity, native count disclosure with full routes in server/client HTML, missing-data fallback, no extra query or migration.
 - Validation planned: RED tests for exact-run/revision association, stable deduplication, privacy, server/browser parity, hostile text, desktop/mobile light/dark, keyboard/touch and Run coexistence; full scoreboard/repository gates and CodeGraph review.
+
+## Display cleanup — 21 December
+User approved hiding only the leading `openrouter/` in displayed model names, retaining the publisher and exact route on hover. Stored/API values, distinct-route counting and run recipes stay unchanged. Update both renderers and validate the refreshed local preview before any PR update.
+
+## Independent review loop — 21 December
+- User requested review rounds for their own PR #2454. Verified GitHub identity/author: FilipBolt. Pinned base: `25a5df4b76b0662c637cd399fe642d69d5e8f777`; published head: `6b77b3a8f063cfbd06986e6c9ac2c94ba70a097a`, plus the approved local prefix cleanup.
+- Review boundary: exact-run fusion model declarations, public/private behavior, SSR and enhanced rendering, native disclosure, shortened OpenRouter labels with complete hover routes, count/identity preservation, existing ranking/actions. Excludes naming standards, topology, E30 schemas, migrations and unrelated defects.
+- Fresh CodeGraph reviewers inspect the full frozen change; a separate corrector handles only verified bounded findings. Two clean passes requested as review rounds; no marking ready, merging or deployment in this loop.
+
+### Review results
+- Frozen implementation/config diff SHA256: `4d5a2f7551546d25d85af05e8f2737bd89d5493fa8433a87b1bdb80bcec61a1f`, full change against pinned base `25a5df4b7`.
+- Round 1: independent fresh reviewer, CodeGraph index/source verified; 64 focused Python tests and 52 JS tests passed, 31 PostgreSQL-dependent cases skipped locally. No verified actionable findings.
+- Round 2: separate fresh reviewer on the same full snapshot; 86 focused Python tests and 51 JS tests passed, 31 PostgreSQL-dependent cases skipped locally. Independently checked desktop/light, mobile/dark, keyboard and no-JavaScript disclosure. No verified actionable findings.
+- Two consecutive clean passes; no corrector or scope expansion was needed. Coordinator's full scoreboard and repository gates passed on the reviewed snapshot. Earlier published head's PostgreSQL CI passed; the prefix-cleanup commit must receive its own CI result.
+- Display cleanup validation: 15 API/HTML and 6 JS tests passed; all supported themes/sizes and no-JavaScript labels retain full exact hover routes. Screenshots updated for the reviewed display. The default HEAD append-only check cannot parse a JS test append; the full gate run used the pinned PR base, matching CI and preserving all prior tests.
+- Draft status retained. No ready transition, merge or deployment authorized by this review loop.

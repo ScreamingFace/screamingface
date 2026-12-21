@@ -47,3 +47,11 @@ test('long routes and large lineups remain complete rather than silently truncat
   const node=render({candidate_kind:'fusion',declared_models:routes});
   assert.deepEqual(node.children[1].children.map(n=>n.children[0].textContent),routes);
 });
+test('OpenRouter display cleanup retains publishers, exact hover routes and route counts', () => {
+  const routes=['openrouter/openai/gpt-6.1-sol','openai/gpt-6.1-sol','provider/openrouter/model','openrouter/mistralai/ministral-14b-2512'];
+  const node=render({candidate_kind:'fusion',declared_models:routes});
+  const codes=node.children[1].children.map(n=>n.children[0]);
+  assert.deepEqual(codes.map(n=>n.textContent),['openai/gpt-6.1-sol','openai/gpt-6.1-sol','provider/openrouter/model','mistralai/ministral-14b-2512']);
+  assert.deepEqual(codes.map(n=>n.attrs.title),routes);
+  assert.equal(node.children[0].textContent,'4 declared models');
+});

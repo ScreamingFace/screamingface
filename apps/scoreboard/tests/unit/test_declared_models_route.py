@@ -143,7 +143,9 @@ async def test_server_table_has_native_disclosure_with_literal_routes(
     assert details is not None
     assert "open" not in details.attrib
     assert details.findtext("summary") == "2 declared models"
-    assert [item.text for item in details.findall("ul/li/code")] == [hostile, ROUTES[0]]
+    codes = details.findall("ul/li/code")
+    assert [item.text for item in codes] == [hostile, "openai/gpt-5.5"]
+    assert [item.attrib["title"] for item in codes] == [hostile, ROUTES[0]]
     assert details.find(".//script") is None
 
 
@@ -200,3 +202,21 @@ async def test_canonical_page_bootstraps_the_same_declaration(client: httpx.Asyn
     assert {"class": "model-details"} in details
     scripts = [attrs["src"] for tag, attrs in page.tags if tag == "script" and "src" in attrs]
     assert scripts.index("/model-details.js") < scripts.index("/benchmark.js")
+
+
+async def test_visible_labels_hide_only_openrouter_and_preserve_full_hover_routes(
+    client: httpx.AsyncClient,
+) -> None:
+    routes = ["openrouter/openai/gpt-6.1-sol", "openai/gpt-6.1-sol", "provider/openrouter/model"]
+    await put(models=routes)
+    row = (await entries(client))[0]
+    assert row["declared_models"] == routes
+    fragment = ElementTree.fromstring("<div>" + _community_cells(row, "board")[1] + "</div>")
+    codes = fragment.findall("details/ul/li/code")
+    assert [code.text for code in codes] == [
+        "openai/gpt-6.1-sol",
+        "openai/gpt-6.1-sol",
+        "provider/openrouter/model",
+    ]
+    assert [code.attrib["title"] for code in codes] == routes
+    assert fragment.findtext("details/summary") == "3 declared models"

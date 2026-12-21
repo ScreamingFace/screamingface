@@ -26,3 +26,6 @@ The user approved implementation of the current-style mock: a compact native dis
 
 ## Wire contract
 An optional `declared_models` list is added only to public ranked fusion rows with usable declarations. It reuses the exact source score's already-read model list, deduplicating identical routes in order. Other responses retain their existing fields. The UI supports an older server that omits the field.
+
+## Display cleanup approved — 21 December
+Hide a leading `openrouter/` in the visible route label, keeping the model publisher. Expose the exact full route in the label's native hover title. Count and deduplicate by the full stored route, before display formatting; other provider prefixes are unchanged. This supersedes displaying the full routing prefix inline.
