@@ -11,6 +11,8 @@ from test_chat_tools_sdk import HEADERS, MEMBER, QUESTION, _Gateway, _stack
 @pytest.mark.parametrize(
     ("upstream_status", "gateway_code", "public_code", "hint"),
     [
+        (401, "auth_required", "auth_required", "reconnect"),
+        (409, "profile_pending_auth", "profile_pending_auth", "finish connecting"),
         (400, "bad_request", "bad_request", "request"),
         (404, "unsupported_parameters", "unsupported_parameters", "parameters"),
         (400, "incompatible_parameters", "incompatible_parameters", "together"),

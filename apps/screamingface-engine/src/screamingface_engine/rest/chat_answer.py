@@ -66,6 +66,11 @@ CHAT_RESULT_MAX_BYTES = 8_388_608
 # Provider text can include request content or account details. Only these gateway codes
 # get a public explanation; keep the existing post-dispatch status and retry policy.
 _PROVIDER_FAILURE_MESSAGES = {
+    "auth_required": (
+        "The model provider connection needs authentication. "
+        "Reconnect it or ask its owner to update the credentials."
+    ),
+    "profile_pending_auth": "Finish connecting the model provider before running this recipe.",
     "bad_request": "The model provider rejected the request. Check the input and model settings.",
     "unsupported_parameters": (
         "The selected model or provider endpoint does not support the requested parameters."
