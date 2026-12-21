@@ -68,6 +68,7 @@ type _Row = tuple[int, str, bool]
 # INVARIANT: (state, raw code) -> (HTTP status, body code, x-should-retry), the fixed rows of
 # the terminal table.
 _CODE_ROWS: dict[tuple[str, str | None], _Row] = {
+    ("failed", "model_token_cap"): (422, "model_token_cap", False),
     ("failed", "fail_closed"): (422, "fail_closed", False),
     ("failed", "chat_input_unavailable"): (500, "chat_input_unavailable", False),
     ("failed", "chat_input_invalid"): (500, "chat_input_invalid", False),
