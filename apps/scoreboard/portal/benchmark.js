@@ -246,6 +246,10 @@
       specTd.appendChild(
         P.el("span", "sr-only", " (" + L.candidateKindLabel(entry).toLowerCase() + ")")
       );
+      if (window.SFModelDetails) {
+        var models = window.SFModelDetails.create(entry);
+        if (models) specTd.appendChild(models);
+      }
       tr.appendChild(specTd);
 
       // The entry's open/closed verdict rides in this cell as a second line. With the

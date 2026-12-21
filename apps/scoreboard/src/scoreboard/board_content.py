@@ -10,6 +10,7 @@ from urllib.parse import quote, urlencode
 
 from .board_citation import citation_markup
 from .board_compact import compact_parts
+from .board_models import model_details
 from .page_data import embed, fill, reveal, safe_url, score, text
 from .routes.leaderboard import LeaderboardResponse
 
@@ -83,7 +84,7 @@ def _community_cells(row: dict[str, Any], benchmark_id: str) -> list[str]:
     href = "/spec.html?" + urlencode({"benchmark": benchmark_id, "spec": row["spec_id"]})
     return [
         "",
-        compact_parts([(row["spec_id"], href)], 25, "submission name"),
+        compact_parts([(row["spec_id"], href)], 25, "submission name") + model_details(row),
         text(", ".join(row["ran_with_providers"])) or "—",
         _authors(row),
         _score_cell(row),

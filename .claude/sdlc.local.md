@@ -54,6 +54,7 @@ stacks:
       - uv run pyright
       - uv run pytest --cov=scoreboard --cov-fail-under=80 -q
       - node --test tests/portal/initial-data.test.js tests/portal/initial-revision.test.js
+      - node --test tests/portal/model-details.test.js
       - node --test tests/portal/compact-text.test.js
       - node --test tests/portal/credit.test.js
       - node --test tests/portal/benchmark-citation.test.js
