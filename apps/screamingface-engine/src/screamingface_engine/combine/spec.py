@@ -64,7 +64,17 @@ FALLBACK_WRITER = "fallback_writer"
 # [A-Za-z0-9_]+ only, so a dotted signal key cannot be written (OME-1289 unit 8-10 spec, P1).
 _SIGNAL = re.compile(r"judge|fallback_judge|fallback_writer|writer_[A-Za-z_][A-Za-z0-9_]*")
 _CONTEXT_KEYS = frozenset(
-    {"input", "outputs", "panel", "samples", "signals", "sources", "selection", "floor"}
+    {
+        "input",
+        "outputs",
+        "panel",
+        "samples",
+        "signals",
+        "sources",
+        "selection",
+        "floor",
+        "similarity",
+    }
 )
 _PANEL_ROW_KEYS = frozenset({"source_position", "source_name", "result"})
 _CALL_KEY = re.compile(r"[A-Za-z0-9_]+")
@@ -117,6 +127,7 @@ REDUCER_RULES: Mapping[Reducer, ReducerRule] = MappingProxyType(
         "concat": ReducerRule("selection", "forbidden", "forbidden", "forbidden"),
         "filter": ReducerRule("selection", "optional", "optional", "forbidden"),
         "mean": ReducerRule("answer", "required", "required", "optional", "numeric"),
+        "similarity_vote": ReducerRule("answer", "required", "optional", "forbidden"),
     }
 )
 
@@ -138,6 +149,10 @@ _MEAN_OPS: tuple[frozenset[str], frozenset[str]] = (
     frozenset({"mean", "weighted_mean"}),
     frozenset({"value", "nearest"}),
 )
+# OME-2183 (OP-S8, OP-12): the reduce and select op NAMES of the similarity vote, by name in any
+# version as `_MEAN_OPS`. WHY a parse rule and not a `REDUCE_SELECT_RULES` row: the guard test of
+# that table runs each pair with an excluded member, and this reduce op needs a similarity result.
+_SIMILARITY_OPS = ("similarity_mode", "first_holder")
 
 # An allow list: the only select op ids a reduce op pairs with. A reduce op not named here pairs
 # with any select. After a named reduce op, every select that is not in its list is refused as
@@ -439,8 +454,11 @@ def _check_sum(entry: SumSource, signals: Mapping[str, DeclaredSource]) -> None:
 
 
 # E4c: the reducers a gate may sit on (they answer), and those that choose one member.
-_GATED_REDUCERS = frozenset({"vote", "median", "mean", "judge", "pick", "merge"})
+_GATED_REDUCERS = frozenset({"vote", "median", "mean", "judge", "pick", "merge", "similarity_vote"})
 _CHOOSING_REDUCERS = frozenset({"vote", "judge", "pick"})
+# WHY: an agreement gate reads the share of the winning group, and both vote reducers make one
+# (OME-2183 OP-S23).
+_VOTE_REDUCERS = frozenset({"vote", "similarity_vote"})
 
 
 def _check_gate_reducer(reducer: str, observe: str) -> None:
@@ -449,7 +467,7 @@ def _check_gate_reducer(reducer: str, observe: str) -> None:
 
     if reducer not in _GATED_REDUCERS:
         raise ValueError("a gate needs a reducer that answers")
-    if observe == "agreement" and reducer != "vote":
+    if observe == "agreement" and reducer not in _VOTE_REDUCERS:
         raise ValueError("an agreement gate needs a vote")
     if observe.startswith("chosen:") and reducer not in _CHOOSING_REDUCERS:
         raise ValueError("a chosen:<name> gate needs a reducer that chooses one member")
@@ -534,6 +552,7 @@ def _check_stages(spec: CombineSpec) -> None:
     _check_statistic_reducer(spec.reduce, spec.reducer)
     if spec.reducer == "mean":
         _check_mean_ops(spec.reduce, spec.select)
+    _check_similarity_vote(spec)
 
 
 def _check_normalize_name(normalize: StepSpec, name: str, reducer: str) -> None:
@@ -558,6 +577,24 @@ def _check_mean_ops(reduce: StepSpec, select: StepSpec) -> None:
         raise ValueError("reducer mean requires a mean or weighted_mean reduce step")
     if select.op.partition("@")[0] not in selects:
         raise ValueError("reducer mean requires a value or nearest select step")
+
+
+def _check_similarity_vote(spec: CombineSpec) -> None:
+    """OME-2183 (OP-S8, OP-12, P8): the reducer similarity_vote if and only if the reduce op is
+    similarity_mode; its select op is first_holder, and it takes no narrow step."""
+    reduce_name, select_name = _SIMILARITY_OPS
+    is_similarity_op = spec.reduce.op.partition("@")[0] == reduce_name
+    if spec.reducer != "similarity_vote":
+        if is_similarity_op:
+            raise ValueError("similarity_mode@1 needs the reducer similarity_vote")
+        return
+    if not is_similarity_op or spec.select.op.partition("@")[0] != select_name:
+        raise ValueError(
+            "similarity_vote needs the reduce operator similarity_mode@1 and the select operator"
+            " first_holder@1"
+        )
+    if "narrow" in spec.model_fields_set:
+        raise ValueError("similarity_vote takes no narrow step")
 
 
 def declares_reply_sources(spec: CombineSpec) -> bool:
@@ -615,6 +652,8 @@ class CombineContext:
     # and the numeric quorum the selected members must meet (None: the url4 panel checked it).
     skipped: frozenset[str] = frozenset()
     floor: int | None = None
+    # OME-2183 (OP-S6): the similarity result text of a similarity_vote step, present exactly then.
+    similarity: str | None = None
 
 
 def canonical_params(pairs: Iterable[tuple[str, str]]) -> str:
@@ -632,13 +671,15 @@ def parse_context(
     *,
     sources_expected: bool = False,
     samples_n: int | None = None,
+    similarity_expected: bool = False,
 ) -> CombineContext:
     """Parse the combine context against the spec's members.
 
     The members arrive as ``outputs`` (every member) or as a quorum ``panel`` (the members that
     answered), never both. ``sources`` must be present exactly when the spec reads an accounting
     signal. ``samples`` must be present exactly when ``samples_n`` (the declared consistency
-    ``n``, E4b part 7) is not None.
+    ``n``, E4b part 7) is not None. ``similarity`` (a JSON text) must be present exactly when
+    ``similarity_expected`` (the reducer is similarity_vote, OME-2183).
     """
     try:
         decoded = loads_bounded(context, unique_keys=True)
@@ -670,6 +711,7 @@ def parse_context(
     samples = None if samples_n is None else _parse_samples(decoded["samples"], members, samples_n)
     skipped = _parse_selection(decoded.get("selection"), members)
     floor = _parse_floor(decoded)
+    similarity = _similarity_text(decoded, similarity_expected)
     kept = {member: text for member, text in outputs.items() if member not in skipped}
     return CombineContext(
         question,
@@ -679,7 +721,25 @@ def parse_context(
         samples,
         skipped=skipped,
         floor=floor,
+        similarity=similarity,
     )
+
+
+def _similarity_text(decoded: Mapping[str, object], expected: bool) -> str | None:
+    """OME-2183 (OP-S6, OP-13): the context ``similarity`` text, read only for similarity_vote.
+
+    The endpoint parses and checks the text against the voters; here it is only a JSON text.
+    """
+    if ("similarity" in decoded) != expected:
+        raise SpecInvalid(
+            'the combine context has "similarity" exactly when the reducer is similarity_vote'
+        )
+    if not expected:
+        return None
+    text = decoded["similarity"]
+    if not isinstance(text, str):
+        raise SpecInvalid('the combine context "similarity" is a JSON text')
+    return text
 
 
 def _parse_selection(value: object, members: Sequence[str]) -> frozenset[str]:

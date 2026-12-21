@@ -20,7 +20,7 @@ from screamingface.report import Usage
 
 def candidate_data(candidate: Candidate) -> dict[str, object]:
     # WHY: excluded preflight assignments contain mappingproxy values; never deep-copy them.
-    return {
+    data: dict[str, object] = {
         "name": candidate.name,
         "kind": candidate.kind,
         "models": candidate.models,
@@ -29,6 +29,11 @@ def candidate_data(candidate: Candidate) -> dict[str, object]:
         "members": [asdict(member) for member in candidate.members],
         "answer_seed": candidate.answer_seed,
     }
+    # WHY only when present (OME-2183 P9): every other Candidate keeps its stored bytes; an absent
+    # key reads back as no embedding model.
+    if candidate.embedding_models:
+        data["embedding_models"] = list(candidate.embedding_models)
+    return data
 
 
 def candidate_value(data: dict[str, Any]) -> Candidate:

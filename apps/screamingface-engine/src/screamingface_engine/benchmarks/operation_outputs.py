@@ -68,8 +68,10 @@ from url4.core.parser import build
 # Router's JOIN `router_N`; its ADMIT, DECIDE and block names stay non-operations.
 # INVARIANT (C15): `router_N` is the Router vocabulary's one-based ASCII binding, so `router_0`,
 # `router_01` or a non-ASCII digit is no operation; the older alternatives keep their grammar.
+# OME-2183 adds the similarity call `similarity_N` (contracts C1); its operation is
+# `op_similarity_N`.
 _BINDING = re.compile(
-    r"^(?:(?:model|synthesis|judge|writer|gate|selector)_\d+|router_[1-9][0-9]*)$"
+    r"^(?:(?:model|synthesis|judge|writer|gate|selector|similarity)_\d+|router_[1-9][0-9]*)$"
 )
 # E4c: the one named inner expression of a Gate (branch-core D3); C15: or of a Router. Attribution
 # enters it, and a root reference follows it to its JOIN.

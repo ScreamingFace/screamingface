@@ -55,6 +55,15 @@ _CONDITIONALLY_RENDERED = {
     # Absent => the `/syfthub` route refuses with `syfthub_unconfigured` (spec D7), a working
     # deployment without the route.
     job_env.SYFTHUB_SPACE_URL,
+    # Absent => no similarity vote is offered (OME-2183). The Runner logs the state; the chart
+    # renders the URL from config.embeddingsBaseUrl.
+    job_env.EMBEDDINGS_BASE_URL,
+    # Absent => a server that gives no cost is priced at zero (OME-2183). Rendered from
+    # config.embeddingsPriceUsdPerMillionTokens when the operator sets a price.
+    job_env.EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS,
+    # Absent => the similarity vote is off. The key reaches the Runner by envFrom of the
+    # embeddings Secret, only when embeddings.enabled; the key is named in secret-embeddings.yaml.
+    job_env.EMBEDDINGS_API_KEY,
 }
 
 

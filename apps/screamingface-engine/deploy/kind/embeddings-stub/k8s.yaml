@@ -1,0 +1,54 @@
+# Plain (helm-free) manifest for the embedding server stub (OME-2183, the similarity vote).
+# Apply it in the namespace of the Engine release. The Service name `embeddings-stub` on port 8080
+# matches the Engine chart value `config.embeddingsBaseUrl: http://embeddings-stub:8080`.
+# The stub takes no key, so leave `embeddings.enabled` off: with a key, the Engine accepts only an
+# HTTPS URL or a numeric loopback address.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: embeddings-stub
+  labels:
+    app: embeddings-stub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: embeddings-stub
+  template:
+    metadata:
+      labels:
+        app: embeddings-stub
+    spec:
+      containers:
+        - name: embeddings-stub
+          image: embeddings-stub:kind
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: embeddings-stub
+  labels:
+    app: embeddings-stub
+spec:
+  selector:
+    app: embeddings-stub
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

@@ -16,6 +16,7 @@ cases (`tests/kind/`, marker `kind`) and the phase-0/5 measurement harness
 | `engine-kind.Dockerfile` | layers `url4-kind.toml` onto the engine image at `/etc/url4/url4.toml` — the shared `apps/screamingface-engine/url4.toml` is untouched |
 | `values-kind.yaml` | the chart values table from test-plan §5 |
 | `up.sh` / `down.sh` | bring the cluster up / tear it down |
+| `embeddings-stub/` | a FastAPI stand-in for an OpenAI-compatible embedding server, for the similarity vote (OME-2183): `POST /v1/embeddings` with deterministic vectors that the model name selects (`stub-last-number`, `stub-text-hash`, `stub-words`), `GET /stats` with the request counts. `up.sh` does not apply it: build `embeddings-stub:kind`, load it, apply `k8s.yaml`, and set `config.embeddingsBaseUrl: http://embeddings-stub:8080` |
 
 ## Why a Dockerfile overlay for the world config
 

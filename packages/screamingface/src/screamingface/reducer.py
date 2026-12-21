@@ -22,7 +22,17 @@ if TYPE_CHECKING:
 
 type _ReducerKind = Literal["answer", "selection", "projection"]
 type _ReducerName = Literal[
-    "vote", "median", "judge", "pick", "merge", "project", "rank", "concat", "filter", "mean"
+    "vote",
+    "median",
+    "judge",
+    "pick",
+    "merge",
+    "project",
+    "rank",
+    "concat",
+    "filter",
+    "mean",
+    "similarity_vote",
 ]
 # One source for each vocabulary: the Literal above is the list, the sets are derived from it.
 REDUCER_NAMES: frozenset[str] = frozenset(get_args(_ReducerName.__value__))
@@ -802,6 +812,178 @@ class VoteNode(Reducer):
     __hash__: ClassVar[Any] = None
 
 
+# OME-2183 (similarity vote): the Engine's model-name rule (combine/similarity_spec.py ``_model``).
+_MAX_EMBEDDING_MODEL_CHARS = 256
+
+
+def _embedding_model(value: object) -> str:
+    """``value`` when it is a model name the Engine reads, else TypeError or ValueError."""
+
+    if not isinstance(value, str):
+        raise TypeError("sf.SimilarityVote embedding_model= must be text")
+    if (
+        not 1 <= len(value) <= _MAX_EMBEDDING_MODEL_CHARS
+        or not value.isprintable()
+        or value.strip() != value
+    ):
+        raise ValueError(
+            "sf.SimilarityVote embedding_model= must be a model name of 1 to "
+            f"{_MAX_EMBEDDING_MODEL_CHARS} printable characters with no leading or trailing space"
+        )
+    return value
+
+
+def _authored_threshold(value: object) -> float:
+    """``value`` as a float when 0 < value <= 1, else TypeError or ValueError (ans:Q12)."""
+
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise TypeError("sf.SimilarityVote threshold= must be a real number")
+    if not 0 < value <= 1:  # NaN fails the comparison; inf is more than 1
+        raise ValueError(
+            f"sf.SimilarityVote threshold= must be more than 0 and not more than 1, not {value!r}"
+        )
+    return float(value)
+
+
+def _operator_step(value: object, name: str) -> _Step:
+    if not isinstance(value, _Step):
+        raise TypeError(f"sf.SimilarityVote {name} must be an operator step")
+    return value
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class SimilarityVoteNode(Reducer):
+    """Similarity vote: the first member (author order) of the largest group of answers with the
+    same meaning, verbatim (OME-2183).
+
+    The similarity call of the Engine embeds each extracted answer with ``embedding_model``; two
+    answers are in one group when their similarity is ``threshold`` or more. The vote is
+    unweighted. It has no narrow step: the similarity call reads every member.
+
+    AIDEV-NOTE: the combine spec does not hold the embedding model, so ``_from_spec`` cannot
+    rebuild this node; the url4 rebuild reads the similarity call too and calls
+    ``_rebuild_with_similarity`` (ST-S11).
+    """
+
+    name: str
+    embedding_model: str
+    threshold: float
+    extract: _Step
+    normalize: _Step | None
+    gate: GateNode | None
+    # WHY False (plan P8): the similarity call embeds every member, so no narrow step comes first.
+    _carries_narrow: ClassVar[bool] = False
+    _narrow: tuple[Reducer, ...] = field(default=(), init=False, repr=False)
+
+    def __init__(
+        self,
+        *,
+        embedding_model: str,
+        threshold: float,
+        extract: _Step,
+        normalize: _Step | None,
+        gate: GateNode | None = None,
+    ) -> None:
+        object.__setattr__(self, "name", "similarity_vote")
+        object.__setattr__(self, "_narrow", ())
+        object.__setattr__(self, "embedding_model", _embedding_model(embedding_model))
+        object.__setattr__(self, "threshold", _authored_threshold(threshold))
+        object.__setattr__(self, "extract", _operator_step(extract, "extract"))
+        object.__setattr__(
+            self, "normalize", None if normalize is None else _operator_step(normalize, "normalize")
+        )
+        object.__setattr__(self, "gate", _vote_gate(gate))
+
+    def _whole_context_call(self) -> str | None:
+        if self.gate is not None and self.gate.otherwise != "abstain":
+            return "a gate with a model fallback"
+        return None
+
+    def _plan(self) -> _ReducerPlan:
+        steps = _Steps(
+            reduce=_Step("similarity_mode", {"threshold": self.threshold}),
+            select=_Step("first_holder"),
+            extract=self.extract,
+            normalize=self.normalize,
+        )
+        fallback = None if self.gate is None else self.gate._signal_call()
+        return _ReducerPlan(
+            "similarity_vote",
+            "answer",
+            steps,
+            None,
+            signal_calls=() if fallback is None else (fallback,),
+            gate=self.gate,
+        )
+
+    @classmethod
+    def _from_spec(cls, spec: Mapping[str, object]) -> SimilarityVoteNode:
+        raise _cannot_rebuild("similarity_vote")
+
+    @classmethod
+    def _rebuild_with_similarity(
+        cls,
+        spec: Mapping[str, object],
+        similarity: Mapping[str, object],
+        signals: tuple[_ModelSignal, ...],
+    ) -> SimilarityVoteNode:
+        """The step from its decoded combine spec and similarity spec (OME-2183, ST-S11).
+
+        The model comes from the similarity spec and the threshold from the reduce args; the
+        extract and normalize steps of the two specs must be equal (SC-9). The gate follows the
+        vote's rule: at most one fallback call and no other signal call. Any other spec is the
+        similarity vote's "cannot rebuild".
+        """
+
+        name = "similarity_vote"
+        fallback_keys = frozenset(_FALLBACK_KEYS.values())
+        fallbacks = tuple(signal for signal in signals if signal.key in fallback_keys)
+        others = tuple(signal for signal in signals if signal.key not in fallback_keys)
+        steps = _spec_steps(spec)
+        extract, normalize = steps["extract"], steps["normalize"]
+        reduce, select = steps["reduce"], steps["select"]
+        if (
+            spec["reducer"] != name
+            or "narrow" in spec
+            or spec["weights"] is not None
+            or others
+            or len(fallbacks) > 1
+            or any(similarity[key] != spec[key] for key in ("members", "extract", "normalize"))
+            or extract is None
+            or reduce is None
+            or _op_name(reduce[0]) != "similarity_mode"
+            or set(reduce[1]) != {"threshold"}
+            or select is None
+            or _op_name(select[0]) != "first_holder"
+            or select[1]
+        ):
+            raise _cannot_rebuild(name)
+        try:
+            gate = _rebuilt_gate(spec, fallbacks[0] if fallbacks else None)
+        except ValueError as exc:
+            # WHY: the shared gate reader names the vote; this spec is a similarity vote.
+            raise _cannot_rebuild(name) from exc
+        return _decoded(
+            name,
+            cls,
+            embedding_model=similarity["model"],
+            threshold=reduce[1]["threshold"],
+            extract=_Step(*extract),
+            normalize=None if normalize is None else _Step(*normalize),
+            gate=gate,
+        )
+
+    def __repr__(self) -> str:
+        gate = "" if self.gate is None else f", gate={self.gate!r}"
+        return (
+            f"SimilarityVote(embedding_model={self.embedding_model!r}, "
+            f"threshold={self.threshold!r}, extract={self.extract!r}, "
+            f"normalize={self.normalize!r}{gate})"
+        )
+
+    __hash__: ClassVar[Any] = None
+
+
 # sf.Median and sf.Mean share these helpers: the same options, plan, url4 rebuild and repr. Only
 # the name, the default select and the select-choices text are different.
 
@@ -985,4 +1167,4 @@ class MeanNode(Reducer):
 
 _REDUCER_CLASSES.update(vote=VoteNode, median=MedianNode, mean=MeanNode)
 
-__all__ = ["MeanNode", "MedianNode", "Reducer", "VoteNode"]
+__all__ = ["MeanNode", "MedianNode", "Reducer", "SimilarityVoteNode", "VoteNode"]

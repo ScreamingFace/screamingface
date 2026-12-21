@@ -47,6 +47,7 @@ _ARGS: Mapping[str, list[dict[str, Any]]] = {
     "mode@1": [{}],
     "project_field@1": [{"field": "answer"}],
     "scores@1": [{"source": "values"}, {"source": "judge"}],
+    "similarity_mode@1": [{"threshold": 0.85}],
     "values@1": [{"field": "confidence"}],
     "weighted_mean@1": [{}],
     "weighted_median@1": [{}],

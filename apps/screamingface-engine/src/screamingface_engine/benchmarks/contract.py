@@ -186,6 +186,20 @@ DECLARED_FAILURE_CODES: frozenset[str] = frozenset(
         # gateway answered `blob_unknown` again after the Engine uploaded the file anew and
         # repeated the call once. Engine-authored fixed text naming digest prefixes, retryable.
         "x.blob_unknown",
+        # WHY (OME-2183 OP-20): a similarity_vote step whose similarity result does not match its
+        # voters; a combine error code, permanent.
+        "similarity_mismatch",
+        # WHY declared (OME-2183 unit 3, contracts C2 and C8): the similarity call of a
+        # similarity_vote step. embedding_unavailable is retryable (a 429, a 5xx, a transport
+        # failure or no time left); the other six are permanent. Engine-authored fixed texts that
+        # name an HTTP status at most, never a key or an answer text.
+        "embedding_unavailable",
+        "embedding_input_too_long",
+        "embedding_too_many_inputs",
+        "embedding_refused",
+        "embedding_model_unknown",
+        "embedding_bad_response",
+        "similarity_unsupported",
     }
 )
 # WHY a pattern beside the set: the connector mints one code PER HTTP status

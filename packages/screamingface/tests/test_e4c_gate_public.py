@@ -165,8 +165,9 @@ def test_gate_with_otherwise_as_a_fanout_member_is_refused() -> None:
 def test_agreement_gate_needs_a_vote() -> None:
     with pytest.raises(
         ValueError,
-        match=r"^sf\.agreement\(\) needs a sf\.Vote in then= or otherwise=, or no reducer step "
-        r"at all$",
+        # OME-2183 (P11): the message names both vote steps.
+        match=r"^sf\.agreement\(\) needs a vote step \(sf\.Vote or sf\.SimilarityVote\) in then= "
+        r"or otherwise=, or no reducer step at all$",
     ):
         sf.Gate(when=sf.agreement() >= 0.8, then=sf.Median())
 

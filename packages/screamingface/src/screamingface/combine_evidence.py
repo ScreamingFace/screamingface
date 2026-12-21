@@ -456,6 +456,59 @@ class CombineFieldReading:
 
 
 @dataclass(frozen=True, slots=True, init=False)
+class CombineSimilarity:
+    """The similarity matrix of a similarity vote, and the groups it made (OME-2183, C8).
+
+    ``min`` and ``mean`` are over the pairs of the members the step asked for. A pair with a
+    failed member counts 0. Both are None when fewer than two such members exist.
+    """
+
+    model: str
+    dimensions: int | None
+    threshold: float
+    members: tuple[str, ...]
+    matrix: tuple[tuple[float, ...], ...]
+    groups: tuple[tuple[str, ...], ...]
+    min: float | None
+    mean: float | None
+
+    def __init__(
+        self,
+        *,
+        model: str,
+        dimensions: int | None,
+        threshold: float,
+        members: Sequence[str],
+        matrix: Sequence[Sequence[float]],
+        groups: Sequence[Sequence[str]],
+        min: float | None,
+        mean: float | None,
+    ) -> None:
+        selected_members = _member_ids(members, "Combine similarity members")
+        object.__setattr__(self, "model", _nonblank_text(model, "Combine similarity model"))
+        object.__setattr__(self, "dimensions", _similarity_dimensions(dimensions))
+        object.__setattr__(self, "threshold", _similarity_threshold(threshold))
+        object.__setattr__(self, "members", selected_members)
+        object.__setattr__(self, "matrix", _similarity_matrix(matrix, len(selected_members)))
+        object.__setattr__(self, "groups", _similarity_groups(groups, selected_members))
+        low, average = _similarity_pair_summary(min, mean)
+        object.__setattr__(self, "min", low)
+        object.__setattr__(self, "mean", average)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "model": self.model,
+            "dimensions": self.dimensions,
+            "threshold": self.threshold,
+            "members": list(self.members),
+            "matrix": [list(row) for row in self.matrix],
+            "groups": [list(group) for group in self.groups],
+            "min": self.min,
+            "mean": self.mean,
+        }
+
+
+@dataclass(frozen=True, slots=True, init=False)
 class CombineEvidence:
     """What one combine step read and decided for one Case. Never holds the ``output`` copies."""
 
@@ -472,6 +525,7 @@ class CombineEvidence:
     tie: bool
     median: str | None
     mean: str | None
+    similarity: CombineSimilarity | None
     presentation_order: Literal["author"] | None
     separator_collision: bool | None
     signal: CombineSignal | None
@@ -515,6 +569,7 @@ class CombineEvidence:
         consistency: Mapping[str, Sequence[CombineSampleCount]] | None = None,
         narrow: Sequence[CombineNarrow] | None = None,
         skipped: Sequence[str] | None = None,
+        similarity: CombineSimilarity | None = None,
     ) -> None:
         _one_of(kind, REDUCER_KINDS, "Combine evidence kind")
         _one_of(reducer, REDUCER_NAMES, "Combine evidence reducer")
@@ -568,6 +623,7 @@ class CombineEvidence:
             "tie": _flag(tie, "Combine evidence tie"),
             "median": _optional_text(median, "Combine evidence median"),
             "mean": _optional_text(mean, "Combine evidence mean"),
+            "similarity": _similarity_record(similarity, reducer, selected_tally, member_ids),
             "presentation_order": _presentation_order(presentation_order),
             "separator_collision": _optional_flag(
                 separator_collision, "Combine evidence separator_collision"
@@ -610,6 +666,8 @@ class CombineEvidence:
             "median": self.median,
             # E4b P8: optional on the wire, only the mean reducer writes it
             **({} if self.mean is None else {"mean": self.mean}),
+            # OME-2183 (C8): optional on the wire, only a similarity_vote step writes it
+            **({} if self.similarity is None else {"similarity": self.similarity.to_dict()}),
             "presentation_order": self.presentation_order,
             "separator_collision": self.separator_collision,
             "signal": None if self.signal is None else self.signal.to_dict(),
@@ -1042,6 +1100,83 @@ def _optional_instance[T](value: object, kind: type[T], label: str) -> T | None:
     return value
 
 
+def _similarity_dimensions(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError("Combine similarity dimensions must be an integer or null")
+    if value < 1:
+        raise ValueError("Combine similarity dimensions must be at least 1")
+    return value
+
+
+def _similarity_threshold(value: object) -> float:
+    selected = _required_number(value, "Combine similarity threshold")
+    if not 0 < selected <= 1:
+        raise ValueError("Combine similarity threshold must be above 0 and at most 1")
+    return selected
+
+
+def _similarity_matrix(
+    values: Sequence[Sequence[float]], size: int
+) -> tuple[tuple[float, ...], ...]:
+    if isinstance(values, str | bytes) or not isinstance(values, Sequence):
+        raise TypeError("Combine similarity matrix must be a sequence of rows")
+    if len(values) != size or any(len(row) != size for row in values):
+        raise ValueError("Combine similarity matrix is square over the members")
+    return tuple(
+        tuple(_required_number(item, "Combine similarity matrix value") for item in row)
+        for row in values
+    )
+
+
+def _similarity_groups(
+    values: Sequence[Sequence[str]], members: tuple[str, ...]
+) -> tuple[tuple[str, ...], ...]:
+    if isinstance(values, str | bytes) or not isinstance(values, Sequence):
+        raise TypeError("Combine similarity groups must be a sequence of groups")
+    groups = tuple(_member_ids(group, "Combine similarity group") for group in values)
+    if not all(groups):
+        raise ValueError("Combine similarity group must not be empty")
+    held = [member for group in groups for member in group]
+    if sorted(held) != sorted(members):
+        raise ValueError("Combine similarity groups hold each member exactly once")
+    return groups
+
+
+def _similarity_pair_summary(
+    low: float | None, average: float | None
+) -> tuple[float | None, float | None]:
+    selected_low = _optional_number(low, "Combine similarity min")
+    selected_mean = _optional_number(average, "Combine similarity mean")
+    if (selected_low is None) != (selected_mean is None):
+        raise ValueError("Combine similarity min and mean are both set or both null")
+    if any(value is not None and not -1 <= value <= 1 for value in (selected_low, selected_mean)):
+        raise ValueError("Combine similarity min and mean are in [-1, 1]")
+    return selected_low, selected_mean
+
+
+def _similarity_record(
+    value: object,
+    reducer: str,
+    tally: tuple[CombineTallyRow, ...] | None,
+    members: tuple[str, ...],
+) -> CombineSimilarity | None:
+    """OME-2183 (C8, INV-E2): the record goes with the reducer similarity_vote, and only with it;
+    its members are evidence members and its groups are the tally holders (no tally: no group)."""
+    record = _optional_instance(value, CombineSimilarity, "Combine evidence similarity")
+    if (record is None) != (reducer != "similarity_vote"):
+        raise ValueError(
+            "Combine evidence has similarity exactly when the reducer is similarity_vote"
+        )
+    if record is None:
+        return None
+    _subset(record.members, members, "Combine evidence similarity members")
+    if record.groups != tuple(row.holders for row in tally or ()):
+        raise ValueError("Combine evidence similarity groups are the tally holders")
+    return record
+
+
 __all__ = [
     "COMBINE_EVIDENCE_SCHEMA",
     "CombineAnswerRow",
@@ -1054,5 +1189,6 @@ __all__ = [
     "CombineResult",
     "CombineSampleCount",
     "CombineSignal",
+    "CombineSimilarity",
     "CombineTallyRow",
 ]

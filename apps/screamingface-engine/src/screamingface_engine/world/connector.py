@@ -735,7 +735,7 @@ async def _chat_completion_loop(
         # FEATURE (OME-1045): the retrieval cache rides the SAME aigateway client and headers as
         # the chat calls — no new pool, base URL or setting.
         cache=TavilyRetrievalCache(http_client, headers),
-        frozen=_frozen_tool_results(http_client, headers, scope),
+        frozen=frozen_tool_results(http_client, headers, scope),
     )
     sampling = model_params(params)
     operation_accounting: list[OperationAccounting | None] = []
@@ -835,12 +835,14 @@ def _retrieval_request(
     return tools, {}
 
 
-def _frozen_tool_results(
+def frozen_tool_results(
     http_client: httpx.AsyncClient, headers: dict[str, str], scope: RequestScope
 ) -> FrozenToolResults | None:
     """The tool-result routes of this run's frozen copy, or ``None`` for a run with no copy.
 
     Rides the SAME aigateway client and headers as the chat calls — no new pool or setting.
+
+    FEATURE (OME-2183): the similarity route uses it too.
     """
     if scope.replay_frozen_copy is not None:
         return FrozenToolResults(http_client, headers, scope.replay_frozen_copy, replay=True)
@@ -942,6 +944,7 @@ __all__ = [
     "AigatewayConfig",
     "AigatewayWorld",
     "build_aigateway_world",
+    "frozen_tool_results",
     "key_refusal_as_url4_error",
     "open_frozen_copy",
     "seal_frozen_copy",

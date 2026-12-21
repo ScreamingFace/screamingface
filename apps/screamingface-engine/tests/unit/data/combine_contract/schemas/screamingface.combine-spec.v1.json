@@ -366,7 +366,8 @@
         "rank",
         "concat",
         "filter",
-        "mean"
+        "mean",
+        "similarity_vote"
       ],
       "title": "Reducer",
       "type": "string"

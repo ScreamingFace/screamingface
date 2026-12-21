@@ -477,6 +477,55 @@ neither accepts a freshness bound nor reports an entry's `Age`, so a bounded run
 hit fresh and declines instead — observably, as `bypass` / `opted_out`. The honouring path is
 written and dormant; when either upstream half lands, the change is a branch, not a redesign.
 
+## Similarity vote — `/ensemble/similarity/v1`
+
+The similarity vote route is a url4 route of each gateway world. It reads one `SIMILARITY_SPEC`
+(schema `screamingface.similarity-spec.v1`). It calls `POST {EMBEDDINGS_BASE_URL}/v1/embeddings`
+once for the distinct normalized texts, at most 16. It returns one `SIMILARITY_RESULT` (schema
+`screamingface.similarity-result.v1`). The combine call reads that result from the context key
+`similarity`.
+
+Three runner environment names set the embedding server:
+
+- `EMBEDDINGS_BASE_URL`: the origin of an OpenAI-compatible embedding server. Empty means the route
+  refuses each call with `similarity_unsupported`.
+- `EMBEDDINGS_API_KEY` (optional): the key is sent only as `Authorization: Bearer`. Put it in a
+  Secret and load it by `envFrom`, never in the ConfigMap. With a key, the URL must be HTTPS, or a
+  numeric loopback HTTP address such as `http://127.0.0.1:8080`. `http://localhost` with a key is
+  refused.
+- `EMBEDDINGS_PRICE_USD_PER_MILLION_TOKENS` (optional): a decimal text such as `0.02`. The Engine
+  uses it only when the reply gives no `usage.cost`. A value that is not a valid non-negative
+  decimal makes each call fail with `similarity_unsupported`.
+
+The cost of one call is the first value that exists: `usage.cost` of the reply; else the prompt
+tokens multiplied by the price; else `0`. When a price is set and the reply gives no cost and no
+token count, the call fails with `embedding_bad_response`.
+
+Hosted Engine values: `EMBEDDINGS_BASE_URL=https://openrouter.ai/api`, a platform OpenRouter key in
+the runner Secret, and no price. OpenRouter gives the cost.
+
+Local use: point `EMBEDDINGS_BASE_URL` at a self-hosted OpenAI-compatible server, for example
+`http://127.0.0.1:8080`. The key is optional. With no price, the cost is `0`.
+
+The Engine App gets the capability id `similarity-vote-v1` in `URL4_CLOUD_ADVERTISED_CAPABILITIES`
+only when each runner has `EMBEDDINGS_BASE_URL`. For the chart values, see `deploy/helm/README.md`.
+
+Capture and replay: the result is stored as a frozen-copy tool entry with the tool name
+`embedding_similarity`. A replay reads that entry and makes no embedding call.
+
+Failure codes of the route (contracts C2):
+
+- `embedding_unavailable`: retried once. It is the only retryable code.
+- `embedding_refused`
+- `embedding_input_too_long`
+- `embedding_model_unknown`
+- `embedding_too_many_inputs`
+- `embedding_bad_response`
+- `similarity_unsupported`
+
+The combine call also has one more code: `similarity_mismatch`. It means that the matrix does not
+describe its voters, so the combine call refuses it.
+
 ## Capture and replay — `X-Capture`, `X-Replay-Frozen-Copy`
 
 A run can **capture** a frozen copy of itself. A later run can **replay** that copy. A replay calls

@@ -14,6 +14,8 @@ spec declares signals), ``gate`` (written only when the spec has a gate) and ``v
 INVARIANT: this module imports pydantic and ``combine.ports`` and nothing else. ``benchmarks/
 contract.py`` imports it (unit 3), so it must never import ``benchmarks.*`` or
 ``operation_calls``.
+INVARIANT (OME-2183): ``similarity`` is written exactly when the reducer is similarity_vote, and its
+``groups`` are the tally holders, row by row (ERD INV-E2).
 WHY no member text: evidence holds extracted values only, never the ``output`` copies; the
 envelope already carries every member's full text.
 """
@@ -264,6 +266,46 @@ class FieldReadingRecord(_EvidenceModel):
     result: JsonValue
 
 
+class SimilarityRecord(_EvidenceModel):
+    """The similarity matrix a similarity vote read, and the groups it made (OME-2183, C8).
+
+    ``min`` and ``mean`` are over the pairs of the members the step asked and did not skip; a pair
+    with a failed member counts 0. Both are null with fewer than two such members (Q29).
+    WHY no check of min <= mean: the fsum mean can round one ulp under the minimum.
+    """
+
+    model: str
+    dimensions: int | None
+    threshold: float
+    members: list[str]
+    matrix: list[list[float]]
+    groups: list[list[str]]
+    min: float | None
+    mean: float | None
+
+    @model_validator(mode="after")
+    def _check(self) -> SimilarityRecord:
+        size = len(self.members)
+        if len(self.matrix) != size or any(len(row) != size for row in self.matrix):
+            raise ValueError("a similarity matrix is square over the members")
+        if self.dimensions is not None and self.dimensions < 1:
+            raise ValueError("similarity dimensions are null or at least 1")
+        if not 0 < self.threshold <= 1:
+            raise ValueError("a similarity threshold is above 0 and at most 1")
+        _check_pair_summary(self.min, self.mean)
+        held = [member for group in self.groups for member in group]
+        if sorted(held) != sorted(self.members):
+            raise ValueError("similarity groups hold each member exactly once")
+        return self
+
+
+def _check_pair_summary(low: float | None, mean: float | None) -> None:
+    if (low is None) != (mean is None):
+        raise ValueError("a similarity min and mean are both set or both null")
+    if any(value is not None and not -1 <= value <= 1 for value in (low, mean)):
+        raise ValueError("a similarity min and mean are in [-1, 1]")
+
+
 _GATE_REASON = "gate_not_met goes with a gate that took the abstain fallback, and only with it"
 
 
@@ -315,6 +357,11 @@ class CombineEvidence(_EvidenceModel):
     # E4b P8: the mean of the `mean` reducer, as canonical decimal text. Optional on the wire: the
     # key is written only when it is set, so every other evidence keeps its v1 bytes.
     mean: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    # OME-2183 (C8): the similarity matrix and groups of a similarity_vote step. Optional on the
+    # wire: written only for that reducer, so every other evidence keeps its v1 bytes.
+    similarity: SimilarityRecord | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     presentation_order: Literal["author"] | None
     separator_collision: bool | None
     signal: SignalRecord | None
@@ -382,6 +429,7 @@ class CombineEvidence(_EvidenceModel):
         ):
             raise ValueError("a member result must be the one chosen member and not built")
         _check_gate(self)
+        _check_similarity(self)
         _check_consistency(self)
         _check_skipped(self)
         _check_narrow(self)
@@ -491,6 +539,18 @@ def _check_narrow_abstain(evidence: CombineEvidence) -> None:
         raise ValueError("a narrow abstain has no main step score, tally or choice")
 
 
+def _check_similarity(evidence: CombineEvidence) -> None:
+    """OME-2183 (OP-17, ERD INV-E2): the record goes with the reducer similarity_vote, and only with
+    it; its groups are the tally holders (no tally: no group)."""
+    record = evidence.similarity
+    if (record is None) != (evidence.reducer != "similarity_vote"):
+        raise ValueError("evidence has similarity exactly when the reducer is similarity_vote")
+    if record is None:
+        return
+    if record.groups != [row.holders for row in evidence.tally or ()]:
+        raise ValueError("similarity groups are the tally holders")
+
+
 def _check_consistency(evidence: CombineEvidence) -> None:
     """CS-I1, CS-I2, CS-I3 and CS-I5 (E4b part 7, erd §6); CS-I4 is SampleCountRecord._check."""
     declared = evidence.declared or {}
@@ -572,5 +632,6 @@ __all__ = [
     "ResultRecord",
     "SampleCountRecord",
     "SignalRecord",
+    "SimilarityRecord",
     "TallyRowRecord",
 ]

@@ -334,8 +334,10 @@ def _catalog[T](load: Callable[..., T], source: ModelSource) -> Callable[[], T]:
 def _require_sync(client: Client, text: str) -> None:
     """Refuse a call the Engine fleet cannot run, before the call is sent or handed out (C12).
 
-    INVARIANT (C12): only an authored Router or a recipe with a sf.DataSource reads
-    ``GET /v1/capabilities``, once per call and fresh; other text sends no extra request.
+    INVARIANT (C12): only a plan that needs an ID (an authored Router, a recipe with a
+    sf.DataSource, or a similarity call, OME-2183 C7) reads ``GET /v1/capabilities``, once per call
+    and fresh; a Model, a Gate with no similarity vote, a gateway id and other url4 text send no
+    extra request.
     """
 
     required = chat_capabilities(text)

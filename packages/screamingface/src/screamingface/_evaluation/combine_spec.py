@@ -13,6 +13,7 @@ from screamingface._signals import ACCOUNTING_SIGNALS, Signal
 from screamingface.reducer import (
     REDUCER_NAMES,
     Reducer,
+    SimilarityVoteNode,
     _read_signal,
     _ReducerPlan,
     _Step,
@@ -34,6 +35,14 @@ _OPTIONAL_SPEC_KEYS = frozenset({"signals", "gate", "narrow"})
 # The keys of one narrow item: every one present, ``null`` only for extract and normalize.
 _NARROW_ITEM_KEYS = frozenset({"extract", "normalize", "reduce", "select"})
 _INVALID_SPEC = "URL4 Candidate has an invalid combine spec"
+# OME-2183 (contracts C1): the similarity call of a sf.SimilarityVote, before its combine call.
+# INVARIANT: the Engine's SIMILARITY_ROUTE (world/similarity.py), SIMILARITY_SPEC_SCHEMA and the
+# spec keys (combine/similarity_spec.py); tests/unit/test_similarity_wire_conformance binds them.
+SIMILARITY_ROUTE = "/ensemble/similarity/v1"
+SIMILARITY_MODEL = SIMILARITY_ROUTE.removeprefix("/")  # how url4._calls sees the route
+SIMILARITY_SPEC_SCHEMA = "screamingface.similarity-spec.v1"
+_SIMILARITY_SPEC_KEYS = frozenset({"schema", "model", "members", "extract", "normalize"})
+_INVALID_SIMILARITY_SPEC = "URL4 Candidate has an invalid similarity spec"
 
 
 def canonical_json(value: object) -> str:
@@ -111,6 +120,62 @@ def combine_spec_text(
     if size > _MAX_SPEC_BYTES:
         raise ValueError(f"combine spec is {size} bytes; the limit is {_MAX_SPEC_BYTES}")
     return text
+
+
+def similarity_spec_text(
+    reducer: SimilarityVoteNode, *, member_count: int, operators: _OperatorCatalog
+) -> str:
+    """The canonical SIMILARITY_SPEC of a similarity vote (contracts C1).
+
+    INVARIANT (SC-9): the members and the pinned extract and normalize steps are the values of the
+    step's combine spec (the same ``_pinned_step``), so the route and the combine call read the
+    same texts.
+    """
+
+    return canonical_json(
+        {
+            "schema": SIMILARITY_SPEC_SCHEMA,
+            "model": reducer.embedding_model,
+            "members": [f"member_{index}" for index in range(1, member_count + 1)],
+            "extract": _pinned_step("extract", reducer.extract, operators),
+            "normalize": _pinned_step("normalize", reducer.normalize, operators),
+        }
+    )
+
+
+def decode_similarity_spec(raw_intent: str) -> dict[str, object]:
+    """Recover the spec from the RAW intent text of a similarity call (as ``decode_combine_spec``).
+
+    Strict: no duplicate key, no NaN or Infinity, exactly the five keys, the schema id, members
+    ``member_1..n``, an extract step, a normalize step or null, and a model name that is text.
+    """
+
+    try:
+        spec = json.loads(
+            raw_intent, parse_constant=_reject_constant, object_pairs_hook=_reject_duplicates
+        )
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(_INVALID_SIMILARITY_SPEC) from exc
+    if not _is_similarity_spec(spec):
+        raise ValueError(_INVALID_SIMILARITY_SPEC)
+    return cast(dict[str, object], spec)
+
+
+def _is_similarity_spec(spec: object) -> bool:
+    if not isinstance(spec, dict) or set(spec) != _SIMILARITY_SPEC_KEYS:
+        return False
+    members, model = spec["members"], spec["model"]
+    return (
+        spec["schema"] == SIMILARITY_SPEC_SCHEMA
+        and isinstance(model, str)
+        and bool(model.strip())
+        and isinstance(members, list)
+        and bool(members)
+        and members == [f"member_{index}" for index in range(1, len(members) + 1)]
+        and spec["extract"] is not None
+        and _is_step(spec["extract"])
+        and _is_step(spec["normalize"])
+    )
 
 
 def _narrow_item(plan: _ReducerPlan, operators: _OperatorCatalog) -> dict[str, object]:

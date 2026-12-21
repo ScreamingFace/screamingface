@@ -37,7 +37,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from types import MappingProxyType
-from typing import Any, Literal, cast
+from typing import Any, Literal, Protocol, cast
 
 from pydantic import JsonValue, ValidationError
 
@@ -54,6 +54,7 @@ from screamingface_engine.combine.evidence import (
     ResultRecord,
     SampleCountRecord,
     SignalRecord,
+    SimilarityRecord,
     TallyRowRecord,
 )
 from screamingface_engine.combine.gate import (
@@ -115,6 +116,8 @@ from screamingface_engine.combine.ports import (
 )
 from screamingface_engine.combine.registry import OperatorRegistry
 from screamingface_engine.combine.signal_sum import sum_value
+from screamingface_engine.combine.similarity import pair_summary, read_similarity
+from screamingface_engine.combine.similarity_spec import SimilaritySpec, parse_similarity_spec
 from screamingface_engine.combine.spec import (
     FALLBACK_JUDGE,
     FALLBACK_WRITER,
@@ -336,6 +339,25 @@ class _Plan:
         return tuple(step.op_id for step in steps if step is not None)
 
 
+@dataclass(frozen=True, slots=True)
+class _Stages:
+    """The two reading stages of a similarity call (OME-2183): a plan with no reduce step."""
+
+    extract: _Step[Extractor] | None
+    normalize: _Step[Normalizer] | None
+
+
+class _Reading(Protocol):
+    """The extract and normalize stages one member reading needs: a plan, a narrow plan, or the
+    stages of a similarity call."""
+
+    @property
+    def extract(self) -> _Step[Extractor] | None: ...
+
+    @property
+    def normalize(self) -> _Step[Normalizer] | None: ...
+
+
 @dataclass(slots=True)
 class _Trace:
     """The fields of the one log line per call; ``-`` until known."""
@@ -416,6 +438,39 @@ def run_combine_call(
     return outcome
 
 
+def read_similarity_voters(
+    registry: OperatorRegistry, intent: str, context_text: str
+) -> tuple[SimilaritySpec, tuple[Answer, ...]]:
+    """The spec of one similarity call and its voters with their normalized values (SC-9).
+
+    INVARIANT: one code path with the combine call: the same size caps, the same context parser,
+    the same extract and normalize stages (`_answer`) and the same voter rule
+    (`CombineInput.voters`), so the route and the combine call read the same voters and texts.
+    Raises only ``CombineError``.
+    """
+    _check_sizes(intent, context_text, spec_name="similarity spec")
+    spec = parse_similarity_spec(intent)
+    if len(spec.members) > MAX_MEMBERS:
+        raise InputTooLarge(f"a similarity call takes at most {MAX_MEMBERS} members")
+    # WHY resolve extract before normalize: the stage order of `_plan`; an unknown operator raises
+    # combine_operator_unknown from the registry.
+    extract = registry.resolve(spec.extract.op, "extract")
+    normalize = _resolve(registry, spec.normalize, "normalize")
+    stages = _Stages(
+        cast("_Step[Extractor] | None", _bind(extract, spec.extract)),
+        cast("_Step[Normalizer] | None", _bind(normalize, spec.normalize)),
+    )
+    context = parse_context(context_text, spec.members)
+    answers = tuple(
+        _answer(member, context.outputs.get(member), stages, MappingProxyType({}), None)
+        for member in spec.members
+    )
+    combine_input = CombineInput(
+        answers=answers, outputs=context.outputs, signals=context.signals, input=context.input
+    )
+    return spec, combine_input.voters
+
+
 def _combine(
     registry: OperatorRegistry,
     params: Mapping[str, str],
@@ -437,6 +492,7 @@ def _combine(
         spec.members,
         sources_expected=_reads_accounting(plan) or declares_reply_sources(spec),
         samples_n=None if sample is None else sample.n,
+        similarity_expected=spec.reducer == "similarity_vote",
     )
     if decide_only and any(key in context.signals for key in (FALLBACK_JUDGE, FALLBACK_WRITER)):
         # LF-9: a decision call decides; only the full call in the fallback branch reads the reply.
@@ -1115,9 +1171,9 @@ def _binding(params: Mapping[str, str]) -> tuple[str, bool]:
     return binding, "phase" in keys
 
 
-def _check_sizes(intent: str, context: str) -> None:
+def _check_sizes(intent: str, context: str, *, spec_name: str = "combine spec") -> None:
     if utf8_exceeds(intent, MAX_SPEC_BYTES):
-        raise InputTooLarge("the combine spec exceeds 64 KiB")
+        raise InputTooLarge(f"the {spec_name} exceeds 64 KiB")
     # WHY before any JSON parse: an oversize context must cost one length check, not a decode.
     if utf8_exceeds(context, MAX_CONTEXT_BYTES):
         raise InputTooLarge("the combine context exceeds 64 MiB")
@@ -1383,7 +1439,7 @@ def _read_members(
         )
         for member in spec.members
     )
-    return CombineInput(
+    combine_input = CombineInput(
         answers=answers,
         outputs=context.outputs,
         signals=context.signals,
@@ -1391,6 +1447,10 @@ def _read_members(
         # The judged set (narrow.md §3.2): every member that sent an output, before any narrow step.
         judged=tuple(member for member in spec.members if member in context.outputs),
         skipped=context.skipped,
+    )
+    # OME-2183 (OP-4, OP-5): a matrix that does not describe the voters is similarity_mismatch.
+    return replace(
+        combine_input, similarity=read_similarity(context.similarity, combine_input.voters)
     )
 
 
@@ -1406,7 +1466,7 @@ def _weight(spec: CombineSpec, member: str, signals: Mapping[str, float | None])
 def _answer(
     member_id: str,
     text: str | None,
-    plan: _Plan | _NarrowPlan,
+    plan: _Reading,
     signals: Mapping[str, float | None],
     weight: Decimal | None,
 ) -> Answer:
@@ -1421,7 +1481,7 @@ def _answer(
     return Answer(member_id, raw, value, answer_state, reason, signals, weight)
 
 
-def _stages(text: str, plan: _Plan | _NarrowPlan) -> tuple[ReadingStatus, str | None, str | None]:
+def _stages(text: str, plan: _Reading) -> tuple[ReadingStatus, str | None, str | None]:
     """The (status, raw, value) of one member text after extract, then normalize."""
     if utf8_exceeds(text, MAX_OUTPUT_READ_BYTES):
         return "too_large", None, None
@@ -1564,6 +1624,7 @@ def _evidence(
         tie=selection is not None and selection.tie,
         median=None if statistic is None or is_mean else canonical_decimal(statistic),
         mean=canonical_decimal(statistic) if is_mean and statistic is not None else None,
+        similarity=_similarity_record(spec, plan, combine_input, reduction),
         presentation_order=_presentation_order(combine_input, gate),
         separator_collision=reduction.separator_collision,
         signal=None
@@ -1700,6 +1761,30 @@ def _record_status(
     return ("excluded", excludes.reason) if left_out else ("answered", None)
 
 
+def _similarity_record(
+    spec: CombineSpec, plan: _Plan, combine_input: CombineInput, reduction: Reduction
+) -> SimilarityRecord | None:
+    """OME-2183 (OP-17, OP-22..24): the matrix, the groups and the pair summary of a similarity
+    vote; None for every other reducer. The pairs are over the members asked and not skipped."""
+    if spec.reducer != "similarity_vote":
+        return None
+    matrix = combine_input.similarity
+    if matrix is None:  # parse_context required it for a similarity vote
+        raise RuntimeError("combine context similarity is missing for a similarity vote")
+    asked = [member for member in combine_input.members if member not in combine_input.skipped]
+    low, mean = pair_summary(matrix, asked)
+    return SimilarityRecord(
+        model=matrix.model,
+        dimensions=matrix.dimensions,
+        threshold=float(cast("float", plan.reduce.args["threshold"])),
+        members=list(matrix.members),
+        matrix=[list(row) for row in matrix.rows],
+        groups=[list(row.holders) for row in reduction.tally or ()],
+        min=low,
+        mean=mean,
+    )
+
+
 def _tally_records(reduction: Reduction) -> list[TallyRowRecord] | None:
     if reduction.tally is None:
         return None
@@ -1743,6 +1828,7 @@ __all__ = [
     "MAX_SPEC_BYTES",
     "CombineOutcome",
     "PendingCombine",
+    "read_similarity_voters",
     "run_combine",
     "run_combine_call",
 ]
