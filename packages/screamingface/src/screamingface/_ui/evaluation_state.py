@@ -30,6 +30,7 @@ class _CandidateProgress:
     output_tokens: int = 0
     have_tokens: bool = False
     cost_usd: Decimal | None = None
+    cache_saved_cost_usd: Decimal | None = None
     submitted: bool = False
     started: bool = False
     terminal_status: str | None = None
@@ -182,6 +183,11 @@ class _CandidateProgress:
         )
 
     def _observe_span(self, event: Span) -> None:
+        if event.cache_saved_cost_usd is not None:
+            saved = event.cache_saved_cost_usd
+            self.cache_saved_cost_usd = (
+                saved if self.cache_saved_cost_usd is None else self.cache_saved_cost_usd + saved
+            )
         if event.operation == "RelUrlNode" and event.name == "/benchmarks/case-execution":
             self._observe_case_span(event)
         if event.request_model is not None:
@@ -260,6 +266,7 @@ class _CandidateProgress:
         self.completed_cases = self.total_cases
         if result.usage.cost_usd is not None:
             self.cost_usd = result.usage.cost_usd
+        self.cache_saved_cost_usd = result.cache_saved_cost_usd
         if result.usage.input_tokens is not None:
             self.input_tokens = result.usage.input_tokens
             self.have_tokens = True

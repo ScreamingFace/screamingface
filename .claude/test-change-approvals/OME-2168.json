@@ -1,0 +1,14 @@
+{
+  "issue": "OME-2168",
+  "branch": "callis/ome-2168-add-dual-cost-current-full-and-avg-latency",
+  "approver": "callezenwaka",
+  "date": "2026-12-21",
+  "scope": "Full cost column: headers, widths and right-alignment checks",
+  "reason": "The live table gains a Full cost column between Cost and Cache hit, so the column, width and alignment assertions name seven columns.",
+  "files": {
+    "packages/screamingface/tests/test_live_candidate_progress.py": {
+      "base_blob": "48d392198b770f6cd031bf4ec487b0068cc21185",
+      "approved_blob": "8c26605ae8d59c46de7fdf2973ed0fbc809f0259"
+    }
+  }
+}
