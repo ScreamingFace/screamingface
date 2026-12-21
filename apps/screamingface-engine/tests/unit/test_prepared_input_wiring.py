@@ -1,9 +1,10 @@
-"""Where the App opens the prepared Router input store: nowhere in this release (C14).
+"""Where the App opens the prepared Router input store: only where it is advertised (C14).
 
 FEATURE: Unit 6 prepared Router inputs, explicit preparation.
 INVARIANT: the store opens only on a hosted node, on PostgreSQL, that advertises
-``router-input-ref-v1``. This release refuses to advertise that ID, so every App keeps
-``app.state.prepared_inputs`` None and its PUT answers the dormant 400.
+``router-input-ref-v1``. This release recognizes that ID only with ``router-v1`` and keeps the
+default ``[]``, so an App left at the default keeps ``app.state.prepared_inputs`` None and its
+PUT answers the dormant 400.
 """
 
 from __future__ import annotations
@@ -34,9 +35,17 @@ __all__ = ["postgres_server", "world"]
 ADVERTISED = [PREPARED_INPUT_CAPABILITY_ID]
 
 
-def test_this_release_refuses_to_advertise_the_prepared_input_capability() -> None:
-    with pytest.raises(ValidationError):
-        Settings(advertised_capabilities=["router-v1", PREPARED_INPUT_CAPABILITY_ID])
+def test_the_prepared_input_capability_needs_router_v1_and_is_off_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("URL4_CLOUD_ADVERTISED_CAPABILITIES", raising=False)
+    with pytest.raises(ValidationError) as refused:
+        Settings(advertised_capabilities=[PREPARED_INPUT_CAPABILITY_ID])
+    assert "requires 'router-v1'" in str(refused.value)
+
+    paired = ["router-v1", PREPARED_INPUT_CAPABILITY_ID]
+    assert Settings(advertised_capabilities=paired).advertised_capabilities == paired
+    assert Settings().advertised_capabilities == []
 
 
 @pytest.mark.parametrize("local", [False, True])
