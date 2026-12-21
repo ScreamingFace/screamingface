@@ -608,3 +608,18 @@ def test_regrade_identities_read_a_comma_separated_list_from_the_environment(
 def test_nobody_may_regrade_by_default() -> None:
     # Fail closed: a deployment that never set the list has no re-graders.
     assert Settings().regrade_identities == ()
+
+
+@pytest.mark.asyncio
+async def test_regrade_keeps_source_label_when_recipe_name_differs(client: AsyncClient) -> None:
+    label = "model-with-explanation"
+    source_id = await _submit_source(client, spec_id=label)
+    wrong = await _post_regrade(client, source_id, spec_id="model")
+    assert wrong.status_code == 422
+    assert _code(wrong) == "different_spec_id"
+    assert not await Score.filter(regraded_from_id=source_id).exists()
+
+    correct = await _post_regrade(client, source_id, spec_id=label)
+    assert correct.status_code == 201
+    assert correct.json()["spec_id"] == label
+    assert correct.json()["regraded_from"] == source_id
