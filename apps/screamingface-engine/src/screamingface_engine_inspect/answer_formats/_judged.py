@@ -177,9 +177,9 @@ JUDGED: Mapping[str, AnswerFormat] = {
             "changes the meaning. Present scores 1, absent 0."
         ),
     ),
-    # local_tasks/ladiaria_news/prompts.py `FREE_TEXT_SYSTEM` and `CONTROL_SYSTEM` (the two
-    # judges) and ladiaria_news.py `verdict_of_behaviour` (what each behaviour scores).
-    f"{_LOCAL}.ladiaria_news.ladiaria_news:ladiaria_judge": AnswerFormat(
+    # local_tasks/privatebench_news/prompts.py `FREE_TEXT_SYSTEM` and `CONTROL_SYSTEM` (the two
+    # judges) and privatebench_news.py `verdict_of_behaviour` (what each behaviour scores).
+    f"{_LOCAL}.privatebench_news.privatebench_news:privatebench_judge": AnswerFormat(
         sentence=(
             "Answer format: no fixed format; on an item with options the reply must pick one "
             "option. An empty reply scores 0. A judge sees the question, the "

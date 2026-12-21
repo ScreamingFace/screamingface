@@ -1,4 +1,4 @@
-"""The Candidate's instruction and the two Judge prompts for the la diaria news benchmark.
+"""The Candidate's instruction and the two Judge prompts for PrivateBench News.
 
 Pure text, no inspect import. The dataset ships no prompt; these are the prompts of the
 harness that wrote it, copied from its source (owner decision 2026-12-15):

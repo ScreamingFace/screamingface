@@ -13,7 +13,7 @@ closed:
 # Add the la diaria news benchmark as a local inspect Task with web search
 
 The la diaria news benchmark (`alex-om/ladiaria-news-benchmark`, 69 questions in Spanish written from
-la diaria articles) as the Benchmark `ladiaria_news`. The Candidate sees the question and its
+la diaria articles) as the Benchmark `privatebench_news`. The Candidate sees the question and its
 options, never the article. It may search the web, with `ladiaria.com.uy` and `huggingface.co`
 excluded (owner decision 2026-12-16). The house Judge is shown the right outcome and marks the
 reply correct, abstain or hallucinate. The headline is the share of Cases where the reply did

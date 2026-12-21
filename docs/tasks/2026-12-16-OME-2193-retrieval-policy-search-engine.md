@@ -22,4 +22,4 @@ searches per request); the Engine passes them to the Gateway on the Candidate's 
 they are part of the Benchmark Revision. A policy that declares none behaves as today.
 
 - Deferred on `OME-2192` (the Gateway leaf)
-- First user: the `ladiaria_news` row (`OME-2188`), to retire its search-related Named Deviations
+- First user: the `privatebench_news` row (`OME-2188`), to retire its search-related Named Deviations

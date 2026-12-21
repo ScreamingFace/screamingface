@@ -123,11 +123,11 @@ _WITHHOLD: frozenset[str] = frozenset(
         # mean of per-Case values, so a failed Case has a value there, 0, and the row says so
         # (whole_run_failed_case_zero).
         "healthbench-professional",
-        # la diaria news, a per-Case mean over the judge's verdict, like frames_oracle. WHY not
+        # PrivateBench News, a per-Case mean over the judge's verdict, like frames_oracle. WHY not
         # group E although declining is right on 14 of its 69 Cases: the rewarded reply SAYS
         # the information is not available; a textless provider refusal says nothing, so it
         # counts 0 like any other failed Case.
-        "ladiaria_news",
+        "privatebench_news",
     }
 )
 

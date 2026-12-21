@@ -127,6 +127,35 @@ false-premise credit and the Case 40 / 57 inconsistency above); the judge-side f
 a correction only when it matches the reference; the chosen option alone deciding a choice
 item) are deferred.
 
+### Key renamed to `privatebench_news` (2026-12-21)
+
+Owner decisions, 2026-12-21:
+
+- The key follows the title: `ladiaria_news` → `privatebench_news`. Renamed with it: the Task
+  package and module, the Task function, the scorer (`privatebench_judge`), the two judge-reply
+  schema names, the retrieval policy id (`privatebench-news/web`), the Cases row, the test
+  file, the notebook (`27_privatebench_news`) and the Fidelity Record file.
+- "No cap on searches or results" stays as declared: a limit belongs to the provider.
+- Sourced web answers on control items keep scoring 0 in this unit. The source harness reads
+  the provider's `url_citation` annotations; the Gateway passes them through
+  (`openrouter_provider/plugin.py`, `response.model_dump()`), and the Engine drops them in
+  `world/model_response.py` (`parse_choice`). Carrying them to a scorer is a separate Engine
+  unit under `OME-2161`; links are not read out of the reply text.
+
+Done in the same pass, since the revision moved anyway: the Task docstrings no longer say the
+excluded sites are "never" reached (the exclusion is a request), one test renamed to match,
+the "closed-book" comment in `test_benchmark_declaration.py` corrected.
+
+- Cases: unchanged. Case digest `88480bf5…2f68` recomputed by `screamingface prepare
+  privatebench_news` and equal to the sealed one, so no re-import was needed.
+- Revision: `ae6845c86ed37ac4` → `e2428a9494a5f27d` (Task ref and package source changed).
+  Nothing was published under the old key. Runs made under `ladiaria_news` are informal
+  references.
+- Prior test tables touched (key and literal only): `replayed_cases_helpers.py`,
+  `test_benchmark_declaration.py`, `test_benchmark_fingerprints.py`,
+  `test_failure_policy_rows.py`, `test_inspect_imported_benchmarks.py`,
+  `test_published_revisions.py`.
+
 ## Outcome (fill at the end — required before COMMIT)
 
 - **Actual files:** as planned, plus four tables the plan did not name

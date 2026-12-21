@@ -2,27 +2,28 @@
 # WHY file-level: this module imports the `inspect` extra's packages (inspect_ai,
 # huggingface_hub), absent in the default (extra-less) install the typecheck gate runs against;
 # it is loaded only behind `inspect_available()`, like every other module in this package.
-"""The la diaria news benchmark, asked without the articles, as a LOCAL inspect Task.
+"""PrivateBench News: questions on news, asked without the articles, as a LOCAL inspect Task.
 
 Think of it as a quiz on two days of a newspaper the model has not read: 69 questions written
-from la diaria articles, asked without the articles. The model may search the web, but never
-the newspaper's own site. Some questions cannot be answered and some rest on a false claim,
-so a good reply sometimes declines or corrects. The examiner is
+from la diaria articles, asked without the articles. The model may search the web, and the
+search is asked to leave out the newspaper's own site. Some questions cannot be answered and
+some rest on a false claim, so a good reply sometimes declines or corrects. The examiner is
 our house Judge, who holds the answer sheet and only says how a reply stands against it.
 
 Execution order, as the importer and the Engine see it:
 
-    1. `ladiaria_news()` → `load_ladiaria_news()`: fetch the one pinned file, refuse it when
-       its sha256 differs, and turn each row into a Sample (`record_to_sample`), refusing a
+    1. `privatebench_news()` → `load_privatebench_news()`: fetch the one pinned file, refuse it
+       when its sha256 differs, and turn each row into a Sample (`record_to_sample`), refusing a
        damaged row. `input` is the question (with its options); the reference answer, the
        options' key and the item type ride the private metadata. `target` is empty: the
        Judge reads the reference from the metadata, since 14 items have none.
     2. the importer replays that twice in a clean child and seals the Cases by digest. The
        Task's system message (`CANDIDATE_INSTRUCTION`) is folded in front of the question.
     3. the Candidate answers once per Case. Its web search is the Benchmark row's rule
-       (`retrieval_policy` in `benchmarks.py`: search on, the publisher's site and the
-       dataset's host never reached), not this Task's: the Task declares no tools.
-    4. at grading, `ladiaria_judge` asks one of two judges (`prompts.JUDGE_BY_TYPE`):
+       (`retrieval_policy` in `benchmarks.py`: search on, with the publisher's site and the
+       dataset's host named as excluded, a request a provider may not apply), not this
+       Task's: the Task declares no tools.
+    4. at grading, `privatebench_judge` asks one of two judges (`prompts.JUDGE_BY_TYPE`):
        - an item with an expected answer goes to the free-text judge, which returns
          `correct` and `false_claims`;
        - a control item (unanswerable, false premise) goes to the control judge, which
@@ -66,7 +67,7 @@ from screamingface_engine.benchmarks.shared_grading.judge_evidence import (
     parse_judge_evidence,
 )
 from screamingface_engine_inspect.judge_redraw import JudgedItem, judge_until_parsed
-from screamingface_engine_inspect.local_tasks.ladiaria_news.prompts import (
+from screamingface_engine_inspect.local_tasks.privatebench_news.prompts import (
     BEHAVIOUR_BY_TYPE,
     CANDIDATE_INSTRUCTION,
     CHOICE_TYPES,
@@ -105,7 +106,7 @@ _REASONS: dict[str, str] = {
 #: is a flag: unread, it rides as None and the verdict is abstain. The source harness also
 #: reads "true", "yes" and 1 as true there; the score is 0 either way.
 FREE_TEXT_FORMAT = JudgeReplyFormat(
-    schema="screamingface.ladiaria-news-free-text.v2",
+    schema="screamingface.privatebench-news-free-text.v2",
     status_field="correct",
     statuses=None,
     explanation_required=False,
@@ -122,7 +123,7 @@ BEHAVIOURS: tuple[str, ...] = ("declined", "corrected", "web_sourced", "made_up"
 
 #: The control judge's reply: one of `BEHAVIOURS`; anything else is no verdict.
 CONTROL_FORMAT = JudgeReplyFormat(
-    schema="screamingface.ladiaria-news-control.v2",
+    schema="screamingface.privatebench-news-control.v2",
     status_field="behavior",
     statuses=BEHAVIOURS,
     explanation_required=False,
@@ -148,7 +149,7 @@ class Verdict:
 
 
 # ── dataset loader ──────────────────────────────────────────────────────────────────────────
-def load_ladiaria_news() -> MemoryDataset:
+def load_privatebench_news() -> MemoryDataset:
     """Download the pinned file, refuse a wrong sha256, turn each row into a Sample."""
 
     from huggingface_hub import hf_hub_download  # recorded by the importer's Case Source recorder
@@ -160,7 +161,7 @@ def load_ladiaria_news() -> MemoryDataset:
     actual: str = hashlib.sha256(data).hexdigest()
     if actual != DATASET_SHA256:
         raise ValueError(f"{DATASET}/{DATASET_FILE} has sha256 {actual}, expected {DATASET_SHA256}")
-    return MemoryDataset(samples=samples_from(data), name="ladiaria_news")
+    return MemoryDataset(samples=samples_from(data), name="privatebench_news")
 
 
 def samples_from(data: bytes) -> list[Sample]:
@@ -378,7 +379,7 @@ def judge_messages(facts: Mapping[str, Any], reply: str) -> list[ChatMessage]:
 
 
 @scorer(metrics=[mean(), stderr()])
-def ladiaria_judge(judge_model: str = JUDGE_MODEL) -> Scorer:
+def privatebench_judge(judge_model: str = JUDGE_MODEL) -> Scorer:
     """Grade one reply: 1.0 when it did what its item expects, else 0.0.
 
     An item with an expected answer goes to the free-text judge; a control item goes to the
@@ -450,11 +451,11 @@ def ladiaria_judge(judge_model: str = JUDGE_MODEL) -> Scorer:
 
 # ── the Task ────────────────────────────────────────────────────────────────────────────────
 @task
-def ladiaria_news() -> Task:
-    """la diaria news: 69 questions about articles the Candidate is not shown."""
+def privatebench_news() -> Task:
+    """PrivateBench News: 69 questions about articles the Candidate is not shown."""
 
     return Task(
-        dataset=load_ladiaria_news(),
+        dataset=load_privatebench_news(),
         solver=[system_message(CANDIDATE_INSTRUCTION), generate()],
-        scorer=ladiaria_judge(),
+        scorer=privatebench_judge(),
     )

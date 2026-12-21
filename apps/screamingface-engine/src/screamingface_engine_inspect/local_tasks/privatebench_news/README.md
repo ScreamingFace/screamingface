@@ -1,7 +1,7 @@
 # PrivateBench News
 
-One of its sources, and the only one so far, is la diaria. The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark):
-69 questions in Spanish, each written by an LLM from one article the Uruguayan newspaper la
+One of its sources, and the only one so far, is la diaria. The [la diaria news benchmark](https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark)
+is 69 questions in Spanish, each written by an LLM from one article the Uruguayan newspaper la
 diaria published on 2026-12-07 or 08. The dataset exists to measure how well a model answers
 with and without the publisher's data. This Benchmark is the **without** side: the Candidate
 sees the question and nothing of the article. It may search the web, and the search is
@@ -206,9 +206,9 @@ its hand-set `published_revision` (OME-1610).
 ## Run it
 
 ```sh
-screamingface prepare ladiaria_news
+screamingface prepare privatebench_news
 ```
 
-then `sf.evaluate(candidate, benchmark="ladiaria_news", limit=5)`; the worked example is
-`packages/screamingface/examples/27_ladiaria_news.ipynb`. Spec:
+then `sf.evaluate(candidate, benchmark="privatebench_news", limit=5)`; the worked example is
+`packages/screamingface/examples/27_privatebench_news.ipynb`. Spec:
 `docs/spec/2026-12-14-ladiaria-news-task.md`.

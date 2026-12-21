@@ -9248,14 +9248,15 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         whole_run_headline="subject_mean",
     ),
     BenchmarkSpec(
-        key="ladiaria_news",
+        key="privatebench_news",
         # The Candidate and Judge prompts are those of the harness that wrote the dataset
         # (OpenMined/syft-space at a3aa4ccb, owner decision 2026-12-15; spec
         # docs/spec/2026-12-14-ladiaria-news-task.md §3-4), with web search on for the Candidate
         # (owner decision 2026-12-16, spec §3.1). Never published before that.
-        published_revision="ae6845c86ed37ac4",
+        published_revision="e2428a9494a5f27d",
         # Owner decision 2026-12-16: the public name is PrivateBench News, with la diaria named
-        # as one of its sources. The key stays `ladiaria_news`.
+        # as one of its sources. Owner decision 2026-12-21: the key follows the name (it was
+        # `ladiaria_news`).
         title="PrivateBench News",
         description=(
             "Questions about recent news, written from publishers' own articles and asked "
@@ -9289,11 +9290,13 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         focus="Answering, abstaining and rejecting false premises on news without the article",
         dataset_url="https://huggingface.co/datasets/alex-om/ladiaria-news-benchmark",
         # The dataset kept an item only when a model with web search could not answer it, and
-        # the Candidate here searches under the same rule (the publisher's site banned).
+        # the Candidate here searches too, with the publisher's site named as excluded (a
+        # request the search may not apply).
         difficulty="hard",
         failure_policy="withhold",
         # Provenance: this scorer is declared by the Task of
-        #   screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news:ladiaria_news —
+        #   screamingface_engine_inspect.local_tasks.privatebench_news.privatebench_news
+        #   (`privatebench_news`) —
         #   a LOCAL Task: our own eval in inspect's shape, so there is no eval.yaml and no
         #   inspect porter to credit; every field below was written by hand from the dataset
         #   card and the source harness (spec docs/spec/2026-12-14-ladiaria-news-task.md).
@@ -9337,7 +9340,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         #   (the dataset has no key-facts list) and the multi-hop items (no hop facts).
         # NAMED DEVIATION: a bare decline on a false-premise item scores 0, as the card asks
         #   ("point out and correct"); the source harness's report counts it as not fabricated.
-        scorer="screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news:ladiaria_judge",
+        scorer="screamingface_engine_inspect.local_tasks.privatebench_news.privatebench_news:privatebench_judge",
         scorer_kwargs={"judge_model": "screamingface/openrouter/openai/gpt-5.4"},
         judge=JudgeSpec(
             # The house judge FRAMES, XSTest and HealthBench also call, for judge consistency
@@ -9355,7 +9358,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         # the publisher's site, where every item's article is, and the host of
         # the dataset with its reference answers. The policy is part of the Benchmark Revision.
         retrieval_policy=RetrievalPolicyDeclaration(
-            policy_id="ladiaria-news/web",
+            policy_id="privatebench-news/web",
             excluded_domains=("huggingface.co", "ladiaria.com.uy"),
         ),
         origin="screamingface",
@@ -9387,7 +9390,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         ),
         human_baseline=NotPublished(reason="the dataset card reports no human score"),
         frontier_score=NotPublished(reason="the dataset card reports no model score"),
-        notebook="27_ladiaria_news",
+        notebook="27_privatebench_news",
     ),
     # --- importer: generated BenchmarkSpec rows land above this line ---
 )

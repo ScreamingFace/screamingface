@@ -92,7 +92,7 @@ def notebooks() -> dict[str, NotebookNode]:
         "24_gdp_pdf.ipynb": _gdp_pdf_e2e(),
         "25_zebralogic.ipynb": _zebralogic_e2e(),
         "26_bright_rerank.ipynb": _bright_rerank_e2e(),
-        "27_ladiaria_news.ipynb": _ladiaria_news_e2e(),
+        "27_privatebench_news.ipynb": _privatebench_news_e2e(),
     }
 
 
@@ -2429,7 +2429,7 @@ ones."""),
     )
 
 
-def _ladiaria_news_e2e() -> NotebookNode:
+def _privatebench_news_e2e() -> NotebookNode:
     return _notebook(
         nbformat.v4.new_markdown_cell("""\
 # PrivateBench News — questions about news, asked without the article
@@ -2471,7 +2471,7 @@ pay for answer generation, its web searches and one short Judge call per case.
             _before_running(
                 "## 0. Before running",
                 """\
-screamingface prepare ladiaria_news  # first run only: download the pinned questions
+screamingface prepare privatebench_news  # first run only: download the pinned questions
 screamingface up                     # start Gateway :9105, Scoreboard :9106, and Engine :9108
 screamingface status""",
             )
@@ -2480,10 +2480,10 @@ screamingface status""",
         nbformat.v4.new_markdown_cell("""\
 ## 1. Read the Benchmark's card
 
-`ladiaria_news` is PrivateBench News (origin `screamingface`), with la diaria as one of its
+`privatebench_news` is PrivateBench News (origin `screamingface`), with la diaria as one of its
 sources. The card carries the pinned dataset and the Judge the Benchmark pins."""),
         nbformat.v4.new_code_cell("""\
-sf.benchmarks.get("ladiaria_news")"""),
+sf.benchmarks.get("privatebench_news")"""),
         nbformat.v4.new_markdown_cell("""\
 ## 2. Run a few cases with one model
 
@@ -2497,7 +2497,7 @@ replies: the instruction asks for one whenever the model is unsure."""),
 PARAMS = {"max_tokens": 2048}
 
 solo = sf.Model(model="openrouter/google/gemini-3.1-pro-preview", params=PARAMS)
-report = sf.evaluate(solo, benchmark="ladiaria_news", limit=5)
+report = sf.evaluate(solo, benchmark="privatebench_news", limit=5)
 report"""),
         nbformat.v4.new_markdown_cell("""\
 ## 3. Read the per-case outcomes

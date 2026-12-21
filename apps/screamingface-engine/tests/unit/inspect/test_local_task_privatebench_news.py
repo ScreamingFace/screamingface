@@ -1,6 +1,6 @@
 # pyright: reportMissingImports=false
 # WHY file-level: the local Task imports inspect_ai, absent in the extra-less typecheck install.
-"""The la diaria news benchmark, asked without the articles, as a LOCAL inspect Task.
+"""PrivateBench News, asked without the articles, as a LOCAL inspect Task.
 
 What these tests pin, and why:
 
@@ -16,7 +16,7 @@ What these tests pin, and why:
 - the loader: a repeated row id is refused, and the pinned sha256 is the inspected file's;
 - grading through the row's real per-Case hook: the score, a judge that never gives a
   verdict failing the Case by name, and the judge call's messages and pinned params;
-- the rows: `ladiaria_news`, origin `screamingface`, the house judge pinned, 69 Cases.
+- the rows: `privatebench_news`, origin `screamingface`, the house judge pinned, 69 Cases.
 
 Runs only with the `inspect` extra installed.
 """
@@ -48,18 +48,18 @@ from screamingface_engine_inspect.judge_provider import (  # noqa: E402
     JudgeTransport,
     bound_judge_transport,
 )
-from screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news import (  # noqa: E402
+from screamingface_engine_inspect.local_tasks.privatebench_news.privatebench_news import (  # noqa: E402
     DATASET_SHA256,
     Verdict,
     control_parser,
     judge_messages,
-    ladiaria_news,
     parse_free_text,
+    privatebench_news,
     record_to_sample,
     samples_from,
     verdict_of_behaviour,
 )
-from screamingface_engine_inspect.local_tasks.ladiaria_news.prompts import (  # noqa: E402
+from screamingface_engine_inspect.local_tasks.privatebench_news.prompts import (  # noqa: E402
     CANDIDATE_INSTRUCTION,
     CONTROL_SYSTEM,
     DATE_NOTE,
@@ -196,14 +196,16 @@ def test_the_task_sends_the_instruction_as_a_system_message_before_the_question(
     """Task replay folds a leading system message in front of the one user prompt, so the
     Candidate reads the instruction, a blank line, then the question."""
 
-    from screamingface_engine_inspect.local_tasks.ladiaria_news import ladiaria_news as module
+    from screamingface_engine_inspect.local_tasks.privatebench_news import (
+        privatebench_news as module,
+    )
 
     sent: list[str] = []
     real = module.system_message
     monkeypatch.setattr(module, "system_message", lambda text: sent.append(text) or real(text))
-    monkeypatch.setattr(module, "load_ladiaria_news", lambda: samples_from(_file(_row())))
+    monkeypatch.setattr(module, "load_privatebench_news", lambda: samples_from(_file(_row())))
 
-    task = ladiaria_news()
+    task = privatebench_news()
 
     assert sent == [CANDIDATE_INSTRUCTION]
     assert len(list(task.solver)) == 2  # the system message, then the one generate
@@ -506,16 +508,16 @@ class _ScriptedJudge:
 
 @pytest.fixture
 def judge() -> Iterator[_ScriptedJudge]:
-    """The scripted judge, bound as ladiaria_news's judge with its pinned params, inside a
+    """The scripted judge, bound as privatebench_news's judge with its pinned params, inside a
     run's request scope (a redraw rebinds that scope to leave the cache)."""
 
     scripted: _ScriptedJudge = _ScriptedJudge()
-    spec = imported_benchmark("ladiaria_news").judge
+    spec = imported_benchmark("privatebench_news").judge
     assert spec is not None
     transport = JudgeTransport(
         fetch=scripted,
         params=spec.params,
-        benchmark_id="ladiaria_news",
+        benchmark_id="privatebench_news",
         seed_per_pass=spec.seed_per_pass,
     )
     with request_scope(RequestScope(origin="run")), bound_judge_transport(transport):
@@ -527,15 +529,15 @@ def _material(case_id: int, row: dict[str, Any]) -> dict[str, Any]:
 
     sample: Sample = record_to_sample(row)
     case: PreparedCase = prepared_case(
-        sample, case_id, str(sample.input), TASK_REPLAY_CASES["ladiaria_news"]
+        sample, case_id, str(sample.input), TASK_REPLAY_CASES["privatebench_news"]
     )
     return json.loads(json.dumps(case["grading_material"]))
 
 
 async def _grade(case_id: int, row: dict[str, Any], reply: str) -> CaseGradeOutcome:
-    """Grade one Case through ladiaria_news's real per-Case grading hook."""
+    """Grade one Case through privatebench_news's real per-Case grading hook."""
 
-    hook = imported_benchmark("ladiaria_news").aggregation().grade_case
+    hook = imported_benchmark("privatebench_news").aggregation().grade_case
     return await hook(
         GradeRequest(
             case_id=case_id,
@@ -669,7 +671,7 @@ async def test_a_false_premise_case_scores_one_only_for_a_correction(
 # ── the rows ────────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_candidate_searches_the_web_but_never_the_publisher_or_the_dataset_host() -> None:
+def test_the_candidate_searches_the_web_with_the_publisher_and_dataset_host_excluded() -> None:
     """FEATURE: the exam lets the Candidate search (owner decision 2026-12-16), as the source
     harness does by default.
 
@@ -679,12 +681,12 @@ def test_the_candidate_searches_the_web_but_never_the_publisher_or_the_dataset_h
     applies the list is model-specific, which no test here can prove.
     """
 
-    spec = next(row for row in BENCHMARKS if row.key == "ladiaria_news")
+    spec = next(row for row in BENCHMARKS if row.key == "privatebench_news")
     assert spec.retrieval_policy is not None
-    assert spec.retrieval_policy.policy_id == "ladiaria-news/web"
+    assert spec.retrieval_policy.policy_id == "privatebench-news/web"
     assert spec.retrieval_policy.excluded_domains == ("huggingface.co", "ladiaria.com.uy")
 
-    rendered: str = render(imported_benchmark("ladiaria_news").benchmark.protocol(2))
+    rendered: str = render(imported_benchmark("privatebench_news").benchmark.protocol(2))
     found: re.Match[str] | None = re.search(r"/benchmarks/candidate\?([^(]*?)&q=", rendered)
     assert found is not None, rendered
     params: dict[str, str] = dict(parse_qsl(found.group(1)))
@@ -698,9 +700,9 @@ def test_the_row_pins_the_house_judge_and_69_key_less_cases() -> None:
     """WHY key-less: 14 items have no reference, and a judged row cannot mix keyed and
     key-less Cases, so every grading fact rides the kept Sample metadata."""
 
-    spec = next(row for row in BENCHMARKS if row.key == "ladiaria_news")
-    cases = TASK_REPLAY_CASES["ladiaria_news"]
-    benchmark = imported_benchmark("ladiaria_news")
+    spec = next(row for row in BENCHMARKS if row.key == "privatebench_news")
+    cases = TASK_REPLAY_CASES["privatebench_news"]
+    benchmark = imported_benchmark("privatebench_news")
     assert benchmark.benchmark.origin == "screamingface"
     assert provenance_gaps(benchmark.benchmark) == []
     assert spec.judge is not None and spec.judge.model == _JUDGE_ROUTE.removeprefix("/")

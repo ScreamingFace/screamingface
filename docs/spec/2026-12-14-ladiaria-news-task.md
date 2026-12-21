@@ -13,10 +13,10 @@ newspaper la diaria (31 articles, published 2026-12-07 and 08). Its purpose is t
 how well a model answers with and without the publisher's data. The article text is not in
 the dataset.
 
-This unit adds the **without** side as the Benchmark `ladiaria_news`: the Candidate sees the
+This unit adds the **without** side as the Benchmark `privatebench_news`: the Candidate sees the
 question and its options, never the article, and its reply is compared with the reference
 answer. Since 2026-12-16 it may search the web under the Benchmark's rule (§3.1).
-It is a local Task under `screamingface_engine_inspect/local_tasks/ladiaria_news/`, fed to the
+It is a local Task under `screamingface_engine_inspect/local_tasks/privatebench_news/`, fed to the
 existing importer, with FRAMES (`local_tasks/frames/`) as the template for the judged part.
 
 The dataset card says an item was kept only if a model searching the web without the
@@ -71,7 +71,7 @@ on, its default (`config.py:662`), so the wording does not change. A Benchmark f
 search rule for every Candidate; a caller cannot turn it on or off per run. The owner chose
 one Benchmark with search on over a search-off and a search-on pair.
 
-The row declares `RetrievalPolicyDeclaration(policy_id="ladiaria-news/web",
+The row declares `RetrievalPolicyDeclaration(policy_id="privatebench-news/web",
 excluded_domains=("huggingface.co", "ladiaria.com.uy"))` (the owner's list):
 
 - `ladiaria.com.uy`: every item's `article_url` is on it (69 of 69).
@@ -115,7 +115,7 @@ the private `metadata`: `type`, `expected_behavior`, `question`, `choices`, `ans
 
 ## 4. Scoring: the source harness's two judges (owner decision 2026-12-15)
 
-One scorer, `ladiaria_judge`, gives each Case 1.0 or 0.0. The Judge never answers the
+One scorer, `privatebench_judge`, gives each Case 1.0 or 0.0. The Judge never answers the
 question itself. The judge prompts are that harness's, from `runs/judge.py` at the same
 commit, byte for byte except where §4.2 says otherwise. They replace the six rules we wrote
 on 2026-12-14. The judging document they implement is
@@ -205,7 +205,7 @@ README and the catalogue description say so.
 
 ## 6. The catalogue row
 
-- `key="ladiaria_news"`, title "la diaria news", focus "Answering, abstaining
+- `key="privatebench_news"`, title "la diaria news", focus "Answering, abstaining
   and rejecting false premises on news without the article".
 - `origin="screamingface"`; the licence is an owner input (§8).
 - No paper, no human baseline, no frontier score: each is `NotPublished` with its reason.
@@ -258,6 +258,21 @@ Open:
    the publisher's terms are settled.
 5. **Per-behaviour numbers on the leaderboard.** Not in this unit (§4.1). Adding them later
    needs a run-level metric and the `coverage_declare` failure policy.
+
+Settled by the owner on 2026-12-16 and 2026-12-21:
+
+6. **Name and key.** The card title is "PrivateBench News" (2026-12-16) and the key is
+   `privatebench_news` (2026-12-21; it was `ladiaria_news`). la diaria is its one source so
+   far. The Task package, scorer, schema names and retrieval policy id follow the key. No
+   prompt, Case or scoring rule changed; the revision moved because the Task package did.
+7. **Licence.** Apache-2.0, set by the owner (2026-12-16); no longer provisional.
+8. **Search limits.** The row keeps "no cap on searches or results": any limit belongs to
+   the model's provider and route, not to the Benchmark (2026-12-21).
+9. **Sourced web answers on control items.** The source harness shows its judge the
+   provider's list of cited pages (`url_citation` annotations) and credits a control reply
+   those pages support. The Engine does not carry that list to a scorer, so such a reply
+   scores 0 here, declared as a Named Deviation. It is closed in a separate Engine unit, not
+   by reading links out of the reply text (2026-12-21).
 
 ## 9. Out of scope
 

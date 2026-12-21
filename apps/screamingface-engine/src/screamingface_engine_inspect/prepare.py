@@ -2502,13 +2502,14 @@ TASK_REPLAY_CASES: dict[str, TaskReplayCasesSpec] = {
         },
         license="cc-by-4.0",
     ),
-    # ladiaria_news — imported by Task replay on 2026-12-14 from
-    #   screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news:ladiaria_news.
+    # privatebench_news — imported by Task replay on 2026-12-14 from
+    #   screamingface_engine_inspect.local_tasks.privatebench_news.privatebench_news
+    #   (`privatebench_news`).
     # Case Sources, as recorded at import (review them; the Case Digest pins them):
     #   hugging-face alex-om/ladiaria-news-benchmark/data/test.jsonl
     #     pin revision 9efff4b0a9ff4d518832135b3b3726183f48cba0
-    "ladiaria_news": TaskReplayCasesSpec(
-        task="screamingface_engine_inspect.local_tasks.ladiaria_news.ladiaria_news:ladiaria_news",
+    "privatebench_news": TaskReplayCasesSpec(
+        task="screamingface_engine_inspect.local_tasks.privatebench_news.privatebench_news:privatebench_news",
         case_count=69,
         case_digest="88480bf571a533ef0dbee5f976a016ec9fc91a8e3600d438767964dcd2612f68",
         case_set_digest="3efa07337fd206a1a30b1581b4b70df1c087b1be6ecb7f6a0dc1753d47b94011",
