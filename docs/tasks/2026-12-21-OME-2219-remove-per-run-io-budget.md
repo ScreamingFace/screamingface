@@ -1,7 +1,7 @@
 ---
 id: OME-2219
 linear_url: https://linear.app/openmined/issue/OME-2219/remove-the-per-run-io-budget-of-a-deployed-engine-run
-status: In Progress
+status: In Review
 type: task
 priority: high
 labels: [screamingface-engine, agentic, autonomous]
@@ -31,3 +31,4 @@ Spec: `docs/spec/2026-12-17-remove-per-run-io-budget.md`.
 Plan: `docs/plan/2026-12-17-remove-per-run-io-budget.md`.
 Ledger: `docs/work/2026-12-17-remove-per-run-io-budget.md`.
 Branch: `OME-2219-remove-per-run-io-budget`.
+PR: https://github.com/ScreamingFace/screamingface/pull/2448

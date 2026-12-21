@@ -134,3 +134,6 @@ From 4 to 32 open calls the peak grows by about 8.3 MiB for each more open call 
   the existing tests").
 - **Branch:** renamed to `OME-2219-remove-per-run-io-budget`.
 - **Mirror:** `docs/tasks/2026-12-21-OME-2219-remove-per-run-io-budget.md`.
+- **Push and PR:** the pre-push hook ran `run_gates.py screamingface-engine` without
+  `--skip-append-only` on Python 3.13: all green. PR #2448
+  (`https://github.com/ScreamingFace/screamingface/pull/2448`), `Refs: OME-2219`.
