@@ -1,6 +1,7 @@
-"""The gateway lifespan always arms the frozen copy sweep trigger and stops it at shutdown.
+"""The gateway lifespan arms the frozen copy sweep trigger when the switch is on, and stops it.
 
-(OME-1947, prd/copy-sweep.md S-24 and S-32, contracts.md K7)
+(OME-1947, prd/copy-sweep.md S-24 and S-32, contracts.md K7; the switch and its off default are
+the 2026-12-21 pause, docs/spec/2026-12-21-frozen-copy-sweep-pause.md)
 
 WHY these tests build their own app and TestClient in the test body: the start log record is
 written while the lifespan starts, and the `client` fixture starts it before the test body runs.
@@ -37,17 +38,18 @@ def _prepare_sqlite(database_url: str) -> None:
     asyncio.run(_prepare())
 
 
-def _app(tmp_path: Path, **env: str) -> FastAPI:
+def _app(tmp_path: Path, **env: str | None) -> FastAPI:
+    # WHY the switch is on here: most tests prove what the armed sweep does. A test passes
+    # AIGW_FROZEN_COPY_SWEEP_ENABLED=None to leave the variable out and get the code default.
     sqlite_url = f"sqlite://{tmp_path / 'aigateway.sqlite3'}"
     _prepare_sqlite(sqlite_url)
-    settings = Settings(
-        **{
-            "_env_file": None,
-            "AIGATEWAY_DATABASE_URL": sqlite_url,
-            "AIGW_AUTH_MODE": "disabled",
-            **env,
-        }
-    )
+    values: dict[str, str | None] = {
+        "AIGATEWAY_DATABASE_URL": sqlite_url,
+        "AIGW_AUTH_MODE": "disabled",
+        "AIGW_FROZEN_COPY_SWEEP_ENABLED": "true",
+        **env,
+    }
+    settings = Settings(**{"_env_file": None, **{k: v for k, v in values.items() if v is not None}})
     return create_app(settings=settings)
 
 
@@ -66,10 +68,11 @@ class _FakeTrigger:
         self.calls.append("stop")
 
 
-def test_the_lifespan_always_arms_the_sweep_trigger_and_stops_it_at_shutdown(
+def test_the_lifespan_arms_the_sweep_trigger_when_enabled_and_stops_it_at_shutdown(
     tmp_path: Path,
 ) -> None:
-    # Cache snapshots and auth are off in these settings: this proves the arm has no condition.
+    # Cache snapshots and auth are off in these settings: this proves the switch is the only
+    # condition of the arm.
     app = _app(tmp_path)
 
     with _client(app):
@@ -92,13 +95,45 @@ def test_the_trigger_uses_the_interval_of_the_settings(tmp_path: Path) -> None:
         assert app.state.frozen_copy_sweep_trigger.interval_s == 120.0
 
 
-def test_no_setting_can_turn_the_sweep_off() -> None:
+def test_the_switch_is_off_by_default_and_is_the_only_sweep_switch() -> None:
     names = list(Settings.model_fields)
 
-    assert [n for n in names if "sweep_enabled" in n] == []
+    assert Settings.model_fields["frozen_copy_sweep_enabled"].default is False
     assert [
         n for n in names if n.startswith("frozen_copy_") and ("enabled" in n or n.endswith("_from"))
-    ] == []
+    ] == ["frozen_copy_sweep_enabled"]
+
+
+def test_the_default_settings_arm_no_trigger_and_log_the_pause(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = _app(tmp_path, AIGW_FROZEN_COPY_SWEEP_ENABLED=None)
+    assert app.state.settings.frozen_copy_sweep_enabled is False
+
+    with caplog.at_level(logging.INFO, logger=_MAIN_LOGGER):
+        with _client(app):
+            assert getattr(app.state, "frozen_copy_sweep_trigger", None) is None
+
+    messages = [r.getMessage() for r in caplog.records if r.name == _MAIN_LOGGER]
+    assert [m for m in messages if m.startswith("frozen copy sweep armed")] == []
+    assert (
+        "frozen copy sweep disabled (AIGW_FROZEN_COPY_SWEEP_ENABLED=false); "
+        "open copies are not swept"
+    ) in messages
+
+
+def test_a_disabled_sweep_does_not_start_or_stop_a_trigger_put_on_app_state(
+    tmp_path: Path,
+) -> None:
+    app = _app(tmp_path, AIGW_FROZEN_COPY_SWEEP_ENABLED="false")
+    fake = _FakeTrigger()
+    app.state.frozen_copy_sweep_trigger = fake
+
+    with _client(app):
+        assert fake.calls == []
+
+    assert fake.calls == []
+    assert app.state.frozen_copy_sweep_trigger is fake
 
 
 def test_the_lifespan_starts_and_stops_a_trigger_put_on_app_state(tmp_path: Path) -> None:

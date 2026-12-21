@@ -306,15 +306,21 @@ class Settings(BaseSettings):
         validation_alias="AIGW_FROZEN_COPY_MAX_ENTRY_BYTES",
     )
 
-    # FEATURE (OME-1947): the frozen copy retention sweep. It has no switch: each gateway always
-    # runs it (owner decision Q22). Interval = time between two periodic runs; idle time = an open
-    # copy with no new entry for this long becomes `abandoned`; budget = most entries one run
-    # deletes.
+    # FEATURE (OME-1947): the frozen copy retention sweep. Owner decision Q22 said "no switch";
+    # on 2026-12-21 the sweep was paused: it runs only when `frozen_copy_sweep_enabled` is true,
+    # and the default is false (spec docs/spec/2026-12-21-frozen-copy-sweep-pause.md). The default
+    # is the off value so that a deploy stops the sweep with no infra change. Interval = time
+    # between two periodic runs; idle time = an open copy with no new entry for this long becomes
+    # `abandoned`; budget = most entries one run deletes.
     # AIDEV-NOTE: advice, not a check (the idle time has no lower limit tied to the engine, Q18):
     # keep the idle time above the longest engine run, a detached Run's Candidate (up to 7 days,
     # OME-2085), or the sweep abandons the copy of a run that is still in progress (spec
     # prd/copy-sweep.md section 4.1). 8 days is the same as the engine run queue retention. This
     # replaces Q5 (24 hours) of the retention spec (OME-2141).
+    # TODO(frozen-copy-sweep-pause): set the default back to True when the pause ends.
+    frozen_copy_sweep_enabled: bool = Field(
+        default=False, validation_alias="AIGW_FROZEN_COPY_SWEEP_ENABLED"
+    )
     frozen_copy_sweep_interval_seconds: int = Field(
         default=3600, ge=60, validation_alias="AIGW_FROZEN_COPY_SWEEP_INTERVAL_SECONDS"
     )
