@@ -1,5 +1,5 @@
 ---
-ticket: OME-2198
+ticket: OME-2198, OME-2218
 stack: screamingface-engine
 status: done
 started: 2026-12-17

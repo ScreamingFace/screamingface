@@ -25,7 +25,7 @@ import httpx
 from screamingface._core.ports import _ResultArtifact, _RunOutcome, _RunResult
 from screamingface._core.retry import _RETRYABLE_STATUS
 from screamingface._core.wire import _NO_LOGIN, _REPLAY_SAFE
-from screamingface._engine.runs import _RUN_ID, _SHA256
+from screamingface._engine.runs import _RUN_ID, _SHA256, _problem_detail, problem_code
 from screamingface._results.store import SavedRun, storage_error, sync_directory
 from screamingface.errors import EngineUnavailableError, ExecutionError
 
@@ -89,9 +89,31 @@ class _Download:
         return "".join(self.pieces)
 
 
+RUN_RESULT_LOST = "run_result_lost"
+
+
+def _coded(response: httpx.Response) -> bool:
+    """Whether a refusal is the Engine's Problem, whose code is read off its bounded body.
+
+    WHY only then (OME-2198): a bare 404 or 410 is an expiry and its body is never read; a
+    Problem may say the store lost the result, which is not an expiry.
+    """
+    media_type = response.headers.get("content-type", "").split(";", 1)[0].strip()
+    return response.status_code == 404 and media_type.casefold() == "application/problem+json"
+
+
 def _response(response: httpx.Response, outcome: _RunOutcome, key: str | None = None) -> None:
     from screamingface._engine.transport import _raise_response
 
+    if response.status_code == 404 and problem_code(response) == RUN_RESULT_LOST:
+        # WHY its own code (OME-2198): within its Run's retention the Engine's store lost the
+        # result (a crash), so it is not an expiry; the Engine's detail says to run it again.
+        raise ExecutionError(
+            "The SF Engine's run-results store lost this result",
+            code=RUN_RESULT_LOST,
+            permanent=True,
+            hint=_problem_detail(response) or "Run that Candidate again.",
+        )
     if response.status_code in (404, 410):
         age = datetime.now(UTC) - outcome.completed_at
         copy = "" if key is None else f"; no local copy for saved run {key}"
@@ -164,7 +186,7 @@ def _stream_sync(
         "GET", ticket.path, headers=_headers(ticket, token), extensions=_extensions(ticket, login)
     ) as response:
         if not response.is_success:
-            if response.status_code in (404, 410):
+            if response.status_code in (404, 410) and not _coded(response):
                 _response(response, outcome, key)
             if response.headers.get("content-encoding", "identity") != "identity":
                 _response(_error_response(response, b""), outcome, key)
@@ -190,7 +212,7 @@ async def _stream_async(
         "GET", ticket.path, headers=_headers(ticket, token), extensions=_extensions(ticket, login)
     ) as response:
         if not response.is_success:
-            if response.status_code in (404, 410):
+            if response.status_code in (404, 410) and not _coded(response):
                 _response(response, outcome, key)
             if response.headers.get("content-encoding", "identity") != "identity":
                 _response(_error_response(response, b""), outcome, key)
