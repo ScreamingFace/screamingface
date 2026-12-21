@@ -136,7 +136,7 @@ class _Launcher:
     def __init__(self, procs: dict[str, _Proc]) -> None:
         self._procs = procs
 
-    async def launch(self, env: Any, *, io_budget: Any) -> Any:
+    async def launch(self, env: Any) -> Any:
         return self._procs[env[job_env.TOPIC]]
 
 
@@ -153,7 +153,6 @@ def _worker(
         publisher=publisher,  # type: ignore[arg-type]
         slots=2,
         drain_grace_s=0.1,
-        io_capacity=4,
         memory_budget_bytes=4 * 1024**3,
         resident_budget_bytes=budget,
         spawn=lambda *a, **k: None,  # type: ignore[arg-type,return-value]  # replaced below

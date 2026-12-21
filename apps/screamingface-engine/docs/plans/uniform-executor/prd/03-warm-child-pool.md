@@ -32,7 +32,7 @@ child.
 - The worker forwards child stdout (INFO) and stderr (WARNING) to its log. It does not use
   stdin. `[existing worker/supervisor.py:967-990]`
 - `_io_budget()` = `max(1, io_capacity / (active + spawning))`, computed at spawn.
-  `[existing worker/supervisor.py:751-766]`
+  `[existing worker/supervisor.py:751-766]` Removed on 2026-12-17 (`docs/spec/2026-12-17-remove-per-run-io-budget.md`).
 - The hard wall is `deadline_s + stream_grace_s + 30 s`; SIGTERM, then SIGKILL after 10 s.
   `[existing worker/supervisor.py:788-873]`
 - `_classify` maps exit results to terminal frames. `[existing worker/supervisor.py:875-933]`
@@ -57,7 +57,7 @@ child.
    before it spawns its own (F9). With 0, the
    supervisor spawns on claim and still uses the same READY/spec protocol. So there is one
    code path.
-4. `io_concurrency` is computed at hand-off.
+4. The RUN_SPEC has no `io_concurrency` since 2026-12-17 (`docs/spec/2026-12-17-remove-per-run-io-budget.md`).
 5. The hard wall starts at hand-off (ACK), not at spawn.
 
 ## 3. Scenarios and acceptance criteria
@@ -98,7 +98,7 @@ The answers state no error behavior for this component. All error paths are deri
 | WC-D12 | Config change rolls the pool | [existing deploy/helm/templates/deployment-runner.yaml checksum annotations] | L×M |
 
 - **WC-D1.** Given the warm phase runs with a process environment in which every per-run key
-  (`job_env.WRITTEN_BY_APP` keys and `IO_CONCURRENCY`) is a sentinel that raises when read,
+  (`job_env.WRITTEN_BY_APP` keys and the retired `IO_CONCURRENCY`) is a sentinel that raises when read,
   when the child boots to READY, then no sentinel is read.
 - **WC-D2.** Given the worker wrote a RUN_SPEC, when the child exits before it writes `ACK`,
   then the worker hands the same run to a new child once. If that also fails before ACK, the
@@ -182,7 +182,7 @@ supervisor pool. Linux-only tests keep the `skipif(sys.platform != "linux")` rul
 | WRM-15 | `bad_spec_exits_2_before_ack` (size, JSON, version) | unit | [proposed — WC-D9] | M×L | bounded `readline(1 MiB)` |
 | WRM-16 | `zero_warm_children_uses_same_protocol` | unit | [proposed — WC-D10] | M×M | spawn → READY → spec |
 | WRM-17 | `cancel_between_spec_and_ack_stops_once` | unit | [proposed — WC-D11] | M×L | cancel handler knows `assigned` state |
-| WRM-18 | `io_concurrency_computed_at_handoff` | unit | [proposed] | L×M | move `_io_budget()` call |
+| WRM-18 | `io_concurrency_computed_at_handoff` | unit | [removed 2026-12-17] | L×M | move `_io_budget()` call |
 | WRM-19 | `run_spec_never_logged` | unit | [proposed — §4 security] | M×L | no log call with spec content |
 | WRM-20 | `warm_metrics_exposed` | unit | [proposed — §4] | L×M | `worker/metrics.py` |
 | WRM-21 | `chart_renders_warm_children_and_bounds` | unit (chart render) | [proposed] | L×M | `runnerPool.warmChildren`, schema 0..workerSlots |

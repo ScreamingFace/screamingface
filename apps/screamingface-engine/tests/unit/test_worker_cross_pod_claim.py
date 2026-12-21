@@ -226,7 +226,6 @@ def _pod(publisher: Any, *, spawn: Any = None, control: Any = None) -> Worker:
         publisher=publisher,
         slots=2,
         drain_grace_s=0.1,
-        io_capacity=4,
         memory_budget_bytes=1024**3,
         spawn=spawn,
         control=control,

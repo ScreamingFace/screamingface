@@ -208,3 +208,13 @@ def test_the_bundled_store_pins_a_version_that_has_the_self_configuration_flags(
         f"garage.image is v{match[1]}.{match[2]}.{match[3]}, below the v2.3.0 floor that "
         "introduced --single-node / --default-access-key / --default-bucket"
     )
+
+
+def test_the_app_configmap_has_no_runner_io_budget() -> None:
+    """T7 (docs/spec/2026-12-17-remove-per-run-io-budget.md): the chart writes no per-run I/O
+    budget for the App, and has no value for it."""
+    values = (_CHART.parent / "values.yaml").read_text(encoding="utf-8")
+
+    assert "URL4_CLOUD_RUNNER_IO_CONCURRENCY" not in _yaml_keys(_APP_ENV)
+    assert "runnerIoConcurrency" not in _chart_text()
+    assert "runnerIoConcurrency" not in values

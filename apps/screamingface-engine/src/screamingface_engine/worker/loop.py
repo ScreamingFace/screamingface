@@ -152,7 +152,6 @@ class Worker:
         publisher: _Publisher,
         slots: int,
         drain_grace_s: float,
-        io_capacity: int,
         memory_budget_bytes: int,
         resident_budget_bytes: int | None = None,
         spawn: Callable[..., Awaitable[_ChildProcess]] | None = None,
@@ -267,7 +266,6 @@ class Worker:
             trim_retained=trim_retained,
             memory_budget_bytes=memory_budget_bytes,
             resident_budget_bytes=resident_budget_bytes,
-            io_capacity=io_capacity,
             draining=self._draining,
             terminating=self._terminating,
             children=self._children,
@@ -884,7 +882,6 @@ def run_worker(settings: Settings | None = None) -> None:
                 # and the queue's ack-pending bound cannot disagree.
                 slots=settings.run_queue_worker_slots,
                 drain_grace_s=settings.worker_drain_grace_s,
-                io_capacity=settings.worker_io_capacity,
                 memory_budget_bytes=settings.worker_memory_budget_bytes,
                 resident_budget_bytes=settings.worker_resident_budget_bytes,
                 reclaim=publisher.delete_stream,

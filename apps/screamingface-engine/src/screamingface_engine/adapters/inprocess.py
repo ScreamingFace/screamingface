@@ -347,6 +347,9 @@ class InProcessJobRunner(IdentityAwareJobRunner):
         run from a worker's, and a variable added to one adapter is visibly missing from the
         other.
         """
+        # INVARIANT (OME-908): local mode's downstream bound is the shared fair-share gate,
+        # NEVER an env value. This strip removes a retired `IO_CONCURRENCY` that the
+        # operator's shell may still export.
         env = job_env.without_retired_keys(self._base_env)
         env[job_env.TOPIC] = topic
         env[job_env.EXPRESSION] = url4
@@ -389,13 +392,7 @@ class InProcessJobRunner(IdentityAwareJobRunner):
         env.pop(job_env.REPLAY_FROZEN_COPY, None)
         env.update(job_env.capture_env(capture))
         env.update(job_env.replay_frozen_copy_env(replay_frozen_copy))
-        # INVARIANT (OME-908): local mode's downstream bound is the shared fair-share gate,
-        # NEVER this env — a copy exported in the operator's shell would stack a per-run
-        # `BoundedIOLayer` UNDER the gate and re-introduce exactly the static bound local
-        # mode replaced. Popped unconditionally; the gate reaches runs through the
-        # executor factory's `io_gate`, not through env.
-        env.pop(job_env.IO_CONCURRENCY, None)
-        # Same reset: the shape is THIS run's, never an ambient value (uniform executor PRD 04).
+        # WHY a reset: the shape is THIS run's, never an ambient value (uniform executor PRD 04).
         env.pop(job_env.RUN_SHAPE, None)
         env.pop(job_env.CHAT_INPUT, None)
         env[job_env.SPEC_VERSION] = job_env.CURRENT_SPEC_VERSION

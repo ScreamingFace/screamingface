@@ -1,0 +1,170 @@
+{
+  "issue": "OME-2219",
+  "branch": "OME-2219-remove-per-run-io-budget",
+  "approver": "Ionesio Junior (owner), in session, 2026-12-17 (\"plan approved! also the changing in the existing tests\", after the list of the 40 files and their changes in section U7 of the plan); a maintainer reviews them again on the PR",
+  "date": "2026-12-17",
+  "scope": "Only the changes that the deletion of the per-run I/O budget makes necessary (plan docs/plan/2026-12-17-remove-per-run-io-budget.md, section U7). (1) Six tests that pin only the deleted logic are deleted: test_the_spawn_time_io_budget_is_io_capacity_over_active_children (test_queue_fairness.py), test_concurrent_spawns_from_one_claim_batch_divide_the_io_budget (test_worker_claim.py), test_io_concurrency_computed_at_handoff (test_supervisor_launch.py), and test_the_io_concurrency_env_name_is_per_run, test_the_env_reader_is_total_and_fails_safe, test_a_stated_budget_reaches_url4_run (test_runner_io_concurrency.py). (2) Tests that also assert the budget lose only that part; the other assertions stay: test_run_queue_codec.py, test_job_env_contract.py, test_warm_pool.py, test_child_protocol.py, test_runner_io_concurrency.py, test_runners_factory.py, and the set _CODEC_ONLY of test_chat_run_shape.py. (3) Argument only, no assertion changes: the deleted `io_capacity=` argument of a Worker or RunSupervisor fixture, `io_budget` in a fake launcher or a `launch` call, `io_concurrency=` of `encode_spec`, the count argument of `cold_child_env`, the stub of `RunSupervisor._io_budget`, and a docstring sentence in test_cache_policy_threading.py. New tests in these files pin the removal.",
+  "reason": "Owner decision of 2026-12-17: delete the per-run I/O budget of a deployed Engine run (OME-908), so that a run uses the url4 default of 32 open calls. Each existing test in this list pins the deleted budget, or gives a deleted argument to a fixture, a fake or a helper. The blobs have the merge-base with origin/main of 2026-12-21 (25a5df4b7) as their base.",
+  "files": {
+    "apps/screamingface-engine/tests/integration/test_mount_direct_run_spine.py": {
+      "base_blob": "0a345db8e0fe8b91fc35080556e98eb96127047a",
+      "approved_blob": "7c59f5a323d5453eb009447ab0ca7cb777573d2d"
+    },
+    "apps/screamingface-engine/tests/integration/test_run_queue_roundtrip.py": {
+      "base_blob": "8df6e0b19f6251bb5242ba83e4ff2b8da92de6e6",
+      "approved_blob": "0c1a1dd5890e0663f272427059fd679b07320a9d"
+    },
+    "apps/screamingface-engine/tests/integration/test_warm_child_process.py": {
+      "base_blob": "d709d94f9c7fed45cca132df34c65323f55d3a8a",
+      "approved_blob": "1abd260b67387e0b849426a37f37ece46eb17a82"
+    },
+    "apps/screamingface-engine/tests/integration/test_worker_spine.py": {
+      "base_blob": "42815497af33edb0428193a6a1b83a38b1ffed4e",
+      "approved_blob": "806bcb8a6a8fcd1d510f0e015777d4ef552b7f34"
+    },
+    "apps/screamingface-engine/tests/qualification/c14_x5/test_x5_claim.py": {
+      "base_blob": "8dea12fa6d92c3a22e5375a87679b5d968324874",
+      "approved_blob": "c709edc2d4373b13be5e3e0090073551603f5447"
+    },
+    "apps/screamingface-engine/tests/qualification/c14_x5/test_x5_m0.py": {
+      "base_blob": "7ca08054a9b83d52455dd50200d5962b9249b61b",
+      "approved_blob": "7846fc54979f52d00c4dbdb1d24f448684d966ba"
+    },
+    "apps/screamingface-engine/tests/qualification/c14_x5/x5_child.py": {
+      "base_blob": "4f76ce93e4d413230d59f5006864512ae6272481",
+      "approved_blob": "d80f5e177893619b4463184477e57b07f19d68ee"
+    },
+    "apps/screamingface-engine/tests/qualification/c14_x5/x5_worker.py": {
+      "base_blob": "2765d6c69dc124ab753dc4e2bc5f57a2492b5f4e",
+      "approved_blob": "6209e2e86d5e975c1d10a01cec78a4f6284b8665"
+    },
+    "apps/screamingface-engine/tests/unit/test_activity_deployment.py": {
+      "base_blob": "a585850945fa99f27a5a658ecdd6822a53a8b753",
+      "approved_blob": "e15f1f5bbd349ed309452ebe33c27e8d3a32abb6"
+    },
+    "apps/screamingface-engine/tests/unit/test_cache_policy_threading.py": {
+      "base_blob": "469ea20b25ae64d2d9f82544d84ee745b87fb192",
+      "approved_blob": "4d91c8094d84da5df33654514852299228cec142"
+    },
+    "apps/screamingface-engine/tests/unit/test_chat_run_shape.py": {
+      "base_blob": "fa33b0e71e09e6db20b79e3d45c8c0dc7011edba",
+      "approved_blob": "6554f31abea91126658257db3c139c9bd25c00ba"
+    },
+    "apps/screamingface-engine/tests/unit/test_child_protocol.py": {
+      "base_blob": "d74ae7a149989f10c0b8f5506a5a7cdeaf444a51",
+      "approved_blob": "312bc403925372b1b42f78fb7971c7ceaedfc454"
+    },
+    "apps/screamingface-engine/tests/unit/test_deploy_time_chart_contract.py": {
+      "base_blob": "2a1a89f1d3b283ee055ef236fe7b2d33745d8006",
+      "approved_blob": "d1385968b5a5251af7a2ffca4d3b9295e91eacbb"
+    },
+    "apps/screamingface-engine/tests/unit/test_endpoint_route_execution.py": {
+      "base_blob": "75d0305da0bda8776855ee87328ff296b22025e7",
+      "approved_blob": "905c75683a2e91eec5913e68180f5aa0c18728e7"
+    },
+    "apps/screamingface-engine/tests/unit/test_failed_run_evidence_retention.py": {
+      "base_blob": "fbfdea58ebe12eb7e3460d81c1d3a311a0af5cc3",
+      "approved_blob": "7ff512f485972762e25b0b68efe90e31445f0504"
+    },
+    "apps/screamingface-engine/tests/unit/test_job_env_contract.py": {
+      "base_blob": "8ce76fee0faa867dceba55b1e5d35754d088dec6",
+      "approved_blob": "c5556590f2226e280256f0aa93925dd237119a69"
+    },
+    "apps/screamingface-engine/tests/unit/test_profile_carrier_retirement.py": {
+      "base_blob": "1d9ca47e96f3267c07a20bc83c71489a492f2cfb",
+      "approved_blob": "7f052154bdd49d26dc7a3630ddcbb861c501aca5"
+    },
+    "apps/screamingface-engine/tests/unit/test_queue_fairness.py": {
+      "base_blob": "7a1eab8e66973ff4e85f0fcba1123f0d5da1d83e",
+      "approved_blob": "1325a1cf79815cb3e3e2d5e91281f3a8c792ba5a"
+    },
+    "apps/screamingface-engine/tests/unit/test_queue_runner_cancel.py": {
+      "base_blob": "0a2f19a45da3d1c78897b7a27341668dc48ee078",
+      "approved_blob": "48fb0be9f75e1a6cf2ca7a7e2d2f7215d9ae24dc"
+    },
+    "apps/screamingface-engine/tests/unit/test_retained_run_cap.py": {
+      "base_blob": "612b97cae2e663ce207cf154034dbf9be98f8136",
+      "approved_blob": "81471e2a88cd608f5f229bc6da9d59d1c786090a"
+    },
+    "apps/screamingface-engine/tests/unit/test_run_queue_codec.py": {
+      "base_blob": "cf8d86d15fa54e63efdf9aa6020b7ac1d9fb292e",
+      "approved_blob": "4d952aa3183b04688e25a1ae053ec8f06d66a430"
+    },
+    "apps/screamingface-engine/tests/unit/test_runner_io_concurrency.py": {
+      "base_blob": "8e846c4b3bb2a34c71519919a142660e19d85a3a",
+      "approved_blob": "3aa34c59fde83cc500baa9323f9bafae519a1910"
+    },
+    "apps/screamingface-engine/tests/unit/test_runner_settlement.py": {
+      "base_blob": "12fc618e88cb5efce02c1650def4bcd3ad636688",
+      "approved_blob": "c46ca29c97b01671a397d48cb8665b7485cb2f7a"
+    },
+    "apps/screamingface-engine/tests/unit/test_runners_factory.py": {
+      "base_blob": "c5e5052472629635f42ba41aa7f57f1244415750",
+      "approved_blob": "02841d5ed4cd5ae13b4d13654f7012d3af2578e1"
+    },
+    "apps/screamingface-engine/tests/unit/test_supervisor_launch.py": {
+      "base_blob": "65e64894e9ad8affd418192e171a7f979a303ae8",
+      "approved_blob": "ccc11fcdda4a606a4b6126d81cda411eb162e28c"
+    },
+    "apps/screamingface-engine/tests/unit/test_supervisor_outcomes.py": {
+      "base_blob": "e7390d1cb66c4973034ffbde9b5305a829677ba4",
+      "approved_blob": "2a7b3685b6a971de647e857ec96441b2cef425d8"
+    },
+    "apps/screamingface-engine/tests/unit/test_supervisor_terminal_root_source.py": {
+      "base_blob": "784e35feb474930e2dffcd395aaae79c3993b1af",
+      "approved_blob": "7a5ab7753dbd0b1a071ab158105c5fd36bb4ef07"
+    },
+    "apps/screamingface-engine/tests/unit/test_supervisor_topic_claim.py": {
+      "base_blob": "fb397341e4bf85ce5afaeddc85fd257aabd68db6",
+      "approved_blob": "a00d74029a76343cb3d0a6935069d730346abb20"
+    },
+    "apps/screamingface-engine/tests/unit/test_warm_pool.py": {
+      "base_blob": "b88678a581ba3c60477c6eca380964a323c47c8b",
+      "approved_blob": "ff31097b0523231f7b99c240744e836908b231dd"
+    },
+    "apps/screamingface-engine/tests/unit/test_warm_pool_settlement.py": {
+      "base_blob": "a002ad53b4183a1e763139ccf612837dbfe4f5f2",
+      "approved_blob": "9031f3bc269ee3d88731366827ef6430c7e48193"
+    },
+    "apps/screamingface-engine/tests/unit/test_worker_child_memory_cap.py": {
+      "base_blob": "862955222e79b6fffbc057446e4788525ad9da25",
+      "approved_blob": "9ea241b2389c8a6801417ff3ee03e2886b071126"
+    },
+    "apps/screamingface-engine/tests/unit/test_worker_claim.py": {
+      "base_blob": "64bc704355cab00cd719285d3e52ba1d88f19e88",
+      "approved_blob": "93720d5bb65f70e2089b6337081bd8844734ab24"
+    },
+    "apps/screamingface-engine/tests/unit/test_worker_cross_pod_claim.py": {
+      "base_blob": "1c27ca21ceecd9ad737617473fa78d3ccf03ba47",
+      "approved_blob": "0aef9d60f0f7a09f262f6bcf2cb496e1198743a6"
+    },
+    "apps/screamingface-engine/tests/unit/test_worker_deletion_cost_drain_stop.py": {
+      "base_blob": "61b7afb9be5ab74e3eaab9d7f8a0b152bb385e88",
+      "approved_blob": "5e61dd56f77cf765bd3b0a070012172a019fa2a5"
+    },
+    "apps/screamingface-engine/tests/unit/test_worker_deletion_cost_wiring.py": {
+      "base_blob": "588c7b3500afcdd205c06e8ea370b3e30afb4db2",
+      "approved_blob": "fbbc8dad05940c30dff30a1f1cce38db4b25c045"
+    },
+    "apps/screamingface-engine/tests/unit/test_worker_metrics.py": {
+      "base_blob": "974db633db9f0219c33403f03393c55940cdd567",
+      "approved_blob": "68bd6f0337ee9bde5d27479117f51ab3972ca5de"
+    },
+    "apps/screamingface-engine/tests/unit/test_worker_resident_memory_budget.py": {
+      "base_blob": "b86c1fdc28fc1e2357626f4527c8d265e905aebf",
+      "approved_blob": "1c299bf03d4f3184f37f95889ea5b91b83c7daf6"
+    },
+    "apps/screamingface-engine/tests/unit/test_worker_slot_cancellation.py": {
+      "base_blob": "ae669810e3afbb3aca6a05deaf8b38a28f205100",
+      "approved_blob": "7817d967be34a4b3efcbba67bca3063c1fa581bc"
+    },
+    "apps/screamingface-engine/tests/unit/test_worker_slot_report_wiring.py": {
+      "base_blob": "81b770b707d033034ebc3a52b1009446a9872691",
+      "approved_blob": "da9b8eedc51c837db632592a3155be7f91702549"
+    },
+    "apps/screamingface-engine/tests/unit/test_world_config_revision.py": {
+      "base_blob": "64ff4a53d2750fcaa940aeaae5dbbfcc238202dc",
+      "approved_blob": "5ef3d0cc562caafe7d3312b4c18fbc259ad73c4b"
+    }
+  }
+}

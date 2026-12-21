@@ -95,13 +95,13 @@ class _Launcher:
 
     def __init__(self, proc: Any, *, delay_s: float = 0.0, gate: asyncio.Event | None = None):
         self._proc, self._delay_s, self._gate = proc, delay_s, gate
-        self.launched: list[tuple[dict[str, str], int]] = []
+        self.launched: list[dict[str, str]] = []
 
-    async def launch(self, env: Any, *, io_budget: Any) -> Any:
+    async def launch(self, env: Any) -> Any:
         if self._gate is not None:
             await self._gate.wait()
         await asyncio.sleep(self._delay_s)
-        self.launched.append((dict(env), io_budget()))
+        self.launched.append(dict(env))
         if isinstance(self._proc, Exception):
             raise self._proc
         return self._proc
@@ -113,7 +113,6 @@ def _worker(publisher: _Publisher, launcher: _Launcher) -> Worker:
         publisher=publisher,  # type: ignore[arg-type]
         slots=1,
         drain_grace_s=0.1,
-        io_capacity=4,
         memory_budget_bytes=1024**3,
         spawn=lambda *a, **k: None,  # type: ignore[arg-type,return-value]  # replaced below
         deadline_margin_s=0.05,
@@ -168,17 +167,6 @@ async def test_a_refused_launch_names_its_code_in_the_terminal_frame() -> None:
     await worker._supervisor.supervise(msg)  # type: ignore[arg-type]
     assert [f.data.error.code for f in publisher.published] == ["unsupported_spec_version"]
     assert msg.acked
-
-
-async def test_io_concurrency_computed_at_handoff() -> None:
-    """WRM-18: the budget handed to the child is the fair share at hand-off time."""
-    publisher = _Publisher()
-    launcher = _Launcher(_Proc(exit_after_s=0.0))
-    worker = _worker(publisher, launcher)
-    worker._supervisor._children.update({_Proc(), _Proc(), _Proc()})  # type: ignore[arg-type]  # noqa: SLF001
-    await worker._supervisor.supervise(_Msg("t-io"))  # type: ignore[arg-type]
-    # 3 live siblings + this run's own reservation → 4 // 4 = 1.
-    assert launcher.launched[0][1] == 1
 
 
 async def test_an_unknown_spec_major_version_is_refused_with_its_code() -> None:

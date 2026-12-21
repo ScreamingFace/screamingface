@@ -35,13 +35,12 @@ def test_spec_env_equals_message_env_codec() -> None:
     child reads the same keys with the same meaning as the worker did."""
     message = encode_message("t-1", "(gpt,claude)!'hi'", 60, identity={"X-User-Email": "a@x"})
     decoded = decode_message(message)
-    spec = cp.decode_spec(cp.encode_spec(decoded, io_concurrency=3))
+    spec = cp.decode_spec(cp.encode_spec(decoded))
     assert spec.env == decoded
-    assert spec.io_concurrency == 3
 
 
 def test_spec_is_one_json_line_with_the_spec_version() -> None:
-    line = cp.encode_spec({job_env.TOPIC: "t"}, io_concurrency=1)
+    line = cp.encode_spec({job_env.TOPIC: "t"})
     assert line.endswith(b"\n") and line.count(b"\n") == 1
     assert json.loads(line)["spec_version"] == cp.SPEC_VERSION == "2"
 
@@ -95,3 +94,24 @@ def test_a_refusal_carries_its_code() -> None:
         "unsupported_spec_version"
     )
     assert cp.refused_code(cp.ACK) is None
+
+
+# --- no I/O budget in the RUN_SPEC (docs/spec/2026-12-17-remove-per-run-io-budget.md) -------
+
+
+def test_a_run_spec_has_no_io_concurrency() -> None:
+    """T3: the RUN_SPEC line has `spec_version` and `env` only; the version stays "2"."""
+    line = cp.encode_spec({job_env.TOPIC: "t"})
+    body = json.loads(line)
+
+    assert set(body) == {"spec_version", "env"}
+    assert body["spec_version"] == cp.SPEC_VERSION == "2"
+    assert cp.decode_spec(line) == cp.RunSpec(env={job_env.TOPIC: "t"})
+
+
+def test_a_spec_from_an_older_worker_is_accepted() -> None:
+    """D4: a line that still has `io_concurrency` is accepted, and the field is ignored."""
+    spec = cp.decode_spec(b'{"spec_version":"2","env":{"k":"v"},"io_concurrency":1}\n')
+
+    assert spec == cp.RunSpec(env={"k": "v"})
+    assert not hasattr(spec, "io_concurrency")

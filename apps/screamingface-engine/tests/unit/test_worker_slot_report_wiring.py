@@ -168,7 +168,6 @@ def _worker(
         publisher=_FakePublisher(),
         slots=2,
         drain_grace_s=0.05,
-        io_capacity=4,
         memory_budget_bytes=1024**3,
         pull_timeout_s=0.05,
         spawn=spawn,

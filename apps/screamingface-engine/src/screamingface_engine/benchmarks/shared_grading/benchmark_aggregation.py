@@ -102,8 +102,7 @@ from screamingface_engine.process_memory import log_process_memory
 #: WHY 4: a judged Case's hook spends its time waiting on a judge call through the AI
 #: Gateway, which admits 4 calls per provider at a time (`AIGW_PROVIDER_MAX_CONCURRENCY`)
 #: and queues the rest. 4 Cases in flight keep that provider busy without piling a
-#: backlog that a second run's calls would wait behind — the same reasoning that sets a
-#: deployed run's I/O budget to 4 (`Settings.runner_io_concurrency`). Judge calls ride
+#: backlog that a second run's calls would wait behind. Judge calls ride
 #: the node's own model route, not the run's bounded I/O layer, so this is the only
 #: bound on them.
 CASE_GRADING_CONCURRENCY: int = 4

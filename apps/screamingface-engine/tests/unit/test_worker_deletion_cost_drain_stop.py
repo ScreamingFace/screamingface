@@ -176,7 +176,6 @@ async def test_a_failing_writer_makes_no_attempt_after_the_drain_signal() -> Non
         publisher=_FakePublisher(),
         slots=2,
         drain_grace_s=5.0,
-        io_capacity=4,
         memory_budget_bytes=1024**3,
         pull_timeout_s=0.05,
         spawn=_async_spawn(proc),

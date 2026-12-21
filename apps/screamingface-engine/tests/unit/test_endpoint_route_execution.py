@@ -168,7 +168,7 @@ def test_a_cold_child_inherits_the_runner_pods_world_config() -> None:
     pod = {job_env.RUNNER_CONFIG: _POD_WORLD, job_env.NATS_URL: "nats://broker:4222"}
     run = decode_message(encode_message("topic-1", _MIXED, 60, identity={"X-User-Email": _CALLER}))
 
-    child = cold_child_env(pod, run, 4)
+    child = cold_child_env(pod, run)
 
     assert child[job_env.RUNNER_CONFIG] == _POD_WORLD
     assert child[job_env.EXPRESSION] == _MIXED

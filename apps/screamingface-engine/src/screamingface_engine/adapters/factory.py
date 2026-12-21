@@ -85,7 +85,6 @@ def build_job_runner(
             control=ControlClient(settings.nats_url),
             clock=lambda: datetime.now(UTC),
             capability_lifetime_s=settings.capability_lifetime_s,
-            io_concurrency=settings.runner_io_concurrency,
             extra_models=extra_models,
             world_digest=world_digest,
             depth_ceiling=settings.run_queue_depth_ceiling,

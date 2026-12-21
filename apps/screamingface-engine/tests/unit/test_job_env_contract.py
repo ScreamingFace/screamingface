@@ -39,7 +39,6 @@ def _scheduled_env(**extra: Any) -> dict[str, str]:
             traceparent=extra.get("traceparent"),
             identity=extra.get("identity"),
             cache=extra.get("cache"),
-            io_concurrency=extra.get("io_concurrency", 4),
             extra_models=extra.get("extra_models", ()),
         )
     )
@@ -137,7 +136,6 @@ def test_the_codec_renders_the_full_per_run_contract() -> None:
         traceparent="00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
         identity={"X-User-Email": "a@b.c"},
         cache=CachePolicy(participate=True, max_age=300),
-        io_concurrency=7,
         extra_models=("openrouter/qwen/qwen2.5-7b-instruct",),
     )
 
@@ -151,7 +149,6 @@ def test_the_codec_renders_the_full_per_run_contract() -> None:
         job_env.CACHE_PARTICIPATE,
         job_env.CACHE_MAX_AGE_S,
         job_env.EXTRA_MODELS,
-        job_env.IO_CONCURRENCY,
         # Uniform executor (erd.md §2): every message states its major version. `RUN_SHAPE`
         # is written only for a direct run — absent means `expression`.
         job_env.SPEC_VERSION,

@@ -77,7 +77,6 @@ def _worker(
         publisher=publisher,  # type: ignore[arg-type]
         slots=1,
         drain_grace_s=0.1,
-        io_capacity=4,
         memory_budget_bytes=1024**3,
         spawn=lambda *a, **k: None,  # type: ignore[arg-type,return-value]  # replaced below
         deadline_margin_s=0.05,

@@ -103,7 +103,7 @@ def deploy_env(environ: Mapping[str, str]) -> dict[str, str]:
     the RUN_SPEC. A per-run key left in the worker's environment (an operator's stray export)
     would otherwise reach a run whose spec does not override it.
     """
-    per_run = job_env.WRITTEN_BY_APP | {job_env.IO_CONCURRENCY, CLIENT_VERSION_ENV}
+    per_run = job_env.WRITTEN_BY_APP | {CLIENT_VERSION_ENV}
     env = job_env.without_retired_keys(environ)
     return {key: value for key, value in env.items() if key not in per_run}
 
@@ -254,11 +254,8 @@ class WarmChildPool:
 
     # --- the hand-off ------------------------------------------------------------------------
 
-    async def launch(self, env: Mapping[str, str], *, io_budget: Callable[[], int]) -> _Process:
+    async def launch(self, env: Mapping[str, str]) -> _Process:
         """Hand the run to a warm child (or one spawned now) and return it once it ACKed.
-
-        `io_budget` is read at the hand-off itself — after any wait for a READY — so the fair
-        share divides by the runs alive when the run starts (WRM-18).
 
         Retries ONCE on a new child when the first EXITS before its ACK — no run code has run
         (WC-D2). Everything else is final, because a retry could run the run twice or hand the
@@ -271,7 +268,7 @@ class WarmChildPool:
         for attempt in (1, 2):
             handle = await self._take()
             try:
-                proc = await self._hand_off(handle, env, io_budget)
+                proc = await self._hand_off(handle, env)
             except _Retry as exc:
                 logger.warning("warm child died before its ACK (attempt %d): %s", attempt, exc)
                 continue
@@ -358,13 +355,11 @@ class WarmChildPool:
             if not future.done():
                 future.cancel()
 
-    async def _hand_off(
-        self, handle: WarmHandle, env: Mapping[str, str], io_budget: Callable[[], int]
-    ) -> _Process:
+    async def _hand_off(self, handle: WarmHandle, env: Mapping[str, str]) -> _Process:
         proc = handle.proc
         # INVARIANT: the spec goes over the private pipe and NOWHERE else — it carries the
         # caller's identity, so no log line may include it (WRM-19).
-        line = child_protocol.encode_spec(dict(env), io_concurrency=io_budget())
+        line = child_protocol.encode_spec(dict(env))
         if len(line) > child_protocol.MAX_SPEC_BYTES:
             # Checked HERE, before any child sees it: the child would refuse it, but it reads
             # only the limit — the rest of the write breaks the pipe, which reads as a crash

@@ -22,7 +22,7 @@ every benchmark kind, not only for `draco-3pass`.
 | Worker claim | A pod pulls `slots − active` messages, round-robin over buckets, 2 per visit | `workerSlots` (4) | `worker/loop.py:263-313`, `runner_queue.py:480-482, 797` |
 | Warm pool | Idle + running children ≤ slots; READY 60 s, ACK 10 s; one retry before ACK | `warmChildren` | `worker/warm_pool.py:163-437` |
 | Supervisor | One child per Run; heartbeat `in_progress`; hard wall = deadline + grace; classify exit; publish a terminal frame if the child did not; then ack | `RLIMIT_AS` 2 GiB per child | `worker/supervisor.py:354-1169`, `worker/exec_wrapper.py:25` |
-| IO share | Child IO budget = `max(1, capacity // (active + spawning))`, fixed at spawn | `worker_io_capacity` 4 | `worker/supervisor.py:904-919` |
+| IO share | Removed on 2026-12-17 (`docs/spec/2026-12-17-remove-per-run-io-budget.md`). Was: Child IO budget = `max(1, capacity // (active + spawning))`, fixed at spawn | `worker_io_capacity` 4 | `worker/supervisor.py:904-919` |
 | Inside the Run | Cases run one at a time (`iterate`, concurrency 1); every Case result is kept and passed to the aggregate as one array; judged Benchmarks mark Cases in the aggregate with 4 seats | `CASE_GRADING_CONCURRENCY = 4` | `benchmarks/protocol.py:269-300`, `shared_grading/benchmark_aggregation.py:99, 404-440` |
 | Pod resources | request = slots × 256 Mi + 128 Mi + warm excess; limit = slots × 1 Gi + 256 Mi (4,352 Mi); no CPU limit | chart `runnerPool.*` | `templates/deployment-runner.yaml:252-259` |
 

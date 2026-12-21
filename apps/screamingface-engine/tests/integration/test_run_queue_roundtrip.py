@@ -79,7 +79,6 @@ async def test_publish_pull_ack_round_trip() -> None:
             traceparent="00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
             identity={"X-User-Email": "a@b.c"},
             cache=CachePolicy(participate=True, max_age=300),
-            io_concurrency=7,
         )
 
         await queue.publish(message)

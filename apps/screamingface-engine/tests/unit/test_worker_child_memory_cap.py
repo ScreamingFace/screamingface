@@ -138,7 +138,6 @@ async def test_an_over_allocating_child_dies_alone_and_the_worker_survives(
         publisher=publisher,
         slots=2,
         drain_grace_s=0.1,
-        io_capacity=4,
         memory_budget_bytes=_BUDGET_BYTES,
     )
 

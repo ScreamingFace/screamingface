@@ -6,7 +6,7 @@ exactly one run from stdin. The worker writes that run as one RUN_SPEC line, and
 it before it runs any of the run's code.
 
     child → worker, control pipe:  READY {"pid": <int>, "world": "ok" | "error"}\\n
-    worker → child, stdin:         {"spec_version": "2", "env": {...}, "io_concurrency": <int>}\\n
+    worker → child, stdin:         {"spec_version": "2", "env": {...}}\\n
     child → worker, control pipe:  ACK\\n
     child → worker, control pipe:  SETTLED {"status": …, "error_code": …, "cost_usd": "…",
                                             "finished_at": "<ISO 8601>", "record": {…}}\\n
@@ -65,7 +65,6 @@ class Ready:
 @dataclass(frozen=True)
 class RunSpec:
     env: dict[str, str]
-    io_concurrency: int
 
 
 @dataclass(frozen=True)
@@ -170,8 +169,8 @@ def refused_code(line: bytes) -> str | None:
     return line[len(_REFUSED) :].strip().decode(errors="replace") or "spec_malformed"
 
 
-def encode_spec(env: dict[str, str], *, io_concurrency: int) -> bytes:
-    body = {"spec_version": SPEC_VERSION, "env": env, "io_concurrency": io_concurrency}
+def encode_spec(env: dict[str, str]) -> bytes:
+    body = {"spec_version": SPEC_VERSION, "env": env}
     # `ensure_ascii=False`: `\uXXXX` escapes would grow a spec past the limit that its
     # decoded size fits.
     return json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
@@ -190,14 +189,14 @@ def decode_spec(line: bytes) -> RunSpec:
     version = str(body.get("spec_version", ""))
     if version.split(".")[0] != SPEC_VERSION:
         raise SpecError("unsupported_spec_version", f"RUN_SPEC version {version!r} unsupported")
-    env, io = body.get("env"), body.get("io_concurrency")
+    env = body.get("env")
+    # WHY: a line from an older worker may still carry `io_concurrency`; it is ignored
+    # (docs/spec/2026-12-17-remove-per-run-io-budget.md, D4).
     if not isinstance(env, dict) or not all(
         isinstance(k, str) and isinstance(v, str) for k, v in env.items()
     ):
         raise SpecError("spec_malformed", "RUN_SPEC env must map strings to strings")
-    if not isinstance(io, int) or isinstance(io, bool) or io < 1:
-        raise SpecError("spec_malformed", "RUN_SPEC io_concurrency must be a positive integer")
-    return RunSpec(env=env, io_concurrency=io)
+    return RunSpec(env=env)
 
 
 __all__ = [

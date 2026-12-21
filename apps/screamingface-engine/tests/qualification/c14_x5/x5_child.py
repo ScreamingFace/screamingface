@@ -245,8 +245,7 @@ class FakeLauncher:
     def launches(self) -> int:
         return len(self.children)
 
-    async def launch(self, env: Mapping[str, str], *, io_budget: Callable[[], int]) -> FakeProc:
-        del io_budget
+    async def launch(self, env: Mapping[str, str]) -> FakeProc:
         child = self.spawn()
         self.children.append(child)
         return FakeProc(child, env[job_env.TOPIC])

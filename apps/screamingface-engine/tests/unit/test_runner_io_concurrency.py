@@ -1,11 +1,11 @@
 """The OME-908 run-admission plumbing: env contract, executor call shape, local wiring.
 
 The gate's own scheduling invariants live in `test_fair_share_gate.py`. What this file
-pins is everything AROUND the gate: the env name and its total reader, the exact
-`url4_run` call shape for each mode (a kwarg omitted vs. a value vs. an explicit
-opt-out), the local app's composition (one shared gate, closed after the runner), and —
-the point of the whole feature — two concurrent runs through a real executor pair
-interleaving on one mock gateway.
+pins is everything AROUND the gate: the exact `url4_run` call shape for each mode (a
+kwarg omitted in a deployed run vs. an explicit opt-out with the gate), the local app's
+composition (one shared gate, closed after the runner), and — the point of the whole
+feature — two concurrent runs through a real executor pair interleaving on one mock
+gateway.
 """
 
 from __future__ import annotations
@@ -41,26 +41,7 @@ def _declared() -> WorldConfig:
 # --- the env contract ---------------------------------------------------------------------------
 
 
-def test_the_io_concurrency_env_name_is_per_run() -> None:
-    assert job_env.IO_CONCURRENCY in job_env.WRITTEN_BY_APP
-    assert job_env.IO_CONCURRENCY not in job_env.SECRET
-    assert job_env.IO_CONCURRENCY not in job_env.DEPLOY_TIME
-
-
-def test_the_env_reader_is_total_and_fails_safe() -> None:
-    """Absent, malformed, or sub-1 values all resolve to the historic default path."""
-    reader = job_env.io_concurrency_from_env
-    assert reader({}) is None
-    assert reader({job_env.IO_CONCURRENCY: "16"}) == 16
-    assert reader({job_env.IO_CONCURRENCY: " 8 "}) == 8
-    assert reader({job_env.IO_CONCURRENCY: "0"}) is None
-    assert reader({job_env.IO_CONCURRENCY: "-4"}) is None
-    assert reader({job_env.IO_CONCURRENCY: "lots"}) is None
-
-
-def test_the_settings_reject_a_non_positive_budget() -> None:
-    with pytest.raises(ValueError):
-        Settings(runner_io_concurrency=0)
+def test_the_settings_reject_a_non_positive_local_io_capacity() -> None:
     with pytest.raises(ValueError):
         Settings(local_io_capacity=0)
 
@@ -133,16 +114,6 @@ async def test_a_clean_env_omits_the_concurrency_kwarg_entirely(
 
 
 @pytest.mark.asyncio
-async def test_a_stated_budget_reaches_url4_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    recording = _RecordingRun(executor_module.url4_run)
-    monkeypatch.setattr(executor_module, "url4_run", recording)
-
-    await _drive({job_env.TOPIC: "t-budget", job_env.IO_CONCURRENCY: "16"})
-
-    assert recording.calls[0].get("concurrency") == 16
-
-
-@pytest.mark.asyncio
 async def test_a_gate_bound_run_opts_out_of_the_per_run_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -154,10 +125,7 @@ async def test_a_gate_bound_run_opts_out_of_the_per_run_cap(
 
     async with gw.client() as client:
         executor = build_executor(
-            {
-                job_env.TOPIC: "t-gate",
-                job_env.IO_CONCURRENCY: "16",
-            },  # env must NOT win over the gate
+            {job_env.TOPIC: "t-gate"},
             _declared(),
             client=client,
             io_gate=gate,
@@ -363,3 +331,21 @@ def test_the_gate_is_scrapable_through_the_app_registry() -> None:
         "screamingface_engine_fair_share_active_runs",
     ):
         assert name in body
+
+
+# --- no per-run I/O budget (docs/spec/2026-12-17-remove-per-run-io-budget.md) ---------------
+
+
+@pytest.mark.asyncio
+async def test_a_run_with_the_retired_budget_in_its_env_omits_the_concurrency_kwarg(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T4: a deployed run passes no `concurrency` to url4, also when its env still has the
+    retired budget, so the url4 default (32) applies."""
+    recording = _RecordingRun(executor_module.url4_run)
+    monkeypatch.setattr(executor_module, "url4_run", recording)
+
+    await _drive({job_env.TOPIC: "t-retired", job_env.IO_CONCURRENCY: "16"})
+
+    assert len(recording.calls) == 1
+    assert "concurrency" not in recording.calls[0]

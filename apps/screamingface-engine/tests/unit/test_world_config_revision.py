@@ -233,7 +233,7 @@ class _Launcher:
     def __init__(self) -> None:
         self.launched: list[str] = []
 
-    async def launch(self, env: Mapping[str, str], *, io_budget: Any) -> Any:
+    async def launch(self, env: Mapping[str, str]) -> Any:
         self.launched.append(env[job_env.TOPIC])
         return _ExitedProc()
 
@@ -244,7 +244,6 @@ def _worker(publisher: _Publisher, launcher: _Launcher, *, world_digest: str | N
         publisher=publisher,  # type: ignore[arg-type]
         slots=1,
         drain_grace_s=0.1,
-        io_capacity=4,
         memory_budget_bytes=1024**3,
         spawn=lambda *a, **k: None,  # type: ignore[arg-type,return-value]
         deadline_margin_s=0.05,

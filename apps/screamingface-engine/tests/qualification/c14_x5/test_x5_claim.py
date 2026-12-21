@@ -370,7 +370,6 @@ async def _crashing_worker(b: Any, outcomes: Any, launcher: Any) -> AsyncIterato
         publisher=publisher,
         slots=1,
         drain_grace_s=1.0,
-        io_capacity=4,
         memory_budget_bytes=m0.MIB * 1024,
         spawn=asyncio.create_subprocess_exec,
         control=control,

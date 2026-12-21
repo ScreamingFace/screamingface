@@ -57,7 +57,7 @@ async def _until(event: asyncio.Event, fails: bool = False) -> None:
 
 def _worker(mp: pytest.MonkeyPatch, hook: Callable[[], object]) -> tuple[Worker, Any, Any]:
     f, race = cast(Any, _Fakes()), _ForcedRace(hook)
-    worker = Worker(queue=f, publisher=f, slots=1, drain_grace_s=0, io_capacity=1, spawn=f,
+    worker = Worker(queue=f, publisher=f, slots=1, drain_grace_s=0, spawn=f,
                     memory_budget_bytes=2**30, pull_timeout_s=0.01)  # fmt: skip
     mp.setattr(worker, "_pool", f)
     mp.setattr(loop_module, "asyncio", race)

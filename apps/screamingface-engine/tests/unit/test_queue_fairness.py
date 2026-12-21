@@ -3,9 +3,8 @@
 Run-level: per-caller queue subjects (`url4-runq.<bucket>`, a stable hash of the identity
 value — never the raw address, which a subject name would expose to anyone with broker
 access) with round-robin pull, so one caller's 9-candidate evaluation cannot drain ahead of
-another caller's runs. Fetch-level: the worker's spawn-time io budget
-(`worker_io_capacity / active_children`) travels to the child as
-`URL4_CLOUD_IO_CONCURRENCY`, fixed at spawn.
+another caller's runs. Fetch-level: the worker gives a child no I/O budget
+(docs/spec/2026-12-17-remove-per-run-io-budget.md).
 """
 
 import asyncio
@@ -19,7 +18,7 @@ import pytest
 
 from screamingface_engine import job_env
 from screamingface_engine.runner_queue import RunQueue, encode_message, topic_of_message
-from screamingface_engine.worker.supervisor import RunSupervisor
+from screamingface_engine.worker.supervisor import RunSupervisor, cold_child_env
 
 pytestmark = pytest.mark.asyncio
 
@@ -240,47 +239,17 @@ async def _wait_until(predicate: Any, timeout_s: float = 2.0) -> None:
         await asyncio.sleep(0.01)
 
 
-def _supervisor(spawn: Any, *, io_capacity: int = 4) -> RunSupervisor:
+def _supervisor(spawn: Any) -> RunSupervisor:
     return RunSupervisor(
         publisher=_FakePublisher(),
         spawn=spawn,
         memory_budget_bytes=1024**3,
-        io_capacity=io_capacity,
         draining=asyncio.Event(),
         terminating=asyncio.Event(),
         children=set(),
         children_by_topic={},
         cancelled=set(),
     )
-
-
-async def test_the_spawn_time_io_budget_is_io_capacity_over_active_children() -> None:
-    """The worker's io budget is `io_capacity / active_children` (the new child included),
-    written onto the child env as `URL4_CLOUD_IO_CONCURRENCY` — a solo child gets the full
-    capacity, the second child gets half, and the budget is fixed at spawn."""
-    envs: list[dict[str, str]] = []
-    procs: list[_FakeProcess] = []
-
-    async def fake_spawn(*args: Any, **kwargs: Any) -> _FakeProcess:
-        envs.append(kwargs["env"])
-        proc = _FakeProcess(hang=True)
-        procs.append(proc)
-        return proc
-
-    supervisor = _supervisor(fake_spawn, io_capacity=4)
-    async with asyncio.TaskGroup() as tg:
-        first = tg.create_task(supervisor.supervise(_FakeMsg(encode_message("t1", "'hi'", 60))))
-        await _wait_until(lambda: len(procs) == 1)
-        second = tg.create_task(supervisor.supervise(_FakeMsg(encode_message("t2", "'hi'", 60))))
-        await _wait_until(lambda: len(procs) == 2)
-
-        assert envs[0][job_env.IO_CONCURRENCY] == "4"  # solo: 4 / 1
-        assert envs[1][job_env.IO_CONCURRENCY] == "2"  # two active: 4 / 2
-
-        for proc in procs:
-            proc.release()
-        await first
-        await second
 
 
 # --- held pull subscriptions (review follow-up) ----------------------------------------------
@@ -456,3 +425,52 @@ async def test_a_blip_with_nothing_collected_still_propagates() -> None:
 
     with pytest.raises(nats.errors.Error):
         await queue.pull(2, timeout_s=1.0)
+
+
+# --- no per-run I/O budget (docs/spec/2026-12-17-remove-per-run-io-budget.md) ---------------
+
+
+async def test_a_cold_child_env_has_no_io_budget() -> None:
+    """T2: neither the worker's environment nor an older App's message puts the retired budget
+    into a cold child's environment."""
+    from_worker = cold_child_env({job_env.IO_CONCURRENCY: "4", "KEEP": "yes"}, {job_env.TOPIC: "t"})
+    from_message = cold_child_env(
+        {"KEEP": "yes"}, {job_env.TOPIC: "t", job_env.IO_CONCURRENCY: "4"}
+    )
+
+    for env in (from_worker, from_message):
+        assert job_env.IO_CONCURRENCY not in env
+        assert env["KEEP"] == "yes"
+        assert env[job_env.TOPIC] == "t"
+
+
+async def test_four_children_on_one_worker_get_the_same_env_as_one() -> None:
+    """T5: the fourth run on a worker gets the environment a run alone gets. Only its own
+    per-run values differ, and no share of a budget is written."""
+    envs: list[dict[str, str]] = []
+    procs: list[_FakeProcess] = []
+
+    async def fake_spawn(*args: Any, **kwargs: Any) -> _FakeProcess:
+        envs.append(kwargs["env"])
+        proc = _FakeProcess(hang=True)
+        procs.append(proc)
+        return proc
+
+    def without_topic(env: dict[str, str]) -> dict[str, str]:
+        return {key: value for key, value in env.items() if key != job_env.TOPIC}
+
+    supervisor = _supervisor(fake_spawn)
+    async with asyncio.TaskGroup() as tg:
+        runs = []
+        for index in range(4):
+            msg = _FakeMsg(encode_message(f"t{index}", "'hi'", 60))
+            runs.append(tg.create_task(supervisor.supervise(msg)))
+            await _wait_until(lambda count=index + 1: len(procs) == count)
+
+        assert without_topic(envs[3]) == without_topic(envs[0])
+        assert all(job_env.IO_CONCURRENCY not in env for env in envs)
+
+        for proc in procs:
+            proc.release()
+        for run in runs:
+            await run

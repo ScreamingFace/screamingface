@@ -131,6 +131,8 @@ static budget is not work-conserving across Job completions: capacity
 freed by a finished Job is reclaimed only by runs that start later. That limit is accepted for
 V1 and is the reason Layer 2 exists.
 
+> Superseded on 2026-12-17: the deployed budget is removed. See `docs/spec/2026-12-17-remove-per-run-io-budget.md`.
+
 **Local mode — dynamic, work-conserving.** `InProcessJobRunner` owns one shared
 `FairShareGate` with capacity `Settings.local_io_capacity` (default 32). Each run's executor
 receives an I/O wrapper that asks the gate for a permit per fetch, instead of URL4's per-run

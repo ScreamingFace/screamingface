@@ -27,7 +27,7 @@ REF = "blob:sha256/" + "a" * 64
 RECIPE = "(model_1:0.0:/prov~a($input)!'')!'$model_1'"
 
 # The codec's always-on keys that local mode deliberately does not write.
-_CODEC_ONLY = {job_env.STREAM_GRACE_S, job_env.EXTRA_MODELS, job_env.IO_CONCURRENCY}
+_CODEC_ONLY = {job_env.STREAM_GRACE_S, job_env.EXTRA_MODELS}
 
 
 class _NeverExecutor(Executor):

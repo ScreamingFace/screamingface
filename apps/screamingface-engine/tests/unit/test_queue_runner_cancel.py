@@ -162,7 +162,6 @@ def _supervisor(publisher: _FakePublisher) -> RunSupervisor:
         publisher=publisher,
         spawn=_never_spawn,
         memory_budget_bytes=1024**3,
-        io_capacity=4,
         draining=asyncio.Event(),
         terminating=asyncio.Event(),
         children=set(),
