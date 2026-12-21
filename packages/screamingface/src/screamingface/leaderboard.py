@@ -183,12 +183,10 @@ class LeaderboardScore:
         if self.regraded_from is not None and not isinstance(self.regraded_from, UUID):
             raise TypeError("Leaderboard score regraded_from must be a UUID or None")
         _positive_int(self.version, "Leaderboard score version")
-        for name in ("benchmark_id", "spec_id"):
-            object.__setattr__(
-                self,
-                name,
-                _text(getattr(self, name), f"Leaderboard score {name}"),
-            )
+        object.__setattr__(
+            self, "benchmark_id", _text(self.benchmark_id, "Leaderboard score benchmark_id")
+        )
+        _validate_score_spec_id(self.spec_id)
         object.__setattr__(
             self,
             "url4",
@@ -361,6 +359,14 @@ class Leaderboard:
         from screamingface._ui.leaderboard_view import leaderboard_html
 
         return leaderboard_html(self)
+
+
+def _validate_score_spec_id(value: object) -> None:
+    # Scoreboard compares the published label verbatim when accepting a regrade.
+    if not isinstance(value, str):
+        raise TypeError("Leaderboard score spec_id must be a string")
+    if not value:
+        raise ValueError("Leaderboard score spec_id must be non-empty")
 
 
 def _text(value: object, label: str) -> str:
