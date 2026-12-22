@@ -773,6 +773,8 @@ def _decode_raw_column(name: str, raw: object) -> object:
     ranking it raises. A non-finite amount is unreadable money, so it raises here and takes the
     same degrade path in `_to_python_rows` as a value that failed to decode.
     """
+    if name == "prior_cost" and isinstance(raw, (bytes, bytearray, memoryview)):
+        raise ValueError("stored snapshot cost is binary")
     field = (
         FrontierState._meta.fields_map["cost"]
         if name == "prior_cost"
@@ -781,6 +783,8 @@ def _decode_raw_column(name: str, raw: object) -> object:
     value = field.to_python_value(raw)
     if isinstance(value, Decimal) and not value.is_finite():
         raise InvalidOperation(f"non-finite stored amount {value}")
+    if name == "prior_cost" and value is not None and value < 0:
+        raise ValueError("stored snapshot cost is negative")
     return value
 
 

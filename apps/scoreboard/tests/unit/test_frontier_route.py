@@ -224,19 +224,19 @@ async def test_a_flip_during_any_frontier_read_withholds_the_aggregate(
     assert response.status_code == 404
 
 
-@pytest.mark.parametrize("bad_cost", ["unreadable", "NaN"])
+@pytest.mark.parametrize("bad_cost", ["unreadable", "NaN", b"bad", "-1"])
 async def test_unreadable_snapshot_preserves_other_frontier_history(
-    client: httpx.AsyncClient, bad_cost: str
+    client: httpx.AsyncClient, bad_cost: str | bytes
 ) -> None:
     await _board()
     await _score("closed", 0.5, "2", CLOSED)
     score_id = await _score("open", 0.9, "1", OPEN, day=1)
     await Score.filter(id=score_id).update(enriched_at=T0 + timedelta(days=2))
-    state = await FrontierState.create(
+    await FrontierState.create(
         score_id=score_id, valid_from=T0 + timedelta(days=1), cost=Decimal("1"), had_models=True
     )
     await Tortoise.get_connection("default").execute_query(
-        "UPDATE frontier_states SET cost = ? WHERE id = ?", [bad_cost, str(state.id)]
+        "UPDATE frontier_states SET cost = ? WHERE score_id = ?", [bad_cost, score_id]
     )
 
     response = await client.get(f"/v1/leaderboard/{BOARD}/frontier")
