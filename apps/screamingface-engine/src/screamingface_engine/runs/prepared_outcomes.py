@@ -6,9 +6,9 @@ each proposal here, which commits it through Runs' compare-and-set, puts the com
 stream as the run's own terminal, then applies the proposal's end report.
 
 INVARIANT: nothing is appended without a kind the decision store answered. A proposal whose own
-compare-and-set won appends its own status and code; every other one (a loser, a copy of the
-winner, a commit whose answer was lost and read again) appends the committed kind with the fixed
-code, since the store keeps the kind alone.
+compare-and-set won appends its own status, code and permanence; every other one (a loser, a copy
+of the winner, a commit whose answer was lost and read again) appends the committed kind with the
+fixed code, not permanent, since the store keeps the kind alone.
 INVARIANT: a proposal is settled only once a terminal is on the stream (this one, or one there
 already) and its end report applied. Anything else raises, so the writer does not ack it and it
 comes again; a later writer of the same frame changes no terminal.
@@ -93,8 +93,13 @@ def _frame(
     status, fixed = committed_frame(committed.kind)
     if not committed.won or fixed is None:
         return status, fixed
-    # WHY the fixed text: an outcome carries a code, not a message.
-    return outcome.status, ErrorInfo(code=outcome.error_code or fixed.code, message=fixed.message)
+    # WHY the fixed text: an outcome carries a code, not a message. WHY its permanence: a sync
+    # prepared GET's 502 keeps only that of the run's own failure (C14); unknown reads as False.
+    return outcome.status, ErrorInfo(
+        code=outcome.error_code or fixed.code,
+        message=fixed.message,
+        permanent=bool(outcome.permanent),
+    )
 
 
 __all__ = ["PreparedOutcomes", "ProposalNotSettled"]

@@ -329,16 +329,27 @@ class PreparedInputStore:
 def prepared_input_store(
     advertised: Collection[str], context: TortoiseContext | None, *, local: bool
 ) -> PreparedInputStore | None:
-    """The store, only where explicit preparation may be on; None keeps the PUT dormant.
+    """The admission store, only where explicit preparation is on; None keeps the PUT and the
+    prepared root GET dormant (400 after identity) and refuses a prepared Run (422), no store IO.
 
-    INVARIANT: only a hosted node, on PostgreSQL, that advertises
-    ``router-input-ref-v1`` opens it. This release refuses that ID in `config.Settings`, so every
-    App of this release keeps the PUT dormant: 400 after identity, with no body or store IO.
-    WHY a separate gate from any later withdrawal: a withdrawn capability still has stored inputs
-    to read and to reclaim (C14), which is not the same as accepting a new PUT.
+    INVARIANT: only a hosted node, on PostgreSQL, that advertises ``router-input-ref-v1`` opens
+    it. WHY apart from `prepared_settlement_store`: a withdrawn capability still has admitted work
+    to settle and inputs to read and reclaim (C14), which is not accepting a new PUT.
     """
 
-    if local or context is None or PREPARED_INPUT_CAPABILITY_ID not in advertised:
+    if PREPARED_INPUT_CAPABILITY_ID not in advertised:
+        return None
+    return prepared_settlement_store(context, local=local)
+
+
+def prepared_settlement_store(
+    context: TortoiseContext | None, *, local: bool
+) -> PreparedInputStore | None:
+    """The store behind prepared work already admitted: its begins, reads, stops and outcomes.
+    INVARIANT: any hosted PostgreSQL context opens it; the App asks only while the fleet switch
+    is on (`prepared_wiring.fleet_settlement_store`, C14 G6)."""
+
+    if local or context is None:
         return None
     if context.connections.get(CONNECTION).capabilities.dialect != "postgres":
         return None
@@ -435,4 +446,5 @@ __all__ = [
     "StoreUnavailable",
     "StoredInput",
     "prepared_input_store",
+    "prepared_settlement_store",
 ]

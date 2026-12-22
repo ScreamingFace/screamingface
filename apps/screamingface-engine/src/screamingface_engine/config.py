@@ -463,6 +463,14 @@ class Settings(BaseSettings):
     # prepared input is served; set but shorter, the App refuses to start
     # (`runs.prepared_input_serving`). Never logged.
     prepared_input_grant_key: SecretStr | None = None
+    # FEATURE (Unit 6, C14): the fleet switch for prepared Router inputs, off by default. On, this
+    # fleet admits them or is draining what it admitted, so every hosted App on PostgreSQL decides
+    # their stops, settles their outcomes and serves their reads, advertised or not. Off, it never
+    # enabled them or has conclusively drained: stops, reaps and outcomes take the legacy path,
+    # with no lookup. WHY a switch and not the advertisement: one App's configuration cannot prove
+    # that a fleet drained. INVARIANT: a hosted App with Runs on that advertises
+    # `router-input-ref-v1` while this is off refuses to start (`runs.prepared_wiring`).
+    prepared_input_fleet_enabled: bool = False
     # The outcome stream `url4-candidate-outcomes` (spec R11), declared by the App and the runner
     # pool at startup from these values (`candidateOutcomes.*` in the chart). When it is full, a
     # publish is refused rather than an older, unwritten outcome dropped.

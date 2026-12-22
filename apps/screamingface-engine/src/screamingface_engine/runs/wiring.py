@@ -38,7 +38,9 @@ from screamingface_engine.runs.driver import DriverSettings, RunDrivers
 from screamingface_engine.runs.prepared_inputs import prepared_input_store
 from screamingface_engine.runs.prepared_wiring import (
     PREPARED_TASKS,
+    check_fleet_switch,
     clear_prepared,
+    fleet_settlement_store,
     open_prepared,
     publish_prepared,
     start_prepared_tasks,
@@ -265,11 +267,14 @@ class _RunsLifecycle:
             migrate_first=self._local,
         )
         self._app.state.run_registry = store
-        # WHY: None on every node of this release, which refuses to advertise the capability.
+        # WHY two stores: only an advertising node admits; a fleet that may admit settles (C14 G6).
         inputs = prepared_input_store(
             self._settings.advertised_capabilities, store.context, local=self._local
         )
-        prepared = open_prepared(self._settings, inputs, store.context, job_runner=self._job_runner)
+        settling = fleet_settlement_store(self._settings, store.context, local=self._local)
+        prepared = open_prepared(
+            self._settings, inputs, store.context, job_runner=self._job_runner, settling=settling
+        )
         publish_prepared(self._app.state, prepared)
         writer = OutcomeWriter(
             self._outcomes, store, retry_s=self._writer_retry_s, prepared=prepared.outcomes
@@ -395,6 +400,7 @@ def install_runs(
             "URL4_CLOUD_RUN_EMAIL_KEY is not set; a hosted Engine with Runs on seals each Run's "
             "owner email with it (DEPLOYMENT.md: turn Runs on)"
         )
+    check_fleet_switch(settings, hosted=not local and bool(url))
     lifecycle = _RunsLifecycle(
         app,
         settings,

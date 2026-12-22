@@ -30,7 +30,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, cast
 
 SPEC_VERSION = "2"
 """The RUN_SPEC major version (erd.md §3). A child refuses any other."""
@@ -86,6 +86,8 @@ class Settled:
     finished_at: datetime = field(default_factory=lambda: datetime.now(UTC), compare=False)
     # The Candidate's record, cut to fit (`candidate_record.fit_record`), or None.
     record: dict[str, Any] | None = field(default=None, compare=False)
+    # Whether the run's terminal frame called its failure permanent; None when it had no error.
+    permanent: bool | None = None
 
 
 def encode_settled(settled: Settled) -> bytes:
@@ -98,6 +100,9 @@ def encode_settled(settled: Settled) -> bytes:
     }
     if settled.record is not None:
         body["record"] = settled.record
+    # INVARIANT: written only when known, so a line without it keeps its form.
+    if settled.permanent is not None:
+        body["permanent"] = settled.permanent
     return _SETTLED + json.dumps(body, separators=(",", ":")).encode() + b"\n"
 
 
@@ -120,16 +125,26 @@ def decode_settled(line: bytes) -> Settled:
         exact = None if cost is None else Decimal(cost)
     except InvalidOperation as exc:
         raise ProtocolError("a SETTLED cost travels as a decimal string") from exc
-    record = body.get("record")
-    if record is not None and not isinstance(record, dict):
-        raise ProtocolError("a SETTLED record is a JSON object")
+    record, permanent = _optional(body)
     return Settled(
         status=status,
         error_code=code,
         cost_usd=exact,
         finished_at=_aware_time(body.get("finished_at")),
         record=record,
+        permanent=permanent,
     )
+
+
+def _optional(body: dict[str, Any]) -> tuple[dict[str, Any] | None, bool | None]:
+    """A SETTLED line's optional record and permanence, each absent or of its one type."""
+    record, permanent = body.get("record"), body.get("permanent")
+    if record is not None and not isinstance(record, dict):
+        raise ProtocolError("a SETTLED record is a JSON object")
+    # WHY bool apart: 1 and 0 are ints to JSON readers, never a permanence.
+    if permanent is not None and not isinstance(permanent, bool):
+        raise ProtocolError("a SETTLED permanent is a JSON boolean")
+    return cast("dict[str, Any] | None", record), permanent
 
 
 def _aware_time(value: object) -> datetime:

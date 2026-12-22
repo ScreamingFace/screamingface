@@ -10,9 +10,11 @@ bytes, one request each on `subjects.PREPARED_INPUT_READ_SUBJECT`:
                ok -> the generation's bytes, whole
 
 Every answer names its status in the `STATUS_HEADER` header: ``ok``, or a refusal from
-`REFUSALS` with an empty body. An ``ok`` read also names its budget in `BUDGET_HEADER`: the
-whole milliseconds its bytes may still be handed on for, measured by the App right before it
-sends them. A run counts it from before it asked, so transit and its own scheduling spend it.
+`REFUSALS` with an empty body. ``invalid`` refuses a read whose own held bytes are not whole
+(size, digest or codec); the run presents it as ``router_input_invalid``. An ``ok`` read also
+names its budget in `BUDGET_HEADER`: the whole milliseconds its bytes may still be handed on for,
+measured by the App right before it sends them. A run counts it from before it asked, so transit
+and its own scheduling spend it.
 
 LAYERING: a shared leaf, stdlib only. The App's read service and the run's client both import it;
 neither the world's types nor the App's store are named here.
@@ -33,7 +35,16 @@ _BUDGET_DIGITS: Final = 10
 MAX_BUDGET_MS: Final = 10**_BUDGET_DIGITS - 1
 OK: Final = "ok"
 REFUSALS: Final = frozenset(
-    {"superseded", "terminal", "expired", "revoked", "unavailable", "outage", "released"}
+    {
+        "superseded",
+        "terminal",
+        "expired",
+        "revoked",
+        "unavailable",
+        "outage",
+        "released",
+        "invalid",
+    }
 )
 MAX_SOURCES: Final = 256
 MAX_GRANT_CHARS: Final = 1024

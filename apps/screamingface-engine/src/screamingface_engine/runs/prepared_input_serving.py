@@ -34,7 +34,8 @@ KEY_ENV: Final = "URL4_CLOUD_PREPARED_INPUT_GRANT_KEY"
 
 
 class PreparedInputConfigError(RuntimeError):
-    """The App was given a grant key it must not sign with. Startup fails."""
+    """The App was given a prepared input setting it must not start with: a grant key it must not
+    sign with, or the capability advertised with the fleet switch off. Startup fails."""
 
 
 class ClaimBucket(ClaimReader, Protocol):
