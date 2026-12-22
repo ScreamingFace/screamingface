@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2230",
+  "branch": "OME-2230-engine-ws-log-redaction",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-22",
+  "reason": "Approve updating test_access_log_redaction.py (remove the uvicorn.error WebSocket record from the untouched-loggers assertion and adjust the corresponding test case in lines 132-151) because WebSocketQueryRedactingFilter now redacts WebSocket request-target query strings on uvicorn.error while preserving client, path, and outcome.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_access_log_redaction.py": {
+      "base_blob": "fe2a8f51f1e990d7cc16f0928fae3c72a515aee7",
+      "approved_blob": "3a2fdbe35bafd617f86104dcb7c72c2989523c20"
+    }
+  }
+}
