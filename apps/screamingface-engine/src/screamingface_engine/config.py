@@ -470,6 +470,14 @@ class Settings(BaseSettings):
     # with no lookup. WHY a switch and not the advertisement: one App's configuration cannot prove
     # that a fleet drained. INVARIANT: a hosted App with Runs on that advertises
     # `router-input-ref-v1` while this is off refuses to start (`runs.prepared_wiring`).
+    # On, every such App also claims each ordinary root topic's kind before starting it, and
+    # refuses one a prepared GET owns (`runs.topic_owners`); an owner it cannot read fails the
+    # start closed (503). A hosted App with this on and no PostgreSQL Runs database cannot claim,
+    # so it refuses to start (`runs.prepared_wiring`). Rollout: turn it on for every App while none
+    # advertises, and advertise only after the longest signed capability lifetime, the accepted
+    # future issue time and the clock skew have passed since the last App without it stopped
+    # accepting root GETs. Roll back to an Engine that does not claim only behind closed ingress,
+    # once prepared work drained.
     prepared_input_fleet_enabled: bool = False
     # The outcome stream `url4-candidate-outcomes` (spec R11), declared by the App and the runner
     # pool at startup from these values (`candidateOutcomes.*` in the chart). When it is full, a

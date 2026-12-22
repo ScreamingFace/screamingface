@@ -70,6 +70,7 @@ from screamingface_engine.rest.runs_boundary import (
 from screamingface_engine.rest.selector import X_PROFILE_PARAMETER, refuse_selector
 from screamingface_engine.rest.sessions import RunSessions
 from screamingface_engine.rest.stopping import QUEUE_UNAVAILABLE_RETRY_AFTER_S, stop_root
+from screamingface_engine.rest.topic_owner import claim_ordinary_topic
 from screamingface_engine.runner_queue import RunQueueUnavailable
 from screamingface_engine.runs.prepared_inputs import PreparedInputStore
 from screamingface_engine.scheduling import (  # noqa: F401 - the start route's helper, read by its tests
@@ -1016,6 +1017,9 @@ async def start_run(  # noqa: PLR0915 - one ordered accept path; each read refus
                 topic, prepared_root.store, started, accept, (capture, replay_frozen_copy)
             )
             return await _prepared_started(deps, run, pref, request)
+        # INVARIANT (C14): the topic's kind after every check above, before its claim, queue read,
+        # audience hold or schedule: a prepared GET's topic is the existing 409 here.
+        await claim_ordinary_topic(request, claims)
         async with _claim_topic(deps, topic):
 
             async def schedule() -> None:

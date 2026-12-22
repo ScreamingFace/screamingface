@@ -42,6 +42,7 @@ from screamingface_engine.runs.prepared_outcomes import PreparedOutcomes
 from screamingface_engine.runs.prepared_signals import LISTEN_CONNECTIONS, TerminalSignals
 from screamingface_engine.runs.prepared_stops import PreparedStops
 from screamingface_engine.runs.prepared_terminals import PreparedTerminals
+from screamingface_engine.runs.topic_owners import TopicOwners
 from url4.streaming.interfaces import JobRunner
 
 # The App's background tasks for prepared inputs, cancelled with the Run sweep at stop.
@@ -63,6 +64,8 @@ class PreparedParts:
     signals: TerminalSignals | None = None
     # The outcome writer's consumer of terminal proposals: wherever stops are decided.
     outcomes: PreparedOutcomes | None = None
+    # The ordinary root GET's topic claim: on every hosted PostgreSQL App while the switch is on.
+    owners: TopicOwners | None = None
 
 
 def clear_prepared(state: Any) -> None:
@@ -90,6 +93,28 @@ def check_fleet_switch(settings: Settings, *, hosted: bool) -> None:
         )
 
 
+def check_fleet_store(
+    settings: Settings, settling: PreparedInputStore | None, *, local: bool
+) -> None:
+    """Refuse a hosted App with the fleet switch on and no settlement store (`settling`): Runs
+    off, or a database other than PostgreSQL.
+
+    WHY at start, not per request: it could not claim a root topic, so it would start ordinary
+    runs on topics a peer's prepared GET may own (C14); the configuration fails the deploy, and an
+    owner unreadable on a started App stays the claim's 503. A local App never admits, so the
+    switch is not its own.
+
+    Raises:
+        PreparedInputConfigError: the switch is on and this hosted App has no settlement store.
+    """
+    if settings.prepared_input_fleet_enabled and not local and settling is None:
+        raise PreparedInputConfigError(
+            "URL4_CLOUD_PREPARED_INPUT_FLEET_ENABLED is true, but this hosted App has no "
+            "PostgreSQL Runs database (URL4_CLOUD_DATABASE_URL) to claim root topics on; set it, "
+            "or turn the fleet switch off"
+        )
+
+
 def fleet_settlement_store(
     settings: Settings, context: TortoiseContext | None, *, local: bool
 ) -> PreparedInputStore | None:
@@ -101,10 +126,12 @@ def fleet_settlement_store(
 
 
 def publish_prepared(state: Any, parts: PreparedParts) -> None:
-    """Hand the App the parts its routes read: the store, the stop decisions and the signals."""
+    """Hand the App the parts its routes read: the store, the stop decisions, the signals and
+    the ordinary topic claim."""
     state.prepared_inputs = parts.inputs
     state.prepared_stops = parts.stops
     state.prepared_signals = parts.signals
+    state.topic_owners = parts.owners
 
 
 def prepared_stops(
@@ -154,7 +181,16 @@ def open_prepared(
     held = 0 if signals is None else LISTEN_CONNECTIONS
     stops = prepared_stops(settings, machinery, job_runner, held=held)
     outcomes = None if stops is None else PreparedOutcomes(stops)
-    return PreparedParts(inputs, served, stops, signals, outcomes)
+    # INVARIANT (C14): the ordinary GET claims its topic exactly where a prepared GET may be
+    # admitted or settled: the switch on, on the settlement store. Elsewhere (a local App, the
+    # switch off) the legacy path; a hosted App with the switch on and no store never started
+    # (`check_fleet_store`).
+    owners = (
+        TopicOwners(settling)
+        if settings.prepared_input_fleet_enabled and settling is not None
+        else None
+    )
+    return PreparedParts(inputs, served, stops, signals, outcomes, owners)
 
 
 def _keyed(settings: Settings) -> bool:
@@ -190,6 +226,7 @@ def start_prepared_tasks(
 __all__ = [
     "PREPARED_TASKS",
     "PreparedParts",
+    "check_fleet_store",
     "check_fleet_switch",
     "clear_prepared",
     "fleet_settlement_store",

@@ -111,7 +111,7 @@ async def _table(url: str) -> tuple[list[str], list[str], list[str]]:
 def test_the_migration_ships_after_the_frozen_authority() -> None:
     shipped = sorted(source.stem for source in MIGRATIONS.glob("0*.py"))
 
-    assert shipped[-2:] == [PREVIOUS, NAME]
+    assert shipped[shipped.index(PREVIOUS) + 1] == NAME
 
 
 @pytest.mark.asyncio

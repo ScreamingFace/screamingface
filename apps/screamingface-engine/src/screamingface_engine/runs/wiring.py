@@ -38,6 +38,7 @@ from screamingface_engine.runs.driver import DriverSettings, RunDrivers
 from screamingface_engine.runs.prepared_inputs import prepared_input_store
 from screamingface_engine.runs.prepared_wiring import (
     PREPARED_TASKS,
+    check_fleet_store,
     check_fleet_switch,
     clear_prepared,
     fleet_settlement_store,
@@ -272,6 +273,7 @@ class _RunsLifecycle:
             self._settings.advertised_capabilities, store.context, local=self._local
         )
         settling = fleet_settlement_store(self._settings, store.context, local=self._local)
+        check_fleet_store(self._settings, settling, local=self._local)
         prepared = open_prepared(
             self._settings, inputs, store.context, job_runner=self._job_runner, settling=settling
         )
@@ -401,6 +403,8 @@ def install_runs(
             "owner email with it (DEPLOYMENT.md: turn Runs on)"
         )
     check_fleet_switch(settings, hosted=not local and bool(url))
+    if not url:
+        check_fleet_store(settings, None, local=local)
     lifecycle = _RunsLifecycle(
         app,
         settings,

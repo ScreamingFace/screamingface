@@ -1087,7 +1087,11 @@ a framework-free port; only `runs/` may import the database stack or own new mig
 | Prepared `GET /?q=` | Stop won the durable terminal decision for this GET's admission, and the pending response's last read of that decision sees it | Immediate `409` problem with `code: cancelled` and detail `the run was stopped`; `Cache-Control: private, no-store`, `Vary: X-User-Email`, and no `Retry-After`. Same response for a synchronous GET and `Prefer: respond-async` |
 | Prepared `GET /?q=` | Publication or continuation uncertain after the admission commit, with no confirmed terminal outcome | `503` problem with `code: start_unconfirmed`, without `Retry-After` or advice to resend |
 | Repeated prepared `GET /?q=` | The topic already has an admission, even one that ended | `409` without a code, no new enqueue |
-| Ordinary root `GET /?q=` | Any | Unchanged |
+| Prepared `GET /?q=` | An ordinary run owns the topic | The same `409` without a code, before any admission row, hold or enqueue. A marker on the topic answers `409 run_canceled` first |
+| Ordinary root `GET /?q=` | Fleet switch on, and a prepared GET owns the topic | The existing ordinary `409` without a code, after every existing check and before any topic claim, queue read, audience hold or enqueue. The first run is unchanged |
+| Ordinary root `GET /?q=` | Fleet switch on, and the topic's owner cannot be read | The existing `503` with `Retry-After`; nothing is enqueued |
+| Ordinary root `GET /?q=` | Fleet switch on, and a new ordinary claim finds the capability expired on the database clock | The existing `401`; nothing is claimed or enqueued |
+| Ordinary root `GET /?q=` | Any other | Unchanged |
 
 - The root `DELETE` response declaration lists only `204` and `403` today. Declare the `503`, and
   state that `204` means the durable decision is committed and the stop operation completed, with
@@ -1104,7 +1108,15 @@ a framework-free port; only `runs/` may import the database stack or own new mig
   of a `Prefer: respond-async` start. A stop that this read does not see, because the stop
   commits after it (even before the response is written) or the read fails, is not this GET's
   answer: the GET answers `202` after a confirmed start, or `503 start_unconfirmed` after an
-  uncertain one. The ordinary root GET keeps its existing behavior.
+  uncertain one. Apart from the topic's kind below, the ordinary root GET keeps its existing
+  behavior.
+- One execution kind per root topic. While the fleet switch is on, the first committed claim fixes
+  a topic's kind, ordinary or prepared, for good (`public.c14_topic_owners`, migration 0007). A
+  prepared GET claims after it wins the topic's decision and before anything is read or held, so
+  every refusal rolls its claim back. An ordinary GET claims in its own transaction, and the claim
+  stays even when its start later fails or is refused. The opposite kind gets the existing `409`
+  without a code; it is not a cache hit and does not attach to the first run. The claim adds no
+  JWT, WebSocket, URL4, Run ID or retry semantics. While the switch is off, nothing is claimed.
 - For a prepared `409 cancelled`, the SDK applies C13's structured HTTP error mapping: it raises
   `ExecutionError` with `code="cancelled"` and `permanent=True`, states that the call may have
   run and been billed, and counts `may_have_billed` as `True`. Permanence comes from the SDK
