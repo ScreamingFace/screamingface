@@ -75,6 +75,7 @@ _RAW_ROW_FIELDS = (
     "run_cost_usd",
     "cache_saved_cost_usd",
     "cache_saved_cost_archive_usd",
+    "prior_cost",
 )
 # Columns whose DTO type admits None, so an unreadable value can degrade in place.
 # Anything not listed here forces the row to be dropped instead — see _to_python_rows.
@@ -85,6 +86,7 @@ _NULLABLE_RAW_FIELDS = frozenset(
         "run_cost_usd",
         "cache_saved_cost_usd",
         "cache_saved_cost_archive_usd",
+        "prior_cost",
     }
 )
 # The two savings `reproduction_cost` adds to a `complete` spend (OME-1382, D7).
@@ -771,7 +773,12 @@ def _decode_raw_column(name: str, raw: object) -> object:
     ranking it raises. A non-finite amount is unreadable money, so it raises here and takes the
     same degrade path in `_to_python_rows` as a value that failed to decode.
     """
-    value = Score._meta.fields_map[name].to_python_value(raw)
+    field = (
+        FrontierState._meta.fields_map["cost"]
+        if name == "prior_cost"
+        else Score._meta.fields_map[name]
+    )
+    value = field.to_python_value(raw)
     if isinstance(value, Decimal) and not value.is_finite():
         raise InvalidOperation(f"non-finite stored amount {value}")
     return value
@@ -2728,9 +2735,7 @@ class ScoreStore:
                     replace(
                         current[source_id],
                         enriched_at=datetimes["enriched_at"].to_python_value(row["prior_since"]),
-                        run_cost_usd=FrontierState._meta.fields_map["cost"].to_python_value(
-                            row["prior_cost"]
-                        ),
+                        run_cost_usd=row["prior_cost"],
                         use_current_models=bool(row["prior_had_models"]),
                     )
                 )

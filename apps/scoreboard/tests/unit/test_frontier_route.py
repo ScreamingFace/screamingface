@@ -14,10 +14,11 @@ from decimal import Decimal
 import httpx
 import pytest
 import pytest_asyncio
+from tortoise import Tortoise
 
 from scoreboard.config import Settings
 from scoreboard.main import create_app
-from scoreboard.scores.models import Benchmark, Score
+from scoreboard.scores.models import Benchmark, FrontierState, Score
 from scoreboard.scores.schemas import ScoreSubmission, Visibility
 from scoreboard.scores.store import ScoreStore
 
@@ -221,3 +222,27 @@ async def test_a_flip_during_any_frontier_read_withholds_the_aggregate(
     response = await client.get(f"/v1/leaderboard/{BOARD}/frontier")
 
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("bad_cost", ["unreadable", "NaN"])
+async def test_unreadable_snapshot_preserves_other_frontier_history(
+    client: httpx.AsyncClient, bad_cost: str
+) -> None:
+    await _board()
+    await _score("closed", 0.5, "2", CLOSED)
+    score_id = await _score("open", 0.9, "1", OPEN, day=1)
+    await Score.filter(id=score_id).update(enriched_at=T0 + timedelta(days=2))
+    state = await FrontierState.create(
+        score_id=score_id, valid_from=T0 + timedelta(days=1), cost=Decimal("1"), had_models=True
+    )
+    await Tortoise.get_connection("default").execute_query(
+        "UPDATE frontier_states SET cost = ? WHERE id = ?", [bad_cost, str(state.id)]
+    )
+
+    response = await client.get(f"/v1/leaderboard/{BOARD}/frontier")
+
+    assert response.status_code == 200
+    assert [(p["at"], p["open_share"]) for p in response.json()["trend"]] == [
+        (T0.isoformat().replace("+00:00", "Z"), 0.0),
+        ((T0 + timedelta(days=2)).isoformat().replace("+00:00", "Z"), 1.0),
+    ]
