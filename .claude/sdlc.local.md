@@ -57,6 +57,7 @@ stacks:
       - node --test tests/portal/model-details.test.js
       - node --test tests/portal/compact-text.test.js
       - node --test tests/portal/credit.test.js
+      - node --test tests/portal/benchmark-details.test.js
       - node --test tests/portal/benchmark-citation.test.js
       - node --test tests/portal/revision-note.test.js
       - node --test tests/portal/run-menu.test.js

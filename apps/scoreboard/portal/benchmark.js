@@ -571,6 +571,9 @@
       else foldNode.classList.remove(OVERVIEW_CLASS);
     }
     renderOverview(overviewNode, model);
+    if (window.SFBenchmarkDetails) {
+      window.SFBenchmarkDetails.render(benchmark, overviewNode, !!model);
+    }
     if (window.SFBenchmarkCitation) {
       window.SFBenchmarkCitation.render(benchmark, overviewNode, document.getElementById("benchmark-citation"));
     }
