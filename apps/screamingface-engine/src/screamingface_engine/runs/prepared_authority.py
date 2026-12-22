@@ -23,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from types import MappingProxyType
 from typing import Any, Final
@@ -260,12 +260,23 @@ async def _read(
     # INVARIANT: the whole group or nothing: a group that omits a binding of the generation, or
     # names one twice, never reads it.
     exact = bool(group) and len(asked) == len(refs) and asked == bound
-    payload = _whole(group[0], now) if group else None
+    payload = _held(group[0], now) if group else None
     revoked = bool(group) and group[0]["revoked_at"] is not None
     facts = _release_facts(
-        row, record, grant, now, revoked=revoked, integral=payload is not None, matches=exact
+        row,
+        record,
+        grant,
+        now,
+        revoked=revoked,
+        integral=True,
+        matches=exact,
+        readable=payload is not None,
     )
     refusal = release_refusal(facts)
+    # INVARIANT: eligibility first, integrity last, in the work done as in the answer: only the
+    # slot's own eligible read of held bytes hashes them, and refuses `invalid` if not whole.
+    if refusal is None and payload is not None and not _whole(group[0], payload):
+        refusal = release_refusal(replace(facts, integral=False))
     if refusal is not None or payload is None:
         await rows.decide(
             conn, row, "release", _decision(refusal), grant.claim_id, grant.epoch, now
@@ -322,9 +333,11 @@ def _release_facts(
     revoked: bool,
     integral: bool,
     matches: bool,
+    readable: bool = True,
 ) -> ReleaseFacts:
     """A read's facts. ``integral``: the bytes are whole; ``matches``: the request is the slot's
-    own and the recorded grant is still the fence's current, active claim."""
+    own and the recorded grant is still the fence's current, active claim; ``readable``: the
+    generation still holds bytes a read may release (`_held`)."""
     identical = (
         record is not None
         and record["worker"] == grant.worker
@@ -349,23 +362,37 @@ def _release_facts(
         revoked=revoked,
         integral=integral,
         matches=matches and current,
+        readable=readable,
     )
 
 
-def _whole(stored: Row, now: datetime) -> bytes | None:
-    """A generation's bytes when they are whole, readable and held at ``now``, else None."""
+def _held(stored: Row, now: datetime) -> bytes | None:
+    """A generation's bytes when it is readable and held at ``now``, else None.
+
+    WHY apart from `_whole`: a generation that is tombstoned, past its hold or in no readable
+    state is gone (``unavailable``); only bytes still held can be corrupt (``invalid``).
+    """
     payload = stored["payload"]
     readable = (
-        stored["codec"] == "identity"
-        and stored["state"] in _READABLE_STATES
+        stored["state"] in _READABLE_STATES
         and not stored["tombstoned"]
         and stored["hold_until"] > now
     )
     # WHY bytes: the driver answers BYTEA as bytes, and a NULL payload holds nothing.
     if not readable or not isinstance(payload, bytes):
         return None
+    return payload
+
+
+def _whole(stored: Row, payload: bytes) -> bool:
+    """Whether held ``payload`` is the generation's own bytes: identity codec, its recorded size
+    and its recorded digest (C14: a wrong codec or corrupt content is ``invalid``)."""
     digest = "sha256:" + hashlib.sha256(payload).hexdigest()
-    return payload if len(payload) == stored["size_bytes"] and digest == stored["digest"] else None
+    return (
+        stored["codec"] == "identity"
+        and len(payload) == stored["size_bytes"]
+        and digest == stored["digest"]
+    )
 
 
 def _decision(refusal: Refusal | None) -> str:

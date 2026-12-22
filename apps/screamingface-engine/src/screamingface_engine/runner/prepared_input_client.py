@@ -6,9 +6,10 @@ It authorizes every source it names, then reads each generation once, one reques
 whole group at every read.
 
 INVARIANT: a refusal is the input's, never the run's to retry: `PreparedInputUnavailable` from an
-authorize, None from a read. No answer in time, no responder, a broken connection and the App's
-own ``outage`` answer are outages (`PreparedInputOutage`). An answer the client cannot parse is a
-refusal, never bytes.
+authorize, None from a read. The App's ``invalid`` answer, held bytes that are not whole, is
+`PreparedInputInvalid` from either. No answer in time, no responder, a broken connection and the
+App's own ``outage`` answer are outages (`PreparedInputOutage`). An answer the client cannot parse
+is a refusal, never bytes.
 INVARIANT (cutoff): read bytes are handed on only strictly before their budget, counted from before
 the ask and capped by the request's timeout, runs out; an ``ok`` read with no valid budget is a
 refusal. Bytes discarded here did cross the network: only the App's own check sends none.
@@ -35,6 +36,7 @@ from screamingface_engine.world.router_prepared_input import (
     BoundSource,
     PreparedInputAuthority,
     PreparedInputContext,
+    PreparedInputInvalid,
     PreparedInputOutage,
     PreparedInputUnavailable,
     SourceBinding,
@@ -137,6 +139,10 @@ class PreparedInputClient:
         status = wire.status_of(reply.headers)
         if status == "outage":
             raise PreparedInputOutage()
+        # WHY raised here, not returned as a refusal: corrupt held bytes are a permanent
+        # `router_input_invalid`, never the `router_input_unavailable` a None read becomes.
+        if status == "invalid":
+            raise PreparedInputInvalid()
         return status, reply.data, reply.headers
 
 

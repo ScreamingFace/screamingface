@@ -5,9 +5,11 @@ before it: the store behind the PUT and the prepared GET, the server of the work
 reads, the hosted sweep of expired inputs, the stop decisions of prepared GETs, the commit
 signals their pending responses wake on, and the sweep of their terminals and stops.
 
-INVARIANT: the store, its server, its stop decisions and its signals are None unless the store is
-open (`runs.prepared_inputs`, never on this release); the stop entries then take the queue path
-alone.
+INVARIANT: the admission store and the signals are None unless the node advertises the capability
+(`runs.prepared_inputs.prepared_input_store`). The stop decisions, their outcome consumer and the
+server also run on the settlement store, which every hosted node on PostgreSQL opens while the
+fleet switch is on (`fleet_settlement_store`), so a node that stops admitting still settles what
+was admitted. With neither store, the stop entries take the queue path alone, with no lookup.
 INVARIANT: every part shares the registry's database context, so each is withdrawn from the App
 before the registry closes.
 """
@@ -25,11 +27,16 @@ from screamingface_engine.config import Settings
 from screamingface_engine.ports import IdentityAwareJobRunner
 from screamingface_engine.runs.prepared_get_sweep import PreparedGetSweeper
 from screamingface_engine.runs.prepared_input_serving import (
+    PreparedInputConfigError,
     PreparedInputServing,
     prepared_input_serving,
 )
 from screamingface_engine.runs.prepared_input_sweep import prepared_input_sweeper
-from screamingface_engine.runs.prepared_inputs import PreparedInputStore
+from screamingface_engine.runs.prepared_inputs import (
+    PREPARED_INPUT_CAPABILITY_ID,
+    PreparedInputStore,
+    prepared_settlement_store,
+)
 from screamingface_engine.runs.prepared_marker_budget import MarkerBudget
 from screamingface_engine.runs.prepared_outcomes import PreparedOutcomes
 from screamingface_engine.runs.prepared_signals import LISTEN_CONNECTIONS, TerminalSignals
@@ -63,6 +70,34 @@ def clear_prepared(state: Any) -> None:
     publish_prepared(state, PreparedParts(None, None, None))
     for name in PREPARED_TASKS:
         setattr(state, name, None)
+
+
+def check_fleet_switch(settings: Settings, *, hosted: bool) -> None:
+    """Refuse a ``hosted`` node with Runs on that would admit while the fleet switch is off.
+
+    WHY: its peers would then settle nothing it admits, and its own stops would skip the lookup
+    that finds a prepared GET (C14), so the start fails before anything opens.
+
+    Raises:
+        PreparedInputConfigError: the node advertises ``router-input-ref-v1`` with the switch off.
+    """
+    advertised = PREPARED_INPUT_CAPABILITY_ID in settings.advertised_capabilities
+    if hosted and advertised and not settings.prepared_input_fleet_enabled:
+        raise PreparedInputConfigError(
+            f"URL4_CLOUD_ADVERTISED_CAPABILITIES names {PREPARED_INPUT_CAPABILITY_ID} while "
+            "URL4_CLOUD_PREPARED_INPUT_FLEET_ENABLED is false; turn the fleet switch on for "
+            "every App first"
+        )
+
+
+def fleet_settlement_store(
+    settings: Settings, context: TortoiseContext | None, *, local: bool
+) -> PreparedInputStore | None:
+    """The settlement store while the fleet switch is on (`prepared_settlement_store`), else
+    None: a fleet that never enabled prepared admission, or has drained it, looks nothing up."""
+    if not settings.prepared_input_fleet_enabled:
+        return None
+    return prepared_settlement_store(context, local=local)
 
 
 def publish_prepared(state: Any, parts: PreparedParts) -> None:
@@ -99,18 +134,33 @@ def open_prepared(
     context: TortoiseContext | None,
     *,
     job_runner: JobRunner | None,
+    settling: PreparedInputStore | None = None,
 ) -> PreparedParts:
-    """Build the parts around the store ``inputs`` (None while closed) on ``context``.
+    """Build the parts around the admission store ``inputs`` (None while closed) on ``context``.
 
+    ``settling``: the store behind prepared work already admitted (`fleet_settlement_store`).
+    While ``inputs`` is closed, the stops, their outcome consumer and the server run on it, so a
+    node that admits nothing still settles, stops and serves what was admitted (C14 G6).
     A grant key too short to sign with fails here, before any task starts.
     """
-    served = prepared_input_serving(settings, inputs)
+    machinery = inputs if inputs is not None else settling
+    # WHY no server for an unkeyed node that admits nothing: none of its inputs go unserved, so it
+    # has nothing to warn of; a keyed one serves the begins and reads of work admitted elsewhere.
+    served = prepared_input_serving(
+        settings, machinery if inputs is not None or _keyed(settings) else None
+    )
     signals = None if inputs is None or context is None else TerminalSignals(context)
     # WHY: the signals' listen holds a connection of the same pool while the App runs.
     held = 0 if signals is None else LISTEN_CONNECTIONS
-    stops = prepared_stops(settings, inputs, job_runner, held=held)
+    stops = prepared_stops(settings, machinery, job_runner, held=held)
     outcomes = None if stops is None else PreparedOutcomes(stops)
     return PreparedParts(inputs, served, stops, signals, outcomes)
+
+
+def _keyed(settings: Settings) -> bool:
+    """Whether a grant key is set; its length is checked where the server is built."""
+    key = settings.prepared_input_grant_key
+    return key is not None and bool(key.get_secret_value())
 
 
 def start_prepared_tasks(
@@ -140,7 +190,9 @@ def start_prepared_tasks(
 __all__ = [
     "PREPARED_TASKS",
     "PreparedParts",
+    "check_fleet_switch",
     "clear_prepared",
+    "fleet_settlement_store",
     "open_prepared",
     "prepared_stops",
     "publish_prepared",

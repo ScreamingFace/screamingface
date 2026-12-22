@@ -100,6 +100,7 @@ def test_generations_of_another_count_decode_to_none() -> None:
 def test_a_status_is_ok_or_one_known_refusal() -> None:
     assert wire.status_of({wire.STATUS_HEADER: "ok"}) == "ok"
     assert wire.status_of({wire.STATUS_HEADER: "revoked"}) == "revoked"
+    assert wire.status_of({wire.STATUS_HEADER: "invalid"}) == "invalid"
     assert wire.status_of({wire.STATUS_HEADER: "maybe"}) is None
     assert wire.status_of({}) is None
     assert wire.status_of(None) is None
@@ -111,4 +112,5 @@ def test_a_status_is_ok_or_one_known_refusal() -> None:
         "unavailable",
         "outage",
         "released",
+        "invalid",
     }
