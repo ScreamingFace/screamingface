@@ -18,7 +18,8 @@ taken with Filip on 2026-12-22. Where this design differs from the PRD text, the
   model instead when its **composition** already exists. So no new duplicate models appear.
 - Composition and setup are **fingerprints computed by the scoreboard from the executed url4
   program**. The Client's `_sf_recipe` label is not used for identity.
-- Solo models are **owned by the system**. A fusion model is **owned by its first submitter**.
+- Solo models from canonical providers are **owned by the system**. A fusion model, and a single
+  model from any other provider (a hosted router, for example), is **owned by its first submitter**.
 - Fusion credit (authors, paper, description) lives **on the model**. Solo credit stays **on each
   run**.
 - The board shows one row per **(model, setup)** on each board. This is option B: 991 rows today
@@ -100,6 +101,13 @@ Examples, from the start fusion "GPT and Claude answer, Gemini picks the best":
 
 - **Solo**: exactly one model call. Fusion: more than one, self-fusion included
   (`recipe_shape.recipe_shape`, `classification/recipe_shape.py:244`).
+- **Canonical or owned.** A solo model is system-owned only when its provider is canonical:
+  `CANONICAL_PROVIDERS` in `scoreboard/registry/model_aliases.py`, a reviewed set compared with the
+  route's first path segment (`openrouter`, `huggingface`, `openai`, `anthropic`, …). A single call to
+  any other provider, for example a router someone hosts and we add to the gateway
+  (`third-party-provider/their-router`), is an **owned solo model**. It follows the fusion rules for
+  owner, name and credit (rows 3–8 of section 6.2), and its kind stays `solo` for display. Irina,
+  2026-12-21. Prod has no such run today: all 78 routes are `openrouter/`.
 - A single call with a custom prompt is a **setup of the solo model**, not a model of its own. On
   prod about 54 names (63 runs, 13 submitters) are such runs, for example `gemini-4-argon-max` and
   `ocs-arc-opus55-science-v1`. Their old name becomes the run's `variant_note` (section 9.2).
@@ -195,8 +203,9 @@ includes `spec_id` (`store.py:688-744`), so the run's identity stays as it is.
 - The owner renames through the model edit call. The old name stays on the model as an alias for
   good. Links and lookups for it reach the model, and nobody else can take it.
 - Every rename is a `model_metadata_events` row.
-- Sending a different name with a run of an existing model never renames it. The response says
-  that renames go through the model edit call.
+- Sending a different chosen name with a run of an existing model is rejected (section 6.2, row 5).
+  It never renames the model. Renames go through the model edit call. Irina, 2026-12-21: "if someone
+  new submits the same model and tries to pass a new name, they shouldn't be allowed."
 
 ### 5.4 Solo namespace
 
@@ -229,10 +238,10 @@ Rows are checked in order, and the first one that matches decides. Every row has
 | # | Condition | Result |
 |---|---|---|
 | 1 | The board is private | No model. Run stored as today (section 8). |
-| 2 | Kind is solo | Attach to the solo model for the model key, creating it (system-owned) if missing. If the name differs from the key, it goes into the run's `variant_note` when none was sent. Credit fields stay on the run. |
+| 2 | Kind is solo and the provider is canonical | Attach to the solo model for the model key, creating it (system-owned) if missing. If the name differs from the key, it goes into the run's `variant_note` when none was sent. Credit fields stay on the run. An owned solo model (other provider) skips this row and follows rows 3–8. |
 | 3 | Name matches a fusion model (current or old name) with the same composition | Attach. If several legacy models match, the oldest. |
 | 4 | `model_name` was sent and matches a fusion model, but none with this composition | Reject 409 `name_taken`: "This name belongs to a different fusion. Choose another name." This applies to the owner too: a changed composition is a new fusion and needs a new name. A `spec_id` without `model_name` is a made-up name and never triggers this row: it falls through to rows 5 and 6. |
-| 5 | Composition matches a visible fusion model | Attach to the oldest such model. Notice `attached_to_existing_model`: "This fusion already exists as X. Your run was added to it. Your name was not used. Renames go through the model edit call." |
+| 5 | Composition matches a visible fusion model | If `model_name` was sent and is not one of that model's names: reject 409 `model_exists_under_other_name`: "This fusion already exists as X. Submit with the name X, or without a name. Only the owner can rename it, with the model edit call." Otherwise (no `model_name`, so a made-up name): attach to the oldest such model, with notice `attached_to_existing_model`: "This fusion already exists as X. Your run was added to it." |
 | 6 | No `model_name` was sent | Before enforcement: create the model with `spec_id` as an `unchosen` name, for cleanup later. An `unchosen` name may repeat, so it takes the next `legacy_seq`. After enforcement: reject 422 `model_name_required`: "This fusion is new and needs a name. Pass name= to the recipe, or upgrade the SDK." |
 | 7 | `model_name` breaks the naming rules or is taken | Reject 422 `invalid_model_name` or 409 `name_taken`, with the reason. |
 | 8 | Otherwise | Create the fusion model. Owner = submitter. Name = `model_name` (`chosen`). Credit from the submit. Default setup = this run. |
@@ -257,7 +266,7 @@ reads them for display.
 
 ## 7. Credit and editing
 
-| | Solo model | Fusion model |
+| | System-owned solo model | Fusion model, or owned solo model |
 |---|---|---|
 | Where credit lives | On each run ("run by …") | On the model |
 | Who edits | The run's owner, `PATCH /v1/scores/{id}` as today | The model's owner, model edit call |
@@ -398,7 +407,10 @@ with uncertainty stays out of scope. The owner pinning another reference run is 
   DataSource carry a flag already. For Fusion, CorrectiveLoop and SelfCorrective the SDK compares
   the name with the one it would make up (`_kept_name`, `packages/screamingface/src/screamingface/recipe.py:88`). Gate and Router names are made up unless
   set.
-- New `submit(..., update_model_metadata=False)`. `no_author` comes after launch.
+- New `submit(..., name=None, update_model_metadata=False)`. `name=` sets `model_name` (and `spec_id`)
+  when the recipe has no chosen name, or overrides it. The submit value wins over the recipe, as for
+  credit. Irina's error text: "A name is required for submitting to the leaderboard. Update your
+  recipe or pass `name=...` in the submission call." `no_author` comes after launch.
 - **Early warning:** before a run starts, if the name was made up, the SDK calls
   `POST /v1/models/resolve`. If no model matches, it warns that the submit will need a name. Nothing
   is spent before the user knows.
@@ -416,21 +428,29 @@ with uncertainty stays out of scope. The owner pinning another reference run is 
 
 ## 14. Differences from the PRD
 
-To confirm with Irina in her review of this document.
+### 14.1 Already Irina's answers (the PRD text is out of date)
 
 | PRD text | This design | Source |
 |---|---|---|
 | Name fixed, not renamable | The owner can rename. Old names stay as aliases. | Irina, 2026-12-21 |
 | Owner deletes a model with its runs | No model delete. Runs are withdrawn, never erased. | Irina; PR #2381 |
 | Standing = latest run plus interval | Standing = best visible run, with latest score, count and range beside it | Irina; existing board rule |
-| A third party's name and authorship are ignored | Conflicting credit from a non-owner is rejected. Identical credit is a no-op. | Decision Q13 and G1 |
+| A third party's name is ignored | A different chosen name for an existing model is rejected | Irina, 2026-12-21 |
+| Solo models: no owner | Only canonical-provider solo models are system-owned. Other providers' single models are owned. | Irina, 2026-12-21 |
+| Name on the recipe | Also `submit(name=...)` | Irina, 2026-12-21 |
+| A fusion is "more than one model" | More than one model **call** | OME-1991 rule, agreed |
+
+### 14.2 To confirm with Irina
+
+| PRD text | This design | Source |
+|---|---|---|
+| A third party's authorship is ignored | Different credit from a non-owner is rejected. Identical credit is a no-op. | Q13, G1 |
 | Kind error when the model already has metadata | Only when the submitted metadata differs from the model's | G1 |
-| Authors on every model | Solo models carry no authors. Each run keeps "run by". | Q11 |
+| Metadata on the model, not the run | Except on system-owned solo models: they carry no authors, and each run keeps "run by". | Q11 |
 | `client.models` | `client.leaderboards.models` (`client.models` is taken) | Q18 |
 | Prompts are parameters | Also for single-call runs: a custom-prompt single call is a setup of the solo model | Q24 |
-| Naming policy | Applies to new names only. Names before E30 are kept. Uniqueness ignores case and treats `_`, `-` and space as equal. | Q6, Q21 |
+| Naming policy | Applies to new names only. Names before E30 are kept. Uniqueness ignores case and treats `_`, `-` and space as equal. | Q6, Q21, Q26 |
 | Provider-agnostic identity | Last route segment plus a reviewed alias table | Q3 |
-| A fusion is "more than one model" | More than one model **call** | OME-1991 rule |
 
 ## 15. Out of scope for v1
 
