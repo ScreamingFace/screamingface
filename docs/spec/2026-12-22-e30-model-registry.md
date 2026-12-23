@@ -32,7 +32,8 @@ taken with Filip on 2026-12-22. Where this design differs from the PRD text, the
 |---|---|
 | Run | One row of `scores`. Unchanged. |
 | Model | A row of the new `models` table. Solo or fusion. |
-| Model key | The identity of one called model: the last path segment of its route, lowercased, after the alias table. `openrouter/anthropic/claude-opus-5.5` → `claude-opus-5.5`. |
+| Model key | The identity of one called model: its publisher and model ID, with the serving provider removed, lowercased, after the alias table. `openrouter/anthropic/claude-opus-5.5` → `anthropic/claude-opus-5.5`. |
+| Provider | Who served a call (`openrouter`, `anthropic`, …). Recorded per run. Never part of identity. |
 | Composition | Which models are called, how often, how their answers are combined, and how the calls nest. Decides the model. |
 | Setup | Everything else in the program: prompts, parameters, thresholds. Decides the board row within a model. |
 | Owner | The email allowed to edit a fusion model's metadata. Never shown in full. |
@@ -42,8 +43,18 @@ taken with Filip on 2026-12-22. Where this design differs from the PRD text, the
 
 ### 3.1 Model key
 
-- `model_key(route)` takes the last path segment of the route and lowercases it, then applies
-  `MODEL_ALIASES`.
+- A route is split into two fields: the **provider** (who served the call) and the **model**
+  (publisher and model ID). `split_route(route) -> (provider, model)` works on path segments, never
+  on text patterns:
+  - If the first segment is in `ROUTING_PROVIDERS` (providers that serve other publishers' models,
+    `{"openrouter"}` today), it is the provider, and the rest is the model:
+    `openrouter/anthropic/claude-opus-5.5` → (`openrouter`, `anthropic/claude-opus-5.5`).
+  - Otherwise the first segment is both the provider and the publisher, and the whole route is the
+    model: `anthropic/claude-opus-5.5` → (`anthropic`, `anthropic/claude-opus-5.5`).
+- `model_key(route)` is the model part, lowercased, then passed through `MODEL_ALIASES`. Only the model
+  goes into fingerprints. The provider is recorded per run (it already is, in `ran_with_providers`)
+  and never affects identity. So the same model through OpenRouter or direct is the same fusion, and a
+  fine-tune `acme/gpt-6-astra` stays separate from `openai/gpt-6-astra`.
 - `MODEL_ALIASES` is a reviewed dict in code (`scoreboard/registry/model_aliases.py`), **empty at
   launch**. An entry says two model IDs are the same model, for example a Bedrock ID and an
   Anthropic ID for the same weights.
@@ -51,8 +62,13 @@ taken with Filip on 2026-12-22. Where this design differs from the PRD text, the
 - A model ID that is not in the table is its own key. **An unknown model ID never blocks a
   submit.** A missing alias only means two models exist where one should. They can be merged later
   (section 9.3).
-- Prod evidence, 2026-12-21: all 78 distinct routes on public boards start with `openrouter/`. No
-  two routes share a last segment.
+- Prod evidence, 2026-12-23: all 78 distinct routes on public boards have the shape
+  `openrouter/<publisher>/<model>` and give 78 distinct model keys. The split changes no grouping
+  on today's data.
+- Rejected: the last segment only (it drops the publisher, so `acme/gpt-6-astra` would equal OpenAI's
+  model); the full route (providers would split one model); a gateway catalogue ID (identity would
+  depend on another service's data at submit time; it may feed `MODEL_ALIASES` later); an ID declared
+  by the SDK (an untrusted client label, see section 3.3).
 
 ### 3.2 Composition and setup
 
@@ -103,7 +119,7 @@ Examples, from the start fusion "GPT and Claude answer, Gemini picks the best":
   (`recipe_shape.recipe_shape`, `classification/recipe_shape.py:244`).
 - **Canonical or owned.** A solo model is system-owned only when its provider is canonical:
   `CANONICAL_PROVIDERS` in `scoreboard/registry/model_aliases.py`, a reviewed set compared with the
-  route's first path segment (`openrouter`, `huggingface`, `openai`, `anthropic`, …). A single call to
+  provider from `split_route` (`openrouter`, `huggingface`, `openai`, `anthropic`, …). A single call to
   any other provider, for example a router someone hosts and we add to the gateway
   (`third-party-provider/their-router`), is an **owned solo model**. It follows the fusion rules for
   owner, name and credit (rows 3–8 of section 6.2), and its kind stays `solo` for display. Irina,
@@ -209,7 +225,9 @@ includes `spec_id` (`store.py:688-744`), so the run's identity stays as it is.
 
 ### 5.4 Solo namespace
 
-- A solo model's name is its model key, in namespace `solo`.
+- A solo model's name is the model ID without the publisher (`claude-opus-5.5`), as boards show
+  today, in namespace `solo`. If another solo model already holds that short name, the full model key
+  is the name (`acme/gpt-6-astra`). Both the short name and the full key count as taken.
 - A bare-name lookup prefers the solo model. A fusion with the same name is reached by its id, or by
   name with `kind="fusion"`. It is shown as "nova-2 (fusion, by …)". This covers a provider releasing
   a model whose ID equals an existing fusion name. Nobody is renamed.
@@ -440,17 +458,17 @@ with uncertainty stays out of scope. The owner pinning another reference run is 
 | Name on the recipe | Also `submit(name=...)` | Irina, 2026-12-21 |
 | A fusion is "more than one model" | More than one model **call** | OME-1991 rule, agreed |
 
-### 14.2 To confirm with Irina
+### 14.2 To confirm with Irina (rows marked FYI only inform)
 
 | PRD text | This design | Source |
 |---|---|---|
 | A third party's authorship is ignored | Different credit from a non-owner is rejected. Identical credit is a no-op. | Q13, G1 |
 | Kind error when the model already has metadata | Only when the submitted metadata differs from the model's | G1 |
 | Metadata on the model, not the run | Except on system-owned solo models: they carry no authors, and each run keeps "run by". | Q11 |
-| `client.models` | `client.leaderboards.models` (`client.models` is taken) | Q18 |
+| `client.models` | `client.leaderboards.models` (`client.models` is taken). FYI: the PRD leaves the shape to engineering. | Q18 |
 | Prompts are parameters | Also for single-call runs: a custom-prompt single call is a setup of the solo model | Q24 |
 | Naming policy | Applies to new names only. Names before E30 are kept. Uniqueness ignores case and treats `_`, `-` and space as equal. | Q6, Q21, Q26 |
-| Provider-agnostic identity | Last route segment plus a reviewed alias table | Q3 |
+| Provider-agnostic identity | Provider and model are separate fields. Identity = publisher/model; the provider is recorded per run. Different ID formats for the same weights need an alias entry. FYI. | Q3 |
 
 ## 15. Out of scope for v1
 
