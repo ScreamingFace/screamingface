@@ -62,7 +62,7 @@ schema changes or migrations.
 ## Test plan
 
 - `.claude/scripts/tests`, `check_mirror_status.py`, `check_loop_parity.py`, and
-  `apps/screamingface-engine/scripts/check_layering.py`.
+  `.claude/scripts/check_layering.py`.
 - Dual-Python (`3.13.11` and `3.12.9`) focused offline unit tests covering exited-child stop
   survival, sibling survival, exit classification, unbound/mismatch counters, `on_terminal` tail
   read, collector registration, and all `test_layering_*.py` modules.
@@ -88,7 +88,7 @@ schema changes or migrations.
   `7e50feaee44a7d7119f28af345586cde736c1fd6`.
 - **Gates:** Verified offline via `.claude/scripts/run_gates.py` (`screamingface-engine` and
   `repo`, `UV_PYTHON=3.12.9`), `.claude/scripts/tests`, `check_mirror_status.py`,
-  `check_loop_parity.py`, `check_layering.py`, and dual-Python (`3.13.11` / `3.12.9`) focused
+  `check_loop_parity.py`, `.claude/scripts/check_layering.py`, and dual-Python (`3.13.11` / `3.12.9`) focused
   unit tests.
 - **Deviations:** `test_worker_control_exited_child_nats.py`,
   `test_jetstream_append_found_terminal.py`, and `test_prepared_counters_pg_nats.py` require a
