@@ -849,7 +849,12 @@ class JetStreamPublisher(_JetStreamConnection, EventPublisher):
         return await self._append_next(topic, event, writer) is AppendOutcome.WRITTEN
 
     async def append_next(
-        self, topic: str, event: OutboundFrame, *, writer: str | None = None
+        self,
+        topic: str,
+        event: OutboundFrame,
+        *,
+        writer: str | None = None,
+        on_terminal: Callable[[TerminatedEvent], None] | None = None,
     ) -> AppendOutcome:
         """`publish_next`, answering which of its four outcomes happened (Unit 6, C14).
 
@@ -857,15 +862,21 @@ class JetStreamPublisher(_JetStreamConnection, EventPublisher):
         is already there, must tell those apart from every try lost and from a broker it could
         not hear. A failed read or a lost write answer is UNREADABLE: it may have been stored, so
         it never reads as "not written". A cancellation is not an outcome and propagates.
+        ``on_terminal`` is handed the terminal frame the tail read found, before
+        TERMINAL_PRESENT is answered.
         """
         try:
-            return await self._append_next(topic, event, writer)
+            return await self._append_next(topic, event, writer, on_terminal)
         except (QueueReadError, NatsError) as exc:
             logger.warning("append of %s to %s unconfirmed (%s)", event.type, topic, exc)
             return AppendOutcome.UNREADABLE
 
     async def _append_next(
-        self, topic: str, event: OutboundFrame, writer: str | None
+        self,
+        topic: str,
+        event: OutboundFrame,
+        writer: str | None,
+        on_terminal: Callable[[TerminatedEvent], None] | None = None,
     ) -> AppendOutcome:
         label = writer or self._writer
         await self.ensure_stream(topic)
@@ -873,6 +884,8 @@ class JetStreamPublisher(_JetStreamConnection, EventPublisher):
         for _ in range(MAX_CONDITIONAL_ATTEMPTS):
             stream_sequence, last = await self._tail(topic)
             if isinstance(last, TerminatedEvent):
+                if on_terminal is not None:
+                    on_terminal(last)
                 return AppendOutcome.TERMINAL_PRESENT
             outcome = await self._append_once(
                 topic, event, after=(stream_sequence, last), unique_id=unique_id

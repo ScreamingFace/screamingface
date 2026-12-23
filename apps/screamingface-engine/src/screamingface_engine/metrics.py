@@ -523,6 +523,43 @@ def register_max_deliveries_metrics(metrics: Metrics, get_advisor: Callable[[], 
     metrics.registry.register(_MaxDeliveriesCollector(get_advisor))
 
 
+class _PreparedCollector:
+    """A `prometheus_client` custom collector for prepared root GETs (Unit 6, C14): proposals
+    that name an admission no kind was committed for, and appends that found a terminal of
+    another kind already ending the stream.
+
+    INVARIANT: no labels: a topic or an admission id never reaches a metric. Each series is
+    absent while its component is not wired (prepared stops off).
+    """
+
+    def __init__(self, get_stops: Callable[[], Any], get_outcomes: Callable[[], Any]) -> None:
+        self._get_stops = get_stops
+        self._get_outcomes = get_outcomes
+
+    def collect(self) -> Iterable[Any]:
+        outcomes = self._get_outcomes()
+        if outcomes is not None:
+            yield CounterMetricFamily(
+                "screamingface_engine_prepared_proposal_unbound_total",
+                "Prepared terminal proposals naming an admission no kind was committed for.",
+                value=float(getattr(outcomes, "unbound_proposals", 0)),
+            )
+        stops = self._get_stops()
+        if stops is not None:
+            yield CounterMetricFamily(
+                "screamingface_engine_prepared_terminal_mismatch_total",
+                "Prepared terminal appends that found a terminal of another kind already there.",
+                value=float(getattr(stops, "terminal_mismatches", 0)),
+            )
+
+
+def register_prepared_metrics(
+    metrics: Metrics, get_stops: Callable[[], Any], get_outcomes: Callable[[], Any]
+) -> None:
+    """Register a `_PreparedCollector` for `get_stops` and `get_outcomes` on `metrics.registry`."""
+    metrics.registry.register(_PreparedCollector(get_stops, get_outcomes))
+
+
 def publish_conflicts_family(conflicts: Mapping[str, int]) -> CounterMetricFamily:
     """Build the `..._publish_conflicts_total` family (I-EV3) from a writer -> count mapping.
 

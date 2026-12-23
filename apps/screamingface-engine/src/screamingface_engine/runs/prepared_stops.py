@@ -43,6 +43,15 @@ INTERNAL_ERROR: Final = "internal_error"
 ENDED: Final = frozenset({AppendOutcome.WRITTEN, AppendOutcome.TERMINAL_PRESENT})
 """The append outcomes that end a writer's step; after any other a later writer appends."""
 
+KINDS: Final[dict[TerminalStatus, Kind]] = {
+    "succeeded": "succeeded",
+    "failed": "failed",
+    # WHY a failure: the decision has three kinds; the deadline lives on in the winner's frame.
+    "timed_out": "failed",
+    "stopped": "stopped",
+}
+"""The decided kind of each terminal status."""
+
 _FRAMES: Final[dict[Kind, tuple[TerminalStatus, ErrorInfo | None]]] = {
     "succeeded": ("succeeded", None),
     # WHY no code of the winner's: the decision keeps the kind alone, so a writer other than the
@@ -98,10 +107,23 @@ class PreparedStops:
         self._terminals = terminals
         self._runner = runner
         self._budget = budget or MarkerBudget(DEFAULT_POOL)
+        self.terminal_mismatches = 0
+        """Appends that found a terminal of another kind already ending the stream."""
 
     @property
     def terminals(self) -> PreparedTerminals:
         return self._terminals
+
+    def observe_terminal(self, appended: TerminalStatus, found: TerminalStatus) -> None:
+        """Count an append of ``appended`` that found ``found`` already ending the stream, when
+        their kinds differ (`IdentityAwareJobRunner.observe_prepared_terminals`).
+
+        WHY a count and nothing more: the frame there stands, as it always has, and the decision
+        store's winner and every answer stay as they are; the stream disagreeing with the
+        decision is an operator's to see. INVARIANT: no topic, so no label, is kept.
+        """
+        if KINDS[found] != KINDS[appended]:
+            self.terminal_mismatches += 1
 
     async def stop(self, topic: str, stopper: Stopper) -> StopAnswer:
         """A client's stop of ``topic`` (`DELETE /`, `StopEvent`).
@@ -295,6 +317,7 @@ __all__ = [
     "CANCELLED",
     "ENDED",
     "INTERNAL_ERROR",
+    "KINDS",
     "PreparedReapControl",
     "PreparedStops",
     "StopAnswer",
