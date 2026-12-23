@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from html import escape
 from typing import overload
 
-from screamingface._ui.cards import provenance_items
+from screamingface._ui.cards import LEADERBOARD_PROVENANCE_ORDER, provenance_items
 from screamingface._ui.leaderboard_style import LEADERBOARD_STYLE
-from screamingface._ui.report_view import _score_text
+from screamingface._ui.report_view import _money, _score_text
 from screamingface._ui.style import NO_MATH
 from screamingface.leaderboard import (
     Leaderboard,
@@ -73,6 +74,7 @@ class _DisplayRow:
     verified: bool | None
     python_source: str | None
     source_url: str | None
+    cost_usd: Decimal | None
 
 
 def leaderboard_catalog_html(values: Sequence[LeaderboardInfo]) -> str:
@@ -137,10 +139,10 @@ def leaderboard_html(board: Leaderboard) -> str:
         "<div class='sf-lb__table' role='table'>"
         "<div class='sf-lb__row sf-lb__row--head' role='row'>"
         "<span role='columnheader'>#</span><span role='columnheader'>entry</span>"
-        "<span class='sf-lb__kind' role='columnheader'>kind</span>"
         "<span class='sf-lb__sort' role='columnheader'>score ↓</span>"
         "<span class='sf-lb__questions' role='columnheader'>questions</span>"
-        "<span role='columnheader'>action</span></div>"
+        "<span class='sf-lb__cost' role='columnheader'>cost</span>"
+        "<span role='columnheader'>Run</span></div>"
         f"{rows}</div><div class='sf-lb__foot'><span class='sf-lb__tag'>fork</span>"
         f" copies editable Python · <span class='sf-lb__tag'>{benchmark_id}</span>"
         " identifies this benchmark</div></div>"
@@ -150,7 +152,7 @@ def leaderboard_html(board: Leaderboard) -> str:
 def _provenance_strip(info: LeaderboardInfo) -> str:
     """The provenance strip above the rows; empty when the Benchmark declared nothing (OME-1494)."""
 
-    items = provenance_items(info.provenance, info.saturation)
+    items = provenance_items(info.provenance, info.saturation, LEADERBOARD_PROVENANCE_ORDER)
     if not items:
         return ""
     fields = "".join(
@@ -199,6 +201,7 @@ def _candidate_row(value: LeaderboardEntry) -> _DisplayRow:
         verified=value.verified_by_screamingface,
         python_source=_fork_source(value.url4),
         source_url=None,
+        cost_usd=value.run_cost_usd,
     )
 
 
@@ -211,6 +214,7 @@ def _baseline_row(value: LeaderboardBaseline) -> _DisplayRow:
         verified=None,
         python_source=None,
         source_url=value.source_url,
+        cost_usd=None,
     )
 
 
@@ -243,6 +247,7 @@ def _board_row(value: _DisplayRow, rank: int, floor: float, span: float) -> str:
         )
     width = max(0.0, min(100.0, (value.score - floor) / span * 100)) if span > 0 else 0.0
     questions = "—" if value.questions is None else str(value.questions)
+    cost = "—" if value.cost_usd is None else _money(value.cost_usd)
     icon = "😱" if value.python_source is not None else "●"
     return (
         f"<div class='{classes}' role='row'>"
@@ -250,12 +255,12 @@ def _board_row(value: _DisplayRow, rank: int, floor: float, span: float) -> str:
         "<span class='sf-lb__entry' role='cell'>"
         f"<span class='sf-lb__icon' aria-hidden='true'>{icon}</span>"
         f"<span class='sf-lb__entry-name'>{escape(value.name)}</span>{chip}</span>"
-        f"<span class='sf-lb__kind' role='cell'>{value.kind}</span>"
         "<span class='sf-lb__score' role='cell'>"
         f"<span class='sf-lb__score-number'>{_score_text(value.score)}</span>"
         f"<span class='sf-lb__score-track'><span class='{fill_class}' "
         f"style='width:{width:.1f}%'></span></span></span>"
         f"<span class='sf-lb__questions' role='cell'>{questions}</span>"
+        f"<span class='sf-lb__cost' role='cell'>{cost}</span>"
         f"<span class='sf-lb__action' role='cell'>{_row_action(value)}</span></div>"
     )
 

@@ -1021,10 +1021,11 @@
       "LeaderboardEntry": {
         "kind": "class",
         "members": {
-          "__init__": "method (self, rank: 'int', spec_id: 'str', score: 'float', total_questions: 'int', ran_with_providers: 'tuple[str, ...]', submitted_at: 'datetime', submitted_by: 'str | None', verified_by_screamingface: 'bool', url4: 'Url4', authors: 'tuple[str, ...] | None' = None) -> None",
+          "__init__": "method (self, rank: 'int', spec_id: 'str', score: 'float', total_questions: 'int', ran_with_providers: 'tuple[str, ...]', submitted_at: 'datetime', submitted_by: 'str | None', verified_by_screamingface: 'bool', url4: 'Url4', authors: 'tuple[str, ...] | None' = None, run_cost_usd: 'Decimal | None' = None) -> None",
           "authors": "field",
           "ran_with_providers": "field",
           "rank": "field",
+          "run_cost_usd": "field",
           "score": "field",
           "spec_id": "field",
           "submitted_at": "field",

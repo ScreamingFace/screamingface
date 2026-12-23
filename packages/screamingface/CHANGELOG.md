@@ -4,6 +4,14 @@
 
 ### Added
 
+* The leaderboard view of `sf.leaderboards.get(...)` shows a `cost` column: what reproducing each
+  entry costs, as the Scoreboard serves it, with `—` for a baseline or an entry with no cost. The
+  `kind` column is gone, the `action` header reads `Run` (the `fork` button still copies editable
+  Python), and the header strip no longer shows the `notebook` field. The provenance label
+  `licence` reads `license` on the leaderboard and on the Benchmark card. New members:
+  `run_cost_usd` on `LeaderboardEntry` (`Decimal | None`, `None` from a Scoreboard that does not
+  serve it).
+
 * A `sf.Router` definition and an input text can be stored on the Engine before a call, and the
   call then sends them by reference. `Client.prepare_router_definition(router)` stores the
   definition and returns a `sf.PreparedRouterDefinition`. `Client.prepare_router_question(text)`
