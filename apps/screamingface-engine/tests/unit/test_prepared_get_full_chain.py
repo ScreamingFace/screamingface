@@ -75,7 +75,7 @@ from screamingface_engine.runs.prepared_grant import GrantKey
 from screamingface_engine.runs.prepared_outcomes import PreparedOutcomes
 from screamingface_engine.runs.prepared_stops import PreparedStops
 from screamingface_engine.runs.prepared_wiring import prepared_stops
-from screamingface_engine.subjects import EVENTS_STREAM, subject_for
+from screamingface_engine.subjects import EVENTS_STREAM, RUN_ROOT_NODE, subject_for
 from screamingface_engine.testing import InMemoryEventStream
 from screamingface_engine.worker.prepared_start import PreparedBegin
 from screamingface_engine.worker.supervisor import RunSupervisor
@@ -418,7 +418,7 @@ async def test_a_prepared_root_get_runs_once_from_its_route_to_the_apps_terminal
     assert frames == ran
     assert isinstance(last, TerminatedEvent)
     assert (last.data.status, last.data.error) == ("succeeded", None)
-    assert last.source == source_for(chain.topic)
+    assert last.source == source_for(chain.topic, RUN_ROOT_NODE)
 
 
 async def test_a_start_or_a_proposal_delivered_again_runs_nothing_and_appends_nothing(
