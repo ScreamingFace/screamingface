@@ -252,3 +252,24 @@ def recipe_shape(url4_expression: str | None) -> RecipeShape | None:
     if not calls:
         return None
     return "solo" if calls == 1 else "fusion"
+
+
+# --- shared readers -------------------------------------------------------------------------
+# AIDEV-NOTE: the registry's fingerprints (`scoreboard/registry/fingerprint.py`) walk the same
+# program this module counts, so they read it through these, never through a second parser path.
+
+
+def parse_expression(value: str) -> Expression | None:
+    """`value` parsed as a url4 expression, or None when the parser rejects it."""
+    return _expression(value)
+
+
+def parse_program(value: str) -> Expression | None:
+    """`value` parsed as a url4 program (see `_program`), or None."""
+    return _program(value)
+
+
+def candidate_program(url4_expression: str) -> Expression | None:
+    """The run's one Candidate program, or None when there is not exactly one."""
+    root = _expression(url4_expression)
+    return None if root is None else _candidate(root)
