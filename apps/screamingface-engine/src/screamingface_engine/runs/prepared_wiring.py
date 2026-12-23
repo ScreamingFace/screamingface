@@ -126,12 +126,13 @@ def fleet_settlement_store(
 
 
 def publish_prepared(state: Any, parts: PreparedParts) -> None:
-    """Hand the App the parts its routes read: the store, the stop decisions, the signals and
-    the ordinary topic claim."""
+    """Hand the App the parts its routes and its /metrics read: the store, the stop decisions,
+    the signals, the ordinary topic claim and the outcome consumer."""
     state.prepared_inputs = parts.inputs
     state.prepared_stops = parts.stops
     state.prepared_signals = parts.signals
     state.topic_owners = parts.owners
+    state.prepared_outcomes = parts.outcomes
 
 
 def prepared_stops(
@@ -152,7 +153,10 @@ def prepared_stops(
         return None
     terminals = PreparedTerminals(inputs, lost_after=timedelta(seconds=settings.run_lost_after_s))
     usable = max(0, inputs.pool_size() - held)
-    return PreparedStops(terminals, job_runner, MarkerBudget(usable))
+    stops = PreparedStops(terminals, job_runner, MarkerBudget(usable))
+    # The stops count what the runner's prepared appends find already on the stream.
+    job_runner.observe_prepared_terminals(stops.observe_terminal)
+    return stops
 
 
 def open_prepared(

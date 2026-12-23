@@ -65,6 +65,7 @@ from screamingface_engine.metrics import (
     register_events_metrics,
     register_lost_run_metrics,
     register_max_deliveries_metrics,
+    register_prepared_metrics,
     register_queue_metrics,
     register_reaper_metrics,
     register_runner_demand_metrics,
@@ -348,6 +349,12 @@ def _register_runner_metrics(app: FastAPI) -> None:
     register_queue_metrics(app.state.metrics, lambda: app.state.job_runner)
     register_max_deliveries_metrics(app.state.metrics, lambda: app.state.max_deliveries_advisor)
     register_lost_run_metrics(app.state.metrics, lambda: app.state.lost_run_sweeper)
+    # Unit 6, C14: `getattr`, because the prepared parts are published after this registration.
+    register_prepared_metrics(
+        app.state.metrics,
+        lambda: getattr(app.state, "prepared_stops", None),
+        lambda: getattr(app.state, "prepared_outcomes", None),
+    )
     # WHY the publisher getter reaches through `job_runner.publisher` rather than a field of
     # its own: the queue runner is the one thing on `app.state` that already holds the
     # `JetStreamPublisher` the App's own writers (the queued-cancel tombstone) use — the same

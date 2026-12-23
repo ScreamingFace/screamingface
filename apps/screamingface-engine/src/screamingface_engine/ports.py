@@ -297,6 +297,16 @@ class IdentityAwareJobRunner(JobRunner):
         """
         raise PreparedStartUnsupported(topic)
 
+    def observe_prepared_terminals(
+        self, observe: Callable[[TerminalStatus, TerminalStatus], None]
+    ) -> None:
+        """Have each `append_prepared_terminal` that finds a terminal already ending the subject
+        report ``observe(appended, found)``, from the read it already made (Unit 6, C14).
+
+        WHY a default that does nothing: a substrate that appends no prepared terminal finds none.
+        """
+        del observe
+
     async def stop_prepared(self, topic: str) -> None:
         """The bound stop of a prepared root GET (Unit 6, C14): ask whichever worker holds the
         topic to stop it, whatever the subject's tail shows. Returns once the ask was sent,

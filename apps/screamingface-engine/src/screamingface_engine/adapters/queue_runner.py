@@ -242,7 +242,12 @@ class _Appender(Protocol):
     """
 
     async def append_next(
-        self, topic: str, event: OutboundFrame, *, writer: str | None = None
+        self,
+        topic: str,
+        event: OutboundFrame,
+        *,
+        writer: str | None = None,
+        on_terminal: Callable[[TerminatedEvent], None] | None = None,
     ) -> AppendOutcome: ...
 
 
@@ -345,6 +350,9 @@ class QueueJobRunner(IdentityAwareJobRunner):
     # Runs' decision of a prepared root GET's lost failure; None until the App binds it
     # (`use_prepared_failure`).
     _prepared_failure: PreparedFailure | None = None
+    # Who learns of the terminal a prepared append finds already there (Unit 6, C14); None until
+    # the App binds it (`observe_prepared_terminals`).
+    _observe_prepared: Callable[[TerminalStatus, TerminalStatus], None] | None = None
 
     def __init__(
         self,
@@ -845,7 +853,20 @@ class QueueJobRunner(IdentityAwareJobRunner):
             time=self._clock(),
             data=TerminatedData(status=status, error=error),
         )
-        return await self._publisher.append_next(topic, event)
+        observe = self._observe_prepared
+        if observe is None:
+            return await self._publisher.append_next(topic, event)
+        # WHY a report and not a second read: the append's own tail read is what it judged by,
+        # and the report changes nothing the append answers.
+        return await self._publisher.append_next(
+            topic, event, on_terminal=lambda found: observe(status, found.data.status)
+        )
+
+    def observe_prepared_terminals(
+        self, observe: Callable[[TerminalStatus, TerminalStatus], None]
+    ) -> None:
+        """`IdentityAwareJobRunner.observe_prepared_terminals`."""
+        self._observe_prepared = observe
 
     async def stop_prepared(self, topic: str) -> None:
         """`IdentityAwareJobRunner.stop_prepared`: the control ask alone.
