@@ -1,0 +1,21 @@
+{
+  "issue": "OME-2235",
+  "branch": "OME-2235-engine-prepared-terminal-root-source",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-23",
+  "reason": "Approve updating only the expected TerminatedEvent source from source_for(topic) to source_for(topic, RUN_ROOT_NODE) and adding the RUN_ROOT_NODE import in these three prepared terminal tests to match QueueJobRunner.append_prepared_terminal emitting the run root source (OME-1607 / Studio root-binding reader).",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_prepared_stops.py": {
+      "base_blob": "572bb112d8e858440700fa05ae552bdfcc7b9273",
+      "approved_blob": "545f0747037917d3f7e6e926cbfcd5faa3b9f2fa"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_get_sweep_stream.py": {
+      "base_blob": "178c6363e948ad68b09b57f26c9416affc7ae37c",
+      "approved_blob": "1876d47e09e197f67c0c9f544de4a6dc88fca0b2"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_get_full_chain.py": {
+      "base_blob": "33751d58074d926d42a0d99513cde2a5b783294b",
+      "approved_blob": "009eabad85cabb9d9f665328fb9260985a11c855"
+    }
+  }
+}

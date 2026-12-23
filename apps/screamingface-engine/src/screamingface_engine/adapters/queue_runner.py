@@ -85,7 +85,11 @@ from screamingface_engine.runner_queue import (
     caller_key,
     encode_message,
 )
-from screamingface_engine.subjects import control_subject_for, ownership_subject_for
+from screamingface_engine.subjects import (
+    RUN_ROOT_NODE,
+    control_subject_for,
+    ownership_subject_for,
+)
 from url4.streaming.interfaces import JobRunnerAtCapacity, JobStatus, job_name
 from url4.streaming.protocol import (
     CachePolicy,
@@ -838,8 +842,13 @@ class QueueJobRunner(IdentityAwareJobRunner):
     async def append_prepared_terminal(
         self, topic: str, status: TerminalStatus, error: ErrorInfo | None
     ) -> AppendOutcome:
-        """`IdentityAwareJobRunner.append_prepared_terminal`: the frame's source is the run's own,
-        as the worker's terminal frames are, so an attached client reads it as the run's outcome.
+        """`IdentityAwareJobRunner.append_prepared_terminal`: the frame's source is the run's root
+        node, as the worker's terminal frames of a started run are, so an attached client reads it
+        as the run's outcome.
+
+        WHY the root and not the transport source: a client ends a run only on a terminal from
+        the source its root `started` frame bound (OME-1607), and one from ``/trace/<topic>`` once
+        that root is seen leaves it waiting for ever.
 
         Raises:
             PreparedStartUnsupported: the publisher cannot append conditionally.
@@ -848,7 +857,7 @@ class QueueJobRunner(IdentityAwareJobRunner):
             raise PreparedStartUnsupported(topic)
         event = TerminatedEvent(
             id=uuid.uuid4().hex,
-            source=source_for(topic),
+            source=source_for(topic, RUN_ROOT_NODE),
             subject=topic,
             time=self._clock(),
             data=TerminatedData(status=status, error=error),
