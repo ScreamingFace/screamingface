@@ -509,7 +509,7 @@ def test_leaderboard_rich_display_uses_the_brand_board_with_only_real_fields() -
     assert "&#x27;openrouter/model&#x27;" in html
     assert "copies editable Python" in html
     assert "questions" in html
-    assert "cost" not in html.lower()
+    assert "role='columnheader'>cost<" in html
     assert "mine only" not in html.lower()
 
 
@@ -1926,3 +1926,65 @@ def test_a_candidate_inside_every_cap_submits_exactly_as_before() -> None:
 
     assert payload["models"] == ["openrouter/model-a", "gemini-cli/model-b"]
     assert payload["ran_with_providers"] == ["openrouter", "gemini-cli"]
+
+
+# FEATURE: OME-2171 — the leaderboard widget shows each entry's cost and drops the kind column.
+# INVARIANT: the cost is the Scoreboard's served `run_cost_usd` (the OME-1382 reproduction cost),
+# never recomputed by the SDK; a missing cost and every baseline row show a dash.
+
+
+def _get_with_cost(**cost: object) -> sf.Leaderboard:
+    payload = _get_response()
+    entries = cast(list[dict[str, object]], payload["entries"])
+    payload["entries"] = [{**entries[0], **cost}]
+    with _sync_client(lambda _: httpx.Response(200, json=payload)) as client:
+        return client.leaderboards.get("draco")
+
+
+def _board_header(html: str) -> list[str]:
+    head = html.split("sf-lb__row--head' role='row'>")[1].split("</div>")[0]
+    return [part.split("</span>")[0] for part in head.split("role='columnheader'>")[1:]]
+
+
+def test_the_scoreboard_cost_decodes_onto_the_entry() -> None:
+    board = _get_with_cost(run_cost_usd="7.489616")
+
+    assert board.entries[0].run_cost_usd == Decimal("7.489616")
+
+
+@pytest.mark.parametrize("cost", [{"run_cost_usd": None}, {}])
+def test_a_null_or_absent_cost_decodes_as_none(cost: dict[str, object]) -> None:
+    assert _get_with_cost(**cost).entries[0].run_cost_usd is None
+
+
+@pytest.mark.parametrize("value", ["-1.000000", "abc", "NaN", 7.5, True])
+def test_a_malformed_cost_is_an_invalid_leaderboard(value: object) -> None:
+    with pytest.raises(sf.LeaderboardError) as exc_info:
+        _get_with_cost(run_cost_usd=value)
+
+    assert exc_info.value.code == "invalid_leaderboard"
+
+
+def test_the_board_columns_are_rank_entry_score_questions_cost_run() -> None:
+    html = cast(Any, _get_with_cost(run_cost_usd="0.420000"))._repr_html_()
+
+    assert _board_header(html) == ["#", "entry", "score ↓", "questions", "cost", "Run"]
+    assert "sf-lb__kind" not in html
+
+
+@pytest.mark.parametrize(
+    ("cost", "cell"),
+    [("0.420000", "$0.42"), ("0.004200", "$0.0042"), (None, "—")],
+)
+def test_the_cost_cell_uses_the_money_format(cost: str | None, cell: str) -> None:
+    html = cast(Any, _get_with_cost(run_cost_usd=cost))._repr_html_()
+
+    assert f"<span class='sf-lb__cost' role='cell'>{cell}</span>" in html
+
+
+def test_a_baseline_row_shows_no_cost() -> None:
+    html = cast(Any, _get_with_cost(run_cost_usd="0.420000"))._repr_html_()
+
+    assert html.count("<span class='sf-lb__cost' role='cell'>") == 2
+    assert "<span class='sf-lb__cost' role='cell'>—</span>" in html
+    assert "data-python=" in html and ">fork</button>" in html

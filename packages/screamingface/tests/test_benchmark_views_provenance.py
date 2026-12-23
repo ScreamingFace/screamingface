@@ -114,7 +114,7 @@ def test_an_absent_field_leaves_no_placeholder() -> None:
     card = _body(benchmark_card_html(sparse))
 
     assert "Cobbe et al., 2021" in card
-    for label in ("paper", "harness", "licence", "humans", "frontier", "warning", "notebook"):
+    for label in ("paper", "harness", "license", "humans", "frontier", "warning", "notebook"):
         assert f">{label}<" not in card
     assert "—" not in card
 
@@ -177,6 +177,25 @@ def test_a_leaderboard_without_the_block_renders_as_today() -> None:
 
     assert "Cobbe" not in html and "saturation" not in html.lower()
     assert "sf-lb__strip" not in html
+
+
+def test_the_leaderboard_strip_leaves_out_the_notebook() -> None:
+    # FEATURE: OME-2171 — the leaderboard header drops the notebook; the Benchmark card keeps it
+    # (test_the_card_shows_the_block).
+    html = _body(leaderboard_html(_board(_info(provenance=_FULL))))
+
+    assert "Cobbe et al., 2021" in html
+    assert "notebook:" not in html
+    assert "12_inspect_evals_benchmarks" not in html
+
+
+def test_the_dataset_license_label_reads_license() -> None:
+    # FEATURE: OME-2171 — the label matches the field name `BenchmarkProvenance.license`.
+    strip = _body(leaderboard_html(_board(_info(provenance=_FULL))))
+    card = _body(benchmark_card_html(_full()))
+
+    assert "license:" in strip and "licence" not in strip
+    assert ">license<" in card and "licence" not in card
 
 
 def _scoreboard_client(benchmark: dict[str, object]) -> sf.Client:

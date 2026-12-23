@@ -22,7 +22,7 @@ import httpx
 
 from screamingface import _case_digest
 from screamingface._analytics.tracking import tracked
-from screamingface._report_primitives import capture_status_value
+from screamingface._report_primitives import _cost, capture_status_value
 from screamingface._scoreboard.submission_notice import (
     display_submission_notice,
     prepare_submission_notice,
@@ -1323,9 +1323,16 @@ def _decode_entry(value: object) -> LeaderboardEntry:
             ),
             url4=Url4(_text(root.get("url4_expression"), "Leaderboard entry url4_expression")),
             authors=_decode_authors(root.get("authors"), "Leaderboard entry authors"),
+            run_cost_usd=_decode_cost(root.get("run_cost_usd")),
         )
     except (TypeError, ValueError) as exc:
         _invalid(str(exc), exc)
+
+
+def _decode_cost(value: object) -> Decimal | None:
+    if value is not None and not isinstance(value, str):
+        _invalid("Leaderboard entry run_cost_usd must be a decimal string or null")
+    return _cost(value, "Leaderboard entry run_cost_usd")
 
 
 def _decode_baseline(value: object) -> LeaderboardBaseline:

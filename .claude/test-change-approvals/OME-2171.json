@@ -1,0 +1,22 @@
+{
+  "issue": "OME-2171",
+  "branch": "callis/ome-2171-clean-up-the-leaderboard-notebook-widget",
+  "approver": "callezenwaka",
+  "date": "2026-12-23",
+  "scope": "Leaderboard cost header check, the license label check and the public-surface snapshot",
+  "reason": "The leaderboard widget gains a cost column, so the check that no cost is shown becomes a check for the cost header; the provenance label licence becomes license, so the absent-label check names license; the public-surface snapshot gains LeaderboardEntry.run_cost_usd.",
+  "files": {
+    "packages/screamingface/tests/public_surface_snapshot.json": {
+      "base_blob": "09f33f9a5dcab125475d5c28786e14ebb7b5ba02",
+      "approved_blob": "f056a140bd30fe5c8415082e6fc4864e763c3679"
+    },
+    "packages/screamingface/tests/test_leaderboards.py": {
+      "base_blob": "15972c322366be19c4c30f72f9c66a23b2d5a165",
+      "approved_blob": "358bd352623166e18d5b66a4bccbccfeb9c2bd4e"
+    },
+    "packages/screamingface/tests/test_benchmark_views_provenance.py": {
+      "base_blob": "c8743d305e10d2f5b3f5cb619d1607c41658908b",
+      "approved_blob": "ecf1946103f63887db0b7e96730f68ea685db144"
+    }
+  }
+}

@@ -59,8 +59,8 @@ __THEME_RULES__
   outline-offset:1px}
 .sf-lb__table{border:1px solid var(--sf-lb-line);border-left:0;
   box-shadow:inset 1px 0 0 var(--sf-lb-line)}
-.sf-lb__row{display:grid;grid-template-columns:24px minmax(0,1fr) 72px
-  minmax(176px,1.1fr) 72px 64px;gap:12px;align-items:center;padding:8px 12px;
+.sf-lb__row{display:grid;grid-template-columns:24px minmax(0,1fr)
+  minmax(176px,1.1fr) 72px 80px 64px;gap:12px;align-items:center;padding:8px 12px;
   border-bottom:1px solid var(--sf-lb-line);box-shadow:inset 1px 0 0 var(--sf-lb-line)}
 .sf-lb__row:last-child{border-bottom:0}
 .sf-lb__row--head{background:var(--sf-lb-surface);font-family:"IBM Plex Mono",
@@ -68,8 +68,8 @@ __THEME_RULES__
   letter-spacing:.1em;color:var(--sf-lb-ink-2)}
 .sf-lb__sort{color:var(--sf-lb-accent-text)}
 .sf-lb__row--winner{box-shadow:inset 2px 0 0 var(--sf-lb-accent)}
-.sf-lb__rank,.sf-lb__kind,.sf-lb__questions{color:var(--sf-lb-ink-2)}
-.sf-lb__rank,.sf-lb__score-number,.sf-lb__questions{font-family:"IBM Plex Mono",
+.sf-lb__rank,.sf-lb__questions,.sf-lb__cost{color:var(--sf-lb-ink-2)}
+.sf-lb__rank,.sf-lb__score-number,.sf-lb__questions,.sf-lb__cost{font-family:"IBM Plex Mono",
   ui-monospace,monospace;font-variant-numeric:tabular-nums}
 .sf-lb__entry{display:flex;align-items:center;gap:8px;min-width:0}
 .sf-lb__icon{flex:0 0 auto;width:18px;text-align:center;color:var(--sf-lb-ink-2);
@@ -130,7 +130,7 @@ __THEME_RULES__
 .sf-lb-list>.sf-lb__foot{margin:0 20px 16px}
 @media(max-width:680px){
   .sf-lb__row{grid-template-columns:24px minmax(0,1fr) minmax(112px,1fr) 64px}
-  .sf-lb__kind,.sf-lb__questions{display:none}
+  .sf-lb__questions,.sf-lb__cost{display:none}
   .sf-lb__controls{flex-wrap:wrap}.sf-lb__checkbox{margin-left:0}
   .sf-lb-list__row{grid-template-columns:1fr}.sf-lb-list__meta{justify-content:flex-start}
 }

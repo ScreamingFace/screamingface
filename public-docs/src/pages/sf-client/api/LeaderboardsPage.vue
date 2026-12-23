@@ -203,6 +203,14 @@ if result.reproduction is not None:
           </td>
         </tr>
         <tr>
+          <td><code>run_cost_usd</code></td>
+          <td><code>Decimal&nbsp;|&nbsp;None</code></td>
+          <td>
+            What reproducing the run costs, in US dollars, as the Scoreboard serves it. A complete
+            cost includes the cache savings; <code>None</code> when the run reported no cost.
+          </td>
+        </tr>
+        <tr>
           <td><code>verified_by_screamingface</code></td>
           <td><code>bool</code></td>
           <td>Whether ScreamingFace re-ran the entry and confirmed the score.</td>
