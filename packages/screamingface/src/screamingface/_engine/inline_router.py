@@ -95,7 +95,7 @@ def route_inline(
     if recorded:
         return _recorded(engine, path, token, capture, pinned_cache, prepared=by_reference)
     sent = send(engine.get, engine.engine_url, path, token, prepared=by_reference)
-    body = sent if isinstance(sent, bytes) else _recovered(engine, token, sent)
+    body = sent if isinstance(sent, bytes) else _recovered(engine, token, sent, by_reference)
     return router_answer(_decoded(body), None)
 
 
@@ -135,6 +135,7 @@ def _recorded(
                 redeemer(engine.http, token),
                 accepted=sent.accepted,
                 progress=events.progress,
+                prepared=prepared,
             )
             summary = events.progress.capture
     finally:
@@ -160,10 +161,18 @@ def _opener(engine: InlineEngine, token: str) -> Opener:
     )
 
 
-def _recovered(engine: InlineEngine, token: str, pending: Pending) -> bytes:
-    """The run's result body from the same capability's events: the GET is not sent again."""
+def _recovered(engine: InlineEngine, token: str, pending: Pending, prepared: bool) -> bytes:
+    """The run's result body from the same capability's events: the GET is not sent again.
 
-    return recover(_opener(engine, token), redeemer(engine.http, token), accepted=pending.accepted)
+    ``prepared``: the call reads a prepared input, so its events end with the Engine's decision.
+    """
+
+    return recover(
+        _opener(engine, token),
+        redeemer(engine.http, token),
+        accepted=pending.accepted,
+        prepared=prepared,
+    )
 
 
 def _result_error(exc: ExecutionError) -> RouterResultError:

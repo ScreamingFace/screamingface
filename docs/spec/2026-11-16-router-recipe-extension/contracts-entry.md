@@ -128,7 +128,8 @@ Failure mapping inside the existing SDK error hierarchy:
 | Capability, shape, size or catalog refusal before execution | `PlanningError` or its `EngineCapabilityError` subtype, no run | `False` |
 | Envelope `failed` | `RouterExecutionError(ExecutionError)` with `phase`, `code`, `run_id`, `may_have_billed` | envelope value |
 | Terminal run failure without an envelope, received as a structured HTTP error | `ExecutionError` with the public HTTP diagnosis; no retry after execution starts | `True`, except for a confirmed no-call refusal |
-| Terminal run failure without an envelope, read from an unconfirmed event stream | Permanent `ExecutionError` with code `execution_failed`; the event's code and message are not exposed | `True` |
+| Terminal run failure without an envelope, read from an unconfirmed event stream (except the prepared `stopped` case in the next row) | Permanent `ExecutionError` with code `execution_failed`; the event's code and message are not exposed | `True` |
+| A `stopped` terminal read from the event stream of a call that uses a prepared input (C14) | Permanent `ExecutionError` with code `cancelled`, the code of the pending GET's `409 cancelled`: for such a call the Engine appends the terminal only for its durable terminal decision. No HTTP status; the event's code and message are not exposed; never resent | `True` |
 | Lost start acknowledgment, an Engine `503` with `code: start_unconfirmed` (C14), or an interrupted stream | Recover the existing call using the same capability. If its outcome cannot be established, raise `ExecutionError` with code `router_outcome_unknown` and `permanent=True`. Never resend the execution GET | `True` |
 | Completed result fetch failure, or an envelope that fails strict decoding | `RouterResultError(ExecutionError)` with `run_id`, a stable fetch/decode code and `may_have_billed`; no rerun | `True` |
 
