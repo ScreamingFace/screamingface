@@ -74,6 +74,7 @@ from screamingface_engine.combine.evidence import GateRecord
 from screamingface_engine.combine.gate import passes
 from screamingface_engine.combine.operators.extract import compile_regex, re2_head
 from screamingface_engine.combine.ports import (
+    ABSTAIN_REASONS,
     DECIMAL_CONTEXT,
     CombineError,
     GateCmp,
@@ -87,6 +88,9 @@ from screamingface_engine.operation_calls import (
     provider_calls_by_fingerprint,
     record_gate_call,
 )
+from screamingface_engine.router_decision import RouterDecision
+from screamingface_engine.router_vocabulary import ROUTER_BINDING
+from screamingface_engine.world import router_member
 from url4.peer.server import Request, Url4Node
 
 logger = logging.getLogger(__name__)
@@ -196,6 +200,20 @@ class GateSpec(_SpecModel):
                 self.terminal.of(branch) is not None or self.calls.of(branch).max != 0
             ):
                 raise ValueError("a word body has no terminal and makes no call")
+        return self
+
+    @model_validator(mode="after")
+    def _check_router_panel(self) -> GateSpec:
+        """C18: a `router_N` panel guards the Pipeline stages after the Router, and only one way.
+
+        INVARIANT: `answered eq true`, a `recipe` then, an `abstain` otherwise (`_check` gives the
+        word body no terminal and no call); any other shape is invalid. Other panels keep E4c.
+        """
+        if self.panel is None or ROUTER_BINDING.fullmatch(self.panel.binding) is None:
+            return self
+        shape = (self.when.observe, self.when.cmp, self.when.value, self.then, self.otherwise)
+        if shape != ("answered", "eq", True, "recipe", "abstain"):
+            raise ValueError("a Router panel opens its then recipe only when the Router answered")
         return self
 
     def body(self, branch: BranchName) -> BodyKind:
@@ -637,9 +655,11 @@ def _panel_reading(
     """(gate record branch, observed, passed, majority-or-None) of the decision call."""
 
     if spec.when.observe == "answered":
-        if call.combine is None:
+        # C18: a Router JOIN writes a C5 record and no combine; only that record tells an
+        # abstention (text "") from an empty answer.
+        if call.router is None and call.combine is None:
             raise _contract_error("an answered gate reads a complete decision call")
-        answered = call.combine.result.status == "answered"
+        answered = _call_result(call).status == "answered"
         return None, answered, answered, True if answered else None
     gate = call.gate_record
     if gate is None:
@@ -676,6 +696,7 @@ def _join(request: Request) -> str:
     record = _decision(context["decision"], "join context decision")
     if record.gate_id != gate_id:
         raise _contract_error("join binding and decision name different gates")
+    _check_router_link(spec, record)
     slots: dict[BranchName, list[str]] = {
         branch: _slot(context[branch], branch) for branch in _BRANCHES if branch in context
     }
@@ -702,6 +723,24 @@ def _join(request: Request) -> str:
     if result is not None and result.status == "fail_closed":
         raise fail_closed(gate_id)
     return text
+
+
+def _check_router_link(spec: GateSpec, record: GateDecision) -> None:
+    """C18: DECIDE and JOIN share one canonical Gate intent, so a Router panel agrees both ways.
+
+    INVARIANT: a Router on either side, the JOIN spec's panel binding or the decision's panel
+    link, makes the pair Router-specific: both name the same `router_N`, linked with no branch.
+    It runs before any read, so a mismatch publishes no completed Gate. A Router terminal links
+    nothing, and a pair with no Router panel on either side keeps E4c.
+    """
+    binding = None if spec.panel is None else spec.panel.binding
+    link = record.panel
+    linked = None if link is None else link.operation_id.removeprefix("op_")
+    if not ROUTER_BINDING.fullmatch(binding or "") and not ROUTER_BINDING.fullmatch(linked or ""):
+        return
+    # WHY no separate None case: a spec with no panel never equals a Router's `op_router_N` link.
+    if link != PanelLink(operation_id=f"op_{binding}", branch=None):
+        raise _contract_error("join spec and decision name different Router decision calls")
 
 
 def _joined(
@@ -775,14 +814,45 @@ def _word_result(body: BodyKind) -> GateResult | None:
 
 
 def _call_result(call: OperationCall | None) -> GateResult:
-    """The result of a terminal call: an inner Gate's, a combine step's, or a model's answer."""
+    """The result of a terminal call: a Router's, inner Gate's, combine step's or model's answer."""
 
-    if call is not None and call.decision is not None and call.decision.result is not None:
-        return call.decision.result
+    decided = None if call is None else _decided(call)
+    if decided is not None:
+        return decided
     if call is not None and call.combine is not None:
         result = call.combine.result
         return GateResult(status=result.status, reason=result.reason)
     return GateResult(status="answered", reason=None)
+
+
+def _decided(call: OperationCall) -> GateResult | None:
+    """A placed Router's C5 outcome (C18), or the result an inner Gate copied, else None."""
+
+    if call.router is not None:
+        return _router_result(call.router, call.output)
+    return None if call.decision is None else call.decision.result
+
+
+def _router_result(record: RouterDecision, output: str) -> GateResult:
+    """A completed C5 record as a Gate result: answered, or abstain with C13's reason R.
+
+    INVARIANT (C18): a failed Router raises in its own JOIN before any Gate reads it, so a failed
+    record here, or an abstention with no R, is an invalid invocation, never a result.
+    INVARIANT (C5): an unanswered record's JOIN publishes no text, as the member read checks.
+    """
+
+    if record.status == "answered":
+        return GateResult(status="answered", reason=None)
+    if output:
+        raise _contract_error("a Gate reads no output beside an unanswered Router record")
+    # WHY copied, never named: a Router that selected none keeps no synthesis and its outcome IS
+    # R; a selected subset abstains with its synthesis's reason (C5, C13). A Gate writes no
+    # Router word of its own, so any value outside the abstain words is refused, never coerced.
+    synthesis = record.synthesis
+    reason = record.outcome if synthesis is None else synthesis.reason
+    if record.status != "abstained" or reason not in ABSTAIN_REASONS:
+        raise _contract_error("a Gate reads an answered or abstained Router record")
+    return GateResult(status="abstain", reason=reason)
 
 
 def _slot(value: object, branch: str) -> list[str]:
@@ -802,8 +872,14 @@ def _recorded(binding: str) -> OperationCall | None:
 
     WHY by the binding param: every call inside a gated body, and every combine, judge, writer
     and Gate call, carries its binding, and a binding name is unique in a candidate.
+    INVARIANT (C18): a `router_N` binding reads the one completed JOIN of this scope through the
+    member read's verified lookup. An absent, ambiguous, foreign or out-of-scope record is a
+    contract error, never an older call, a Router's other calls or the Model answered fallback.
     """
 
+    if ROUTER_BINDING.fullmatch(binding) is not None:
+        # WHY `or ()`: outside every capture there is no JOIN to read, the same contract error.
+        return router_member.completed(current_operation_calls() or (), binding)[0]
     wanted = ("binding", binding)
     return latest_operation_call(lambda call: wanted in call.params)
 
