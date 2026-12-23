@@ -190,6 +190,87 @@ shared fixture as part of its first consumer. Verify the exact C19 runtime/consu
 the applicable Unit 6 C5/C10/C12/C15 prerequisites before claiming E7 or enabling placement. A form
 that cannot meet a C18 rule stops Unit 7; resolve it through overview §7.
 
+### Placement refusals
+
+The design admits a Router wherever its position accepts a Model, with no Router-specific placement
+refusal, and makes SDK placement preflight a supported-authoring guarantee
+(`client/router-recipes.md:267-274`, `:286-288`, `:395`; `engine/router-execution.md:203-210`). The
+refusals below are therefore temporary: each holds until the leaf named for it lands with its own
+amendment and tests. None is an Engine admission rule, and this subsection changes no C1, C12, C15
+or C19 rule. File:line in this subsection is at `63662ce36`.
+
+**Supported after the first leaf.** A Router is the whole Recipe, as in Unit 6, or a member written
+directly in the `sf.Fanout` of a root block. A root block is a chain that is unnamed, has
+`optional=False` and holds nothing but that one closed block, as `sf.Fusion` builds it
+(`_surface/fusion.py:33-64`) and as `sf.Pipeline([block])` flattens to it
+(`_surface/chain.py:341-363`); such a chain lowers to the block's node (`_surface/lowering.py:444-456`).
+That Router has `select="one"` and no prepared definition. No member holds a source or is a
+skip-Gate member, and the block is closed by one `sf.Synthesize` with no `sf.Judge` or narrow step,
+so it lowers to a root `FusionNode` whose synthesizer is the writer model
+(`_surface/lowering.py:109-110`, `:170-176`). A Router member is always required
+(`_surface/router.py:162`). Every other placement is refused below. An ordinary `sf.Fanout` keeps
+its source and skip-Gate members (`fusion.py:423-447`), and every existing member, signal and block
+rule keeps its message, such as `prompt=` with a non-Model member (`_surface/fanout.py:99-115`) and
+`signals=` before `sf.Synthesize` (`_surface/lowering.py:72`).
+
+**When.** Each row of the first table is raised while the Recipe is written, at the first of these
+points the value reaches:
+
+1. A position row, when the position's constructor checks the value, as `_recipe`
+   (`recipe.py:102-135`) and `sf.Gate` (`_surface/gate.py:307-310`) do today.
+2. The member rows, in table order, when `sf.Fanout` checks its members (`fusion.py:423-447`),
+   after its existing per-member checks.
+3. The block row, at the `>>` that closes the block (`_Block`, `_surface/chain.py:122-153`), before
+   the block is lowered. A skip-Gate member is already refused by its member row, so the implicit
+   `sf.Concat` of a skip-Gate block (`_surface/lowering.py:104-108`) is never built for a Router
+   member.
+4. The chain row, each time a `sf.Pipeline` is built, by `sf.Pipeline(...)` or by a `>>`, after the
+   existing chain rules (`Pipeline.__init__`, `_surface/chain.py:256-277`). A block after a stage is
+   refused at the `>>` or `sf.Pipeline(...)` that places it, open or closed, not when it closes.
+
+A value that an existing rule refuses first keeps that refusal. The sync, async and chat paths
+therefore make no request: no Benchmark read, no `/v1/operators` read
+(`_evaluation/runner.py:205-211`, `:392-398`), no capability read, mint, `POST /runs`, root
+`GET /?q=`, chat send or endpoint handoff.
+
+**Placeholders.** `{position}` is the label the position already passes to `_recipe`, as
+`source_refused` uses it (`_surface/source_positions.py:31-38`): `Pipeline stage` (`_recipe` at
+`_surface/chain.py:349`, for a stage the chain does not flatten: a route, a Router, a recipe or a
+named `sf.Pipeline`), `sf.Synthesize model` (`_surface/synthesize.py:38`), `the writer`
+(`fusion.py:420`), `sf.WithBudget recipe` (`_surface/budget.py:80`), `CorrectiveLoop member`,
+`CorrectiveLoop judge`, `SelfCorrective model` (`corrective.py:129`, `:59`, `:100`), `sf.Gate then=`
+and `sf.Gate otherwise=` (`_surface/gate.py:307-310`), `sf.Fanout member` (`fusion.py:429`), and the
+new label `sf.Cascade tier`, checked in `_checked_tier` (`_surface/cascade.py:187`) for every tier,
+so a last tier is no longer refused as a Gate branch. The chain row reports `Pipeline stage` as
+well. `{i}` is the one-based member position, as in the member messages (`fusion.py:436-447`).
+`{step}` is the class name of the first of the block's judge, narrow steps and terminal that is not
+`sf.Synthesize`, as in `_check_source_members` (`_surface/chain.py:188-218`). "Holds" means at any
+depth, by the walk of `holds_source` (`_surface/source_positions.py:81-93`), which also reads the
+steps of a chain.
+
+| Placement | Error | Exact message | Lifted by |
+|---|---|---|---|
+| A Router, or a Recipe that holds one, at `{position}`; at `sf.Fanout member`, only a Recipe that holds one | `TypeError` | `{position} cannot hold a sf.Router: in this version a sf.Router runs only at the root or as a member of the root sf.Fusion` | The later placement leaf for that position |
+| A Router member with a prepared definition (`_surface/router.py:166`) | `ValueError` | `sf.Fanout member {i} cannot be a sf.Router with a prepared definition: in this version a prepared sf.Router runs only at the root` | The prepared-in-Fusion read-back leaf (`_evaluation/router_reference.py`, `_evaluation/router_stored.py`, `url4.py:460`, `_surface/rebuild.py`) |
+| A Router member with `select="all"` | `ValueError` | `sf.Fanout member {i} cannot be a sf.Router with select="all": in this version a sf.Router member selects one candidate` | The later subset-member leaf |
+| A member that holds a source, in a `sf.Fanout` with a Router member; `{i}` is the first such member | `ValueError` | `sf.Fanout member {i} cannot hold a sf.DataSource or a sf.Model with context=: in this version a sf.Fanout with a sf.Router member reads no source` | The later leaf that pins a source beside a Router member |
+| A skip-Gate member (`is_skip_member`, `_surface/gate.py:225-228`) in a `sf.Fanout` with a Router member; `{i}` is the first such member | `ValueError` | `sf.Fanout member {i} cannot be a skip-Gate member beside a sf.Router member: in this version a sf.Fanout with a sf.Router member has no skip member` | The later leaf that pins skip members beside a Router member (C18 Fusion member, skip-member floor) |
+| A block whose `sf.Fanout` has a Router member, closed by anything but one `sf.Synthesize`: a reducer such as `sf.Vote`, `sf.Judge`, a narrow step or a `sf.Gate`; `{i}` is the first Router member | `ValueError` | `a sf.Fanout block with a sf.Router member (member {i}) is closed only by sf.Synthesize, not sf.{step}: in this version only sf.Synthesize reads a sf.Router member` | The later placement leaf for that step |
+| A `sf.Pipeline`, including one a `>>` builds, that holds a Router and is named, has `optional=True` (as `sf.Fusion(optional=True)` builds, `_surface/fusion.py:63-64`), or holds anything besides one block, open or closed, whose `sf.Fanout` is its first item: a stage before that block (`sf.Model(...) >> sf.Fanout([router, ...])`, refused at that `>>`), a stage after the closed block, or a second block | `TypeError` | `Pipeline stage cannot hold a sf.Router: in this version a sf.Router runs only at the root or as a member of the root sf.Fusion` | The later Pipeline placement leaf |
+
+These refusals stay, with their current messages:
+
+| Path | Error | Exact message | Lifted by |
+|---|---|---|---|
+| Capability: a Recipe with a Router member requires `router-placement-v1` (C12). Raised after compile and before Model listing, mint or `POST /runs` (`_evaluation/runner.py:219`, `:403`) | `EngineCapabilityError`, code `engine_capability_missing`, permanent, `details.missing` | `this SF Engine does not support {ids}`, hint `Use an SF Engine whose fleet advertises these capabilities.` (`_engine/capabilities.py:117-125`) | Separately qualified fleet activation (C12) |
+| Chat: a Recipe with a Router anywhere but its root, a root Fusion member included, on both entries of `model_source` (`_inference/request.py:62-79`), which every chat call uses. URL4 text goes through `url4_text` (`:81-100`). An authored Recipe goes through `_recipe_source` (`:135-149`), which does not call the check today; the first leaf adds it there, before `recipes_need_operators` and the compile (`:145-149`). The first leaf also extends `_router_below_root` (`_evaluation/capability_requirements.py:130-163`) so its metadata rule still finds a Router node below the root once the decoders accept a direct root Fusion member; its executable rule stays the fallback. Both entries refuse before any operator read, capability read, chat send or endpoint handoff | `PlanningError`, code `recipe_not_supported`, permanent | `The chat route cannot run a sf.Router below the root of a recipe: a sf.Router runs only at the root`, hint `Use the sf.Router as the whole recipe.` (`_evaluation/capability_requirements.py:110-127`) | A later amendment that pins chat placement |
+| Rebuild: a decoded Candidate that holds a Router node anywhere. The check reads the root kind only today (`_surface/rebuild.py:119-122`); the first leaf extends it to every node. Decode, replay and report read-back are readers and are not refused | `ValueError` | `URL4 Candidate has a recipe this SDK version cannot rebuild` (`_surface/rebuild.py:79`) | The C15 render consumer and the prepared-in-Fusion read-back leaf |
+| Prepared read-back: a stored Candidate whose root is not a Router but whose result carries Router definition rows (`url4.py:460-462`) | `ValueError` | `URL4 Candidate has an invalid Router definition` (`_evaluation/router_topology.py:64`) | The prepared-in-Fusion read-back leaf |
+| Recipe metadata: a Router node anywhere but the root, such as a direct member of the root Fusion, a node below a member, a Gate panel, a Pipeline stage, a branch or a loop node. `_decode_node` refuses it by its binding check, or by its kind lookup for a forged binding (`_evaluation/topology.py:726`, `:1202-1207`, `:736-737`), in the reader both URL4 decoders use (`_topology_from_expression`, `:518`), before `_decode_gate`'s Fusion-panel check (`:1101-1104`), which stays Fusion-only | `ValueError` | `URL4 Candidate has invalid Recipe topology metadata` | A direct root Fusion member: the first leaf, after it pins that node's decode rules in C15 before writer code, accepting only the supported shape above. A Gate panel: the SDK compiler/rebuild leaf of Result and ownership, after it pins the closed form and decode/rebuild fixtures |
+
+The C1 rule that a Router's candidate is a Model, never another Router, is a design rule, not a
+placement refusal; it keeps its message.
+
 ## C19 — url4 at-most-one source (url4 leaf, before Unit 7)
 
 C18 needs a Fusion member slot that contributes nothing, and no failure, when its Router abstained,
