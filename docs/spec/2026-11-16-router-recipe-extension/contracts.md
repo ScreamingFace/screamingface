@@ -1119,9 +1119,11 @@ a framework-free port; only `runs/` may import the database stack or own new mig
   JWT, WebSocket, URL4, Run ID or retry semantics. While the switch is off, nothing is claimed.
 - For a prepared `409 cancelled`, the SDK applies C13's structured HTTP error mapping: it raises
   `ExecutionError` with `code="cancelled"` and `permanent=True`, states that the call may have
-  run and been billed, and counts `may_have_billed` as `True`. Permanence comes from the SDK
-  mapping, independent of any `permanent` member in the problem. The SDK opens no recovery
-  WebSocket and never resends the execution GET.
+  run and been billed, and counts `may_have_billed` as `True` (the attribute exists only on
+  `RouterExecutionError` and `RouterResultError`; a plain `ExecutionError` expresses this count
+  through its message and the call context, and an absent attribute never means `False`).
+  Permanence comes from the SDK mapping, independent of any `permanent` member in the problem.
+  The SDK opens no recovery WebSocket and never resends the execution GET.
 - The prepared path never reuses the ordinary root GET's queue-unavailable branch or its
   `Retry-After`. Only an Engine-authored `start_unconfirmed` marks a start as uncertain; any other
   structured `503` proves nothing about whether the execution started (C13).
