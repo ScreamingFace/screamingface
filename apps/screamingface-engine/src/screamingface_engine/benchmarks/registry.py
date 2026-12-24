@@ -23,6 +23,17 @@ def assets_root(env: Mapping[str, str] | None = None) -> Path:
     return Path(selected.get(BENCHMARK_ASSETS_ENV) or DEFAULT_BENCHMARK_ASSETS_ROOT)
 
 
+def declared_assets_root(env: Mapping[str, str]) -> Path | None:
+    """The asset root ``env`` declares, or None when it declares none (OME-1821).
+
+    WHY not ``assets_root``'s default alone: an Engine whose env names no root (the hosted
+    control plane) holds no bundle, and the dataset-id lookup must then stay on the committed
+    table. The variable's presence is the signal, as local mode's install reads it.
+    """
+
+    return assets_root(env) if BENCHMARK_ASSETS_ENV in env else None
+
+
 class BenchmarkRegistry:
     """One immutable set of Benchmarks installed on an Engine deployment."""
 
@@ -98,5 +109,6 @@ __all__ = [
     "EMPTY_BENCHMARKS",
     "assets_root",
     "data_routes",
+    "declared_assets_root",
     "served_routes",
 ]
