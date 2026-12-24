@@ -346,10 +346,13 @@ replay.candidates.only.reproduction  # None: no published score to compare`
 
     <ul>
       <li>
-        <code>authors=[...]</code>: the exact, ordered credit line. One to ten email addresses, with
-        duplicates preserved, in the order you give. It never adds the authenticated submitter for
-        you; omit it to use the leaderboard's default credit line. Authorship grants credit, not
-        ownership or access to a private submission.
+        Omit <code>authors</code> on submission to use the leaderboard's default credit line. When
+        you supply a list to <code>submit</code> or <code>edit</code>, include at least one full
+        email address. You can credit up to ten distinct addresses, counting addresses that differ
+        only in case once. The Client sends exactly the addresses you list, with their original
+        spelling, order, and duplicates. Every entry counts toward the 4096-byte limit for the list
+        encoded as compact UTF-8 JSON. Authorship grants credit only. Ownership and access to a
+        private submission are separate.
       </li>
       <li>
         <code>paper_url="https://…"</code>: the paper that reports the result. An <code>http</code> or
