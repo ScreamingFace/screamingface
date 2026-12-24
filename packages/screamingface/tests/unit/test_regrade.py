@@ -655,3 +655,33 @@ def test_a_malformed_regradable_from_is_the_engines_contract_error(value: object
         _decode_benchmark_resource(resource, requested_id="draco", requested_limit=None)
 
     assert caught.value.code == "invalid_benchmark_resource"
+
+
+@pytest.mark.parametrize("spec_id", ["panel-with-explanation", " panel ", "   "])
+def test_regrade_preserves_the_published_label(spec_id: str) -> None:
+    board = _Board(public=_source(spec_id=spec_id))
+    with _client(_new_revision_replayer(), _Catalog(regradable_from=[OLD_REVISION]), board) as c:
+        c.regrade(SCORE_ID, progress=False)
+    ((_, body),) = board.posts
+    assert body["spec_id"] == spec_id
+    assert body["url4_expression"] == REGRADED_URL4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("spec_id", ["panel-with-explanation", " panel ", "   "])
+async def test_async_regrade_preserves_the_published_label(spec_id: str) -> None:
+    board = _Board(public=_source(spec_id=spec_id))
+    engine = _AsyncReplayer(
+        cases=((1, None), (2, None), (3, None)), benchmark_revision=NEW_REVISION
+    )
+    async with sf.AsyncClient(
+        engine_url="https://engine.example",
+        http_transport=httpx.MockTransport(_Catalog(regradable_from=[OLD_REVISION])),
+        scoreboard_url=SCOREBOARD_URL,
+        scoreboard_transport=httpx.MockTransport(board),
+        run_transport=engine,  # type: ignore[arg-type]
+    ) as client:
+        await client.regrade(SCORE_ID, progress=False)
+    ((_, body),) = board.posts
+    assert body["spec_id"] == spec_id
+    assert body["url4_expression"] == REGRADED_URL4

@@ -69,8 +69,16 @@ class PublishedScore:
     regraded_from: UUID | None = None
 
 
-def published_from_score(score: LeaderboardScore) -> PublishedScore:
-    return PublishedScore(
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PublishedScoreWithLabel(PublishedScore):
+    """A full score read carries the leaderboard label in addition to the replay data."""
+
+    spec_id: str
+
+
+def published_from_score(score: LeaderboardScore) -> PublishedScoreWithLabel:
+    return PublishedScoreWithLabel(
+        spec_id=score.spec_id,
         score_id=score.id,
         pinned_cache=score.pinned_cache,
         capture_status=score.capture_status,
@@ -184,7 +192,9 @@ async def published_by_pinned_cache_async(
     return _decode_lookup(payload, pinned_cache)
 
 
-def _decode_requested_score(payload: object, scoreboard_url: str, score_id: UUID) -> PublishedScore:
+def _decode_requested_score(
+    payload: object, scoreboard_url: str, score_id: UUID
+) -> PublishedScoreWithLabel:
     score = _decode_score(payload, scoreboard_url)
     # INVARIANT: a response cannot redirect replay or recording to a different submission.
     if score.id != score_id:
@@ -259,7 +269,7 @@ def _not_public(score_id: UUID) -> tuple[str, str]:
 
 def public_score_sync(
     request: Callable[..., httpx.Response], scoreboard_url: str, value: object
-) -> PublishedScore:
+) -> PublishedScoreWithLabel:
     """The public read alone, never the gated fallback: a re-grade's source (OME-1909).
 
     WHY no gated fallback: the board's re-grade route refuses every source on a private board, so
@@ -279,7 +289,7 @@ def public_score_sync(
 
 async def public_score_async(
     request: Callable[..., Awaitable[httpx.Response]], scoreboard_url: str, value: object
-) -> PublishedScore:
+) -> PublishedScoreWithLabel:
     """Async twin of `public_score_sync`."""
     score_id: UUID = _score_id(value)
     payload: object = await _async_json(

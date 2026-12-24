@@ -43,7 +43,7 @@ from screamingface.leaderboard import (
 from screamingface.report import CandidateResult
 
 if TYPE_CHECKING:
-    from screamingface._scoreboard.replay_reads import PublishedScore
+    from screamingface._scoreboard.replay_reads import PublishedScore, PublishedScoreWithLabel
 from screamingface.url4 import Url4
 
 _BENCHMARKS_PATH = "/v1/benchmarks"
@@ -209,7 +209,7 @@ class Leaderboards:
 
         return published_score_sync(self._request, self._scoreboard_url, score_id)
 
-    def _public_score(self, score_id: UUID | str) -> PublishedScore:
+    def _public_score(self, score_id: UUID | str) -> PublishedScoreWithLabel:
         """The public read of one score alone: the only source a re-grade may have (OME-1909)."""
         from screamingface._scoreboard.replay_reads import public_score_sync
 
@@ -297,10 +297,10 @@ class Leaderboards:
         )
 
     def _submit_regrade(
-        self, source: UUID | str, candidate_result: CandidateResult
+        self, source: PublishedScoreWithLabel, candidate_result: CandidateResult
     ) -> LeaderboardScore:
         """Post a re-grade of `source` and return the new entry. Internal: `regrade` calls it."""
-        selected: UUID = _score_id(source)
+        selected = source.score_id
         return _decode_score(
             scoreboard_url=self._scoreboard_url,
             payload=_sync_json(
@@ -308,7 +308,7 @@ class Leaderboards:
                 self._scoreboard_url,
                 "POST",
                 f"{_SCORES_PATH}/{selected}/regrades",
-                json=_submission(candidate_result),
+                json={**_submission(candidate_result), "spec_id": source.spec_id},
                 # WHY safe to re-send: the board allows one re-grade per source, so a repeated POST
                 # is answered 409 `already_regraded` naming the first, never a second entry.
                 replay_safe=True,
@@ -404,7 +404,7 @@ class AsyncLeaderboards:
 
         return await published_score_async(self._request, self._scoreboard_url, score_id)
 
-    async def _public_score(self, score_id: UUID | str) -> PublishedScore:
+    async def _public_score(self, score_id: UUID | str) -> PublishedScoreWithLabel:
         """Async twin of the sync `_public_score`."""
         from screamingface._scoreboard.replay_reads import public_score_async
 
@@ -492,10 +492,10 @@ class AsyncLeaderboards:
         )
 
     async def _submit_regrade(
-        self, source: UUID | str, candidate_result: CandidateResult
+        self, source: PublishedScoreWithLabel, candidate_result: CandidateResult
     ) -> LeaderboardScore:
         """Async twin of the sync `_submit_regrade`."""
-        selected: UUID = _score_id(source)
+        selected = source.score_id
         return _decode_score(
             scoreboard_url=self._scoreboard_url,
             payload=await _async_json(
@@ -503,7 +503,7 @@ class AsyncLeaderboards:
                 self._scoreboard_url,
                 "POST",
                 f"{_SCORES_PATH}/{selected}/regrades",
-                json=_submission(candidate_result),
+                json={**_submission(candidate_result), "spec_id": source.spec_id},
                 replay_safe=True,
                 missing=_unknown_regrade_source(selected),
                 operation=_REGRADE_OPERATION,
@@ -753,7 +753,7 @@ def _decode_score(payload: object, scoreboard_url: str | None = None) -> Leaderb
             id=UUID(_text(root.get("id"), "Leaderboard score id")),
             version=_integer(root.get("version"), "Leaderboard score version"),
             benchmark_id=_text(root.get("benchmark_id"), "Leaderboard score benchmark_id"),
-            spec_id=_text(root.get("spec_id"), "Leaderboard score spec_id"),
+            spec_id=cast(str, root.get("spec_id")),
             url4=Url4(_text(root.get("url4_expression"), "Leaderboard score url4_expression")),
             submitted_by=_optional_text(root.get("submitted_by"), "Leaderboard score submitted_by"),
             submitted_at=_timestamp(root.get("submitted_at"), "Leaderboard score submitted_at"),

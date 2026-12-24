@@ -879,6 +879,7 @@ REGRADE_SCORE_RESPONSES: dict[int | str, dict[str, Any]] = {
         "model": CodedErrorResponse | ValidationErrorResponse,
         "description": (
             "`{code: different_benchmark}`: the body names another benchmark than the source's. "
+            "`{code: different_spec_id}`: the leaderboard label differs from the source. "
             "`{code: different_case_count}`: the body's `total_questions` is not the source's, so "
             "it is not a re-grade of the same Cases. A list `detail`: the body failed validation."
         ),
@@ -944,6 +945,10 @@ async def _regrade_source(source_id: UUID, submission: ScoreSubmission) -> Score
     if submission.benchmark_id != cast(str, getattr(source, "benchmark_id")):
         raise _regrade_refusal(
             422, "different_benchmark", "a re-grade must name the source score's benchmark"
+        )
+    if submission.spec_id != source.spec_id:
+        raise _regrade_refusal(
+            422, "different_spec_id", "a re-grade must keep the source score's leaderboard label"
         )
     if submission.total_questions != source.total_questions:
         raise _regrade_refusal(

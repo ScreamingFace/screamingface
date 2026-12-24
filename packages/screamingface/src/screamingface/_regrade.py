@@ -224,7 +224,7 @@ def regrade_sync(
     _validate_target(expected_target_revision)
     # Stage 1 — the source's PUBLIC read only: the board refuses to re-grade a private score, so
     # a private one is refused here, before a run.
-    source: PublishedScore = client.leaderboards._public_score(score_id)
+    source = client.leaderboards._public_score(score_id)
     # Stage 2 — a re-grade of a re-grade names its root; a capture a replay cannot name starts
     # nothing, not even the catalogue read.
     _not_a_regrade(source)
@@ -253,7 +253,7 @@ def regrade_sync(
     result: CandidateResult = _complete(report, source)
     _check_target(result.benchmark.revision, expected_target_revision, before_run=False)
     # Stage 7 — post to the source's re-grade route; the board credits the source's submitter.
-    return client.leaderboards._submit_regrade(source.score_id, result)
+    return client.leaderboards._submit_regrade(source, result)
 
 
 async def regrade_async(
@@ -268,7 +268,7 @@ async def regrade_async(
 
     _validate_target(expected_target_revision)
     # Stage 1 — the source's public read only.
-    source: PublishedScore = await client.leaderboards._public_score(score_id)
+    source = await client.leaderboards._public_score(score_id)
     # Stage 2 — a re-grade of a re-grade names its root; a capture a replay cannot name starts
     # nothing.
     _not_a_regrade(source)
@@ -296,7 +296,7 @@ async def regrade_async(
     result: CandidateResult = _complete(report, source)
     _check_target(result.benchmark.revision, expected_target_revision, before_run=False)
     # Stage 7 — post to the source's re-grade route.
-    return await client.leaderboards._submit_regrade(source.score_id, result)
+    return await client.leaderboards._submit_regrade(source, result)
 
 
 __all__ = ["regrade_async", "regrade_sync"]
