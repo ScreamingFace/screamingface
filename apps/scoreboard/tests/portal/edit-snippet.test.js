@@ -26,15 +26,32 @@ test("rows without a score UUID do not offer edit code", () => {
 test("edit template uses published addresses and the saved paper URL as comments", () => {
   const snippet = editSnippet("11111111-1111-1111-1111-111111111111",
     ["sam@first.test", "sam@second.test"], "https://example.org/papers/1");
-  assert.ok(snippet.includes('    # authors=["sam@first.test", "sam@second.test"],'));
-  assert.ok(snippet.includes('    # paper_url="https://example.org/papers/1",'));
+  assert.equal(snippet, [
+    "from screamingface import leaderboards",
+    "",
+    "# Uncomment and fill in the fields you want to change.",
+    "leaderboards.edit(",
+    '    "11111111-1111-1111-1111-111111111111",',
+    '    # authors=["sam@first.test", "sam@second.test"],',
+    '    # paper_url="https://example.org/papers/1",',
+    ")",
+  ].join("\n"));
 });
 
 test("handles have email slots in credit order and cannot add lines to the template", () => {
   const snippet = editSnippet("11111111-1111-1111-1111-111111111111",
     ["sam@first.test", 'alex"\nreturn', "sam@second.test"], null);
-  assert.ok(snippet.includes(JSON.stringify('alex"\nreturn')));
-  assert.ok(snippet.includes('    # authors=["sam@first.test", ..., "sam@second.test"],'));
-  assert.ok(snippet.includes('    # paper_url="https://example.org/your-paper",'));
+  assert.equal(snippet, [
+    "from screamingface import leaderboards",
+    "",
+    "# Uncomment and fill in the fields you want to change.",
+    "leaderboards.edit(",
+    '    "11111111-1111-1111-1111-111111111111",',
+    '    # Public credits: "sam@first.test", "alex\\"\\nreturn", "sam@second.test"',
+    "    # Replace each ... with that author's full email in quotes.",
+    '    # authors=["sam@first.test", ..., "sam@second.test"],',
+    '    # paper_url="https://example.org/your-paper",',
+    ")",
+  ].join("\n"));
   assert.ok(!snippet.split("\n").some(line => line.startsWith("return")));
 });

@@ -124,22 +124,46 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
 
+@dataclass(frozen=True)
+class StoredConditions:
+    """What the preflight counts. The verdict is built from these alone, never from row text."""
+
+    boards: list[PrivateBoard]
+    withdrawn: int
+    notes: int
+
+    @property
+    def refused(self) -> bool:
+        return bool(self.boards or self.withdrawn or self.notes)
+
+
+async def stored_conditions() -> StoredConditions:
+    """Count every stored condition that makes a rollback unsafe, on the open connection."""
+    notes = await Score.filter(variant_note__isnull=False).count()
+    if os.environ.get(NOTES_OVERRIDE) == "1":
+        # The operator agreed to drop the notes, the same rule as migration 0030's reverse.
+        notes = 0
+    return StoredConditions(
+        boards=await private_boards(),
+        withdrawn=await Score.filter(withdrawn_at__isnull=False).count(),
+        notes=notes,
+    )
+
+
 async def _run() -> tuple[str, int]:
     settings = Settings()
     await init_db(settings.database_url)
     try:
-        boards = await private_boards()
-        withdrawn = await Score.filter(withdrawn_at__isnull=False).count()
-        notes = await Score.filter(variant_note__isnull=False).count()
-        if os.environ.get(NOTES_OVERRIDE) == "1":
-            # The operator agreed to drop the notes, the same rule as migration 0030's reverse.
-            notes = 0
+        found = await stored_conditions()
     finally:
         await close_db()
     verdict = format_verdict(
-        boards, running_version=running_version(), withdrawn=withdrawn, notes=notes
+        found.boards,
+        running_version=running_version(),
+        withdrawn=found.withdrawn,
+        notes=found.notes,
     )
-    return verdict, int(bool(boards or withdrawn or notes))
+    return verdict, int(found.refused)
 
 
 def main(argv: Sequence[str] | None = None) -> None:

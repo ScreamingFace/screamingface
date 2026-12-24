@@ -231,8 +231,18 @@ for (const capture of ["complete", "partial", null]) {
     await Promise.resolve();
     const preview = byLabel("Full Python for Edit submission").textContent;
     assert.equal(writes.at(-1), preview);
-    assert.ok(preview.includes('"alice"'));
-    assert.ok(preview.includes("    # paper_url=" + JSON.stringify(PAPER) + ","));
+    assert.equal(preview, [
+      "from screamingface import leaderboards",
+      "",
+      "# Uncomment and fill in the fields you want to change.",
+      "leaderboards.edit(",
+      '    "' + SCORE_ID + '",',
+      '    # Public credits: "alice"',
+      "    # Replace each ... with that author's full email in quotes.",
+      "    # authors=[...],",
+      "    # paper_url=" + JSON.stringify(PAPER) + ",",
+      ")",
+    ].join("\n"));
   });
 }
 
@@ -248,10 +258,19 @@ test("unreadable public detail leaves an explicit paper URL prompt in the edit p
   const { ids, requests, writes } = await renderSpecPage(null);
   const nodes = descendants(ids["run-region"]);
   const preview = nodes.find(n => n.attrs?.["aria-label"] === "Full Python for Edit submission").textContent;
-  assert.ok(preview.includes("Saved paper URL unavailable"));
-  assert.ok(preview.includes('paper_url=input("New paper URL: ")'));
-  assert.ok(!preview.includes("example.org/your-paper"));
-  assert.ok(preview.includes(SCORE_ID));
+  assert.equal(preview, [
+    "from screamingface import leaderboards",
+    "",
+    "# Uncomment and fill in the fields you want to change.",
+    "leaderboards.edit(",
+    '    "' + SCORE_ID + '",',
+    '    # Public credits: "alice"',
+    "    # Replace each ... with that author's full email in quotes.",
+    "    # authors=[...],",
+    "    # Saved paper URL unavailable.",
+    '    # paper_url=input("New paper URL: "),',
+    ")",
+  ].join("\n"));
   nodes.find(n => n.attrs?.["aria-label"] === "Copy edit code for submission " + SCORE_ID).fire("click");
   await Promise.resolve();
   assert.equal(writes.at(-1), preview);

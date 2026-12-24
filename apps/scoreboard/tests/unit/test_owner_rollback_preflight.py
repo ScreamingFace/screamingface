@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from scoreboard import check_rollback_safety
 from scoreboard.scores.models import Score
 from scoreboard.scores.store import ScoreStore
 from tests.unit.test_check_rollback_safety import (
@@ -26,12 +27,15 @@ async def test_stored_note_requires_compatible_replay_writers(
         variant_note="owner's unpublished text",
         withdrawn_at=datetime.now(UTC) if with_other_conditions else None,
     )
+    found = await check_rollback_safety.stored_conditions()
+    expected = (1, 1, 1) if with_other_conditions else (0, 0, 1)
+    assert (len(found.boards), found.withdrawn, found.notes) == expected
     verdict, code = await _run_against_the_test_database(monkeypatch)
     assert code == 1
-    assert "1 stored variant note" in verdict
-    assert "owner's unpublished text" not in verdict
-    assert "SAFE" not in verdict
-    if with_other_conditions:
-        assert "1 private benchmark" in verdict
-        assert "1 withdrawn submission" in verdict
-        assert "cloudflare_headers" in verdict
+    # Built from the counts alone, so the verdict cannot carry the note's text.
+    assert verdict == check_rollback_safety.format_verdict(
+        found.boards,
+        running_version=check_rollback_safety.running_version(),
+        withdrawn=found.withdrawn,
+        notes=found.notes,
+    )

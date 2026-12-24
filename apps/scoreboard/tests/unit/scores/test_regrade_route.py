@@ -32,6 +32,10 @@ REGRADER = "carol@example.test"
 OUTSIDER = "mallory@example.test"
 COPY_ID = "0192a1b2-c3d4-4e5f-8a9b-0c1d2e3f4a5b"
 OLD_REVISION = "rev-1"
+WITHDRAWAL_REFUSAL = {
+    "code": "regrade_blocked_by_withdrawal",
+    "message": "a withdrawal permanently blocks this re-grade at this revision",
+}
 NEW_REVISION = "rev-2"
 
 
@@ -502,9 +506,8 @@ async def test_withdrawal_blocks_regrade_without_naming_the_withdrawn_score(
         assert (await client.get(f"/v1/public/scores/{source_id}")).status_code == 404
         return
     assert refused.status_code == 409
-    assert _code(refused) == "regrade_blocked_by_withdrawal"
-    assert set(refused.json()["detail"]) == {"code", "message"}
-    assert score_id not in refused.text
+    # The whole detail, compared exactly, so it cannot carry the withdrawn score's id.
+    assert refused.json()["detail"] == WITHDRAWAL_REFUSAL
     assert (await client.get(f"/v1/public/scores/{source_id}")).status_code == 200
 
 
@@ -549,8 +552,7 @@ async def test_historical_withdrawal_follows_the_credited_source_owner(
 
     if target_owner == SUBMITTER:
         assert replay.status_code == 409, replay.text
-        assert _code(replay) == "regrade_blocked_by_withdrawal"
-        assert score_id not in replay.text
+        assert replay.json()["detail"] == WITHDRAWAL_REFUSAL
         assert await Score.filter(regraded_from_id=source_id).count() == 0
         assert (await client.get("/v1/leaderboard/hle")).json()["entries"] == []
         # A different owner can still publish a matching run. A subsequent re-grade then

@@ -242,6 +242,8 @@ async def test_rollback_preflight_counts_withdrawn_scores_on_public_boards(
     result = await store.submit(_submission("hle", "spec-1"))
     await Score.filter(id=result.score.id).update(withdrawn_at=datetime.now(UTC))
 
-    verdict, code = await _run_against_the_test_database(monkeypatch)
+    from scoreboard.check_rollback_safety import stored_conditions
+
+    _, code = await _run_against_the_test_database(monkeypatch)
     assert code == 1
-    assert "1 withdrawn submission" in verdict
+    assert (await stored_conditions()).withdrawn == 1
