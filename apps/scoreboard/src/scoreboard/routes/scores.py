@@ -438,7 +438,7 @@ async def submit_score(
             ) from exc
         except (CreditMetadataInvalid, FrozenCopyClaimed, ScoreWithdrawn) as exc:
             raise _submission_refusal(exc) from exc
-        except (PrivateBoardRequiresIdentity, VariantNoteRequiresIdentity) as exc:
+        except PrivateBoardRequiresIdentity as exc:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=exc.detail,

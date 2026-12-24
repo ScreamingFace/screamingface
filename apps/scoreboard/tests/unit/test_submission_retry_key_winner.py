@@ -107,8 +107,11 @@ async def test_racing_insert_on_another_board_wins_before_replay_mutates_content
         result = await client.post(
             "/v1/scores", json=_payload(paper_url=PAPER), headers=_key(ALICE)
         )
-    assert result.status_code == 200 and result.json()["id"] == winner.result()
-    assert (await Score.get(id=candidate)).paper_url is None
+    # A key won by another submitter stays theirs, and the caller's own content match replays
+    # (owner decision, 2026-12-24).
+    assert result.status_code == 200 and result.json()["id"] == candidate
+    assert (await Score.get(id=candidate)).paper_url == PAPER
+    assert str((await (await IdempotencyKey.get(key="race")).score).id) == winner.result()
 
 
 async def test_typed_legacy_revision_and_providers_do_not_need_old_metadata(

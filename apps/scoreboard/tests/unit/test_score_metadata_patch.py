@@ -770,7 +770,8 @@ async def test_note_requires_declared_fusion_and_verified_management(client: Asy
     score_id = await _submit(client, metadata={"candidate_kind": "model"})
     url = f"/v1/scores/{score_id}"
     note = await client.patch(url, headers=_as(ALICE), json={"variant_note": "v2"})
-    assert note.status_code == 422
+    # Any run may carry a note, solo or fusion (owner decision, 2026-12-24; E30 §9.2).
+    assert note.status_code == 200 and note.json()["variant_note"] == "v2"
     await Benchmark.filter(id="hle").update(visibility="private")
     assert (await client.patch(url, headers=_as(BOB), json={"paper_url": PAPER})).status_code == 404
     assert (

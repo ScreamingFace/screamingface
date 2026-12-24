@@ -291,7 +291,6 @@ def _derived_providers(submission: ScoreSubmission) -> list[str]:
 # reads these off the locked row to report what the row HOLDS after a replay, so a field that can
 # be written but is missing here would be answered from a pre-lock read instead.
 _REPLAY_FIELDS: tuple[str, ...] = (
-    "variant_note",
     "authors",
     "paper_url",
     "authors_metadata",
@@ -313,7 +312,6 @@ _REPLAY_FIELDS: tuple[str, ...] = (
 # it stamps `enriched_at`. Authors, paper link and metadata are display-only and never move a row
 # in time, and neither does the frozen copy (OME-1307): the frontier reads none of its fields.
 _ENRICHING_FIELDS: frozenset[str] = frozenset(_REPLAY_FIELDS) - {
-    "variant_note",
     "authors",
     "paper_url",
     "authors_metadata",
@@ -533,16 +531,12 @@ def _credit_metadata_replay(submission: ScoreSubmission) -> dict[str, object]:
     return updates
 
 
-def _replayed_provenance(submission: ScoreSubmission, existing: Score) -> dict[str, object]:
+def _replayed_provenance(submission: ScoreSubmission) -> dict[str, object]:
+    # INVARIANT (OME-1728): the variant note is owner-written. A replay never writes it, whatever
+    # candidate kind the new metadata declares, so a replay never needs verified sign-in for it.
     if submission.metadata is None:
         return {}
-    updates: dict[str, object] = {"metadata": submission.metadata}
-    if (
-        existing.variant_note is not None
-        and classify_candidate_kind(submission.metadata) != "fusion"
-    ):
-        updates["variant_note"] = None
-    return updates
+    return {"metadata": submission.metadata}
 
 
 def _replay_updates(submission: ScoreSubmission, existing: Score) -> dict[str, object]:
@@ -571,7 +565,7 @@ def _replay_updates(submission: ScoreSubmission, existing: Score) -> dict[str, o
     if submission.paper_url is not None:
         updates["paper_url"] = submission.paper_url
     updates.update(_credit_metadata_replay(submission))
-    updates.update(_replayed_provenance(submission, existing))
+    updates.update(_replayed_provenance(submission))
     # FEATURE: OME-1181 — how a row submitted before OME-1180 ever becomes classifiable.
     # Without this a submitter who re-runs is deduplicated to their old row and the routes are
     # discarded, leaving the board a permanent population the openness statistic cannot read.
@@ -635,15 +629,6 @@ def _replay_updates(submission: ScoreSubmission, existing: Score) -> dict[str, o
         updates["run_cost_status"] = "complete"
     # FEATURE: OME-1307 — the frozen copy of the run, fill-only (see the helper's invariants).
     updates.update(_frozen_copy_fills(submission, existing))
-    return updates
-
-
-def _authorized_replay_updates(
-    submission: ScoreSubmission, locked: Score, *, verified_owner: bool
-) -> dict[str, object]:
-    updates = _replay_updates(submission, locked)
-    if "variant_note" in updates and not verified_owner:
-        raise VariantNoteRequiresIdentity
     return updates
 
 
@@ -971,7 +956,7 @@ class PrivateBoardRequiresIdentity(Exception):
 
 
 class VariantNoteRequiresIdentity(Exception):
-    """Only a verified owner may clear the note when a replay changes candidate kind."""
+    """Only a verified owner may set or clear a variant note (PATCH)."""
 
     detail = "Editing a variant note requires verified sign-in."
 
@@ -1951,7 +1936,6 @@ class ScoreStore:
                     connection,
                     score_id=existing.id,
                     content_hash=content_hash,
-                    verified_owner=identity_verified,
                 )
         except IntegrityError:
             # The only unique rule a replay's fills can break is one copy, one score (OME-1596):
@@ -1992,7 +1976,6 @@ class ScoreStore:
         *,
         score_id: Any,
         content_hash: str,
-        verified_owner: bool,
     ) -> dict[str, object]:
         """Decide and write the replay's corrections against the LOCKED row. Returns what it holds.
 
@@ -2021,7 +2004,7 @@ class ScoreStore:
             connection=connection,
         ).first()
         locked = _active_replay_row(locked)
-        updates = _authorized_replay_updates(submission, locked, verified_owner=verified_owner)
+        updates = _replay_updates(submission, locked)
         _settle_authors_metadata(updates, locked)
         _validate_proposed_paper_metadata(updates, locked)
         if updates.get("frozen_copy_id") is not None:
@@ -2146,10 +2129,6 @@ class ScoreStore:
             locked = await self.metadata_row_query(score_id, connection=connection).first()
             if locked is None or locked.withdrawn_at is not None:
                 return None
-            if "variant_note" in changes and classify_candidate_kind(locked.metadata) != "fusion":
-                raise CreditMetadataInvalid(
-                    [MetadataProblem(("variant_note",), "only fusions can have a variant note")]
-                )
             proposed = _patch_proposal(changes)
             _settle_authors_metadata(proposed, locked)
             _validate_proposed_paper_metadata(proposed, locked)

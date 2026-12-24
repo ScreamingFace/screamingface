@@ -1,0 +1,75 @@
+"""Any run can carry a variant note, solo or fusion, and a replay never changes it.
+
+FEATURE: OME-1728 — owner submission management; E30 moves a solo run's old name into the note
+(docs/spec/2026-12-22-e30-model-registry.md §9.2). Spec: 2026-12-14-owner-submission-management.md.
+STORY: as the owner of a single-model run, I can label it, and re-running it keeps my label.
+
+INVARIANT: the note is owner-written; only PATCH by its verified owner sets or clears it.
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+
+from scoreboard.scores.models import Score
+from tests.unit import test_score_metadata_patch
+from tests.unit.test_score_metadata_patch import ALICE, _as, _payload, _submit
+
+client = test_score_metadata_patch.client
+cloudflare_app = test_score_metadata_patch.cloudflare_app
+pytestmark = pytest.mark.asyncio
+
+SOLO = {"candidate_kind": "model"}
+
+
+@pytest.mark.parametrize("metadata", [SOLO, None])
+async def test_the_owner_sets_and_clears_a_solo_runs_note(
+    client: AsyncClient, metadata: dict[str, str] | None
+) -> None:
+    score_id = await _submit(client, metadata=metadata)
+    url = f"/v1/scores/{score_id}"
+
+    set_note = await client.patch(url, headers=_as(ALICE), json={"variant_note": "temperature 0"})
+    assert set_note.status_code == 200, set_note.text
+    assert set_note.json()["variant_note"] == "temperature 0"
+
+    cleared = await client.patch(url, headers=_as(ALICE), json={"variant_note": None})
+    assert cleared.status_code == 200, cleared.text
+    assert (await Score.get(id=score_id)).variant_note is None
+
+
+async def test_an_unverified_replay_keeps_a_solo_runs_note(
+    client: AsyncClient, cloudflare_app: FastAPI
+) -> None:
+    score_id = await _submit(client, metadata=SOLO)
+    patched = await client.patch(
+        f"/v1/scores/{score_id}", headers=_as(ALICE), json={"variant_note": "temperature 0"}
+    )
+    assert patched.status_code == 200, patched.text
+    cloudflare_app.state.settings = cloudflare_app.state.settings.model_copy(
+        update={"auth_mode": "disabled"}
+    )
+
+    replay = await client.post("/v1/scores", json=_payload(submitted_by=ALICE, metadata=SOLO))
+
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["id"] == score_id
+    assert (await Score.get(id=score_id)).variant_note == "temperature 0"
+
+
+async def test_a_replay_that_changes_the_candidate_kind_keeps_the_note(
+    client: AsyncClient,
+) -> None:
+    score_id = await _submit(client, metadata={"candidate_kind": "fusion"})
+    patched = await client.patch(
+        f"/v1/scores/{score_id}", headers=_as(ALICE), json={"variant_note": "Vote"}
+    )
+    assert patched.status_code == 200, patched.text
+
+    replay = await client.post("/v1/scores", json=_payload(metadata=SOLO), headers=_as(ALICE))
+
+    assert replay.status_code == 200, replay.text
+    row = await Score.get(id=score_id)
+    assert (row.variant_note, row.metadata) == ("Vote", SOLO)

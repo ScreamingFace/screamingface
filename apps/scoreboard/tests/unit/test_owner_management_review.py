@@ -45,17 +45,20 @@ async def test_unverified_replay_cannot_clear_a_verified_fusion_note(
         submitted_by=ALICE, metadata={"candidate_kind": "model"}, authors=["x@example.com"]
     )
     response = await client.post("/v1/scores", json=changed, headers={"Idempotency-Key": "new-key"})
-    assert response.status_code == 403
+    # A replay never writes the note, so it needs no verified sign-in (owner decision, 2026-12-24).
+    assert response.status_code == 200
     row = await Score.get(id=score_id)
-    assert row.variant_note == "Vote" and row.metadata == fusion
-    assert row.authors is None
-    assert await ScoreMetadataEvent.filter(score_id=score_id).count() == 1
-    assert not await IdempotencyKey.exists(key="new-key")
+    assert row.variant_note == "Vote" and row.metadata == {"candidate_kind": "model"}
+    assert row.authors == ["x@example.com"]
+    # The note's PATCH, then the replay's authors correction; neither event changes the note.
+    events = await ScoreMetadataEvent.filter(score_id=score_id).order_by("edited_at", "id")
+    assert [event.new_variant_note for event in events] == ["Vote", "Vote"]
+    assert await IdempotencyKey.exists(key="new-key")
     cloudflare_app.state.settings = cloudflare_app.state.settings.model_copy(
         update={"auth_mode": "cloudflare_headers"}
     )
     allowed = await client.post("/v1/scores", json=changed, headers=_as(ALICE))
-    assert allowed.status_code == 200 and (await Score.get(id=score_id)).variant_note is None
+    assert allowed.status_code == 200 and (await Score.get(id=score_id)).variant_note == "Vote"
 
 
 @pytest.mark.parametrize("legacy_null_hash", [False, True])
@@ -139,9 +142,10 @@ async def test_unverified_replay_rechecks_note_after_waiting_for_its_row(
         response = await client.post(
             "/v1/scores", json=_payload(submitted_by=ALICE, metadata={"candidate_kind": "model"})
         )
-        assert response.status_code == 403
+        # The replay waits for the note's writer, then keeps the note (owner decision, 2026-12-24).
+        assert response.status_code == 200
     row = await Score.get(id=score_id)
-    assert row.variant_note == "Vote" and row.metadata == fusion
+    assert row.variant_note == "Vote" and row.metadata == {"candidate_kind": "model"}
 
 
 async def test_staff_purge_waits_for_inflight_withdrawal_before_certifying_digest(
