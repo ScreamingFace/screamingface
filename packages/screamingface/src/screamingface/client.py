@@ -83,6 +83,7 @@ class Client:
         from screamingface._engine.benchmark import BenchmarkResources
         from screamingface._engine.capabilities import EngineCapabilities
         from screamingface._engine.catalog import Benchmarks, Models, OperatorCatalogResource
+        from screamingface._engine.classifiers import ClassifierCatalog
         from screamingface._engine.connections import Connections
         from screamingface._engine.transport import Url4CloudTransport
         from screamingface._inference.client_options import client_options
@@ -154,6 +155,8 @@ class Client:
         self._operator_catalog = OperatorCatalogResource(self._http)
         # FEATURE (C12): the one capability reader, over the same Engine GET as the catalogues.
         self._capabilities = EngineCapabilities(self._http_get, self._engine_url)
+        # FEATURE (C17): the classifier catalogue an evaluation with a scoring Router reads.
+        self._classifier_catalog = ClassifierCatalog(self._http_get, self._engine_url)
         self.connections: Connections = Connections(self._http_request, self._engine_url)
         self.leaderboards: Leaderboards = Leaderboards(
             self._scoreboard_request,
@@ -534,6 +537,7 @@ class Client:
                 detach=detach,
                 deadline_s=deadline_s,
                 require_capabilities=self._capabilities.require,
+                load_classifiers=self._classifier_catalog.read,
                 source_auth=auth,
             )
             return self._evaluated(evaluated)
@@ -559,6 +563,7 @@ class Client:
             # WHY no requirement here: the runner derives it from the compiled plan (C12), so a
             # Router reads the capabilities and every other plan reads nothing.
             require_capabilities=self._capabilities.require,
+            load_classifiers=self._classifier_catalog.read,
             source_auth=auth,
         )
         return self._evaluated(evaluated)
@@ -1080,6 +1085,7 @@ class AsyncClient:
             AsyncModels,
             AsyncOperatorCatalogResource,
         )
+        from screamingface._engine.classifiers import AsyncClassifierCatalog
         from screamingface._engine.connections import AsyncConnections
         from screamingface._engine.transport import AsyncUrl4CloudTransport
         from screamingface._inference.client_options import client_options
@@ -1152,6 +1158,8 @@ class AsyncClient:
         self._operator_catalog = AsyncOperatorCatalogResource(self._http)
         # FEATURE (C12): see Client.
         self._capabilities = AsyncEngineCapabilities(self._http_get, self._engine_url)
+        # FEATURE (C17): see Client.
+        self._classifier_catalog = AsyncClassifierCatalog(self._http_get, self._engine_url)
         self.connections: AsyncConnections = AsyncConnections(self._http_request, self._engine_url)
         self.leaderboards: AsyncLeaderboards = AsyncLeaderboards(
             self._scoreboard_request,
@@ -1493,6 +1501,7 @@ class AsyncClient:
                 detach=detach,
                 deadline_s=deadline_s,
                 require_capabilities=self._capabilities.require,
+                load_classifiers=self._classifier_catalog.read,
                 source_auth=auth,
             )
             return await self._evaluated(evaluated)
@@ -1516,6 +1525,7 @@ class AsyncClient:
             detach=detach,
             deadline_s=deadline_s,
             require_capabilities=self._capabilities.require,
+            load_classifiers=self._classifier_catalog.read,
             source_auth=auth,
         )
         return await self._evaluated(evaluated)
