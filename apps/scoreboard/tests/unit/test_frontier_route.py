@@ -7,6 +7,7 @@ those rows. The live defect this replaces counted 10 rows while the table ranked
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -224,6 +225,13 @@ async def test_a_flip_during_any_frontier_read_withholds_the_aggregate(
     assert response.status_code == 404
 
 
+sqlite_corruption = pytest.mark.skipif(
+    bool(os.getenv("SCOREBOARD_TEST_DATABASE_URL")),
+    reason="These raw writes exercise SQLite's permissive storage types.",
+)
+
+
+@sqlite_corruption
 @pytest.mark.parametrize("bad_cost", ["unreadable", "NaN", b"bad", "-1"])
 async def test_unreadable_snapshot_preserves_other_frontier_history(
     client: httpx.AsyncClient, bad_cost: str | bytes
@@ -248,6 +256,7 @@ async def test_unreadable_snapshot_preserves_other_frontier_history(
     ]
 
 
+@sqlite_corruption
 @pytest.mark.parametrize("bad_since", ["bad-value", b"bad", 2**63 - 1])
 async def test_bad_snapshot_date_preserves_other_versions(
     client: httpx.AsyncClient, bad_since: str | bytes | int, caplog: pytest.LogCaptureFixture
