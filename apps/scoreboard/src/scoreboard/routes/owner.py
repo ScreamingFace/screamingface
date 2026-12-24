@@ -1,6 +1,5 @@
 """Management of one submission by its verified submitter (OME-1728)."""
 
-from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -16,7 +15,7 @@ from scoreboard.routes.scores import (
     _score_not_found,
     identity_is_verified,
 )
-from scoreboard.scores.models import Score
+from scoreboard.scores.withdrawal import withdraw_run
 
 router = APIRouter(prefix="/v1/scores", tags=["scores"], route_class=MetadataValidationRoute)
 
@@ -49,14 +48,9 @@ async def withdraw_submission(
     score_id: UUID, confirmation: Withdrawal, request: Request, identity: OwnerIdentity
 ) -> Response:
     """Withdraw this submission from public views and retain its internal record."""
-    # A conditional update keeps the first confirmation time on double clicks and retries.
+    # The run's whole family is withdrawn; a repeat keeps the first confirmation time.
     try:
-        changed = await Score.filter(
-            id=score_id, submitted_by=identity, withdrawn_at__isnull=True
-        ).update(withdrawn_at=datetime.now(UTC))
-        if not changed and not await Score.exists(
-            id=score_id, submitted_by=identity, withdrawn_at__isnull=False
-        ):
+        if not await withdraw_run(score_id, identity):
             await _load_owned_score(request, score_id, identity)
             raise _score_not_found()
     except OperationalError as exc:

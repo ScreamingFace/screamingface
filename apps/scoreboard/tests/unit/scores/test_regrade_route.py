@@ -493,11 +493,18 @@ async def test_withdrawal_blocks_regrade_without_naming_the_withdrawn_score(
 
     refused = await _post_regrade(client, source_id, score=0.75)
 
+    assert (await client.get("/v1/leaderboard/hle")).json()["entries"] == []
+    if conflict == "source_revision":
+        # Withdrawing a re-grade withdraws its whole run, the source included (owner decision,
+        # 2026-12-24), so the source is gone like any unknown score.
+        assert refused.status_code == 404
+        assert _code(refused) == "unknown_score"
+        assert (await client.get(f"/v1/public/scores/{source_id}")).status_code == 404
+        return
     assert refused.status_code == 409
     assert _code(refused) == "regrade_blocked_by_withdrawal"
     assert set(refused.json()["detail"]) == {"code", "message"}
     assert score_id not in refused.text
-    assert (await client.get("/v1/leaderboard/hle")).json()["entries"] == []
     assert (await client.get(f"/v1/public/scores/{source_id}")).status_code == 200
 
 

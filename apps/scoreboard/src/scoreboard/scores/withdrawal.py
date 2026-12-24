@@ -1,0 +1,52 @@
+"""Withdraw a run by its verified owner.
+
+FEATURE: OME-1728 — owner withdrawal. Spec: docs/spec/2026-12-14-owner-submission-management.md.
+
+A withdrawal covers the whole run: the named score, the score it was re-graded from, and every
+re-grade of that original. Re-grades are flat (a re-grade of a re-grade is refused), so the family
+is the original plus every row whose `regraded_from` is the original.
+
+INVARIANT: one transaction and one timestamp for the family, and only the owner's rows change.
+INVARIANT: the original is locked before the family is updated, so a re-grade inserted
+concurrently either commits first and is withdrawn here, or waits and then sees a withdrawn
+source and is refused (`ScoreStore._insert_regrade`).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import cast
+from uuid import UUID
+
+from tortoise.expressions import Q
+from tortoise.transactions import in_transaction
+
+from scoreboard.db import DEFAULT_CONNECTION
+from scoreboard.scores.models import Score
+
+
+async def withdraw_run(score_id: UUID, owner: str) -> bool:
+    """Withdraw `owner`'s score `score_id` with its run. False when the owner has no such score.
+
+    A score already withdrawn returns True and keeps its first timestamp.
+    """
+    async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
+        # WHY a model projection with the lock applied last: `values()` drops the lock silently
+        # (`ScoreStore.metadata_row_query`).
+        target = await (
+            Score.filter(id=score_id, submitted_by=owner).using_db(connection).select_for_update()
+        ).first()
+        if target is None:
+            return False
+        # WHY getattr: Tortoise adds the `_id` attribute of a foreign key at runtime (as in
+        # `store._score_to_schema`).
+        source_id = cast("UUID | None", getattr(target, "regraded_from_id"))
+        original_id = source_id or target.id
+        await Score.filter(id=original_id).using_db(connection).select_for_update().first()
+        family = Score.filter(
+            Q(id=original_id) | Q(regraded_from_id=original_id),
+            submitted_by=owner,
+            withdrawn_at__isnull=True,
+        )
+        await family.using_db(connection).update(withdrawn_at=datetime.now(UTC))
+    return True
