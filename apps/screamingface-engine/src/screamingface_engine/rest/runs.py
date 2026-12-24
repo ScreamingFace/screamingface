@@ -227,8 +227,10 @@ async def _stop_owed(request: Request, registry: RunRegistry, owner: OwnerKey, r
                 409: "That `client_key` names another evaluation (`client_key_conflict`).",
                 413: "The body is over `run_request_max_bytes` (`request_too_large`).",
                 422: "An invalid Run (`invalid_request`), a deadline past the cap "
-                "(`deadline_too_long`) or without `detach` (`deadline_needs_detach`), or a "
-                "context over `run_context_max_bytes` (`context_too_large`).",
+                "(`deadline_too_long`) or without `detach` (`deadline_needs_detach`), a "
+                "context over `run_context_max_bytes` (`context_too_large`), or a Candidate start "
+                "found to declare one Router twice or too many Routers "
+                "(`router_definition_invalid`).",
                 503: "The context could not be stored (`result_store_unavailable`), or the Run "
                 "registry could not answer; no Run was registered. Retry after `Retry-After`.",
             }
