@@ -57,6 +57,7 @@ from screamingface._evaluation.outcome import (
 )
 from screamingface._evaluation.router_member import router_selectors
 from screamingface._evaluation.router_prepare import recipes_bind_definitions, recipes_pin_catalog
+from screamingface._evaluation.router_site_limit import check_evaluation_routers
 from screamingface._evaluation.source_run import sent_source_auth
 from screamingface.discovery import ModelDetails, ModelInfo
 from screamingface.events import Event
@@ -221,6 +222,8 @@ def evaluate_sync(  # noqa: PLR0915 - the Evaluation's phases, in order
         operators=_operators_sync(values, load_operators),
         warn_judge_writers=False,
     )
+    # FEATURE (C16): the Router limit needs only the compiled text, so it asks the Engine nothing.
+    check_evaluation_routers(*(candidate.url4 for candidate in evaluation.candidates))
     # FEATURE (SyftHub route, PD41): steps 3 and 4 (a source needs a token and refuses capture)
     # run after the compile, before the capability read, so a run that cannot work spends nothing.
     # The header goes only on a run that can read a source (PD59).
@@ -415,6 +418,8 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
         operators=await _operators_async(values, load_operators),
         warn_judge_writers=False,
     )
+    # FEATURE (C16): see the sync twin.
+    check_evaluation_routers(*(candidate.url4 for candidate in evaluation.candidates))
     # FEATURE (SyftHub route, PD41): see the sync twin.
     source_auth = sent_source_auth(evaluation.candidates, source_auth=source_auth, capture=capture)
     source = source_auth is not None
