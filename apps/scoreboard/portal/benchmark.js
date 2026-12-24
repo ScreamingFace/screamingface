@@ -577,6 +577,8 @@
     if (window.SFBenchmarkCitation) {
       window.SFBenchmarkCitation.render(benchmark, overviewNode, document.getElementById("benchmark-citation"));
     }
+    // Metadata also uses the overview host; its visibility does not identify a summary.
+    return !!model;
   }
 
   function setBenchmarkCrumb(crumbNode, name) {
@@ -744,8 +746,8 @@
             var name = b.display_name || b.id;
             nameNode.textContent = name;
             setBenchmarkCrumb(crumbNode, name);
-            showBenchmarkText(b, descNode, descFoldNode, overviewNode);
-            syncDescriptionFold(overviewNode && !overviewNode.hidden);
+            var hasOverview = showBenchmarkText(b, descNode, descFoldNode, overviewNode);
+            syncDescriptionFold(hasOverview);
             // At /benchmarks/<id>/ the server already wrote this board's title, with the words a
             // search result shows. Only the shared benchmark.html still needs one from here.
             if (!P.atBoardAddress()) document.title = name + " — screamingface";

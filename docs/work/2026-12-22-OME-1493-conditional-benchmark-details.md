@@ -71,3 +71,60 @@ reach DOM text nodes only. Scope is limited to the approved board metadata displ
 
 Implementation verified; draft review/merge remains pending. OME-1493 stays open for
 catalogue work and any remaining metadata/product decisions.
+
+## 24 December review correction — description folding
+
+- Accepted finding: metadata makes the shared overview host visible even when no
+  authored overview exists. The loader used that visibility to disable the ordinary
+  description fold, exposing long descriptions and removing Show more.
+- Planned correction: derive the fold mode from the same validated overview model
+  used to choose the displayed text. Preserve full authored overview summaries.
+- Validation plan: add a separate loader-integration regression file covering metadata
+  without an overview, a real overview, and revision transitions; keep existing tests
+  unchanged. Register it in the scoreboard card and CI, demonstrate RED before the
+  fix, then run targeted tests and all scoreboard gates. Browser verification and
+  publishing remain with the coordinating review session.
+
+Correction outcome:
+
+- `showBenchmarkText` now returns whether it used a valid overview model. The
+  loader passes that boolean to `syncDescriptionFold`; shared host visibility no
+  longer controls description mode. Metadata remains visible, ordinary long
+  descriptions retain Show more/Show less, and authored summaries remain full.
+- Added `benchmark-details-description.test.js`, which runs the real loader,
+  overview/details/citation renderers and revision selector. It covers the
+  no-overview metadata case, the authored-summary case, and switching from an
+  expanded description to an overview and back. Transport and measured DOM
+  heights are simulated; this is not a browser layout test.
+- RED before the production edit: the two description cases failed specifically
+  at the missing clamp; the authored-overview case passed. GREEN afterward:
+  all three new tests and all 60 targeted description, overview, details, citation
+  and revision-switch tests passed. Existing test files are unchanged.
+- Registered the new file explicitly in `.claude/sdlc.local.md` and
+  `.github/workflows/scoreboard-tests.yml`.
+- Required validation passed:
+  `uv run .claude/scripts/run_gates.py scoreboard --base 18868bcdb7c69c98ffad8f53b71d2044b81afd61`:
+  append-only check, ruff, format, pyright, full pytest with the 80% coverage floor,
+  and every registered portal command, including the new regression file.
+  The initial sandbox run could not access the uv cache; the permitted retry
+  completed successfully. `git diff --check` also passed.
+- Wisdom check: the fix reuses the already validated overview model, with no
+  duplicate validation or new state. No dependency, API, catalogue, Engine,
+  storage or public contract change. The worktree remains uncommitted for the
+  coordinator's browser verification and fresh independent review; this correction
+  did not publish, push, change PR/Linear state, or merge anything.
+
+Coordinator completion of the 24 December review loop:
+
+- Fresh independent reviewer B checked the entire original PR plus correction against
+  base `18868bcdb7c69c98ffad8f53b71d2044b81afd61` with CodeGraph traces. No remaining
+  verified actionable findings within approved scope. It ran all 481 portal tests,
+  78 Python citation/page/revision tests, and diff checks successfully.
+- Real-browser checks on the frozen corrected code passed at 1440×1000 and 390×844,
+  in light and dark. GSM8K description starts at 77px (three lines); Show more expands
+  to 154px on desktop and 435px on mobile, and Show less folds again. Sources stays
+  collapsed initially, exact BibTeX copying works, and historical/current switches
+  preserve the selected count. No page errors or horizontal overflow. All four
+  screenshots were visually inspected in `output/playwright/` (untracked evidence).
+- Two independent passes, one bounded fix round. No deferred findings or scope
+  expansion. PR stays draft; no ready/merge/ticket changes requested by this review.
