@@ -20,3 +20,20 @@ Spec: docs/spec/2026-12-14-OME-1493-benchmark-citation.md
 Plan: docs/plan/2026-12-14-OME-1493-benchmark-citation.md
 
 Ledger: docs/work/2026-12-14-benchmark-citation.md
+
+
+## Conditional details — 22 December
+
+Approved: show only usable fields, omit empty sections, reuse collapsed Sources.
+Board-page implementation adds source links without an overview, current licence,
+credits, published reference scores, known saturation and optional content warnings.
+Case count uses the selected revision. Catalogue API/UI changes remain separate.
+
+Spec: docs/spec/2026-12-22-OME-1493-conditional-benchmark-details.md
+
+Plan: docs/plan/2026-12-22-OME-1493-conditional-benchmark-details.md
+
+Ledger: docs/work/2026-12-22-OME-1493-conditional-benchmark-details.md
+
+Full scoreboard gates and local desktop/mobile light/dark checks passed. Draft
+review and merge pending; the broader ticket remains In Progress.

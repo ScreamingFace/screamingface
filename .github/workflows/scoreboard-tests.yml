@@ -97,6 +97,11 @@ jobs:
         run: node --test tests/portal/model-details.test.js
       - name: Evaluation credit
         run: node --test tests/portal/credit.test.js
+      - name: Conditional benchmark details
+        run: node --test tests/portal/benchmark-details.test.js
+      - name: Portal metadata and description loader integration
+        working-directory: apps/scoreboard
+        run: node --test tests/portal/benchmark-details-description.test.js
       - name: Benchmark citation preview and copy
         run: node --test tests/portal/benchmark-citation.test.js
       - name: Revision change note tests
