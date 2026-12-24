@@ -159,11 +159,12 @@ def _scan(root: object) -> _Tree:
 
 @dataclass(slots=True)
 class _BranchState:
-    """Candidate-wide counters and the active Gate tree (one per compiler)."""
+    """Candidate-wide counters, a sf.Router's too, and the active Gate tree (one per compiler)."""
 
     gates: int = 0
     keywords: int = 0
     selector_calls: int = 0
+    routers: int = 0
     selector_ids: dict[str, str] = field(default_factory=dict)
     tree: _Tree | None = None
     path: _Path = ()

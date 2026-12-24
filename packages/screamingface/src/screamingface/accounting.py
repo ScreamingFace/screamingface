@@ -12,14 +12,14 @@ from decimal import Decimal
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
-from screamingface._evaluation.router_accounting import router_accounting_plan
+from screamingface._evaluation.router_member_accounting import candidate_router_plan
 from screamingface._evaluation.router_reference import inline_router_url4
 from screamingface._report_primitives import CaseId, Usage
 from screamingface.case_result import CaseGrade, CaseOperation, CaseResult
 from screamingface.operation_accounting import OperationAccounting, OperationCache
 
 if TYPE_CHECKING:
-    from screamingface._evaluation.router_accounting import _RouterAccountingPlan
+    from screamingface._evaluation.router_member_accounting import CandidateRouterPlan
     from screamingface.report import CandidateResult
 
 _LOG = logging.getLogger(__name__)
@@ -262,7 +262,7 @@ def _candidate_rows(
     case: CaseResult,
     answer: _BilledAnswer,
     models: Mapping[str, str],
-    router_plan: _RouterAccountingPlan | None,
+    router_plan: CandidateRouterPlan | None,
 ) -> list[AccountingRow]:
     operations = {op.id: op for op in candidate.operations}
     retained = {op.operation_id: op for op in answer.operations or ()}
@@ -342,7 +342,7 @@ def _iter_rows(
     # WHY: a prepared Router's ADMIT references D; the row's D, rebuilt inline, gives its plan.
     url4 = inline_router_url4(candidate.kind, candidate.url4, candidate.router_definitions)
     plan = (
-        None if url4 is None else router_accounting_plan(candidate.kind, url4, candidate.operations)
+        None if url4 is None else candidate_router_plan(candidate.kind, url4, candidate.operations)
     )
     for case in cases:
         for answer in _billed_answers(case):

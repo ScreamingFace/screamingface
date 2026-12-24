@@ -6,7 +6,8 @@ until then the SDK refuses it before submission, with zero requests. A chat mode
 two rules recognize such a Router there:
 
 - the metadata rule: the Recipe metadata holds a complete Router node below the root. The closed
-  topology reader refuses it in its binding check, and that refusal now says it was a Router;
+  topology reader accepts it as a direct member of the root Fusion, and refuses it anywhere else in
+  its binding check, a refusal that says it was a Router;
 - the executable rule: the expression calls a Router route outside the root Router block, with
   its metadata stripped or forged.
 
@@ -415,7 +416,21 @@ def test_ordinary_chat_text_is_recognized_by_no_rule(name: str) -> None:
     assert _router_below_root(ORDINARY[name]()) is None
 
 
-@pytest.mark.parametrize("name", sorted(METADATA))
+# The two inputs whose Router node is a direct member of the root Fusion (C15 rule 2a).
+_ACCEPTED_MEMBER = {"N22-fusion-member", "fusion-member"}
+
+
+@pytest.mark.parametrize("name", sorted(_ACCEPTED_MEMBER))
+def test_the_metadata_reader_accepts_a_direct_root_fusion_member(name: str) -> None:
+    from screamingface._evaluation.topology import _topology_from_expression
+
+    topology = _topology_from_expression(_top(METADATA[name]()))
+
+    assert topology.kind == "fusion"
+    assert [member.kind for member in topology.members].count("router") == 1
+
+
+@pytest.mark.parametrize("name", sorted(METADATA.keys() - _ACCEPTED_MEMBER))
 def test_the_binding_check_says_a_complete_router_node_was_refused(name: str) -> None:
     from screamingface._evaluation.topology import (
         _RouterBelowRootError,

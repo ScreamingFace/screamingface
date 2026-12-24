@@ -1,10 +1,9 @@
 """A sf.Router in a sf.Gate branch is refused when the Gate is written (C15 rule 2, C18).
 
-FEATURE: sf.Router, root ``select="one"`` slice (Unit 6). Only a candidate's root may be a Router;
-a Gate branch is below the root, and Gate-branch Router semantics are Unit 7 work (C18). So
-sf.Gate refuses a Router in ``then=`` or ``otherwise=`` at construction, as sf.Fanout and
-sf.Pipeline do, before any lowering, compile or I/O. Only the Router: every other recipe keeps its
-current checks and the stage where it fails.
+FEATURE: sf.Router placement (Unit 7). A Router runs only at the root or as a member of the root
+sf.Fusion; Gate-branch Router semantics are a later leaf (C18). So sf.Gate refuses a Router in
+``then=`` or ``otherwise=`` at construction, as sf.Pipeline does, before any lowering, compile or
+I/O. Only the Router: every other recipe keeps its current checks and the stage where it fails.
 STORY: as a benchmark author, I put a Router in a Gate branch and get a TypeError naming that
 branch when I write the Gate, not a compile error after the Gate was accepted.
 """
@@ -84,9 +83,12 @@ def tripwires(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_router_in_a_gate_branch_is_refused_when_the_gate_is_written(
     form: str, branch: str
 ) -> None:
-    # INVARIANT (C15 rule 2): only the root may be a Router, and the Gate says so before lowering.
-    refusal = rf"^sf\.Gate {branch}= cannot be a sf\.Router: a sf\.Router runs only at the root$"
-    with pytest.raises(TypeError, match=refusal):
+    # INVARIANT (C18): a branch holds no Router, and the Gate says so before lowering.
+    refusal = (
+        f"sf.Gate {branch}= cannot hold a sf.Router: in this version a sf.Router runs only at the "
+        "root or as a member of the root sf.Fusion"
+    )
+    with pytest.raises(TypeError, match=f"^{re.escape(refusal)}$"):
         _FORMS[form](branch, _router())
 
 

@@ -9,6 +9,7 @@ import re
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
 from url4 import (
@@ -41,6 +42,7 @@ from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.policy import role_default_prompt
 from screamingface._evaluation.reducer_signals import _ProjectionReducer
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
+from screamingface._evaluation.router_member import checked_member_routers, slot_dependencies
 from screamingface._evaluation.router_stored import with_reference_carriers
 from screamingface._evaluation.router_topology import (
     _DEFINITION as _ROUTER_DEFINITION,
@@ -295,9 +297,8 @@ def _panel_dependencies(candidate: Expression) -> dict[str, tuple[str, ...]]:
         for slot in node.value.sources:
             if isinstance(slot, Source | Binding) and isinstance(slot.value, Expression):
                 if isinstance(slot.value.intent, Text):
-                    references.extend(
-                        gate_join(reference) for reference in _references(slot.value.intent.value)
-                    )
+                    read = _references(slot.value.intent.value)
+                    references.extend(slot_dependencies(slot.value, read))
         panels[node.name] = tuple(references)
     return panels
 
@@ -393,6 +394,8 @@ def _validate_topology(
         raise ValueError("URL4 Candidate Recipe topology does not match its result binding")
     # C15 rule 4 and the supported-mode check come before rule 5 (the general check below).
     router, value = _router_rules(candidate, value, calls, router_definitions)
+    routes = {name: call.model for name, call in calls.items()}
+    member_routers = checked_member_routers(candidate, value, routes)
     if value.kind in {"corrective_loop", "self_corrective"}:
         _validate_compiled_corrective(candidate, value, calls)
         return value
@@ -407,11 +410,13 @@ def _validate_topology(
             raise ValueError("URL4 Candidate Recipe topology does not match its model calls")
         gated_call = budgeted or name in gated
         _require_node_call(binding.node, calls[name], gated=gated_call, router_join=router_join)
-    if router is not None:
-        # C15 rule 6: a Router always proves its bytes; WHY no _with_budget: sf.WithBudget takes
-        # no Router, so a budgeted Router url4 cannot recompile and is refused here. A stored
-        # Router proves them in its original (reference) carrier: rule 4 refused rows otherwise.
-        _require_recompiles(candidate, router, calls, stored=bool(router_definitions))
+    routed = router or _with_member_routers(value, calls, member_routers)
+    if routed is not None:
+        # C15 rule 6: a Router, at the root or a member, always proves its bytes, whatever policy
+        # the url4 shows; WHY no _with_budget: sf.WithBudget takes no Router, so a budgeted Router
+        # url4 cannot recompile and is refused here. A stored root Router proves them in its
+        # original (reference) carrier: rule 4 refused rows otherwise.
+        _require_recompiles(candidate, routed, calls, stored=bool(router_definitions))
         return value
     # INVARIANT: default-valued metadata cannot conceal executable policy.
     # WHY the signals clause (E4b part 7 unit 5): a declared source adds calls, so it must prove
@@ -442,6 +447,24 @@ def _validate_topology(
             candidate, _with_budget(candidate, _recipe_from_topology(value, calls)), calls
         )
     return value
+
+
+def _with_member_routers(
+    value: _RecipeTopology, calls: dict[str, _Call], routers: Mapping[str, Recipe]
+) -> Recipe | None:
+    """The root Fusion with each Router rebuilt from its checked ``D``, never from its node; None
+    when it has no Router member.
+
+    WHY every refusal becomes the metadata one: a node the public constructors refuse beside a
+    Router (a corrective loop) is a Recipe that never compiled to this url4.
+    """
+
+    if not routers:
+        return None
+    try:
+        return _fusion_from_topology(value, calls, routers=routers)
+    except (TypeError, ValueError):
+        raise ValueError("URL4 Candidate does not match its Recipe metadata") from None
 
 
 def _router_rules(
@@ -1188,8 +1211,10 @@ def _fusion_from_topology(
     *,
     editable: bool = False,
     synthesizer: Reducer | None = None,
+    routers: Mapping[str, Recipe] = MappingProxyType({}),
 ) -> Recipe:
-    """One Fusion; its members show only the params the author wrote (P16, DS-D10)."""
+    """One Fusion; its members show only the params the author wrote (P16, DS-D10). ``routers``
+    holds the checked Router of each Router member, by its block binding (C15)."""
 
     from screamingface.fusion import FusionNode
 
@@ -1199,7 +1224,9 @@ def _fusion_from_topology(
     drop = _injected_names(declared)
     return FusionNode(
         [
-            _recipe_from_topology(member, calls, drop_params=drop, editable=editable)
+            routers[member.binding]
+            if member.binding in routers
+            else _recipe_from_topology(member, calls, drop_params=drop, editable=editable)
             for member in value.members
         ],
         name=value.name if value.name != inferred_name else None,

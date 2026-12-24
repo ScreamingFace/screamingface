@@ -552,7 +552,7 @@ class _CandidateCompiler:
             from screamingface._evaluation.branch import compile_skip_fusion
 
             return compile_skip_fusion(self, fusion, input_context, input_dependencies)
-        if fusion.quorum == "all" and not any(member.optional for member in fusion.members):
+        if fusion.quorum == "all" and not any(_needs_slot(member) for member in fusion.members):
             members = tuple(
                 self._recipe(
                     member,
@@ -569,8 +569,14 @@ class _CandidateCompiler:
                 input_context=input_context,
                 input_dependencies=input_dependencies,
             )
+        # WHY lazy: the Router compiler imports this module's helpers at load.
+        from screamingface._evaluation.router_compile import compile_router_member
+        from screamingface._surface.router import Router
+
         captured = tuple(
-            self._capture_recipe(
+            compile_router_member(self, member)
+            if isinstance(member, Router)
+            else self._capture_recipe(
                 member,
                 input_context=input_context,
                 input_dependencies=input_dependencies,
@@ -589,6 +595,9 @@ class _CandidateCompiler:
                 name=f"member_{index}",
                 weight=1.0,
                 required=not fusion.members[index - 1].optional,
+                # C18: a Router that abstained gives an empty list, so its slot adds nothing.
+                expand=member.kind == "router",
+                at_most_one=member.kind == "router",
             )
             for index, (member, sources) in enumerate(captured, 1)
         )
@@ -1616,6 +1625,16 @@ def _answer_value(stage: Recipe) -> Recipe | Reducer | None:
         stages = stage._stage_values()
         return stages[-1] if stages else None
     return stage.synthesizer if isinstance(stage, FusionNode) else None
+
+
+def _needs_slot(member: Recipe) -> bool:
+    """Whether a member needs a panel slot: it can end with no answer, and the panel leaves it out.
+
+    A sf.Router can abstain, so it always takes one (C18)."""
+
+    from screamingface._surface.router_positions import is_router
+
+    return member.optional or is_router(member)
 
 
 def _member_calls(members: tuple[_ResolvedRecipe, ...]) -> tuple[_SourceCall, ...]:

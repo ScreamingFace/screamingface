@@ -30,8 +30,9 @@ from url4.core.quoted import quote_text
 from screamingface._evaluation.candidate import compile_candidate
 from screamingface._evaluation.capture_metadata import CANONICAL_UUID
 from screamingface._evaluation.combine_spec import canonical_json
-from screamingface._evaluation.router_compile import _ADMIT, _BLOCK, SELECT_ALL, supports_router
+from screamingface._evaluation.router_compile import SELECT_ALL, supports_router
 from screamingface._evaluation.router_ir import PREFIX
+from screamingface._evaluation.router_names import ROOT
 from screamingface._surface.prepared import PreparedRouterQuestion, code_points, input_ref
 from screamingface._surface.router import ScoringClassifier
 from screamingface._surface.steps import Vote
@@ -131,7 +132,9 @@ def _block(compiled: str) -> str:
     """
 
     root = _expression(build(compiled))
-    (source,) = [item for item in root.sources if isinstance(item, Source) and item.name == _BLOCK]
+    (source,) = [
+        item for item in root.sources if isinstance(item, Source) and item.name == ROOT.block
+    ]
     block = _expression(source.value)
     return render(dataclasses.replace(block, sources=tuple(map(_admit_bound, block.sources))))
 
@@ -143,7 +146,11 @@ def _expression(node: Node) -> Expression:
 
 
 def _admit_bound(item: Node) -> Node:
-    if not isinstance(item, Source) or item.name != _ADMIT or not isinstance(item.value, RelExpr):
+    if (
+        not isinstance(item, Source)
+        or item.name != ROOT.admit
+        or not isinstance(item.value, RelExpr)
+    ):
         return item
     return dataclasses.replace(item, value=dataclasses.replace(item.value, context="$input"))
 

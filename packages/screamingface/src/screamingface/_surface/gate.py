@@ -77,7 +77,6 @@ _GUARD_RULE = (
     "sf.Gate when= takes a condition such as sf.label(sel) == 'x'; a guard cannot run Python code"
 )
 _PANEL_STEP = "a step in {name}= needs a panel: put the sf.Gate after a sf.Fanout, or give a recipe"
-_ROUTER_BRANCH = "sf.Gate {name}= cannot be a sf.Router: a sf.Router runs only at the root"
 
 
 def _branch_rule(name: str) -> str:
@@ -297,17 +296,17 @@ def _recipe_branch(value: Recipe, name: str) -> Recipe:
     # WHY lazy: corrective imports the recipe machinery this module builds on, and so does the
     # Router; importing them here keeps this module free of a load-order dependency on either.
     from screamingface._surface.budget import WithBudget
-    from screamingface._surface.router import Router
+    from screamingface._surface.router_positions import holds_router, router_refused
     from screamingface.corrective import CorrectiveLoop, SelfCorrective
 
     if isinstance(value, WithBudget):
         raise ValueError(_BU11)  # BU-11
     if isinstance(value, CorrectiveLoop | SelfCorrective):
         raise ValueError(GATE_IN_LOOP)  # GT-27 (ans:Q26)
-    if isinstance(value, Router):
-        # INVARIANT (C15 rule 2, C18): only the root may be a sf.Router, and a branch is below it.
-        # Only the Router is refused here; every other recipe keeps its current checks and timing.
-        raise TypeError(_ROUTER_BRANCH.format(name=name))
+    if holds_router(value):
+        # INVARIANT (C18): a branch neither is nor holds a sf.Router. Every other recipe keeps its
+        # current checks and timing.
+        raise TypeError(router_refused(f"sf.Gate {name}="))
     # WHY lazy: as above. PD36 (spec D16.3): a Gate branch cannot hold a source in v1.
     from screamingface._surface.source_positions import holds_source, source_refused
 

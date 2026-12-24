@@ -48,6 +48,7 @@ from screamingface._evaluation.outcome import (
     raise_candidates_failed,
     settle,
 )
+from screamingface._evaluation.router_member import router_selectors
 from screamingface._evaluation.router_prepare import recipes_bind_definitions, recipes_pin_catalog
 from screamingface._evaluation.source_run import sent_source_auth
 from screamingface.discovery import ModelDetails, ModelInfo
@@ -494,14 +495,15 @@ async def _operators_async(
 def _plan_capabilities(
     candidates: Sequence[Candidate], capture: bool, *, source: bool, prepared: bool
 ) -> frozenset[str]:
-    """The IDs the compiled plan needs: a Router root, its capture (C12), a Router bound to a
-    prepared definition (C14), and a SyftHub source (PD42)."""
+    """The IDs the compiled plan needs: a Router root or member, its capture (C12), a Router bound
+    to a prepared definition (C14), and a SyftHub source (PD42)."""
 
     return capabilities_for(
         (candidate.kind for candidate in candidates),
         frozen_copy=capture,
         source=source,
         prepared=prepared,
+        placed=any(member.kind == "router" for item in candidates for member in item.members),
     )
 
 
@@ -992,15 +994,14 @@ def _own_seed_calls(candidate: Candidate) -> tuple[str, ...]:
     the method, so the author cannot drop it.
     """
     operations = {operation.id: operation for operation in candidate.operations}
+    classifiers = router_selectors(candidate.operations)
     return tuple(
         f"{assignment.operation_id} ({operations[assignment.operation_id].label})"
         for assignment in candidate.parameter_assignments
         if _SEED_PARAM in assignment.params
         and operations[assignment.operation_id].kind != "sample"
         # 2A: a Router's classifier is not a Candidate model, so the answer seed never reaches it.
-        and not (
-            candidate.kind == "router" and operations[assignment.operation_id].kind == "selector"
-        )
+        and assignment.operation_id not in classifiers
     )
 
 

@@ -100,7 +100,12 @@ _BU11 = "sf.WithBudget wraps the whole candidate: use it once, at the root"
 
 
 def _recipe(
-    value: object, label: str, *, allow_optional: bool = False, allow_source: bool = False
+    value: object,
+    label: str,
+    *,
+    allow_optional: bool = False,
+    allow_source: bool = False,
+    allow_router: bool = False,
 ) -> Recipe:
     """Normalize the one intentional shorthand at every Recipe-valued position."""
 
@@ -120,7 +125,11 @@ def _recipe(
 
     if isinstance(value, WithBudget):
         raise ValueError(_BU11)  # BU-11
-    if not _is_supported_recipe(value):
+    # WHY one switch (C18): only a sf.Fanout member passes True, and it takes a Router itself, never
+    # a recipe that holds one.
+    from screamingface._surface.router_positions import accepts_router
+
+    if not accepts_router(value, label, allowed=allow_router) and not _is_supported_recipe(value):
         raise TypeError(f"{label} must be a model route, a sf.Model or a sf.Pipeline")
     assert isinstance(value, Recipe)
     # WHY one switch (PD36): only a sf.Fanout member and a sf.Pipeline stage pass True, so each
@@ -135,7 +144,7 @@ def _recipe(
 
 
 type _RecipeKind = Literal[
-    "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate", "source"
+    "model", "fusion", "pipeline", "corrective_loop", "self_corrective", "gate", "source", "router"
 ]
 
 
@@ -148,6 +157,7 @@ def _recipe_kind(value: Recipe) -> _RecipeKind:
     """
 
     from screamingface._surface.chain import Pipeline
+    from screamingface._surface.router import Router
     from screamingface.branch import BranchNode
     from screamingface.corrective import CorrectiveLoop, SelfCorrective
     from screamingface.fusion import FusionNode
@@ -163,6 +173,7 @@ def _recipe_kind(value: Recipe) -> _RecipeKind:
         (CorrectiveLoop, "corrective_loop"),
         (SelfCorrective, "self_corrective"),
         (BranchNode, "gate"),
+        (Router, "router"),
     )
     from screamingface._surface.chain import Step
 

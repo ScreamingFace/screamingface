@@ -47,10 +47,13 @@ def inline_router_url4(kind: str, url4: str, rows: Sequence[Mapping[str, object]
     reference replaced by its inline envelope ``R``. None when that Candidate's prepared ADMIT
     bindings are not exactly the row bindings, a reference is not the bytes its original carrier
     writes for the row's ``D``, or that Candidate embeds a deeper one the decode would read.
+    None too for any other root with a stored row.
     """
 
     if kind != "router":
-        return url4
+        # INVARIANT (C15 rule 4b): a row proves only a root Router. A Fusion's members are inline,
+        # so with a row stored the decoders refuse its url4, and it must prove no call unopened.
+        return None if rows else url4
     definitions = {str(row["binding"]): thaw_json(row["definition"]) for row in rows}
     try:
         return _rebuilt(url4, definitions)
