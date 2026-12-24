@@ -47,6 +47,11 @@ FIXED_MESSAGES: dict[str, str] = {
     "catalog_unavailable": "the model catalog is not available",
     "overloaded": "the server is at capacity; retry shortly",
     "queue_unavailable": "the run queue is unavailable; retry shortly",
+    "model_token_cap": (
+        "The model reached its output token limit before producing an answer. "
+        "Increase max_tokens in the model step of your recipe. "
+        "Reasoning tokens count toward this limit."
+    ),
     "internal_error": "the request failed",
     "timeout": "the request did not finish in time; the run was stopped",
     "result_unavailable": "the result of the run could not be read",

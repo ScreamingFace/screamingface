@@ -63,11 +63,31 @@ _SCRUBBED = "internal_error"
 # INVARIANT: the App holds at most this limit plus one read unit of a result.
 CHAT_RESULT_MAX_BYTES = 8_388_608
 
+# Provider text can include request content or account details. Only these gateway codes
+# get a public explanation; keep the existing post-dispatch status and retry policy.
+_PROVIDER_FAILURE_MESSAGES = {
+    "auth_required": (
+        "The model provider connection needs authentication. "
+        "Reconnect it or ask its owner to update the credentials."
+    ),
+    "profile_pending_auth": "Finish connecting the model provider before running this recipe.",
+    "bad_request": "The model provider rejected the request. Check the input and model settings.",
+    "unsupported_parameters": (
+        "The selected model or provider endpoint does not support the requested parameters."
+    ),
+    "incompatible_parameters": "The model provider cannot use these parameters together.",
+    "insufficient_credits": "The provider reported insufficient credits for this request.",
+    "rate_limited": "The provider reported a rate limit. Wait before sending another request.",
+    "provider_unavailable": "The model provider was unavailable for this request.",
+    "provider_error": "The model call failed.",
+}
+
 type _Row = tuple[int, str, bool]
 
 # INVARIANT: (state, raw code) -> (HTTP status, body code, x-should-retry), the fixed rows of
 # the terminal table.
 _CODE_ROWS: dict[tuple[str, str | None], _Row] = {
+    ("failed", "model_token_cap"): (422, "model_token_cap", False),
     ("failed", "fail_closed"): (422, "fail_closed", False),
     ("failed", "chat_input_unavailable"): (500, "chat_input_unavailable", False),
     ("failed", "chat_input_invalid"): (500, "chat_input_invalid", False),
@@ -132,6 +152,8 @@ def failure(terminated: TerminatedEvent) -> ChatError:
     """The terminal table row of a run that did not succeed."""
     error = terminated.data.error
     raw = error.code if error is not None else None
+    if terminated.data.status == "failed" and raw is not None and raw in _PROVIDER_FAILURE_MESSAGES:
+        return ChatError(502, raw, _PROVIDER_FAILURE_MESSAGES[raw], should_retry=False)
     code, message, permanent = _sanitized_error(error)
     status, body_code, should_retry = _row(terminated.data.status, raw, code, permanent)
     # WHY only for the same code: a remapped body code (run_failed) gets its own fixed message.
