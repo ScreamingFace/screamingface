@@ -56,14 +56,11 @@ async def test_key_bound_after_content_lookup_goes_through_normal_replay_access(
 
     monkeypatch.setattr(ScoreStore, "_confirm_replayable_with_key", concurrent_winner)
     replay = await client.post("/v1/scores", json=_payload(paper_url=PAPER), headers=_key(ALICE))
-    if kind == "withdrawn":
-        assert replay.status_code == 410, replay.text
-    else:
-        assert replay.status_code == 200 and replay.json()["id"] == (
-            candidate if kind == "private" else winner_id
-        )
-    # For an unreadable target, only the caller's independent content match may be edited.
-    assert (await Score.get(id=candidate)).paper_url == (PAPER if kind == "private" else None)
+    # A key won by another submitter is ignored (owner decision, 2026-12-24): the caller's own
+    # content match replays, whatever became of the winner.
+    assert replay.status_code == 200 and replay.json()["id"] == candidate, replay.text
+    # Only the caller's own content match may be edited.
+    assert (await Score.get(id=candidate)).paper_url == PAPER
     assert (await Score.get(id=winner_id)).paper_url is None
     assert str((await (await IdempotencyKey.get(key="race")).score).id) == winner_id
 

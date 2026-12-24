@@ -976,6 +976,19 @@ class VariantNoteRequiresIdentity(Exception):
     detail = "Editing a variant note requires verified sign-in."
 
 
+def _owned_by_caller(score: Score, submitted_by: str | None, benchmark_id: str | None) -> bool:
+    """Whether a retry key may lead to `score`: the caller's own score on the request's board.
+
+    FEATURE: OME-1728 — a key that leads anywhere else is ignored, so a reused key can neither
+    hand one participant another's score nor answer 410 for a score the caller never withdrew.
+    """
+    return (
+        benchmark_id is not None
+        and score.submitted_by == submitted_by
+        and cast(str, getattr(score, "benchmark_id")) == benchmark_id
+    )
+
+
 def _mapping_is_ours(stored_key: str, linked: IdempotencyKey) -> bool:
     """Whether a mapping in a RESERVED namespace was written by this code.
 
@@ -1541,6 +1554,7 @@ class ScoreStore:
         submitted_by: str | None,
         identity_verified: bool,
         resolved: Score | None = None,
+        benchmark_id: str | None = None,
     ) -> tuple[Score | None, Score | None]:
         # INVARIANT (OME-894): a KEY-resolved row is returned only when this caller may READ it.
         # `_scoped_idempotency_key` reserves the server-owned namespaces going forward, and `0009`
@@ -1569,6 +1583,7 @@ class ScoreStore:
         # trusting an unverified string, and it needs no verified-identity plumbing down here.
         #
         # The privacy read comes FIRST and decides which rule applies.
+        own = _owned_by_caller(existing, submitted_by, benchmark_id)
         if await self._links_to_a_private_board(existing):
             # A private target is honoured ONLY for its verified owner. An earlier revision refused
             # every private target outright, because `submitted_by` is forgeable under
@@ -1580,15 +1595,12 @@ class ScoreStore:
             # reaches it, so claiming the victim's address buys nothing. Note a private-board
             # request always arrives verified — `submit()` refuses it otherwise — so this gate
             # bites only on a PUBLIC request whose key points at a private row (review of #719).
-            honour = (
-                identity_verified
-                and submitted_by is not None
-                and existing.submitted_by == submitted_by
-            )
+            honour = identity_verified and submitted_by is not None and own
         else:
-            # A public target: the established global-key retry semantics, not this ticket's to
-            # change. Honouring a forged claim costs nothing here — the row is public either way.
-            honour = existing.submitted_by == submitted_by or not per_submitter
+            # A public target is honoured as the caller's own score, or as the content match
+            # itself (the ordinary public replay). A key leading to anyone else's score is not
+            # (OME-1728); `_caller_key` normally drops such a key first, this covers a race.
+            honour = own or (not per_submitter and existing.content_hash == content_hash)
         if honour:
             return existing, None
         # AIDEV-NOTE: passing None for the key deliberately re-runs the SAME method down its
@@ -1604,9 +1616,12 @@ class ScoreStore:
         # now-private row handed that row over, url4 and metadata included. The key path was gated
         # and the fallback beside it was not (review of PR #719).
         fallback = await self._resolve_existing(None, content_hash)
+        # WHY reclaim only on a private board: there the key is the caller's own scoped slot, so a
+        # mapping to someone else's row is poisoned. A public key is shared and stays bound to its
+        # first score (OME-1728).
         return await self._readable_by(
             fallback, submitted_by=submitted_by, identity_verified=identity_verified
-        ), existing
+        ), existing if per_submitter else None
 
     async def _readable_by(
         self,
@@ -1754,14 +1769,54 @@ class ScoreStore:
         )
 
         if stored_key is not None:
-            await IdempotencyKey.create(
-                using_db=connection,
-                key=stored_key,
-                score=score,
-                expires_at=expires_at,
-                scheme=KEY_SCHEME,
-            )
+            await self._bind_new_key(connection, stored_key, score, submission, expires_at)
         return score
+
+    async def _bind_new_key(
+        self,
+        connection: Any,
+        stored_key: str,
+        score: Score,
+        submission: ScoreSubmission,
+        expires_at: datetime,
+    ) -> None:
+        """Bind `stored_key` to the new score, unless a concurrent request bound it first.
+
+        FEATURE: OME-1728 — a key someone else won stays theirs, and this insert keeps no key.
+        A key the caller's own score won raises the unique clash, so `submit` replays that score.
+        """
+        new_binding = IdempotencyKey(
+            key=stored_key, score=score, expires_at=expires_at, scheme=KEY_SCHEME
+        )
+        await IdempotencyKey.bulk_create([new_binding], using_db=connection, ignore_conflicts=True)
+        binding = await IdempotencyKey.filter(key=stored_key).using_db(connection).first()
+        if binding is None or getattr(binding, "score_id") == score.id:
+            return
+        if _owned_by_caller(await binding.score, submission.submitted_by, submission.benchmark_id):
+            raise IntegrityError("retry key bound to the caller's own score meanwhile")
+
+    async def _caller_key(
+        self, stored_key: str | None, submission: ScoreSubmission, *, per_submitter: bool
+    ) -> str | None:
+        """`stored_key`, or None when it leads to a score that is not the caller's own here.
+
+        FEATURE: OME-1728 — an ignored key matches the request by its content, as if it carried
+        none, and stays bound to its first score. A foreign row in the caller's private slot is a
+        poisoned mapping rather than a shared key, so it is kept for `_resolve_owned` to refuse
+        and reclaim, as before.
+        """
+        if stored_key is None:
+            return None
+        binding = await IdempotencyKey.get_or_none(
+            key=stored_key, expires_at__gt=datetime.now(UTC)
+        ).prefetch_related("score")
+        if binding is None or not _mapping_is_ours(stored_key, binding):
+            return stored_key
+        bound: Score = binding.score
+        keep = _owned_by_caller(bound, submission.submitted_by, submission.benchmark_id) or (
+            per_submitter and bound.submitted_by != submission.submitted_by
+        )
+        return stored_key if keep else None
 
     async def _confirm_replayable_with_key(
         self,
@@ -1783,7 +1838,9 @@ class ScoreStore:
                 await self._revalidate_visibility(
                     submission.benchmark_id, per_submitter, connection=connection, lock=True
                 )
-                winner = await self._reserve_replay_key(replay_key, existing, connection)
+                winner = await self._reserve_replay_key(
+                    replay_key, existing, connection, submission
+                )
                 # Reuse the normal owner/scope check even when a different board won a global
                 # key. A missing/deleted or unreadable winner takes the usual content fallback.
                 matched, _ = await self._resolve_owned(
@@ -1793,6 +1850,7 @@ class ScoreStore:
                     submitted_by=submission.submitted_by,
                     identity_verified=identity_verified,
                     resolved=winner,
+                    benchmark_id=submission.benchmark_id,
                 )
                 if matched is None:
                     return None
@@ -2451,7 +2509,7 @@ class ScoreStore:
         return benchmark is None or benchmark.visibility == "private"
 
     async def _reserve_replay_key(
-        self, key: str, candidate: Score, connection: Any
+        self, key: str, candidate: Score, connection: Any, submission: ScoreSubmission
     ) -> Score | None:
         # The request board is locked. Its deletion and score purge therefore either finished
         # before this transaction, or must wait. Don't create a foreign key to a deleted score.
@@ -2485,7 +2543,10 @@ class ScoreStore:
                 .update(score=candidate, expires_at=now + IDEMPOTENCY_TTL, scheme=KEY_SCHEME)
             )
         elif _mapping_is_ours(key, binding):
-            candidate = await binding.score
+            # A key someone else won stays theirs, and this replay keeps its content match.
+            bound = await binding.score
+            if _owned_by_caller(bound, submission.submitted_by, submission.benchmark_id):
+                candidate = bound
         return candidate
 
     async def submit(
@@ -2520,16 +2581,21 @@ class ScoreStore:
         # hash cannot help, because the key short-circuits ahead of it.
         # Public boards keep the global key: it is a client's retry token there, and its existing
         # semantics are not this ticket's to change.
-        stored_key = _scoped_idempotency_key(
-            idempotency_key, submission.submitted_by, per_submitter=per_submitter
+        # OME-1728: a key leading to anyone else's score is then dropped (`_caller_key`).
+        stored_key = await self._caller_key(
+            _scoped_idempotency_key(
+                idempotency_key, submission.submitted_by, per_submitter=per_submitter
+            ),
+            submission,
+            per_submitter=per_submitter,
         )
-
         existing, refused = await self._resolve_owned(
             stored_key,
             content_hash,
             per_submitter=per_submitter,
             submitted_by=submission.submitted_by,
             identity_verified=identity_verified,
+            benchmark_id=submission.benchmark_id,
         )
         if existing is not None:
             confirmed = await self._confirm_replayable_with_key(
@@ -2578,12 +2644,14 @@ class ScoreStore:
             # INVARIANT: the SCOPED key, matching the pre-insert lookup above. Using the raw key
             # here re-opened the cross-participant leak this ticket closed, for exactly the
             # concurrent case this branch exists to handle (found in review of PR #719).
+            stored_key = await self._caller_key(stored_key, submission, per_submitter=per_submitter)
             existing, refused = await self._resolve_owned(
                 stored_key,
                 content_hash,
                 per_submitter=per_submitter,
                 submitted_by=submission.submitted_by,
                 identity_verified=identity_verified,
+                benchmark_id=submission.benchmark_id,
             )
             # Revalidated before BOTH exits, not just the replay. This branch is reached BECAUSE
             # something changed concurrently, so it is the least safe place to trust a read taken
