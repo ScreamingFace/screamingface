@@ -34,6 +34,7 @@ from screamingface._evaluation.outcome import with_run_id
 from screamingface._evaluation.results import report_from_url4_outcome
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
 from screamingface._evaluation.router_member import router_selectors
+from screamingface._evaluation.router_site_limit import check_evaluation_routers
 from screamingface._evaluation.router_topology import router_final_binding
 from screamingface._evaluation.source_run import sent_source_auth
 from screamingface._evaluation.topology import (
@@ -168,6 +169,8 @@ def evaluate_url4_sync(  # noqa: PLR0915 - the phases of the run, in order
     _evaluation_options(on_event, progress)
     replay = _replayed_url4(url4)
     candidate = replay.candidate
+    # FEATURE (C16): the Router limit needs only this text, so it asks the Engine nothing.
+    check_evaluation_routers(candidate.url4)
     # FEATURE (SyftHub route, PD41 steps 3 and 4): refuse a source run that cannot work, before
     # the capability read (SE-9).
     # The header goes only on a run that can read a source (PD59).
@@ -378,6 +381,8 @@ async def evaluate_url4_async(  # noqa: PLR0915 - see evaluate_url4_sync
     _evaluation_options(on_event, progress)
     replay = _replayed_url4(url4)
     candidate = replay.candidate
+    # FEATURE (C16): see the sync twin.
+    check_evaluation_routers(candidate.url4)
     # FEATURE (SyftHub route, PD41 steps 3 and 4): refuse a source run that cannot work, before
     # the capability read (SE-9).
     # The header goes only on a run that can read a source (PD59).
