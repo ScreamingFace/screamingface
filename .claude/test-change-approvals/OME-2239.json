@@ -1,0 +1,17 @@
+{
+  "issue": "OME-2239",
+  "branch": "OME-2239-engine-dormant-router-placement",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-24",
+  "reason": "Update five obsolete refusal scenarios in test_rest_capabilities.py and test_router_capabilities_config.py for dormant router-placement-v1 recognition requiring router-v1 while keeping e4c-branch-v1 unrecognized and standalone placement refusal covered.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_rest_capabilities.py": {
+      "base_blob": "0ece0146bf40026553452625ddb100411f96bf8d",
+      "approved_blob": "957672e755c2f36ca4189ad9fd071151403feab9"
+    },
+    "apps/screamingface-engine/tests/unit/test_router_capabilities_config.py": {
+      "base_blob": "4966111f776168bbb4259206845980ade46e81ac",
+      "approved_blob": "4a38013c13b9123a76e0a3c08c9a8d463275cbbd"
+    }
+  }
+}

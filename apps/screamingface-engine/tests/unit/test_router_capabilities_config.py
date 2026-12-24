@@ -309,12 +309,6 @@ def test_duplicate_ids_refuse_env_and_code_seam(
 
 
 _REFUSED_UNRECOGNIZED_SETS = [
-    pytest.param(["router-placement-v1"], id="deferred-placement"),
-    pytest.param(["router-v1", "router-placement-v1"], id="deferred-placement-with-base"),
-    pytest.param(
-        ["router-v1", "classify-frozen-copy-v1", "router-placement-v1"],
-        id="deferred-placement-with-pair",
-    ),
     pytest.param(["e4c-branch-v1"], id="deferred-e4c-branch"),
     pytest.param(["router-v1", "e4c-branch-v1"], id="deferred-e4c-branch-with-base"),
     pytest.param(

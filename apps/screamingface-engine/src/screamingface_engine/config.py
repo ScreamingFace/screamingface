@@ -51,8 +51,9 @@ STUDIO_CORS_ORIGINS = (
 
 # FEATURE (C12, Unit 6): capability IDs recognized by this release when explicitly configured in
 # `URL4_CLOUD_ADVERTISED_CAPABILITIES`. The default remains `[]` (dormant); an operator advertises
-# these IDs only after every App replica, eligible worker, and Gateway is qualified. Deferred IDs
-# (`router-placement-v1`, `e4c-branch-v1`) remain refused by this release.
+# these IDs only after every App replica, eligible worker, and Gateway is qualified.
+# Placement recognition is for isolated tests until C18 and the mixed-worker fence are qualified.
+# `e4c-branch-v1` remains refused.
 ROUTER_CAPABILITY_ID = "router-v1"
 # WHY 1 h (OME-2085 spec C7): a Candidate does not end at its last allowed second. The driver adds
 # a backstop to a detached Run's deadline, the worker then tears the child down, and the broker
@@ -66,6 +67,7 @@ CLASSIFY_FROZEN_COPY_CAPABILITY_ID = "classify-frozen-copy-v1"
 # INVARIANT: the prepared input store opens on this same ID
 # (`runs.prepared_inputs.PREPARED_INPUT_CAPABILITY_ID`).
 ROUTER_INPUT_REF_CAPABILITY_ID = "router-input-ref-v1"
+ROUTER_PLACEMENT_CAPABILITY_ID = "router-placement-v1"
 # FEATURE (SyftHub route, spec D16.6, plan PD30): this fleet can run the `/syfthub` route in a
 # benchmark Candidate and in a recipe. WHY a setting and not on by default: an id is a claim of
 # the deployment. The operator advertises it together with the Space setting
@@ -76,6 +78,7 @@ RECOGNIZED_CAPABILITY_IDS: frozenset[str] = frozenset(
         ROUTER_CAPABILITY_ID,
         CLASSIFY_FROZEN_COPY_CAPABILITY_ID,
         ROUTER_INPUT_REF_CAPABILITY_ID,
+        ROUTER_PLACEMENT_CAPABILITY_ID,
         SYFTHUB_SOURCE_CAPABILITY_ID,
     }
 )
@@ -84,6 +87,7 @@ RECOGNIZED_CAPABILITY_IDS: frozenset[str] = frozenset(
 _CAPABILITY_DEPENDENCIES: Mapping[str, frozenset[str]] = {
     CLASSIFY_FROZEN_COPY_CAPABILITY_ID: frozenset({ROUTER_CAPABILITY_ID}),
     ROUTER_INPUT_REF_CAPABILITY_ID: frozenset({ROUTER_CAPABILITY_ID}),
+    ROUTER_PLACEMENT_CAPABILITY_ID: frozenset({ROUTER_CAPABILITY_ID}),
 }
 
 
@@ -158,9 +162,9 @@ class Settings(BaseSettings):
     #
     # INVARIANT: an ID states what the whole fleet can run (every App replica, every worker that
     # can take current or queued work, and the Gateway), and configuration alone never proves it.
-    # This release recognizes `router-v1`, `classify-frozen-copy-v1` and `router-input-ref-v1`
-    # (each of which requires `router-v1`) and `syfthub-source-v1`, keeping the default `[]` and
-    # refusing duplicates, unknown/deferred IDs, and missing dependencies at startup.
+    # `classify-frozen-copy-v1`, `router-input-ref-v1` and `router-placement-v1` each require
+    # `router-v1`. `syfthub-source-v1` is independent. The default stays `[]`; startup refuses
+    # duplicates, unknown IDs and missing dependencies.
     # WHY `NoDecode`: the env source reads JSON `null` as unset and falls back to the default; the
     # validator below decodes the text itself, so `null` is refused like any other non-array.
     advertised_capabilities: Annotated[list[str], NoDecode] = Field(default_factory=list)
