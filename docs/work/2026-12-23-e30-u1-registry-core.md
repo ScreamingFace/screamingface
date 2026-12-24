@@ -85,8 +85,8 @@ Iteration 2 (after #2381):
   - The fingerprint module is split in four (`walk`, `composition`, `setup`, `fingerprint`) to
     stay under 450 lines.
   - `references.py` reuses url4's own private `_ENV_VAR_RE` to rename `$name` references in the
-    setup walk. url4 1.4.1 has no public lookup-based scan, and 2.0 is not on PyPI. Flagged to
-    Filip for a decision (user rule on regex).
+    setup walk. url4 1.4.1 has no public lookup-based scan, and 2.0 is not on PyPI. Filip
+    approved keeping it on 2026-12-24, as an explicit exception to his regex rule.
   - A gateway selector (`~batch`, decoded to `:batch`) stays part of the model key.
   - `model_keys` holds distinct keys; the call count lives in the composition.
   - Names inside an operator's JSON instruction (`"members": ["member_1", ...]`) stay in the
