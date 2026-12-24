@@ -60,12 +60,22 @@ class _Candidate:
 _EMPTY = DefinitionSet(MappingProxyType({}), ())
 
 
+_INVALID_SET = "the run's Router definition set is invalid"
+
+
+class RouterLimitError(RunnerRequestError):
+    """One root declares a binding at two sites, or more than `MAX_ROUTERS` sites (C16).
+
+    WHY its own type: every refused set carries one code and message, and `POST /runs` names only
+    these two; a runtime intent, a raw ``$`` or a broken claim stays a start it cannot read.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(_INVALID_SET, code=DEFINITION_INVALID, permanent=True)
+
+
 def _invalid() -> RunnerRequestError:
-    return RunnerRequestError(
-        "the run's Router definition set is invalid",
-        code=DEFINITION_INVALID,
-        permanent=True,
-    )
+    return RunnerRequestError(_INVALID_SET, code=DEFINITION_INVALID, permanent=True)
 
 
 def _literal_candidate(call: CallObservation) -> _Candidate | None:
@@ -137,14 +147,14 @@ def freeze_declarations(
     if root_malformed:
         return _EMPTY
     sites = _candidate_sites(observations)
-    if len(sites) > MAX_ROUTERS:
-        raise _invalid()
-    declarations: dict[str, Declaration] = {}
-    for candidate in sites.values():
-        if candidate.binding in declarations:
-            raise _invalid()
-        declarations[candidate.binding] = _declaration(candidate)
-    frozen = MappingProxyType(dict(declarations))
+    # INVARIANT (C9, C16): both limits are judged before any claim is read, so a broken one, which
+    # still counts as a site, never hides them wherever it stands.
+    bindings = {candidate.binding for candidate in sites.values()}
+    if len(sites) > MAX_ROUTERS or len(bindings) != len(sites):
+        raise RouterLimitError
+    frozen = MappingProxyType(
+        {candidate.binding: _declaration(candidate) for candidate in sites.values()}
+    )
     return DefinitionSet(frozen, _manifest(frozen))
 
 

@@ -60,6 +60,7 @@ from screamingface_engine.world.router_definition_set import (
     CallObservation,
     DefinitionSet,
     DispatchKind,
+    RouterLimitError,
     freeze_declarations,
     prepared_references,
 )
@@ -240,6 +241,7 @@ def prepared_root_sources(q: str, *, question: bool = True) -> tuple[SourceBindi
     holds are refused, never None: the bound is url4's own scan, the one the run makes.
 
     Raises:
+        RouterLimitError: the freeze's own ``router_definition_invalid``, for ``q``'s limits (C16).
         RunnerRequestError: ``invalid_request``, permanent: the run would refuse ``q``, the scan
             cannot read it whole, or an ADMIT claims a definition no declaration holds.
     """
@@ -253,6 +255,8 @@ def prepared_root_sources(q: str, *, question: bool = True) -> tuple[SourceBindi
             SourceBinding(binding, DEFINITION_KIND, reference.removeprefix("sha256:"))
             for binding, reference in references.items()
         ]
+    except RouterLimitError:
+        raise
     # WHY RecursionError: url4 refuses most too-deep roots itself, but not a deep source nesting.
     except (Url4Error, ValueError, RecursionError):
         raise _unreadable() from None

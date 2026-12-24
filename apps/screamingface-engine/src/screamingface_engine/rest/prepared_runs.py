@@ -5,14 +5,18 @@ definition is admitted with its registration: the Run, its Candidates and its `r
 commit in one bounded store transaction, or none of them does.
 
 INVARIANT (order): the context, then the registry's ``client_key`` lookup, so a repeat answers its
-Run and a changed one its 409 before any check here. Then the dormant node for a marked start, then
-one scan of every start the lexical read did not prove ordinary, then the grant key, then the
-transaction: the authority, then the inputs.
+Run and a changed one its 409 before any check here. Then one scan of every start the lexical read
+did not prove ordinary, then the dormant node, then the grant key, then the transaction: the
+authority, then the inputs.
 INVARIANT: a definitive refusal is ``422 invalid_request`` with one fixed detail that names no
 input, and no ``Retry-After``; it is given only when nothing was written. On a dormant node a start
 the scan cannot read is refused with the dormant detail. An outage before the commit (a busy scan,
 no usable grant key, no open authority, the store's bounds) is the registry's code-less 503 with
-``Retry-After``: a retry with the same ``client_key`` is safe.
+``Retry-After``: a retry with the same ``client_key`` is safe. A marked start on a dormant node is
+refused there even when the scan is busy: no retry could admit it.
+INVARIANT (C16): a scanned start whose Router sites are all static, with one binding declared twice
+or more than `MAX_ROUTERS` sites, is ``422 router_definition_invalid``, on a dormant node too. A
+proven-ordinary start is not counted here: its run refuses it before any input read.
 INVARIANT: a proven-ordinary start is read as it always was, with no scan. A Run whose scan finds no
 prepared input is registered as before; in one with some, only the Candidates whose starts read one
 hold a slot, each at its own index.
@@ -31,6 +35,7 @@ from screamingface_engine.rest.prepared_get import PREPARED_INPUT_UNAVAILABLE
 from screamingface_engine.rest.prepared_scan import app_scan_pool
 from screamingface_engine.rest.router_inputs import DORMANT_DETAIL
 from screamingface_engine.rest.runs_boundary import INVALID_REQUEST, problem, registry_unavailable
+from screamingface_engine.router_definition import MAX_ROUTERS
 from screamingface_engine.runs.prepared_admission_holds import AdmissionRefusal, AdmissionRefused
 from screamingface_engine.runs.prepared_grant import usable_key_id
 from screamingface_engine.runs.prepared_inputs import PreparedInputStore
@@ -43,14 +48,18 @@ from screamingface_engine.runs.prepared_run_admission import (
 from screamingface_engine.runs.records import OwnerKey, RunSpec
 from screamingface_engine.runs.registry import PreparedRegistration, WriteRun
 from screamingface_engine.runs.scan_pool import ScanBusy
-from screamingface_engine.world.errors import RunnerRequestError
 from screamingface_engine.world.gateway_endpoints import (
     PREPARED_ROOT_UNREADABLE,
     prepared_get_sources,
     prepared_root_sources,
 )
 from screamingface_engine.world.prepared_marker import Marking, classify_root
+from screamingface_engine.world.router_definition_set import RouterLimitError
 from screamingface_engine.world.router_prepared_input import SourceBinding
+
+_LIMITS_DETAIL = (
+    f"a Candidate start declares one Router binding twice, or more than {MAX_ROUTERS} Routers"
+)
 
 # Each start the lexical read did not prove ordinary: its index, its url4, and whether it is marked.
 type _Unsettled = tuple[tuple[int, str, bool], ...]
@@ -80,8 +89,6 @@ class _Registration:
 
     async def register(self, run_id: str, write: WriteRun) -> bool:
         store: PreparedInputStore | None = getattr(self.request.app.state, "prepared_inputs", None)
-        if store is None and any(marked for _, _, marked in self.unsettled):
-            raise _invalid(DORMANT_DETAIL)
         slots = await _scan(self.request, self.unsettled, dormant=store is None)
         if not slots:
             # WHY no write here: the registry writes an ordinary Run on its own transaction.
@@ -106,15 +113,36 @@ async def _scan(request: Request, unsettled: _Unsettled, *, dormant: bool) -> tu
     try:
         return await app_scan_pool(request).run(partial(_slots, unsettled))
     except ScanBusy as exc:
+        if dormant and any(marked for _, _, marked in unsettled):
+            raise _invalid(DORMANT_DETAIL) from None
         raise registry_unavailable(exc) from None
-    except (RunnerRequestError, ValueError):
+    except RouterLimitError as exc:
+        raise _invalid(_LIMITS_DETAIL, code=exc.code) from None
+    except ValueError:
         # INVARIANT: never ordinary: a start the scan cannot read whole may hold a site.
         raise _invalid(DORMANT_DETAIL if dormant else PREPARED_ROOT_UNREADABLE) from None
 
 
 def _slots(unsettled: _Unsettled) -> tuple[RunSlot, ...]:
-    found = ((index, _sources(url4, marked)) for index, url4, marked in unsettled)
-    return tuple(RunSlot(index, sources) for index, sources in found if sources is not None)
+    """The slot of each start that reads a prepared input.
+
+    WHY a refused start does not end the read: a start over a Router limit is named wherever it
+    stands among the Run's Candidates.
+    """
+    slots: list[RunSlot] = []
+    refused: ValueError | None = None
+    for index, url4, marked in unsettled:
+        try:
+            sources = _sources(url4, marked)
+            if sources is not None:
+                slots.append(RunSlot(index, sources))
+        except RouterLimitError:
+            raise
+        except ValueError as exc:
+            refused = refused or exc
+    if refused is not None:
+        raise refused
+    return tuple(slots)
 
 
 def _sources(url4: str, marked: bool) -> tuple[SourceBinding, ...] | None:
@@ -124,8 +152,8 @@ def _sources(url4: str, marked: bool) -> tuple[SourceBinding, ...] | None:
     return prepared_root_sources(url4, question=False)
 
 
-def _invalid(detail: str) -> ProblemException:
-    return problem(status=422, title="Unprocessable Content", detail=detail, code=INVALID_REQUEST)
+def _invalid(detail: str, *, code: str = INVALID_REQUEST) -> ProblemException:
+    return problem(status=422, title="Unprocessable Content", detail=detail, code=code)
 
 
 __all__ = ["prepared_registration"]
