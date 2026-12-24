@@ -206,7 +206,7 @@ directly in the `sf.Fanout` of a root block. A root block is a chain that is unn
 (`_surface/chain.py:341-363`); such a chain lowers to the block's node (`_surface/lowering.py:444-456`).
 That Router has `select="one"` and no prepared definition. No member holds a source or is a
 skip-Gate member, and the block is closed by one `sf.Synthesize` with no `sf.Judge` or narrow step,
-so it lowers to a root `FusionNode` whose synthesizer is the writer model
+so it lowers to a root `FusionNode` whose synthesizer is the writer model or Recipe
 (`_surface/lowering.py:109-110`, `:170-176`). A Router member is always required
 (`_surface/router.py:162`). Every other placement is refused below. An ordinary `sf.Fanout` keeps
 its source and skip-Gate members (`fusion.py:423-447`), and every existing member, signal and block

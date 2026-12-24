@@ -204,7 +204,7 @@ def test_an_ungated_model_call_with_a_binding_param_is_still_refused(decoder: st
 
 
 @pytest.mark.parametrize("decoder", sorted(DECODERS))
-@pytest.mark.parametrize("mutation", sorted(DATA["nonroot"]))
+@pytest.mark.parametrize("mutation", sorted(DATA["nonroot"].keys() - {"N22"}))
 def test_a_non_root_router_node_is_still_refused_by_the_binding_check(
     decoder: str, mutation: str
 ) -> None:
@@ -214,6 +214,21 @@ def test_a_non_root_router_node_is_still_refused_by_the_binding_check(
     message, site = refusal(DECODERS[decoder], entry["candidate"])
 
     assert (message, site) == ("URL4 Candidate has invalid Recipe topology metadata", "_binding")
+
+
+@pytest.mark.parametrize(
+    ("decoder", "message"),
+    [
+        ("public", "URL4 Candidate has an unsupported result binding"),
+        ("replay", "Evaluation URL4 Candidate has an unsupported result binding"),
+    ],
+)
+def test_the_block_of_a_fusion_member_is_never_the_result(decoder: str, message: str) -> None:
+    # C15 rule 2a accepts N22's Router node; rule 3 then refuses its Router block as the result.
+    entry = DATA["nonroot"]["N22"]
+    assert sha256(entry["candidate"]) == entry["candidate_sha256"]
+
+    assert refusal(DECODERS[decoder], entry["candidate"]) == (message, "_final_binding")
 
 
 @pytest.mark.parametrize("decoder", sorted(DECODERS))

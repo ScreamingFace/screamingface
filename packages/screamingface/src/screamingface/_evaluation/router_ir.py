@@ -28,6 +28,8 @@ DECIDE_ROUTE = f"{PREFIX}/decide"
 OPEN_ROUTE = f"{PREFIX}/open"
 FLOOR_ROUTE = f"{PREFIX}/floor"
 JOIN_ROUTE = f"{PREFIX}/join"
+# C18: the read of one Router's answer in a Fusion member slot, as a list of zero or one text.
+MEMBER_ROUTE = f"{PREFIX}/member"
 JOIN_MODEL = JOIN_ROUTE.removeprefix("/")
 ENVELOPE_SCHEMA = "screamingface.router-spec.v1"
 SCORES_CONTRACT = "classification-scores-v1"

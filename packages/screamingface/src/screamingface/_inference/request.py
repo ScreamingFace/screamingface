@@ -24,11 +24,15 @@ from screamingface._evaluation.candidate import (
     entry_recipe,
     recipes_need_operators,
 )
-from screamingface._evaluation.capability_requirements import check_chat_placement
+from screamingface._evaluation.capability_requirements import (
+    below_root_refused,
+    check_chat_placement,
+)
 from screamingface._evaluation.operators import _OperatorCatalog
 from screamingface._inference.parameters import KNOWN_PARAMETERS, check_other, refuse_tool_use
 from screamingface._inference.source_auth import SOURCE_AUTH_HEADER
 from screamingface._inference.trace import new_trace_context
+from screamingface._surface.router_positions import holds_router, is_router
 from screamingface.chat_completion import ChatMessage
 from screamingface.client import _use_cache_value
 from screamingface.corrective import CorrectiveLoop, SelfCorrective
@@ -143,6 +147,9 @@ def _recipe_source(recipe: Recipe) -> ModelSource:
             permanent=True,
             hint="Remove the corrective loop from the recipe; sf.evaluate can run it.",
         )
+    # WHY before the operator read: it is already a request, and chat runs no such recipe (C18).
+    if holds_router(lowered) and not is_router(lowered):
+        raise below_root_refused()
     if recipes_need_operators([lowered]):
         return lowered
     return compile_candidate(lowered, warn_judge_writers=False).url4

@@ -147,8 +147,11 @@ class _Block:
         _check_block(judge, narrow, terminal)
         _check_skip_members(fanout, judge, terminal)
         _check_source_members(fanout, judge, narrow, terminal)
-        # WHY lazy: lowering.py imports this module
+        # WHY lazy: router_positions and lowering.py build on this module
         from screamingface._surface.lowering import block_node
+        from screamingface._surface.router_positions import check_router_block
+
+        check_router_block(fanout, judge, narrow, terminal)
 
         object.__setattr__(self, "node", block_node(self))
 
@@ -275,6 +278,10 @@ class Pipeline(Recipe):
         object.__setattr__(self, "_is_named", name is not None)
         object.__setattr__(self, "_stages", tuple(chain.stages))
         object.__setattr__(self, "_open", tuple(chain.open))
+        # WHY lazy: router_positions builds on this module.
+        from screamingface._surface.router_positions import check_router_chain
+
+        check_router_chain(self)
 
     @property
     def _recipe_marker(self) -> None:

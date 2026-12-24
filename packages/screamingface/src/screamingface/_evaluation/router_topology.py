@@ -92,7 +92,7 @@ def router_below_root(node: Mapping[str, object]) -> bool:
     current: Mapping[str, object] | None = node
     while current is not None:
         if current.get("kind") == "router":
-            return _complete_router(current)
+            return complete_router(current)
         current = _result_child(current)
     return False
 
@@ -110,7 +110,9 @@ def _result_child(node: Mapping[str, object]) -> Mapping[str, object] | None:
     return selected if selected.get("binding") == node.get("binding") else None
 
 
-def _complete_router(node: Mapping[str, object]) -> bool:
+def complete_router(node: Mapping[str, object]) -> bool:
+    """Whether ``read_router_node`` accepts ``node``."""
+
     try:
         read_router_node(node)
     except ValueError:
@@ -373,6 +375,7 @@ __all__ = [
     "check_router_admit",
     "check_router_select",
     "checked_router",
+    "complete_router",
     "read_router_node",
     "rebuilt_router",
     "router_below_root",

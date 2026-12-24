@@ -1246,7 +1246,8 @@ above), and the C11 presentation of reserved input codes.
      `_decode_node`, whose `_binding` (`:536`) refuses `router_N_block` (`:913-917`) before the
      closed dispatch (`:537-546`), so a Router node as a Pipeline stage, a Fusion member, a
      corrective node or a Gate panel (decoded at `:845`, before the Fusion check) stays refused
-     until Unit 7 (C18). The node has exactly its four keys and the four `Calls` keys and carries
+     until Unit 7 (C18), whose first leaf accepts only a direct member of the root Fusion (rules 2a
+     to 6 for a member, below). The node has exactly its four keys and the four `Calls` keys and carries
      no `optional` (the Router decoder refuses it itself, since `_decode_node` would strip it
      before dispatch, `:530-533`). `name` is non-blank text. The binding is `router_N_block`;
      `candidates` is a list of 1-32 `model_N`; `classifier` is `selector_N` or `null`, `default`
@@ -1289,6 +1290,39 @@ above), and the C11 presentation of reserved input codes.
      proves the helper sources (classify, DECIDE, OPEN and the block layout). Like rules 1-5, it
      reads no input source, frozen copy or network, so a stored prepared result decodes the same
      after its source has expired or been removed.
+
+  **A Router member of the root Fusion** (Unit 7, first leaf). Rules 1 to 6 stay as written for a
+  Router root. When the root is a Fusion, both decoders also accept a Router node as a direct entry
+  of its `members`, checked in this order:
+  - 2a. Position. The entry is the closed four-key node of rule 2, with no `optional`. At every
+    other position, and for a node that is not complete, the refusal and its type stay.
+  - 2b. Recognition only. The metadata reader checks each node alone. Overlap between members, the
+    enclosing shape, the calls and `D` belong to the later rules, so a complete Router node below
+    the root stays recognizable for the chat check (C12) whatever surrounds it.
+  - 2c. Once one Router member is accepted, a later metadata refusal in the same Fusion keeps its
+    message and is raised as the Router-below-root refusal.
+  - 3. The result is the result of the writer: `synthesis_N` when the writer is a Model, else the
+    binding the writer Recipe itself ends in, such as `model_N` or `gate_N_block`. The result of a
+    member, or a Router block, JOIN or member read, is never that result.
+  - 4b. Occurrence. For the Router at one-based position `i`, rule 4 runs with its block looked up
+    directly in the panel slot `member_i`, never by a search over every slot. Its ADMIT intent is
+    inline, and definition rows with a Fusion root stay refused. Its `D` has `select` `one` and a
+    `null` synthesizer. A `D` with `select` `all` is refused here, before rule 5, with
+    `URL4 Candidate has an invalid Router definition`.
+  - 4a. Shape. The root is not `optional`; no member is or holds a source, or is a skip-Gate. The
+    writer is any Recipe without a Router that `sf.Synthesize` accepts, and never a reducer.
+    Exactly one top-level `panel_P` holds the member blocks, and its slots are exactly
+    `member_1` to `member_k` for `k` members. A shape that breaks any of these is refused, before
+    rule 5, with `URL4 Candidate has an invalid Router definition`.
+  - 4c. Member edge. A slot depends on the JOIN `router_N` only when its intent is exactly
+    `$router_N_member` and it directly holds one `router_N_block` and one `router_N_member` call:
+    `/ensemble/router/v1/member` with exactly `binding=router_N`, the context `$router_N_block` and
+    an empty intent (C18). Any other slot gives no such edge, and rule 5 refuses it. This is no
+    reference form: the shared binding patterns do not change.
+  - 5. The walk yields exactly the parsed calls. The writer's context dependencies are the member
+    results in member order, a Router's being `router_N`.
+  - 6. The whole Fusion, each Router rebuilt from its checked `D` and node `name`, recompiles to the
+    same bytes, always, whatever policy the `url4` shows.
 
   The node stays closed for both synthesizers. A `sf.Vote` synthesizer is a combine call, which
   the walk must know before it checks the call (`_require_call_kind`), so the walk takes the

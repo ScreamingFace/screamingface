@@ -32,6 +32,7 @@ from screamingface._surface.refs import (
     answered,
     refuse_bare_signal,
 )
+from screamingface._surface.router_positions import holds_router, router_refused
 from screamingface._surface.source_positions import holds_source, source_refused
 from screamingface._surface.steps import Vote
 from screamingface.combine_evidence import GateCmp
@@ -195,6 +196,8 @@ def _checked_tier(part: object) -> Tier:
         raise TypeError(_TIER_SHAPE)  # CA-13: an open Fanout has no reducer step
     if not isinstance(part, str | Recipe):
         raise TypeError(_FORM)
+    if holds_router(part):
+        raise TypeError(router_refused("sf.Cascade tier"))
     return part
 
 

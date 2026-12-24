@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from screamingface._evaluation.topology import _has_router
 from screamingface._signals import signal
 from screamingface._surface.budget import Estimate, remaining
 from screamingface._surface.chain import Pipeline, Step
@@ -116,9 +117,9 @@ def rebuild_decoded(decoded: _DecodedCandidate) -> Rebuilt:
         _with_budget,
     )
 
-    if decoded.topology.kind == "router":
-        # WHY: the sf.Router code rendering is not in the root select="one" slice (C15 render
-        # consumer), so a decoded Router is refused here, never left to the topology walker.
+    if _has_router(decoded.topology):
+        # WHY: the sf.Router code rendering is a later slice (C15 render consumer), so a decoded
+        # Router, at the root or below it, is refused here, never left to the topology walker.
         raise ValueError(_CANNOT_REBUILD)
     # editable: a model call whose prompt is its role's default comes back with no prompt
     node = _recipe_from_topology(decoded.topology, decoded.calls, editable=True)
