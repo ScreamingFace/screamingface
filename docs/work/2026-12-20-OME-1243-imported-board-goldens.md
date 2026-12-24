@@ -1,7 +1,7 @@
 ---
 ticket: OME-1243
 stack: screamingface
-status: planned   # planned | in_progress | done | blocked
+status: in_progress   # planned | in_progress | done | blocked
 started: 2026-12-20
 finished:
 ---
@@ -15,19 +15,19 @@ Give the imported Benchmarks their first score locks in CI: one free-text Benchm
 recorded once by the owner and replayed for free afterwards. This unit is the spec stage and,
 once approved, the preparation half (PR 1). The paid recording is the owner's; blessing is PR 2.
 
-Spec: `docs/spec/2026-12-20-ome-1243-imported-board-goldens.md` (draft, not approved).
+Spec: `docs/spec/2026-12-20-ome-1243-imported-board-goldens.md` (approved 2026-12-24).
 
 ## Planned changes
 
-- Spec stage only so far. Files for PR 1 are named in the plan, which is not written yet.
+- PR 1: see `docs/plan/2026-12-24-ome-1243-imported-board-goldens.md`, steps 1 to 6.
 
 ## Test plan
 
-- To be written in the plan, after the spec is approved.
+- New contract tests in `tests/e2e/test_imported_board_contracts.py` (10 cases, default lane); the e2e lane's two new cases skip with the named reason.
 
 ## Acceptance
 
-- Spec approved by the owner in plain words; then a plan; then PR 1.
+- The e2e lane lists both Benchmarks as skipped for missing fixtures; all SDK gates green; the replay lane in CI stays green.
 
 ## Log
 
@@ -37,10 +37,28 @@ Spec: `docs/spec/2026-12-20-ome-1243-imported-board-goldens.md` (draft, not appr
   one cheap model.
 - 2026-12-20: spec drafted from a read of origin/main at `18b90a976`. Nothing was prepared,
   run or recorded.
+- 2026-12-24: owner approved the spec and the build of PR 1 (quiz: "Approve, build PR 1").
+- 2026-12-24: merged origin/main (`f7fc45cd4`). Prepared both bundles into a scratch folder and
+  listed the Benchmarks of a local Engine synced with the `inspect` extra: both are served, so
+  no harness change. Contract tests written first: 6 of 10 failed (ids not registered, CI step
+  absent), then 10 passed after the change.
 
 ## Outcome (fill at the end — required before COMMIT)
 
-- **Actual files:**
-- **Commits:**
-- **Gates:**
-- **Deviations:**
+PR 1 only; the unit stays in progress until PR 2.
+
+- **Actual files:** new `packages/screamingface/tests/e2e/test_imported_board_contracts.py`,
+  `tests/e2e/fixtures/candidates/ministral-3b.model.json`, `tests/e2e/IMPORTED-BENCHMARKS.md`;
+  changed `tests/e2e/test_boards.py`, `tests/e2e/fixtures/slice_snapshot.py`,
+  `.github/workflows/screamingface-e2e-replay.yml`; approval
+  `.claude/test-change-approvals/OME-1243.json`; plan, spec, mirror.
+- **Commits:** one, "test(screamingface): OME-1243 put two imported Benchmarks under the replay
+  guard".
+- **Gates:** `run_gates.py screamingface` all green on 2026-12-24 (append-only check with the
+  owner's approval of the two test-file edits, ruff, format, pyright, pytest with coverage,
+  both node tests, notebooks, build, distribution).
+- **Deviations:** the owner commands are in a new `IMPORTED-BENCHMARKS.md`, not in
+  `README.md`: the append-only check has no approval path for a changed `.md` under `tests/`.
+  No new Engine stack: the `inspect` extra already serves both Benchmarks.
+- **Not verified:** a Case run end to end (needs the paid recording); the model id on
+  OpenRouter; the recording's cost; stelint (the repo has no stelint config).

@@ -1,6 +1,6 @@
 # OME-1243 — Score locks for two imported Benchmarks, from one paid recording
 
-Status: **draft, not approved** · ticket OME-1243 (parent OME-1206) ·
+Status: **approved by the owner, 2026-12-24** · ticket OME-1243 (parent OME-1206) ·
 ledger `docs/work/2026-12-20-OME-1243-imported-board-goldens.md`
 
 ## TLDR
@@ -76,7 +76,7 @@ Two PRs, one ticket.
   and the bless tool pick that stack for an `inspect-*` id is decided in the plan.
 - CI: prepare each of the two bundles only when its golden is committed, as `inspect-gsm8k`
   is today, so PR 1 adds no download to CI.
-- `tests/e2e/README.md`: the owner's exact recording commands for the two Benchmarks, and the
+- `tests/e2e/IMPORTED-BENCHMARKS.md` (new): the owner's exact recording commands for the two Benchmarks, and the
   candidate file.
 - Contract tests (no docker, no keys): both ids resolve a bundle in both maps; the lane skips
   with "no recorded fixtures yet" for them; a `model` candidate file for the chosen model
@@ -98,18 +98,25 @@ close comment and check off the parent's slice 1.
 Out of scope: the two `inspect-gsm8k` lanes, any Engine row or revision, any other imported
 Benchmark, the Paid Benchmark Smoke.
 
+## Verified on 2026-12-24 (after approval, no spend)
+
+- Both bundles prepare locally with no token: `inspect-paws` 8,000 Cases, `inspect-commonsense_qa`
+  1,221 Cases.
+- A local Engine synced with the `inspect` extra only (what `harness/stack.py` starts) serves
+  both: `inspect-paws` revision `8f4e0e9c0864a6e7`, `inspect-commonsense_qa` revision
+  `5b968b3e1fd93280`. The `inspect` extra carries `inspect_evals`; `benchmarks` adds only what
+  a preparer needs. So `test_boards` and the bless tool need no change to shared harness code.
+
 ## Not verified
 
-- That `inspect-paws` and `inspect-commonsense_qa` prepare and run locally today; nothing was
-  prepared or run for this draft.
+- That either Benchmark runs a Case end to end; that needs a model call, which is the
+  recording.
 - The cost of the recording. The call count is computed (2 x 50 Cases x 1 call); no price was
   looked up.
 - That the chosen model is still served on OpenRouter under that id.
 - That committing model replies to PAWS and CommonsenseQA questions is acceptable under their
   licences; the snapshot holds replies and hashes, not the questions, as read from the dump
   query only.
-- That the bless tool and `test_boards` can start the `benchmarks`-extra Engine without a
-  change to shared harness code.
 
 ## Known limitations
 
