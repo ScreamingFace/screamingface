@@ -3,11 +3,11 @@
   "branch": "OME-1493-catalog-details",
   "approver": "Filip Boltuzic",
   "date": "2026-12-24",
-  "reason": "User explicitly approved updating the exact summary-response field assertion to include case_count and saturation. No score, privacy, query-count or other existing assertion changes.",
+  "reason": "User approved replacing the draft historical saturation contract with the current-score Near ceiling / Below 90% / Not assessed indicator on 2026-12-24 (\"let's do it\"). This supersedes the earlier saturation field approval; preserve score, privacy and query-count assertions.",
   "files": {
     "apps/scoreboard/tests/unit/test_catalog_summary.py": {
       "base_blob": "3fd91e4a48021c0a0e7e6ef3eeb9c0eb5d5f0ec6",
-      "approved_blob": "58ade9826ec735831188d3e77654dd39b1c4b449"
+      "approved_blob": "3db6d15312eb6aa916c55de2ce2482c4c8f970bd"
     }
   }
 }

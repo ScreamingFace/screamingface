@@ -244,7 +244,7 @@ table .btn { white-space: nowrap; }
   font-size: var(--text-micro);
   color: var(--text-2);
 }
-.card-saturation {
+.card-score-status {
   padding: 0 var(--space-1);
   border: var(--border-hairline) solid var(--line);
 }

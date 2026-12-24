@@ -1,35 +1,39 @@
-# Conditional facts on benchmark cards
+# Case counts and current score indicators on benchmark cards
 
-The board-page metadata portion of OME-1493 shipped in #2469. The remaining
-catalogue change lets a researcher see exam size and the stored saturation verdict
-while browsing, without opening every board.
+Approved by the user on 24 December after inspecting production data. This replaces
+the earlier draft's historical saturation badges, whose reference scores were stale.
 
 ## Behavior
 
-- Add `case_count` and `saturation` to the shared compact summary used by
-  `/v1/benchmarks/summary`, `/v1/homepage` and initial homepage HTML.
-- Counts come from the current registered Benchmark, never a submission or historical
-  revision. Only a positive integer is usable; absent/invalid values become null.
-- Pass through only `open` and `saturated`; unknown, absent and future words become
-  null for this display contract. Do not derive a verdict from the best score.
-- Place one quiet, wrapping facts row after the description and before the existing
-  best-score footer: e.g. `1,319 cases` and a neutral `Saturated` badge. Use `1 case`
-  for singular. Both fields are independent; omit the container if neither is usable.
-- Match the board-page wording (`Open`, `Saturated`). These are the current stored
-  benchmark verdicts, not claims about the visitor's model or a newly computed score.
-- Server HTML and enhanced cards render equivalent facts. Old responses missing the
-  optional fields remain usable. All text is escaped/inserted as text nodes.
+- Add case_count and score_status to /v1/benchmarks/summary, /v1/homepage and initial
+  homepage HTML. Do not expose saturation in this draft summary contract.
+- Positive safe-integer counts come from the current registered Benchmark. Missing
+  or invalid counts remain hidden.
+- Always render one neutral badge: Near ceiling for >=0.9; Below 90% for <0.9;
+  Not assessed when no eligible score or compatible current scope is available.
+- Assess only benchmarks with a nonempty registered revision and positive case count.
+  These are Engine-owned seed fields; the Engine CandidateResult contract has maximum
+  score 1 and leaderboard scores are higher-is-better. Legacy boards without those
+  fields have no established scope/scale. Scores above 1 also remain Not assessed.
+  Negative penalty scores (e.g. HealthBench) are below 90%.
+- Use the existing readable, complete, current-revision community top candidate.
+  Published references and optional imports never determine the badge. A registration
+  change immediately changes eligibility; no caching.
+- Tooltip states the >=90% rule, current revision and score maximum of 1. Not assessed
+  explains that an eligible score and supported current scope/scale are required.
+  This is a score indicator, not scientific benchmark saturation.
+- Keep the compact wrapping facts row after description and before best score.
+  Server HTML and enhanced cards agree; absent/unknown status means Not assessed.
 
 ## Boundaries
 
-No changes to score eligibility, fusion ordering, Has scores, search, nine-card
-paging, holder attribution, SDK discovery, full board APIs, Engine data, or caches.
-Select the two already stored columns in the existing query; no N+1 reads or migrations.
-Taxonomy, overview seeding, reference-data curation and Colab remain separate tickets.
+No changes to ranking, fusion ordering, search, Has scores, paging, attribution,
+Engine data, full board APIs, reference scores or board-page metadata. No extra DB
+queries, migration, dependency or cache. This is the catalogue slice of OME-1493.
 
 ## Validation
 
-Integration tests on SQLite and PostgreSQL cover wire values, refresh, sparse data,
-public visibility and constant query count. Structural HTML/DOM tests cover complete,
-partial, absent and invalid values, singular/plural and safe rendering. Local preview
-checks cover desktop/mobile, both themes, filtering/paging and JavaScript disabled.
+SQLite/PostgreSQL: exact threshold, stale references, old revisions, partial/unreadable
+candidates, refresh, absent registration, incompatible scores, imported-only results,
+privacy and constant query count. Structural HTML/DOM: all states, valid/invalid counts,
+tooltip and old-response fallback. Public-data desktop/mobile light/dark and no-JS preview.

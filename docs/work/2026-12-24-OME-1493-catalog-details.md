@@ -6,7 +6,10 @@ started: 2026-12-24
 finished:
 ---
 
-# Conditional catalogue details
+# Catalogue case counts and score indicators
+
+**Current decision:** the approved follow-up below supersedes the original historical
+saturation design and its initial validation. The final draft uses current scores.
 
 ## Intent
 
@@ -78,3 +81,46 @@ is fetched. Validation drops only unusable optional display values and never der
 a verdict from score. Both renderers use the same normalized fields and escaping.
 The API addition is backward-compatible for consumers ignoring new fields; the
 existing exact-field test was changed only after explicit user approval.
+
+## Approved follow-up — score indicator (24 December)
+
+User approved replacing historical saturation with Near ceiling (>=0.9), Below 90%,
+and explicit Not assessed; retain case counts and explain the rule in a tooltip.
+Production audit found 24/50 Open verdicts already have best reproducible >=0.9.
+
+Plan: replace draft summary saturation with score_status; select current registration
+revision instead of saturation in the existing query; derive status from the eligible
+community candidate, never historical references or imported scores. Engine-owned
+registered revision + positive case count establish scope and the Engine CandidateResult
+maximum-1 contract; absent scope or a score above 1 is not assessed. Negative penalty
+scores remain below 90%. No schema migration. Update obsolete draft tests as required
+by the approved replacement; retain privacy, eligibility, query count, invalid-count
+and safe-rendering coverage. Test threshold, stale references, old revisions, partial
+runs, absent/unsupported scores, imports, refresh and SSR/enhanced parity. Run gates,
+CodeGraph review and real-data desktop/mobile light/dark checks.
+
+### Follow-up outcome
+
+- Replaced summary saturation with score_status and derived it from the readable
+  current complete community candidate. No extra DB statements or schema changes.
+- Always render Near ceiling / Below 90% / Not assessed with a rule tooltip; retain
+  conditional case counts. Historical references remain separate.
+- New contract tests failed first (missing score_status and old badge rendering).
+  Focused SQLite: 69 passed, 46 PostgreSQL-only skips. SQLite+PostgreSQL: 113 passed,
+  2 expected skips. Full scoreboard gates green against PR base a3cde3cb.
+- CodeGraph traced catalog_rows -> summaries_from_rows -> homepage/summary and the
+  unchanged current revision/count ranking filters; final diff reviewed against tests.
+- Public snapshot: 102 cards, 63 Near ceiling, 33 Below 90%, 6 Not assessed (unscored).
+  AGIEval SAT-English (no passage) now Near ceiling; EnigmaEval Below 90%.
+  Desktop 1440x1000 and mobile 390x844, light/dark, paging, filter persistence,
+  production destinations and no-JS all checked. No horizontal overflow/page errors.
+- Local-only snapshot adapter uses the same score_status helper; production was not
+  modified. Fresh screenshots are ignored under output/playwright/ome1493-score-*.png.
+- Wisdom: simple three-state indicator, not scientific saturation; scope/scale guards
+  avoid interpreting arbitrary legacy scores as percentages. No ranking or privacy changes.
+- Test changes: owner-approved product replacement supersedes draft tests. The existing
+  exact summary-field assertion is byte-pinned; its other assertions remain intact.
+  Draft remains unmerged; independent review and CI are subsequent steps.
+
+Repository gates also passed. AIR-Bench 2024 explicitly shows Not assessed in the
+real-data preview when Has scores is unchecked.

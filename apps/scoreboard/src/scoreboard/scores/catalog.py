@@ -1,6 +1,7 @@
 """Public card summaries without the per-board ranking/frontier read fan-out."""
 
 import logging
+import math
 from typing import Any, Literal
 
 from pydantic import BaseModel, FiniteFloat, field_validator
@@ -19,6 +20,8 @@ from .models import Benchmark, Score
 
 logger = logging.getLogger(__name__)
 
+ScoreStatus = Literal["near_ceiling", "below_90", "not_assessed"]
+
 
 class BenchmarkSummary(BaseModel):
     id: str
@@ -27,7 +30,7 @@ class BenchmarkSummary(BaseModel):
     focus: str | None
     best_score: FiniteFloat | None
     case_count: int | None = None
-    saturation: Literal["open", "saturated"] | None = None
+    score_status: ScoreStatus = "not_assessed"
     # FEATURE: OME-1916 — does the best FUSION score on this benchmark beat the best
     # SOLO-MODEL score, classified only via `classify_candidate_kind` (OME-1852), never
     # inferred from spec_id/provider count. A benchmark with no fusion submission, or no
@@ -43,10 +46,31 @@ class BenchmarkSummary(BaseModel):
     def usable_case_count(cls, value: Any) -> int | None:
         return value if type(value) is int and 0 < value < 2**53 else None
 
-    @field_validator("saturation", mode="before")
+    @field_validator("score_status", mode="before")
     @classmethod
-    def known_saturation(cls, value: Any) -> str | None:
-        return value if isinstance(value, str) and value in {"open", "saturated"} else None
+    def known_score_status(cls, value: Any) -> str:
+        return (
+            value
+            if isinstance(value, str) and value in {"near_ceiling", "below_90"}
+            else "not_assessed"
+        )
+
+
+def score_status(score: float | None, revision: Any, case_count: Any) -> ScoreStatus:
+    # WHY: revision + count are Engine-owned seed fields. Its CandidateResult contract
+    # caps headline scores at 1; legacy boards lack that scope/scale guarantee. Do not
+    # infer compatibility merely because a custom score happens to lie between 0 and 1.
+    # Negative penalty-bearing scores remain meaningful below the threshold.
+    if (
+        not isinstance(revision, str)
+        or not revision.strip()
+        or BenchmarkSummary.usable_case_count(case_count) is None
+        or score is None
+        or not math.isfinite(score)
+        or score > 1
+    ):
+        return "not_assessed"
+    return "near_ceiling" if score >= 0.9 else "below_90"
 
 
 class _Candidate(BaseModel):
@@ -263,7 +287,7 @@ async def catalog_rows(
             benchmarks.description,
             benchmarks.focus,
             benchmarks.case_count,
-            benchmarks.saturation,
+            benchmarks.revision.as_("registered_revision"),
             candidates.board_rank,
             candidates.source_id,
             candidates.submitted_by,
@@ -311,6 +335,12 @@ def summaries_from_rows(
             {
                 **top_candidate[board_id],
                 "best_score": _best_score(top_candidate[board_id], imported),
+                # INVARIANT: imports and historical references cannot assess reproducibility.
+                "score_status": score_status(
+                    _candidate_score(top_candidate[board_id]),
+                    top_candidate[board_id].get("registered_revision"),
+                    top_candidate[board_id].get("case_count"),
+                ),
                 "fusion_leads": _fusion_leads_verdict(best_by_kind.get(board_id, {})),
             }
         )

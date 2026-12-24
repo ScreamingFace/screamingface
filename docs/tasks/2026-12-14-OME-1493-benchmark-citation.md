@@ -40,9 +40,11 @@ Full scoreboard gates, local desktop/mobile light/dark checks and applicable CI 
 
 ## Catalogue facts — 24 December
 
-The remaining catalogue slice adds current case count and known saturation to the
-existing compact summary, initial HTML and interactive cards. Missing facts leave
-no placeholders or empty row. No extra queries, per-board requests or caching.
+The remaining catalogue slice adds current case count and a current-score indicator
+to the compact summary, initial HTML and interactive cards. Owner-approved update:
+Near ceiling (>=90%), Below 90%, or explicit Not assessed for absent/unsupported
+current scores. Historical reference scores no longer determine catalogue badges.
+Missing case counts stay hidden. No extra queries, per-board requests or caching.
 
 Spec: docs/spec/2026-12-24-OME-1493-catalog-details.md
 

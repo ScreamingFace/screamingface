@@ -1,14 +1,11 @@
 # Implementation plan
 
-1. Add failing tests in new catalogue-details Python and Node files. The existing
-   exact summary-key assertion needs the two new fields; request approval before
-   editing it and record a byte-pinned test-change manifest if approved.
-2. Select case_count/saturation in catalog_rows. Add optional, fail-soft summary
-   fields so malformed optional metadata cannot take down the catalogue.
-3. Add conditional facts to the existing JS card and Python HTML renderer, using
-   shared CSS classes and neutral design-system tokens. No new JS module or request.
-4. Register the Node test in the card/CI and Python tests in the PostgreSQL CI lane.
-5. Run required gates and CodeGraph caller/data-path review. Correct verified issues
-   within scope, then verify the local preview at desktop/mobile in both themes.
-6. Record evidence, commit and open a draft PR against main under the existing
-   OME-1493 ticket. Do not merge without a subsequent user instruction.
+1. Update approved draft contract tests first; show failures for the three-state indicator.
+   Retain privacy, eligibility and query-count coverage.
+2. Replace summary saturation with score_status; select the registered revision in the
+   existing query. Derive status from the eligible community score and Engine scope.
+3. Render a neutral, always-present badge and tooltip in JS and server HTML.
+4. Run scoreboard/repository gates and CodeGraph caller/data-path review.
+5. Refresh public-data preview with production board links; check desktop/mobile, both
+   themes and no-JS. Record production status counts and examples.
+6. Update existing draft PR #2494 and documentation. Do not merge.

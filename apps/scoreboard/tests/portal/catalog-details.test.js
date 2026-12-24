@@ -22,35 +22,40 @@ function card(fields, holder) {
 }
 function facts(node) { return node.children.filter(n => n.className === "card-facts"); }
 
-test("card adds compact current facts before the existing score and holder", () => {
-  const result = card({ case_count: 1319, saturation: "saturated" },
+test("card adds compact score indicator before existing score and holder", () => {
+  const result = card({ case_count: 1319, score_status: "near_ceiling", saturation: "open" },
     { score: 0.5, spec_id: "Fusion", submitted_by: "alice" });
   assert.deepEqual(result.children.map(n => n.className),
     ["card-head", "card-desc", "card-facts", "card-best", "card-holder"]);
   assert.deepEqual(facts(result)[0].children.map(n => [n.className, n.textContent]),
-    [["card-case-count", "1,319 cases"], ["card-saturation", "Saturated"]]);
+    [["card-case-count", "1,319 cases"], ["card-score-status", "Near ceiling"]]);
   assert.equal(result.children.at(-1).children[0].textContent, "Fusion");
   assert.equal(new URL(result.attrs.href, "http://test").searchParams.get("id"), "b");
 });
-
-test("a case count or known verdict can appear independently", () => {
-  assert.deepEqual(facts(card({ case_count: 1 }))[0].children.map(n => n.textContent), ["1 case"]);
-  assert.deepEqual(facts(card({ saturation: "open" }))[0].children.map(n => n.textContent), ["Open"]);
+test("all score states appear with an explanatory tooltip", () => {
+  for (const [status, label] of [["near_ceiling", "Near ceiling"],
+    ["below_90", "Below 90%"], ["not_assessed", "Not assessed"]]) {
+    const badge = facts(card({ score_status: status }))[0].children[0];
+    assert.equal(badge.textContent, label);
+    assert.equal(typeof badge.attrs.title, "string");
+    assert.ok(badge.attrs.title.length > 30);
+  }
+  assert.deepEqual(facts(card({ case_count: 1 }))[0].children.map(n => n.textContent),
+    ["1 case", "Not assessed"]);
 });
-
-test("missing, invalid or unknown values add no empty row", () => {
-  for (const fields of [{}, { case_count: null, saturation: null },
-    { case_count: 0, saturation: "unknown" }, { case_count: -1, saturation: "future" },
-    { case_count: "12", saturation: "Open" }, { case_count: true, saturation: {} },
+test("missing and invalid metadata explicitly remain not assessed", () => {
+  for (const fields of [{}, { case_count: null, score_status: null },
+    { case_count: 0, score_status: "unknown" }, { case_count: -1, score_status: "future" },
+    { case_count: "12", score_status: "Open" }, { case_count: true, score_status: {} },
     { case_count: NaN }, { case_count: Infinity }, { case_count: 1.5 },
-    { case_count: 2 ** 53 }, { saturation: "<img src=x onerror=alert(1)>" }]) {
-    assert.equal(facts(card(fields)).length, 0);
+    { case_count: 2 ** 53 }, { score_status: "<img src=x onerror=alert(1)>" },
+    { saturation: "saturated" }, { best_score: 0.99 }]) {
+    assert.deepEqual(facts(card(fields))[0].children.map(n => n.textContent), ["Not assessed"]);
   }
 });
-
 test("invalid metadata does not hide the other usable fact", () => {
-  assert.deepEqual(facts(card({ case_count: "bad", saturation: "open" }))[0].children
-    .map(n => n.textContent), ["Open"]);
-  assert.deepEqual(facts(card({ case_count: 10, saturation: ["open"] }))[0].children
-    .map(n => n.textContent), ["10 cases"]);
+  assert.deepEqual(facts(card({ case_count: "bad", score_status: "below_90" }))[0].children
+    .map(n => n.textContent), ["Below 90%"]);
+  assert.deepEqual(facts(card({ case_count: 10, score_status: ["near_ceiling"] }))[0].children
+    .map(n => n.textContent), ["10 cases", "Not assessed"]);
 });

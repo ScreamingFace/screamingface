@@ -61,12 +61,12 @@ def test_catalogue_facts_use_current_registration_and_remain_optional(
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     rows = {b["id"]: b for b in response.json()["benchmarks"]}
-    assert {ident: (b["case_count"], b["saturation"]) for ident, b in rows.items()} == {
-        "full": (1319, "saturated"),
-        "count-only": (1, None),
-        "verdict-only": (None, "open"),
-        "empty": (None, None),
-        "future": (None, None),
+    assert {ident: (b["case_count"], b["score_status"]) for ident, b in rows.items()} == {
+        "full": (1319, "below_90"),
+        "count-only": (1, "not_assessed"),
+        "verdict-only": (None, "not_assessed"),
+        "empty": (None, "not_assessed"),
+        "future": (None, "not_assessed"),
     }
     assert rows["full"]["best_score"] == 0.5
 
@@ -76,7 +76,10 @@ def test_catalogue_facts_use_current_registration_and_remain_optional(
 
     catalog_client.portal.call(change)
     refreshed = {b["id"]: b for b in catalog_client.get(endpoint).json()["benchmarks"]}
-    assert (refreshed["full"]["case_count"], refreshed["full"]["saturation"]) == (1400, "open")
+    assert (refreshed["full"]["case_count"], refreshed["full"]["score_status"]) == (
+        1400,
+        "below_90",
+    )
     assert "count-only" not in refreshed
 
 
@@ -96,16 +99,16 @@ def summary(**fields: Any) -> BenchmarkSummary:
 
 @pytest.mark.parametrize("count", [None, 0, -1, True, 1.5, "12", {}, 2**53])
 def test_unusable_optional_count_does_not_break_summary(count: Any) -> None:
-    result = summary(case_count=count, saturation="open").model_dump()
+    result = summary(case_count=count, score_status="below_90").model_dump()
     assert result["case_count"] is None
-    assert result["saturation"] == "open"
+    assert result["score_status"] == "below_90"
 
 
 @pytest.mark.parametrize("verdict", [None, "unknown", "future", "", "Open", {}, ["open"]])
 def test_unusable_optional_verdict_does_not_break_summary(verdict: Any) -> None:
-    result = summary(case_count=1, saturation=verdict).model_dump()
+    result = summary(case_count=1, score_status=verdict).model_dump()
     assert result["case_count"] == 1
-    assert result["saturation"] is None
+    assert result["score_status"] == "not_assessed"
 
 
 class Facts(HTMLParser):
@@ -120,7 +123,7 @@ class Facts(HTMLParser):
         css = dict(attrs).get("class", "")
         if css == "card-facts":
             self.rows += 1
-        if tag == "span" and css in {"card-case-count", "card-saturation"}:
+        if tag == "span" and css in {"card-case-count", "card-score-status"}:
             self.active = css
 
     def handle_data(self, data: str) -> None:
@@ -136,13 +139,13 @@ class Facts(HTMLParser):
     ("fields", "expected"),
     [
         (
-            {"case_count": 1319, "saturation": "saturated"},
-            [("card-case-count", "1,319 cases"), ("card-saturation", "Saturated")],
+            {"case_count": 1319, "score_status": "near_ceiling"},
+            [("card-case-count", "1,319 cases"), ("card-score-status", "Near ceiling")],
         ),
-        ({"case_count": 1}, [("card-case-count", "1 case")]),
-        ({"saturation": "open"}, [("card-saturation", "Open")]),
-        ({"case_count": 0, "saturation": "unknown"}, []),
-        ({}, []),
+        ({"case_count": 1}, [("card-case-count", "1 case"), ("card-score-status", "Not assessed")]),
+        ({"score_status": "below_90"}, [("card-score-status", "Below 90%")]),
+        ({"case_count": 0, "score_status": "unknown"}, [("card-score-status", "Not assessed")]),
+        ({}, [("card-score-status", "Not assessed")]),
     ],
 )
 def test_server_card_omits_empty_facts(fields: dict, expected: list) -> None:
@@ -159,13 +162,145 @@ def test_initial_homepage_and_noscript_continuation_include_facts(
     response = catalog_client.get("/")
     assert response.status_code == 200
     parsed = Facts(response.text)
-    # One scored card in the main grid; both sparse cards in the noscript continuation.
-    assert parsed.rows == 3
+    # One scored card in the main grid; every unscored card explicitly remains not assessed.
+    assert parsed.rows == 5
     assert parsed.values == [
         ("card-case-count", "1,319 cases"),
-        ("card-saturation", "Saturated"),
+        ("card-score-status", "Below 90%"),
         ("card-case-count", "1 case"),
-        ("card-saturation", "Open"),
+        ("card-score-status", "Not assessed"),
+        ("card-score-status", "Not assessed"),
+        ("card-score-status", "Not assessed"),
+        ("card-score-status", "Not assessed"),
     ]
     embedded = Page(response.text).initial()["/v1/homepage"]
     assert embedded["benchmarks"] == catalog_client.get("/v1/homepage").json()["benchmarks"]
+
+
+@pytest.mark.parametrize("endpoint", ["/v1/benchmarks/summary", "/v1/homepage"])
+@pytest.mark.parametrize(
+    ("score", "revision", "count", "expected"),
+    [
+        (0.9, "current", 10, "near_ceiling"),
+        (0.8999, "current", 10, "below_90"),
+        (0.98, "current", 10, "near_ceiling"),
+        (1.0, "current", 10, "near_ceiling"),
+        (0.0, "current", 10, "below_90"),
+        (-0.5, "current", 10, "below_90"),
+        (1.01, "current", 10, "not_assessed"),
+        (0.98, None, 10, "not_assessed"),
+        (0.98, "", 10, "not_assessed"),
+        (0.98, "current", None, "not_assessed"),
+        (None, "current", 10, "not_assessed"),
+    ],
+)
+def test_indicator_uses_current_score_not_historical_saturation(
+    catalog_client: TestClient,
+    endpoint: str,
+    score: float | None,
+    revision: str | None,
+    count: int | None,
+    expected: str,
+) -> None:
+    async def seed() -> None:
+        await Benchmark.create(
+            id="b", display_name="B", revision=revision, case_count=count, saturation="open"
+        )
+        if score is not None:
+            await Score.create(
+                benchmark_id="b",
+                spec_id="m",
+                score=score,
+                benchmark_revision=revision,
+                total_questions=10,
+                ran_with_providers=[],
+                url4_expression="url4://test",
+            )
+
+    assert catalog_client.portal is not None
+    catalog_client.portal.call(seed)
+    response = catalog_client.get(endpoint)
+    assert response.status_code == 200
+    board = response.json()["benchmarks"][0]
+    assert board["score_status"] == expected
+    assert "saturation" not in board
+
+
+def test_old_revision_and_partial_runs_do_not_assess_current_board(
+    catalog_client: TestClient,
+) -> None:
+    async def seed() -> None:
+        await Benchmark.create(id="b", display_name="B", revision="current", case_count=10)
+        for revision, count in [("old", 10), ("current", 1)]:
+            await Score.create(
+                benchmark_id="b",
+                spec_id=revision,
+                score=1.0,
+                benchmark_revision=revision,
+                total_questions=count,
+                ran_with_providers=[],
+                url4_expression="url4://test",
+            )
+
+    assert catalog_client.portal is not None
+    catalog_client.portal.call(seed)
+    for endpoint in ["/v1/benchmarks/summary", "/v1/homepage"]:
+        board = catalog_client.get(endpoint).json()["benchmarks"][0]
+        assert board["best_score"] is None
+        assert board["score_status"] == "not_assessed"
+
+
+@pytest.mark.parametrize("score", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_score_cannot_be_assessed(score: float) -> None:
+    from scoreboard.scores.catalog import score_status
+
+    assert score_status(score, "current", 10) == "not_assessed"
+
+
+def test_imported_score_cannot_determine_reproducible_indicator(catalog_client: TestClient) -> None:
+    from scoreboard.scores.catalog import catalog_rows, summaries_from_rows
+
+    async def read() -> dict:
+        await seed_details()
+        rows, _ = await catalog_rows()
+        return {b.id: b for b in summaries_from_rows(rows, {"full": 0.99, "empty": 1.0})}
+
+    assert catalog_client.portal is not None
+    boards = catalog_client.portal.call(read)
+    assert boards["full"].best_score == 0.99
+    assert boards["full"].score_status == "below_90"
+    assert boards["empty"].best_score == 1.0
+    assert boards["empty"].score_status == "not_assessed"
+
+
+def test_score_and_scope_changes_refresh_indicator(catalog_client: TestClient) -> None:
+    async def improve() -> None:
+        await Score.filter(benchmark_id="full", benchmark_revision="current").update(score=0.98)
+
+    async def change_revision() -> None:
+        await Benchmark.filter(id="full").update(revision="next")
+
+    assert catalog_client.portal is not None
+    catalog_client.portal.call(seed_details)
+    for change, expected in [(improve, "near_ceiling"), (change_revision, "not_assessed")]:
+        catalog_client.portal.call(change)
+        for endpoint in ["/v1/benchmarks/summary", "/v1/homepage"]:
+            boards = {b["id"]: b for b in catalog_client.get(endpoint).json()["benchmarks"]}
+            assert boards["full"]["score_status"] == expected
+
+
+def test_unreadable_candidate_does_not_claim_near_ceiling(catalog_client: TestClient) -> None:
+    async def corrupt() -> None:
+        await seed_details()
+        await Score.filter(benchmark_id="full", benchmark_revision="current").update(
+            score=0.98, ran_with_providers={"bad": "data"}
+        )
+
+    assert catalog_client.portal is not None
+    catalog_client.portal.call(corrupt)
+    for endpoint in ["/v1/benchmarks/summary", "/v1/homepage"]:
+        response = catalog_client.get(endpoint)
+        assert response.status_code == 200
+        board = next(b for b in response.json()["benchmarks"] if b["id"] == "full")
+        assert board["best_score"] is None
+        assert board["score_status"] == "not_assessed"

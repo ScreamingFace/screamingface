@@ -22,12 +22,18 @@ def _card_facts(board: BenchmarkSummary) -> str:
     if board.case_count is not None:
         noun = "case" if board.case_count == 1 else "cases"
         facts.append(f'<span class="card-case-count">{board.case_count:,} {noun}</span>')
-    if board.saturation is not None:
-        facts.append(
-            '<span class="card-saturation" title="Current benchmark saturation">'
-            f"{text(board.saturation.capitalize())}</span>"
-        )
-    return '<div class="card-facts">' + "".join(facts) + "</div>" if facts else ""
+    labels = {"near_ceiling": "Near ceiling", "below_90": "Below 90%"}
+    label = labels.get(board.score_status, "Not assessed")
+    explanation = (
+        "Requires an eligible reproducible score for the current registered revision "
+        "and a supported metric with a maximum of 1."
+        if board.score_status == "not_assessed"
+        else "Based on the best reproducible score for the current revision. "
+        "Near ceiling means at least 90% on a metric with a maximum of 1; "
+        "below 90% means less than 90%."
+    )
+    facts.append(f'<span class="card-score-status" title="{text(explanation)}">{label}</span>')
+    return '<div class="card-facts">' + "".join(facts) + "</div>"
 
 
 def _card(board: BenchmarkSummary) -> str:

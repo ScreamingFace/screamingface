@@ -557,12 +557,15 @@ window.ScorePortal = (function () {
       facts.appendChild(el("span", "card-case-count", b.case_count.toLocaleString(PORTAL_LOCALE) +
         (b.case_count === 1 ? " case" : " cases")));
     }
-    if (b.saturation === "open" || b.saturation === "saturated") {
-      var verdict = el("span", "card-saturation", b.saturation === "open" ? "Open" : "Saturated");
-      verdict.setAttribute("title", "Current benchmark saturation");
-      facts.appendChild(verdict);
-    }
-    return facts.children.length ? facts : null;
+    // The API assesses current scope and scale; old responses must not guess from a score.
+    var assessed = b.score_status === "near_ceiling" || b.score_status === "below_90";
+    var label = assessed ? (b.score_status === "near_ceiling" ? "Near ceiling" : "Below 90%") : "Not assessed";
+    var verdict = el("span", "card-score-status", label);
+    verdict.setAttribute("title", assessed ?
+      "Based on the best reproducible score for the current revision. Near ceiling means at least 90% on a metric with a maximum of 1; below 90% means less than 90%." :
+      "Requires an eligible reproducible score for the current registered revision and a supported metric with a maximum of 1.");
+    facts.appendChild(verdict);
+    return facts;
   }
 
   // One catalogue card. The whole card is the link to the board: title + focus + up to 100
