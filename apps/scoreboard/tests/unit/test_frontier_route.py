@@ -246,3 +246,32 @@ async def test_unreadable_snapshot_preserves_other_frontier_history(
         (T0.isoformat().replace("+00:00", "Z"), 0.0),
         ((T0 + timedelta(days=2)).isoformat().replace("+00:00", "Z"), 1.0),
     ]
+
+
+@pytest.mark.parametrize("bad_since", ["bad-value", b"bad", 2**63 - 1])
+async def test_bad_snapshot_date_preserves_other_versions(
+    client: httpx.AsyncClient, bad_since: str | bytes | int, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _board()
+    await _score("closed", 0.5, "2", CLOSED)
+    score_id = await _score("open", 0.9, "1", OPEN, day=1)
+    await Score.filter(id=score_id).update(enriched_at=T0 + timedelta(days=3))
+    await FrontierState.create(
+        score_id=score_id, valid_from=T0 + timedelta(days=2), cost=Decimal("2"), had_models=True
+    )
+    await Tortoise.get_connection("default").execute_query(
+        "UPDATE frontier_states SET valid_from = ? WHERE score_id = ?",
+        [bad_since, score_id],
+    )
+    await FrontierState.create(
+        score_id=score_id, valid_from=T0 + timedelta(days=1), cost=Decimal("3"), had_models=True
+    )
+
+    response = await client.get(f"/v1/leaderboard/{BOARD}/frontier")
+
+    assert response.status_code == 200
+    assert "Unreadable frontier_states.valid_from" in caplog.text
+    assert [(p["at"], p["open_share"]) for p in response.json()["trend"]] == [
+        ((T0 + timedelta(days=day)).isoformat().replace("+00:00", "Z"), share)
+        for day, share in [(0, 0.0), (1, 0.5), (3, 1.0)]
+    ]

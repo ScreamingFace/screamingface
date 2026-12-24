@@ -2735,10 +2735,21 @@ class ScoreStore:
                     enriched_at=datetimes["enriched_at"].to_python_value(row["enriched_at"]),
                 )
             if row["prior_since"] is not None:
+                try:
+                    valid_from = FrontierState._meta.fields_map["valid_from"].to_python_value(
+                        row["prior_since"]
+                    )
+                except (ValueError, TypeError, OverflowError, OSError) as exc:
+                    logger.warning(
+                        "Unreadable frontier_states.valid_from on score_id=%s; skipping snapshot.",
+                        source_id,
+                        exc_info=exc,
+                    )
+                    continue
                 previous.setdefault(source_id, []).append(
                     replace(
                         current[source_id],
-                        enriched_at=datetimes["enriched_at"].to_python_value(row["prior_since"]),
+                        enriched_at=valid_from,
                         run_cost_usd=row["prior_cost"],
                         use_current_models=bool(row["prior_had_models"]),
                     )
