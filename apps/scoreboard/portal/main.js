@@ -551,6 +551,20 @@ window.ScorePortal = (function () {
     return b.description || null;
   }
 
+  function benchmarkFacts(b) {
+    var facts = el("div", "card-facts");
+    if (Number.isSafeInteger(b.case_count) && b.case_count > 0) {
+      facts.appendChild(el("span", "card-case-count", b.case_count.toLocaleString(PORTAL_LOCALE) +
+        (b.case_count === 1 ? " case" : " cases")));
+    }
+    if (b.saturation === "open" || b.saturation === "saturated") {
+      var verdict = el("span", "card-saturation", b.saturation === "open" ? "Open" : "Saturated");
+      verdict.setAttribute("title", "Current benchmark saturation");
+      facts.appendChild(verdict);
+    }
+    return facts.children.length ? facts : null;
+  }
+
   // One catalogue card. The whole card is the link to the board: title + focus + up to 100
   // characters of description + best reproducible. Every value is written via textContent (el),
   // never innerHTML — display_name / focus / description are community-submitted (see file header).
@@ -572,6 +586,8 @@ window.ScorePortal = (function () {
     if (b.focus) card.appendChild(el("div", "card-focus", b.focus));
     var desc = benchmarkSubtitle(b);
     if (desc) card.appendChild(el("div", "card-desc", SFLeaderboardLogic.truncate(desc, 100)));
+    var facts = benchmarkFacts(b);
+    if (facts) card.appendChild(facts);
 
     // Best reproducible footer: formatScore, not formatPercent — scores are benchmark-native and
     // can be fractional or negative. Em dash when the board is empty or the fetch failed.

@@ -17,6 +17,19 @@ CATALOG_PATH = "/v1/homepage"
 PAGE_SIZE = 9
 
 
+def _card_facts(board: BenchmarkSummary) -> str:
+    facts = []
+    if board.case_count is not None:
+        noun = "case" if board.case_count == 1 else "cases"
+        facts.append(f'<span class="card-case-count">{board.case_count:,} {noun}</span>')
+    if board.saturation is not None:
+        facts.append(
+            '<span class="card-saturation" title="Current benchmark saturation">'
+            f"{text(board.saturation.capitalize())}</span>"
+        )
+    return '<div class="card-facts">' + "".join(facts) + "</div>" if facts else ""
+
+
 def _card(board: BenchmarkSummary) -> str:
     focus = f'<div class="card-focus">{text(board.focus)}</div>' if board.focus else ""
     desc = board.description or ""
@@ -27,7 +40,7 @@ def _card(board: BenchmarkSummary) -> str:
         '<div class="card-head"><div class="card-title">'
         f"{text(board.display_name or board.id)}</div>"
         '<span class="card-go" aria-hidden="true">→</span></div>'
-        f'{focus}{description}<div class="card-best">'
+        f'{focus}{description}{_card_facts(board)}<div class="card-best">'
         '<span class="card-best-label">Best reproducible</span>'
         f'<span class="card-best-val mono">{score(board.best_score)}</span></div></a>'
     )

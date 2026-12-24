@@ -64,6 +64,7 @@ stacks:
       - node --test tests/portal/run-menu.test.js
       - node --test tests/portal/benchmark-picker-keyboard.test.js
       - node --test tests/portal/catalog.test.js tests/portal/catalog-fusion-order.test.js
+      - node --test tests/portal/catalog-details.test.js
       - node --test tests/portal/homepage.test.js tests/portal/catalog-search-toggle.test.js
       - node --test tests/portal/catalog-session.test.js
       - node --test tests/portal/theme-init.test.js tests/portal/catalog-accessibility.test.js

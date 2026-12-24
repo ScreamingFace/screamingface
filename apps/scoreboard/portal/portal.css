@@ -235,6 +235,19 @@ table .btn { white-space: nowrap; }
 .card-go { color: var(--gain-text-low); font-weight: var(--weight-medium); }
 .card-focus { font-family: var(--f-mono); font-size: var(--text-sm); color: var(--ink-2); }
 .card-desc { font-size: var(--text-sm); color: var(--ink-2); line-height: var(--leading-snug); }
+.card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  font-family: var(--f-mono);
+  font-size: var(--text-micro);
+  color: var(--text-2);
+}
+.card-saturation {
+  padding: 0 var(--space-1);
+  border: var(--border-hairline) solid var(--line);
+}
 /* Footer rule, pushed to the card's base so cards of differing text length keep their metric on
    one plane: Best-reproducible label at the left, its value at the right. */
 .card-best {
