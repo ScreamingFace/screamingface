@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
@@ -31,6 +32,8 @@ from .config import Settings
 from .db import close_db, init_db
 from .scores.models import Benchmark, Score
 
+# INVARIANT: the same name migration 0030's reverse reads (test_migration_0030_reverse.py).
+NOTES_OVERRIDE = "SCOREBOARD_0030_DROP_VARIANT_NOTES"
 DEPLOYMENT_DOC = 'apps/scoreboard/DEPLOYMENT.md ("Private boards and rollback")'
 
 
@@ -95,9 +98,9 @@ def format_verdict(
         )
     if notes:
         lines.append(
-            f"REFUSED: {notes} stored variant note(s) require writers that clear the note when "
-            "a replay changes a fusion to another candidate kind. Keep incompatible writers "
-            "closed and drained."
+            f"REFUSED: {notes} stored variant note(s) would be lost by a schema downgrade below "
+            f"migration 0030, which refuses while any exist. Keep that schema, or set "
+            f"{NOTES_OVERRIDE}=1 here and on the migration run to drop them."
         )
     lines += [
         "",
@@ -128,6 +131,9 @@ async def _run() -> tuple[str, int]:
         boards = await private_boards()
         withdrawn = await Score.filter(withdrawn_at__isnull=False).count()
         notes = await Score.filter(variant_note__isnull=False).count()
+        if os.environ.get(NOTES_OVERRIDE) == "1":
+            # The operator agreed to drop the notes, the same rule as migration 0030's reverse.
+            notes = 0
     finally:
         await close_db()
     verdict = format_verdict(

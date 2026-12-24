@@ -93,15 +93,17 @@ def test_schema_downgrade_respects_retained_scores(
     reversal = _migrate(url, BEFORE)
     columns, applied = asyncio.run(_columns_and_record(url))
     if kind == "withdrawn":
+        # The refusal's exception type is checked in process, in test_migration_0030_reverse.py.
         assert reversal.returncode != 0
-        assert (
-            "Cannot reverse migration 0030 while withdrawn scores exist"
-            in reversal.stderr + reversal.stdout
-        )
         assert {"withdrawn_at", "variant_note"} <= columns and applied
     else:
         assert reversal.returncode == 0, reversal.stderr
-        assert {"withdrawn_at", "variant_note"}.isdisjoint(columns) and not applied
+        assert not applied
+        # SQLite keeps the nullable columns: dropping one rebuilds `scores` and cascades deletes.
+        if url.startswith("sqlite"):
+            assert {"withdrawn_at", "variant_note"} <= columns
+        else:
+            assert {"withdrawn_at", "variant_note"}.isdisjoint(columns)
     upgrade = _migrate(url, OWNER)
     assert upgrade.returncode == 0, upgrade.stderr
     if score_id is not None:
