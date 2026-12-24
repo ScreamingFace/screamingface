@@ -48,6 +48,11 @@ Unit must prove, the first failing tests and the prior-test transitions that nee
 | 6, SDK writers | `packages/screamingface/tests/public_surface_snapshot.json` | New Router types, errors, preparation and `route_answer` overloads; separately approve the writer delta | Snapshot blob above is the inventory baseline, not the writer's base |
 | 6, SDK writers | `packages/screamingface/tests/data/surface_parity.json` | Only if the exact public diff changes parity | `6236801c8f7075182120e7c6d5c3d2068b4b35a5` |
 | url4 leaf | url4 tests pinning the exact source-annotation key set or the builder's parameters, if any | `expand.at_most_one=true` uses the extensible execution-key form; the §8.1.3 exclusive source-key set stays unchanged (C19) | Enumerated in the url4 leaf ledger |
+| 7, first Router-in-Fusion leaf | `packages/screamingface/tests/test_router_surface.py` | `test_a_router_below_the_root_is_refused_when_authored[fanout member]`: a `select="one"` Router written as a `sf.Fanout` member is accepted (C18 Placement refusals); the `pipeline stage` case is unchanged | `e08f01c685185cdce396a4e909c8043adacb2b61` |
+| 7, first Router-in-Fusion leaf | `packages/screamingface/tests/test_router_gate_branch.py` | The Gate-branch refusal takes the C18 `{position}` message for `sf.Gate then=` and `sf.Gate otherwise=`; its `TypeError`, its timing before lowering and its I/O tripwires are unchanged | `3acdd897aac99de5acf86db135fadcf8df5b2e73` |
+| 7, first Router-in-Fusion leaf | `packages/screamingface/tests/test_router_chat_placement.py` | `test_the_binding_check_says_a_complete_router_node_was_refused` (`:418-429`) pins `_RouterBelowRootError` from `_topology_from_expression` for every `METADATA` case (`:239-254`). Its `fusion-member` and `N22-fusion-member` cases are synthetic, edited metadata in the direct root Fusion member shape; once the reader accepts that node they may stop raising there. Every other case, the executable cases and the chat message stay | `c8cf90f13be298c6bedeb3ebbcf87ed6b0b19658` |
+| 7, first Router-in-Fusion leaf | `packages/screamingface/tests/test_router_recipe_metadata.py` | `test_a_non_root_router_node_is_still_refused_by_the_binding_check` (`:206-217`) pins the site `_binding` on both decoders for `N20`, `N21` and `N22`. `N22`, a Router node as a Fusion member, is synthetic: it stays refused but may move from `_binding` to a later rule. `N20` and `N21` stay | `9d7fa718149a9ff5502776c6ce69c92632436173` |
+| 7, first Router-in-Fusion leaf | `packages/screamingface/tests/data/router_recipe_metadata.json` | Only if the leaf adds a valid direct-member entry here rather than in a new fixture file | `08cf6eadb50635f1fd58320d6f71860d78c3f867` |
 
 Unit 6 inventory blobs above are from `99072d273706f5ac673d49f5cd605a763e66c220`, except the
 result-writer row, which is from `27b8d9b425f2df2b77e2ca0f0d2d230af41bc8a7`; none is an
@@ -76,6 +81,13 @@ changed. `apps/screamingface-studio/frontend/src/lib/engine/run.test.ts:1039` al
 v2 `schema` and stays unchanged. `packages/screamingface/tests/test_router_result_reader.py` reads
 records and definition rows, not result bodies, and is rerun. The url4 leaf changes no other prior
 test: unmarked and `;expand` sources keep their behavior and rendered bytes (C19).
+
+Unit 7 inventory blobs above are from `63662ce3690cbb0527dcbf299eb6f7b3ea0c659d`; none is an
+approval. The first leaf pins the direct root Fusion member form in C15 before its writer code, and
+only then fixes each listed metadata case's new site and message and obtains its exact approval in
+its own manifest, before it edits the file. A synthetic case keeps a refusal and is never relabelled
+as the valid member. A genuinely valid direct-member Candidate, and its chat refusal on both entries
+of C18 Placement refusals, are proved by new tests, not by an edited prior case.
 
 ## 3. First failing tests
 

@@ -21,12 +21,15 @@ class Claim:
     """A topic's claim as the bucket holds it.
 
     ``revision`` is the entry's own, which a takeover names so that only one of two contenders
-    wins. ``finished`` means the holder's run has published its terminal frame.
+    wins. ``finished`` means the holder's run has published its terminal frame. ``begin_key`` is
+    the public half of the key the holder signs its prepared input begin with
+    (`prepared_begin`), written by its confirming compare-and-set only (C14, Unit 6).
     """
 
     holder: str
     revision: int
     finished: bool = False
+    begin_key: str | None = None
 
 
 class TopicClaimsUnavailable(RuntimeError):
@@ -49,21 +52,34 @@ class TopicClaims(Protocol):
         stands: this worker's new one, or the one already there, which may also be its own."""
         ...
 
-    async def take_over(self, topic: str, worker_id: str, revision: int) -> Claim | None:
+    async def take_over(
+        self, topic: str, worker_id: str, revision: int, *, begin_key: str | None = None
+    ) -> Claim | None:
         """Make ``worker_id`` the holder if the claim is still at ``revision``. None when another
-        write came first; the caller reads the claim again."""
+        write came first; the caller reads the claim again. ``begin_key`` is written with the
+        claim; any other write drops it."""
         ...
 
-    async def finish(self, topic: str, worker_id: str) -> None:
+    async def read(self, topic: str) -> Claim | None:
+        """The claim of ``topic`` as it now stands, or None; never writes."""
+        ...
+
+    async def finish(self, topic: str, worker_id: str, *, revision: int | None = None) -> None:
         """Mark ``worker_id``'s claim finished. A claim another worker has taken over, or one
-        that has expired, is left as it is."""
+        that has expired, is left as it is. With ``revision``, only the claim at exactly that
+        revision: a later claim of the same worker is left as it is too (C14)."""
         ...
 
     async def close(self) -> None: ...
 
 
-def encode_claim(holder: str, *, finished: bool) -> bytes:
-    return json.dumps({"holder": holder, "finished": finished}, separators=(",", ":")).encode()
+def encode_claim(holder: str, *, finished: bool, begin_key: str | None = None) -> bytes:
+    """A claim's stored value. INVARIANT: without ``begin_key`` it is byte-for-byte the value
+    every earlier worker wrote and reads."""
+    value: dict[str, object] = {"holder": holder, "finished": finished}
+    if begin_key is not None:
+        value["begin_key"] = begin_key
+    return json.dumps(value, separators=(",", ":")).encode()
 
 
 def decode_claim(value: bytes, revision: int) -> Claim:
@@ -72,11 +88,17 @@ def decode_claim(value: bytes, revision: int) -> Claim:
     try:
         data = json.loads(value)
         holder, finished = data["holder"], data["finished"]
-    except (ValueError, TypeError, KeyError) as exc:
+        keyed = "begin_key" in data
+        begin_key = data.get("begin_key")
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
         raise TopicClaimsUnavailable(f"unreadable claim at revision {revision}") from exc
-    if not isinstance(holder, str) or not isinstance(finished, bool):
+    if (
+        not isinstance(holder, str)
+        or not isinstance(finished, bool)
+        or (keyed and (not isinstance(begin_key, str) or not begin_key))
+    ):
         raise TopicClaimsUnavailable(f"unreadable claim at revision {revision}")
-    return Claim(holder, revision, finished)
+    return Claim(holder, revision, finished, begin_key if keyed else None)
 
 
 __all__ = [

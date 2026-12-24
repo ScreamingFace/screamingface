@@ -259,9 +259,11 @@ class InMemoryTopicClaims:
             return None
         return claim
 
-    def _write(self, topic: str, holder: str, *, finished: bool) -> Claim:
+    def _write(
+        self, topic: str, holder: str, *, finished: bool, begin_key: str | None = None
+    ) -> Claim:
         self._revision += 1
-        claim = Claim(holder, self._revision, finished)
+        claim = Claim(holder, self._revision, finished, begin_key)
         self._entries[topic] = (claim, asyncio.get_running_loop().time())
         return claim
 
@@ -269,15 +271,22 @@ class InMemoryTopicClaims:
         current = self._current(topic)
         return current if current is not None else self._write(topic, worker_id, finished=False)
 
-    async def take_over(self, topic: str, worker_id: str, revision: int) -> Claim | None:
+    async def take_over(
+        self, topic: str, worker_id: str, revision: int, *, begin_key: str | None = None
+    ) -> Claim | None:
         current = self._current(topic)
         if current is None or current.revision != revision:
             return None
-        return self._write(topic, worker_id, finished=False)
+        return self._write(topic, worker_id, finished=False, begin_key=begin_key)
 
-    async def finish(self, topic: str, worker_id: str) -> None:
+    async def read(self, topic: str) -> Claim | None:
+        return self._current(topic)
+
+    async def finish(self, topic: str, worker_id: str, *, revision: int | None = None) -> None:
         current = self._current(topic)
-        if current is not None and current.holder == worker_id and not current.finished:
+        if current is None or current.holder != worker_id or current.finished:
+            return
+        if revision is None or current.revision == revision:
             self._write(topic, worker_id, finished=True)
 
     async def close(self) -> None:

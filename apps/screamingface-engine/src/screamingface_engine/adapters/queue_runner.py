@@ -37,9 +37,11 @@ import math
 import time
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any, NamedTuple, Protocol, runtime_checkable
+from uuid import UUID
 
 import nats
 import nats.errors
@@ -55,7 +57,16 @@ from screamingface_engine.candidate_outcomes import (
     CandidateOutcomeStream,
     publish_outcome,
 )
-from screamingface_engine.ports import IdentityAwareJobRunner, StoppedBeforeSchedule
+from screamingface_engine.ports import (
+    AppendOutcome,
+    IdentityAwareJobRunner,
+    PreparedAdmit,
+    PreparedFailure,
+    PreparedStartUnsupported,
+    PreparedStopped,
+    StoppedBeforeSchedule,
+    TerminalStatus,
+)
 from screamingface_engine.run_evidence import (
     adopt_or_mint_traceparent,
     log_scheduled,
@@ -74,7 +85,11 @@ from screamingface_engine.runner_queue import (
     caller_key,
     encode_message,
 )
-from screamingface_engine.subjects import control_subject_for, ownership_subject_for
+from screamingface_engine.subjects import (
+    RUN_ROOT_NODE,
+    control_subject_for,
+    ownership_subject_for,
+)
 from url4.streaming.interfaces import JobRunnerAtCapacity, JobStatus, job_name
 from url4.streaming.protocol import (
     CachePolicy,
@@ -159,6 +174,16 @@ class _Scheduled(NamedTuple):
     queue_seq: int | None = None
 
 
+class _UnreadStop(NamedTuple):
+    """A prepared start whose read of a stop after its publish could not tell (Unit 6, C14):
+    what `settle_prepared_stop` frees once its GET confirms that stop."""
+
+    admission_id: UUID
+    caller: str
+    reservation: datetime
+    record: _Scheduled
+
+
 class _Queue(Protocol):
     """The slice of ``RunQueue`` the queue runner uses."""
 
@@ -210,6 +235,24 @@ class _MessageReader(Protocol):
     async def message_subject(self, seq: int) -> str | None: ...
 
     async def bucket_reading(self, subject: str) -> BucketReading | None: ...
+
+
+@runtime_checkable
+class _Appender(Protocol):
+    """The slice of ``JetStreamPublisher`` a prepared GET's terminal is appended through (C14).
+
+    WHY a separate protocol, as `_BucketReader`: the unit suite's fake publishers implement
+    `_Publisher` only; a publisher without it appends no prepared terminal.
+    """
+
+    async def append_next(
+        self,
+        topic: str,
+        event: OutboundFrame,
+        *,
+        writer: str | None = None,
+        on_terminal: Callable[[TerminatedEvent], None] | None = None,
+    ) -> AppendOutcome: ...
 
 
 class _Publisher(Protocol):
@@ -308,6 +351,13 @@ class QueueJobRunner(IdentityAwareJobRunner):
     ``not_found``, which is the conservative direction for the reaper.
     """
 
+    # Runs' decision of a prepared root GET's lost failure; None until the App binds it
+    # (`use_prepared_failure`).
+    _prepared_failure: PreparedFailure | None = None
+    # Who learns of the terminal a prepared append finds already there (Unit 6, C14); None until
+    # the App binds it (`observe_prepared_terminals`).
+    _observe_prepared: Callable[[TerminalStatus, TerminalStatus], None] | None = None
+
     def __init__(
         self,
         *,
@@ -368,6 +418,9 @@ class QueueJobRunner(IdentityAwareJobRunner):
         # OME-2085 spec C10). The capability-validity input for the scheduled/not_found boundary;
         # pruned on each schedule.
         self._scheduled_at: dict[str, _Scheduled] = {}
+        # topic -> a prepared start whose stop could not be read after its publish (Unit 6, C14);
+        # pruned with its record.
+        self._unread_stops: dict[str, _UnreadStop] = {}
         # topic → when a bound stop tombstoned it before this replica scheduled it (E5 P1 spec
         # D12): its later `schedule()` queues nothing, so no admission slot waits on a run the
         # worker would skip. Kept, not consumed, so every racing schedule of the topic releases
@@ -454,48 +507,122 @@ class QueueJobRunner(IdentityAwareJobRunner):
                 publish (503 + a constant `Retry-After` at the REST edge). Any other broker
                 error propagates unchanged (a 500): it would fail the same way on retry.
         """
+        encode = partial(
+            encode_message,
+            topic,
+            url4,
+            deadline_s,
+            identity=identity,
+            cache=cache,
+            answer_seed=answer_seed,
+            client_version=client_version,
+            shape=shape,
+            chat_input=chat_input,
+            capture=capture,
+            replay_frozen_copy=replay_frozen_copy,
+            result_prefix=result_prefix,
+            exclusive=exclusive,
+            deadline_at=deadline_at,
+            source_credentials=source_credentials,
+        )
+        return await self._enqueue(
+            topic,
+            deadline_s,
+            encode,
+            identity=identity,
+            traceparent=traceparent,
+            enqueued_at=enqueued_at,
+            deadline_at=deadline_at,
+        )
+
+    async def schedule_prepared(
+        self,
+        topic: str,
+        url4: str,
+        deadline_s: int,
+        *,
+        admit: PreparedAdmit,
+        stopped: PreparedStopped | None = None,
+        traceparent: str | None = None,
+        identity: Mapping[str, str] | None = None,
+        cache: CachePolicy | None = None,
+        answer_seed: int | None = None,
+        client_version: str | None = None,
+        capture: bool = False,
+        replay_frozen_copy: str | None = None,
+        source_credentials: Mapping[str, str] | None = None,
+        result_prefix: str | None = None,
+        exclusive: bool = False,
+        deadline_at: datetime | None = None,
+    ) -> str:
+        """`schedule`'s capacity check, as ``admit``'s ``reserve`` before its commit, then the
+        publish, for a prepared start (Unit 6, C14). The run carries the admission id ``admit``
+        returns; ``stopped`` is read back once its record is kept (`_unless_stopped`)."""
+        encode = partial(
+            encode_message,
+            topic,
+            url4,
+            deadline_s,
+            identity=identity,
+            cache=cache,
+            answer_seed=answer_seed,
+            client_version=client_version,
+            capture=capture,
+            replay_frozen_copy=replay_frozen_copy,
+            result_prefix=result_prefix,
+            exclusive=exclusive,
+            deadline_at=deadline_at,
+            source_credentials=source_credentials,
+        )
+        return await self._enqueue(
+            topic,
+            deadline_s,
+            encode,
+            identity=identity,
+            traceparent=traceparent,
+            deadline_at=deadline_at,
+            admit=admit,
+            stopped=stopped,
+        )
+
+    async def _enqueue(
+        self,
+        topic: str,
+        deadline_s: int,
+        encode: Callable[..., bytes],
+        *,
+        identity: Mapping[str, str] | None,
+        traceparent: str | None,
+        enqueued_at: datetime | None = None,
+        deadline_at: datetime | None = None,
+        admit: PreparedAdmit | None = None,
+        stopped: PreparedStopped | None = None,
+    ) -> str:
+        """Reserve (inside ``admit`` when it is given), publish and record one start of ``topic``.
+
+        ``encode`` renders the message from what this start decides: the traceparent, the App's
+        own keys and the admission id.
+        """
         if topic in self._stopped_before_schedule:
             # Before admission: a canceled start answers as canceled, never "retry" at capacity.
             raise StoppedBeforeSchedule(topic)
+        caller = caller_key(identity)
         with self._in_schedule(topic):
-            try:
-                reservation = await self._admit_or_raise(identity, topic)
-            except BROKER_UNAVAILABLE_ERRORS as exc:
-                # WHY translated here and not at the REST edge: the route must not learn the
-                # broker's exception hierarchy. Nothing was reserved yet — `_admit_or_raise`
-                # reserves only after its last broker read — so there is nothing to release.
-                raise RunQueueUnavailable("the run queue could not be read at admission") from exc
-            if topic in self._stopped_before_schedule:
-                # WHY no publish: a bound stop already tombstoned the run (before this call or
-                # during admission), and the reservation is newer than the tombstone, so nothing
-                # else would ever release it.
-                await self._release_reservation(topic, caller_key(identity), reservation)
-                raise StoppedBeforeSchedule(topic)
+            if admit is None:
+                reservation, admission = await self._reserve(identity, topic, caller), None
+            else:
+                reservation, admission = await self._commit(admit, identity, topic, caller)
             # FEATURE (OME-940): decide the run's traceparent HERE so the control plane can name the
             # run it is queueing, and so `job_env.TRACEPARENT` is always set on the worker's message
             # — left unset, the worker's whole log context (`logs.run_scope`) carries no trace id.
             run_traceparent = adopt_or_mint_traceparent(traceparent)
             try:
-                message = encode_message(
-                    topic,
-                    url4,
-                    deadline_s,
+                message = encode(
                     traceparent=run_traceparent,
-                    identity=identity,
-                    cache=cache,
-                    answer_seed=answer_seed,
-                    client_version=client_version,
                     io_concurrency=self._io_concurrency,
                     extra_models=() if self._extra_models is None else self._extra_models(),
-                    shape=shape,
-                    chat_input=chat_input,
-                    capture=capture,
-                    replay_frozen_copy=replay_frozen_copy,
                     world_digest=self._world_digest,
-                    result_prefix=result_prefix,
-                    exclusive=exclusive,
-                    deadline_at=deadline_at,
-                    source_credentials=source_credentials,
+                    prepared_admission=admission,
                 )
                 queue_seq = await self._queue.publish(
                     message, identity=identity, enqueued_at=enqueued_at
@@ -520,21 +647,114 @@ class QueueJobRunner(IdentityAwareJobRunner):
                 # fails, releasing "whatever the caller holds for the topic" would erase the
                 # FIRST, still-running admission too, under-counting the caller from then on.
                 # The release removes exactly the reservation this attempt minted.
-                await self._settle_failed_publish(
-                    topic, caller_key(identity), reservation, exc, deadline_s
-                )
+                await self._settle_failed_publish(topic, caller, reservation, exc, deadline_s)
                 if isinstance(exc, BROKER_UNAVAILABLE_ERRORS):
                     # AFTER the release or the hold, so the translation can never skip it (a
                     # leaked reservation refuses the caller's next run for a run never queued).
                     raise RunQueueUnavailable("the run could not be durably queued") from exc
                 raise
-            if topic in self._stopped_before_schedule:
-                # A bound stop landed during the publish: the worker skips the message, so the slot
-                # would wait on a run that never executes.
-                await self._release_reservation(topic, caller_key(identity), reservation)
-                raise StoppedBeforeSchedule(topic)
-            self._scheduled_at[topic] = self._record(deadline_at, queue_seq)
+            # A bound stop landed during the publish: the worker skips the message, so the slot
+            # would wait on a run that never executes.
+            await self._release_if_stopped(topic, caller, reservation)
+            record = self._scheduled_at[topic] = self._record(deadline_at, queue_seq)
+            if stopped is not None and admission is not None:
+                start = _UnreadStop(admission, caller, reservation, record)
+                await self._unless_stopped(topic, start, partial(stopped, admission))
             return job_name(topic)
+
+    async def _reserve(
+        self, identity: Mapping[str, str] | None, topic: str, caller: str
+    ) -> datetime:
+        """Reserve the caller's capacity for one start of ``topic``, and answer the reservation."""
+        try:
+            reservation = await self._admit_or_raise(identity, topic)
+        except BROKER_UNAVAILABLE_ERRORS as exc:
+            # WHY translated here and not at the REST edge: the route must not learn the broker's
+            # exception hierarchy. Nothing was reserved yet: `_admit_or_raise` reserves only
+            # after its last broker read, so there is nothing to release.
+            raise RunQueueUnavailable("the run queue could not be read at admission") from exc
+        # WHY no publish: a bound stop already tombstoned the run (before this call or during
+        # admission), and the reservation is newer than the tombstone, so nothing else would
+        # ever release it.
+        await self._release_if_stopped(topic, caller, reservation)
+        return reservation
+
+    async def _commit(
+        self, admit: PreparedAdmit, identity: Mapping[str, str] | None, topic: str, caller: str
+    ) -> tuple[datetime, UUID]:
+        """Run a prepared start's admission, whose ``reserve`` is this start's capacity check, and
+        answer the reservation and the admission id.
+
+        INVARIANT (order): the admission decides its refusals before it reserves, so a full or
+        unreadable queue never masks a refusal, and a refusal reserves nothing.
+        INVARIANT: nothing is published yet, so an admission that raises frees the reservation,
+        whatever it committed: an admission that may stand is Runs' to settle, never a held slot.
+        """
+        reservation: datetime | None = None
+
+        async def reserve() -> None:
+            nonlocal reservation
+            reservation = await self._reserve(identity, topic, caller)
+
+        try:
+            admission = await admit(reserve)
+            if reservation is None:
+                raise RuntimeError("a prepared admission committed without its reservation")
+        except BaseException:
+            if reservation is not None:
+                await self._release_reservation(topic, caller, reservation)
+            raise
+        # A bound stop landed during the commit: it won after the admission, and the worker would
+        # skip the run, so none is queued.
+        await self._release_if_stopped(topic, caller, reservation)
+        return reservation, admission
+
+    async def _release_if_stopped(self, topic: str, caller: str, reservation: datetime) -> None:
+        """Free this start's reservation and refuse it when a bound stop tombstoned ``topic``."""
+        if topic in self._stopped_before_schedule:
+            await self._release_reservation(topic, caller, reservation)
+            raise StoppedBeforeSchedule(topic)
+
+    async def _unless_stopped(
+        self, topic: str, start: _UnreadStop, stopped: Callable[[], Awaitable[bool]]
+    ) -> None:
+        """Drop the record of a prepared start whose admission a stop decided during its publish,
+        free its reservation and refuse it (Unit 6, C14).
+
+        INVARIANT: no record outlives a stop that committed before this read, whichever App
+        committed it: the record is kept first and read back after, so a stop that commits later
+        finds a run this App accepted, and a cancelled read leaves the record as it was.
+        INVARIANT: an unknown decision frees nothing, as an unknown publish frees nothing, until
+        the start's own GET confirms the stop (`settle_prepared_stop`).
+        """
+        try:
+            decided = await stopped()
+        except Exception as exc:
+            # INVARIANT: the type only; a driver's text is not this log's to keep.
+            logger.warning(
+                "prepared stop not read after the publish topic=%s (%s)", topic, type(exc).__name__
+            )
+            self._unread_stops[topic] = start
+            return
+        if not decided:
+            return
+        await self._forget_stopped(topic, start)
+        raise StoppedBeforeSchedule(topic)
+
+    async def settle_prepared_stop(self, topic: str, admission_id: UUID) -> None:
+        """`IdentityAwareJobRunner.settle_prepared_stop`: what the start's own read would have
+        freed, for the start of ``admission_id`` that kept its record when that read failed."""
+        start = self._unread_stops.get(topic)
+        if start is None or start.admission_id != admission_id:
+            return
+        del self._unread_stops[topic]
+        await self._forget_stopped(topic, start)
+
+    async def _forget_stopped(self, topic: str, start: _UnreadStop) -> None:
+        # WHY by identity: a later start of the topic keeps its own record.
+        if self._scheduled_at.get(topic) is start.record:
+            del self._scheduled_at[topic]
+        await self._release_reservation(topic, start.caller, start.reservation)
 
     async def _settle_failed_publish(
         self, topic: str, caller: str, reservation: datetime, exc: BaseException, deadline_s: int
@@ -618,6 +838,53 @@ class QueueJobRunner(IdentityAwareJobRunner):
         whenever the message lands; a message that never lands leaves one terminal frame.
         """
         await self._stop(topic, bound=True)
+
+    async def append_prepared_terminal(
+        self, topic: str, status: TerminalStatus, error: ErrorInfo | None
+    ) -> AppendOutcome:
+        """`IdentityAwareJobRunner.append_prepared_terminal`: the frame's source is the run's root
+        node, as the worker's terminal frames of a started run are, so an attached client reads it
+        as the run's outcome.
+
+        WHY the root and not the transport source: a client ends a run only on a terminal from
+        the source its root `started` frame bound (OME-1607), and one from ``/trace/<topic>`` once
+        that root is seen leaves it waiting for ever.
+
+        Raises:
+            PreparedStartUnsupported: the publisher cannot append conditionally.
+        """
+        if not isinstance(self._publisher, _Appender):
+            raise PreparedStartUnsupported(topic)
+        event = TerminatedEvent(
+            id=uuid.uuid4().hex,
+            source=source_for(topic, RUN_ROOT_NODE),
+            subject=topic,
+            time=self._clock(),
+            data=TerminatedData(status=status, error=error),
+        )
+        observe = self._observe_prepared
+        if observe is None:
+            return await self._publisher.append_next(topic, event)
+        # WHY a report and not a second read: the append's own tail read is what it judged by,
+        # and the report changes nothing the append answers.
+        return await self._publisher.append_next(
+            topic, event, on_terminal=lambda found: observe(status, found.data.status)
+        )
+
+    def observe_prepared_terminals(
+        self, observe: Callable[[TerminalStatus, TerminalStatus], None]
+    ) -> None:
+        """`IdentityAwareJobRunner.observe_prepared_terminals`."""
+        self._observe_prepared = observe
+
+    async def stop_prepared(self, topic: str) -> None:
+        """`IdentityAwareJobRunner.stop_prepared`: the control ask alone.
+
+        WHY none of `_stop`'s steps: a prepared GET's terminal is its committed decision, written
+        by its stop, so no tail decides here, no tombstone is written and no schedule is marked
+        stopped. A reply, a timeout and no responders all mean the ask was sent.
+        """
+        await self._request_control(topic)
 
     async def _stop(self, topic: str, *, bound: bool) -> None:
         """Stop the run: reach a running one over the control subject, else tombstone a
@@ -969,6 +1236,12 @@ class QueueJobRunner(IdentityAwareJobRunner):
         """
         if await self.has_any_frame(topic):
             return False
+        if self._prepared_failure is not None:
+            decided = await self._prepared_failure(topic, QUEUE_LOST, QUEUE_LOST_MESSAGE)
+            if decided is not None:
+                # INVARIANT (Unit 6, C14): a prepared root GET's failure is Runs' to decide; the
+                # kind that stands is on the stream, so nothing of this writer's own follows.
+                return decided
         # INVARIANT (PR #2302 review): the write itself is conditional on an EMPTY subject
         # (`first_only`), so a frame that lands between the read above and the write makes the
         # broker refuse it: False, a frame stands.
@@ -981,6 +1254,10 @@ class QueueJobRunner(IdentityAwareJobRunner):
             outcomes=self._outcomes,
             first_only=True,
         )
+
+    def use_prepared_failure(self, decide: PreparedFailure) -> None:
+        """Have `fail_lost_run` ask ``decide`` before it writes (Unit 6, C14)."""
+        self._prepared_failure = decide
 
     async def aclose(self) -> None:
         """Close the control connection. The queue and publisher own their own connections
@@ -1379,6 +1656,7 @@ class QueueJobRunner(IdentityAwareJobRunner):
         for topic in expired:
             del self._scheduled_at[topic]
             self._forget_in_flight(topic)
+            self._unread_stops.pop(topic, None)
         for topic, at in list(self._stopped_before_schedule.items()):
             if (
                 topic not in self._scheduling

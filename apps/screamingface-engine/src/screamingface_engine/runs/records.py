@@ -318,6 +318,26 @@ class RunPage:
     next_cursor: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class ExpiryCursor:
+    """Where the next retention page starts: just after this row, in (created_at, id) order.
+
+    WHY values, not an id to look up: the page before it is usually deleted by then.
+    """
+
+    created_at: datetime
+    run_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExpiryPage:
+    """One retention page: its Run ids, oldest first, and the cursor after its last row (None
+    once nothing is left to list)."""
+
+    run_ids: tuple[str, ...]
+    after: ExpiryCursor | None
+
+
 # --- what the driver reads (E5 P2 spec §4.4) ---------------------------------------------
 
 

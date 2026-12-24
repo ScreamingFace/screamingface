@@ -10,7 +10,7 @@ It is not the stream sequence: in a shared stream that one has gaps inside every
 import asyncio
 import logging
 from collections import Counter
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import NoReturn
@@ -37,7 +37,7 @@ from screamingface_engine import subjects
 
 # WHY from the port: the error is part of the `last_frame` contract (E5 P2 review round 3);
 # this adapter raises it, and every caller importing it from here still gets the same type.
-from screamingface_engine.ports import QueueReadError
+from screamingface_engine.ports import AppendOutcome, QueueReadError
 from screamingface_engine.readiness import StreamNotReadyError
 from screamingface_engine.subjects import owns_stream, subject_for
 from url4.streaming.codec import decode, encode
@@ -639,8 +639,25 @@ class JetStreamConsumer(_JetStreamConnection, EventConsumer):
     """The App-side consumer: reads one run's subject of the shared stream and decodes frames
     back into `OutboundFrame`s, optionally resuming from a producer sequence."""
 
-    async def subscribe(
+    def subscribe(
         self, topic: str, from_sequence: int | None = None
+    ) -> AsyncIterator[OutboundFrame]:
+        return self._frames(topic, from_sequence, ends=None)
+
+    def subscribe_ending_below(
+        self, topic: str, from_sequence: int, ends: Callable[[], Awaitable[bool]]
+    ) -> AsyncIterator[OutboundFrame]:
+        """`ports.PreparedReplay` (Unit 6, C14): as `subscribe`, but at a terminal frame below the
+        cursor ``ends`` is asked; True ends the read with `StreamNotFoundError`, which the bridge
+        sends as `stream_reclaimed`, and what it raises ends the read.
+
+        WHY the generator itself is returned, as from `subscribe`: a caller that abandons it
+        closes the one that unsubscribes; a wrapping generator would leave that to the collector.
+        """
+        return self._frames(topic, from_sequence, ends=ends)
+
+    async def _frames(
+        self, topic: str, from_sequence: int | None, *, ends: Callable[[], Awaitable[bool]] | None
     ) -> AsyncIterator[OutboundFrame]:
         validate_from_sequence(from_sequence)
         js = await self._jetstream()
@@ -676,6 +693,10 @@ class JetStreamConsumer(_JetStreamConnection, EventConsumer):
                     raise StreamNotFoundError(topic)
                 first = False
                 if sequence < cursor:
+                    if ends is not None and isinstance(frame, TerminatedEvent) and await ends():
+                        # INVARIANT (Unit 6, C14): a prepared GET's terminal appended again
+                        # after the frames above it were evicted; the run is over.
+                        raise StreamNotFoundError(topic)
                     continue
                 yield frame
         finally:
@@ -820,19 +841,57 @@ class JetStreamPublisher(_JetStreamConnection, EventPublisher):
         After the last conflict it logs and returns False; the caller acks its queue message
         anyway, because the run already has, or will get, a terminal frame from another writer,
         or `max_age` expiry (C7).
+
+        Raises:
+            QueueReadError: the subject's tail could not be read.
+            nats.errors.Error: the broker refused the write, or its answer was lost.
         """
+        return await self._append_next(topic, event, writer) is AppendOutcome.WRITTEN
+
+    async def append_next(
+        self,
+        topic: str,
+        event: OutboundFrame,
+        *,
+        writer: str | None = None,
+        on_terminal: Callable[[TerminatedEvent], None] | None = None,
+    ) -> AppendOutcome:
+        """`publish_next`, answering which of its four outcomes happened (Unit 6, C14).
+
+        WHY its own answer: a writer whose step ends only once the frame is stored, or a terminal
+        is already there, must tell those apart from every try lost and from a broker it could
+        not hear. A failed read or a lost write answer is UNREADABLE: it may have been stored, so
+        it never reads as "not written". A cancellation is not an outcome and propagates.
+        ``on_terminal`` is handed the terminal frame the tail read found, before
+        TERMINAL_PRESENT is answered.
+        """
+        try:
+            return await self._append_next(topic, event, writer, on_terminal)
+        except (QueueReadError, NatsError) as exc:
+            logger.warning("append of %s to %s unconfirmed (%s)", event.type, topic, exc)
+            return AppendOutcome.UNREADABLE
+
+    async def _append_next(
+        self,
+        topic: str,
+        event: OutboundFrame,
+        writer: str | None,
+        on_terminal: Callable[[TerminatedEvent], None] | None = None,
+    ) -> AppendOutcome:
         label = writer or self._writer
         await self.ensure_stream(topic)
         unique_id = False
         for _ in range(MAX_CONDITIONAL_ATTEMPTS):
             stream_sequence, last = await self._tail(topic)
             if isinstance(last, TerminatedEvent):
-                return False
+                if on_terminal is not None:
+                    on_terminal(last)
+                return AppendOutcome.TERMINAL_PRESENT
             outcome = await self._append_once(
                 topic, event, after=(stream_sequence, last), unique_id=unique_id
             )
             if outcome is _Append.WRITTEN:
-                return True
+                return AppendOutcome.WRITTEN
             if outcome is _Append.CONFLICT:
                 self.publish_conflicts[label] += 1
             else:
@@ -843,7 +902,7 @@ class JetStreamPublisher(_JetStreamConnection, EventPublisher):
             topic,
             MAX_CONDITIONAL_ATTEMPTS,
         )
-        return False
+        return AppendOutcome.CONFLICT_EXHAUSTED
 
     async def publish_first(self, topic: str, event: OutboundFrame) -> bool:
         """Write `event` as the subject's FIRST frame, or not at all; True when it was written.
@@ -860,6 +919,31 @@ class JetStreamPublisher(_JetStreamConnection, EventPublisher):
             # is still empty, so write once more under an id unique to this frame.
             outcome = await self._append_once(topic, event, after=(0, None), unique_id=True)
         return outcome is _Append.WRITTEN
+
+    async def append_after(self, topic: str, event: OutboundFrame, *, after: int) -> int | None:
+        """Store a prepared root GET's child frame right after stream sequence ``after`` (0: an
+        empty subject), and wait for the answer (Unit 6, C14).
+
+        Returns the stream sequence it took, or None when another frame holds that place or the
+        broker already stored its id inside the duplicate window: either way nothing was stored.
+        The frame keeps its producer's number, so a fenced subject is numbered as the child is.
+
+        Raises:
+            ValueError: the frame carries no producer number.
+            nats.errors.Error: the broker refused the write, or its answer was lost.
+        """
+        if event.sequence is None:
+            raise ValueError("a fenced frame must be numbered by its producer")
+        headers = _headers(topic, int(event.sequence))
+        headers[Header.EXPECTED_LAST_SUBJECT_SEQUENCE] = str(after)
+        js = await self._jetstream()
+        try:
+            ack = await js.publish(subject_for(topic), encode(event), headers=headers)
+        except APIError as exc:
+            if exc.err_code != WRONG_LAST_SEQUENCE_ERR_CODE:
+                raise
+            return None
+        return None if ack.duplicate else ack.seq
 
     async def _append_once(
         self,

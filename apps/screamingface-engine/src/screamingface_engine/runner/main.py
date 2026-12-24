@@ -53,6 +53,8 @@ from screamingface_engine.runner.operation_capture import (
     OperationCapturingExecutor,
     new_case_result_store,
 )
+from screamingface_engine.runner.prepared_get_frames import FencedFrames
+from screamingface_engine.runner.prepared_input_client import prepared_input_opener
 from screamingface_engine.runner.summary import RunSummary
 from screamingface_engine.source_credentials import source_credentials_from_env
 from screamingface_engine.subjects import RUN_ROOT_NODE
@@ -795,6 +797,7 @@ async def _run_process(
     publisher: JetStreamPublisher | None,
     shared: SharedWorld | None = None,
     report: Callable[[CandidateOutcome], None] | None = None,
+    grant: str | None = None,
 ) -> CandidateOutcome | None:
     """One run from this process's environment, then its reclaim.
 
@@ -804,6 +807,9 @@ async def _run_process(
     Returns the run's Candidate outcome when its own frames reached the stream, else None
     (OME-1785, spec R3): a run whose subject had already ended published nothing. ``report``
     gets that outcome as soon as the frames are out, before the span export on the way out.
+
+    ``grant`` (Unit 6, C14) is the App's grant for this run's prepared Router inputs, from the
+    worker's RUN_SPEC; only a run given one has an authority over them.
     """
     params = params_from_env(os.environ)
     # WHY: entry-point composition owns plugin registration; the executor stays optional.
@@ -814,6 +820,7 @@ async def _run_process(
         benchmarks=BUILTIN_BENCHMARKS,
         observers=observation_factories(os.environ),
         shared_world_provider=(lambda: shared) if shared is not None else None,
+        prepared_inputs=(None if grant is None else prepared_input_opener(params.nats_url, grant)),
     )
     traceparent = os.environ.get(job_env.TRACEPARENT)
     if publisher is None:
@@ -834,16 +841,21 @@ async def _run_process(
     #
     # `run_and_reclaim` keeps the RAW publisher: it needs `delete_stream`, which is
     # JetStream's, not the wire port's — the relay only stands where frames are published.
+    #
+    # FEATURE (Unit 6, C14): a prepared root GET's frames go out fenced and without its terminal,
+    # which the App appends; its subject is the App's to purge, so this process reclaims nothing.
+    prepared = job_env.prepared_get_from_env(os.environ)
+    frames: EventPublisher = FencedFrames(publisher) if prepared else publisher
     with (
         run_scope(params.topic, trace_id),
-        SpanRelay(publisher, span_sink(os.environ), traceparent=traceparent) as relay,
+        SpanRelay(frames, span_sink(os.environ), traceparent=traceparent) as relay,
     ):
         settled: list[CandidateOutcome | None] = []
 
         async def run_once() -> None:
             settled.append(await _run_and_log(executor, relay, params, traceparent))
 
-        if os.environ.get(job_env.RECLAIM_OWNER) == "worker":
+        if prepared or os.environ.get(job_env.RECLAIM_OWNER) == "worker":
             # The supervising worker reclaims the subject after the grace, off this run's slot;
             # this process exits the moment its terminal frame is out (see RECLAIM_OWNER).
             await run_once()
@@ -857,7 +869,7 @@ async def _run_process(
                 retain=functools.partial(subject_retained, publisher.last_frame),
                 trim=publisher.trim_retained,
             )
-        outcome = _landed_outcome(settled, publisher, params.topic)
+        outcome = _landed_outcome(settled, frames, params.topic)
         if outcome is not None and report is not None:
             # WHY inside the relay: its exit exports the run's spans over the network, which can
             # take seconds; the outcome must not wait on it.
@@ -923,13 +935,17 @@ async def _warm_process(environ: Any, stdin: Any) -> int:
             # FEATURE (OME-1785): the run's Candidate outcome, for the worker to publish, sent
             # the moment the run's frames are out: a teardown that fails or is killed after
             # that must not cost it.
-            await _run_process(
+            run = functools.partial(
+                _run_process,
                 state.publisher,
                 state.shared,
                 report=lambda outcome: control.write(
                     child_protocol.encode_settled(_settled(outcome))
                 ),
             )
+            # WHY the grantless call unchanged: a run without a grant is the run it was before
+            # grants. The grant rides the spec alone, never the environment.
+            await (run() if spec.grant is None else run(grant=spec.grant))
         finally:
             # The world built ahead is this process's own; the run does not close a shared one.
             if state.world_aclose is not None:
@@ -942,7 +958,12 @@ async def _warm_process(environ: Any, stdin: Any) -> int:
 def _settled(outcome: CandidateOutcome) -> child_protocol.Settled:
     record = None if outcome.record is None else dict(outcome.record)
     return child_protocol.Settled(
-        outcome.status, outcome.error_code, outcome.cost_usd, outcome.finished_at, record
+        outcome.status,
+        outcome.error_code,
+        outcome.cost_usd,
+        outcome.finished_at,
+        record,
+        outcome.permanent,
     )
 
 

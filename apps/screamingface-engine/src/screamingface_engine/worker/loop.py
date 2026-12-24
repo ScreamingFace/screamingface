@@ -46,6 +46,7 @@ from screamingface_engine.worker.metrics import (
     register_events_publish_conflicts_metrics,
 )
 from screamingface_engine.worker.outcome_retry import OutcomeRetries
+from screamingface_engine.worker.prepared_start import BEGIN_BUDGET_S, PreparedBegin, PreparedStarts
 from screamingface_engine.worker.slot_report import SlotReportPublisher
 from screamingface_engine.worker.supervisor import (
     DEADLINE_MARGIN_S,
@@ -136,6 +137,23 @@ class _Control(Protocol):
     async def request(self, subject: str, payload: bytes, *, timeout: float) -> Any: ...
 
 
+def _terminate_child(proc: _ChildProcess) -> None:
+    """SIGTERM ``proc`` unless it has already exited.
+
+    WHY the guard (review follow-up V-1): `_release_child` removes a finished child only AFTER
+    its publish and ack round trips, so an EXITED child is routinely still registered when a
+    stop or the drain reaches it, and `terminate()` on one is NOT harmless. A real transport
+    raises `ProcessLookupError` (an `OSError`) from `_check_proc` once the process is reaped;
+    unsuppressed it escapes into the worker's shared TaskGroup and kills every sibling's live
+    child, the P2-1 cascade. A child whose exit was observed is skipped outright; one reaped in
+    the window before the watcher fires (returncode still None) is suppressed.
+    """
+    if proc.returncode is not None:
+        return
+    with contextlib.suppress(ProcessLookupError):
+        proc.terminate()
+
+
 class Worker:
     """The slot pool: claim runs from the queue, supervise each as a child process.
 
@@ -172,6 +190,7 @@ class Worker:
         slot_report: SlotReportPublisher | None = None,
         claims: TopicClaims | None = None,
         topic_claim_budget_s: float = DEFAULT_CLAIM_BUDGET_S,
+        prepared: PreparedStarts | None = None,
     ) -> None:
         if slots < 1:
             raise ValueError(f"worker slots must be >= 1, got {slots}")
@@ -296,6 +315,7 @@ class Worker:
                     budget_s=topic_claim_budget_s,
                 )
             ),
+            prepared=prepared,
         )
 
     async def run(self) -> None:
@@ -655,8 +675,14 @@ class Worker:
                 self._cancelled.add(topic)
                 await msg.respond(b"ok")
             return
-        self._cancelled.add(topic)
-        proc.terminate()
+        # WHY no mark and no signal for an exited child: it stays registered until its frame
+        # is published and its message acked, so a stop can land after the exit. The stop did
+        # not cause that exit, and a mark would have the supervisor classify a signal death as
+        # this cancel; "ok" still tells the App this worker owns the run, so it writes no
+        # tombstone, and the supervisor publishes the exit's own frame.
+        if proc.returncode is None:
+            self._cancelled.add(topic)
+            _terminate_child(proc)
         await msg.respond(b"ok")
 
     async def _drain(self) -> None:
@@ -702,19 +728,7 @@ class Worker:
         self._terminating.set()
         while self._active:
             for proc in tuple(self._children):
-                # WHY the guard (review follow-up V-1): `_release_child` removes a finished
-                # child only AFTER its publish and ack round trips, so an EXITED child is
-                # routinely still here when this pass lands — and `terminate()` on one is
-                # NOT harmless. A real transport raises `ProcessLookupError` (an `OSError`)
-                # from `_check_proc` once the process is reaped; unsuppressed it escaped
-                # into the shared TaskGroup and SIGKILLed every remaining draining child —
-                # the P2-1 cascade, reintroduced by the drain, on every drain. A child
-                # whose exit was observed is skipped outright; one reaped in the window
-                # before the watcher fires (returncode still None) is suppressed.
-                if proc.returncode is not None:
-                    continue
-                with contextlib.suppress(ProcessLookupError):
-                    proc.terminate()
+                _terminate_child(proc)
             await asyncio.sleep(_DRAIN_POLL_S)
         # E5 P2 spec R6: the outcomes still being retried get what is left of the grace, and
         # at least the floor: a run killed just now queued its outcome at the deadline.
@@ -917,6 +931,8 @@ def run_worker(settings: Settings | None = None) -> None:
                 ),
                 claims=claims,
                 topic_claim_budget_s=settings.topic_claim_budget_s,
+                # FEATURE (Unit 6, C14): a prepared run's begin, on the control connection.
+                prepared=PreparedBegin(nc, budget_s=BEGIN_BUDGET_S),
             )
             await worker.run()
         finally:

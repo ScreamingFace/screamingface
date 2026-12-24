@@ -11,7 +11,8 @@ renewed by a conditional write, so of two App processes only one starts its Cand
 driver that lost its lease stops.
 
 INVARIANT (D6): a Candidate keeps one topic, and one trace, for its whole life. A start whose fate
-is unknown is sent again under the same topic; the queue, or a worker's claim, drops a repeat.
+is unknown is sent again under the same topic; the queue, or a worker's claim, drops a repeat. A
+marked Candidate's publish is not, once it reserved capacity (`runs.prepared_dispatch`).
 
 LAYERING: control plane (`runs`).
 """
@@ -26,7 +27,9 @@ import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Protocol, cast
+from uuid import UUID
 
 from screamingface_engine.artifacts.run_results import result_prefix
 from screamingface_engine.auth.token import new_topic
@@ -41,6 +44,7 @@ from screamingface_engine.config import Settings
 from screamingface_engine.ports import IdentityAwareJobRunner, QueueReadError, StoppedBeforeSchedule
 from screamingface_engine.runner_queue import RunQueueUnavailable
 from screamingface_engine.runs.db import UNAVAILABLE_ERRORS
+from screamingface_engine.runs.prepared_dispatch import prepared_start, schedule_prepared_candidate
 from screamingface_engine.runs.records import (
     P1_PENDING_GRACE,
     CandidateStart,
@@ -51,6 +55,7 @@ from screamingface_engine.runs.records import (
     StopReason,
 )
 from screamingface_engine.runs.registry import RunCanceled
+from screamingface_engine.runs.scan_pool import ScanBusy
 from screamingface_engine.runs.stopping import make_stops
 from screamingface_engine.scheduling import schedule_run
 from screamingface_engine.stopping import stop_topic
@@ -131,6 +136,7 @@ class DriverRegistry(Protocol):
     def mark_scheduled(self, topic: str) -> Awaitable[bool]: ...
     def settle(self, topic: str, outcome: CandidateOutcome) -> Awaitable[None]: ...
     def stop_done(self, topic: str) -> Awaitable[None]: ...
+    def prepared_slot(self, run_id: str, index: int) -> Awaitable[UUID]: ...
 
 
 class _Start(enum.Enum):
@@ -370,23 +376,30 @@ class RunDrivers:
 
     async def _start(self, plan: StartPlan, pending: PendingStart) -> _Start:
         """Bind the Candidate's topic, schedule its start and mark it scheduled (R1)."""
+        try:
+            # Unit 6 (C14): read before anything is bound, and only once per attempt.
+            prepared = await prepared_start(pending.start.url4)
+        except ScanBusy:
+            # WHY a retry: nothing proved the start ordinary, and nothing was bound or sent.
+            logger.warning("a start of %s waits for a free scan slot", plan.run_id)
+            return _Start.RETRY
         topic = pending.topic or new_topic()
         trace_id = pending.trace_id or secrets.token_hex(16)
-        result = await self._send(plan, pending, topic, trace_id)
+        result = await self._send(plan, pending, topic, trace_id, prepared=prepared)
         if result is _Start.STARTED and not await self._registry.mark_scheduled(topic):
             # A stop landed during the start and owes it a stop (R9).
             await self._make_stops([topic])
         return result
 
     async def _send(
-        self, plan: StartPlan, pending: PendingStart, topic: str, trace_id: str
+        self, plan: StartPlan, pending: PendingStart, topic: str, trace_id: str, *, prepared: bool
     ) -> _Start:
         try:
             with self._job_runner.start_attempt(topic):
                 await self._registry.bind(
                     plan.owner, plan.run_id, pending.index, topic, trace_id=trace_id
                 )
-                await self._schedule(plan, pending, topic, trace_id)
+                await self._schedule(plan, pending, topic, trace_id, prepared=prepared)
         except (RunCanceled, StoppedBeforeSchedule):
             result = _Start.DONE  # the stop settles it (R9)
         except JobRunnerAtCapacity as exc:
@@ -415,13 +428,17 @@ class RunDrivers:
         return plan.deadline_at + timedelta(seconds=backstop)
 
     async def _schedule(
-        self, plan: StartPlan, pending: PendingStart, topic: str, trace_id: str
+        self, plan: StartPlan, pending: PendingStart, topic: str, trace_id: str, *, prepared: bool
     ) -> None:
         if plan.owner_unreadable:
             raise OwnerUnreadable  # `_refused` fails the Candidate; nothing is sent (R16)
         start: CandidateStart = pending.start
         cache = CachePolicy() if start.use_cache else CachePolicy(participate=False)
-        await schedule_run(
+        # Unit 6 (C14): a Candidate goes through its admission slot unless its start is proven
+        # ordinary; a refusal fails it as `_refused` says, and no uncertain publish is sent again.
+        slotted = partial(schedule_prepared_candidate, self._registry.prepared_slot)
+        schedule = partial(slotted, plan.run_id, pending.index) if prepared else schedule_run
+        await schedule(
             self._job_runner,
             self._model_admission,
             topic,

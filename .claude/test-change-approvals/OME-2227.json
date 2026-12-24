@@ -1,0 +1,17 @@
+{
+  "issue": "OME-2227",
+  "branch": "OME-2227-engine-dormant-router-input-ref-capability",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-21",
+  "reason": "Approve updating test_router_capabilities_config.py (remove the three dormant-refusal entries for router-input-ref-v1 and update the module docstring) and inverting test_prepared_input_wiring.py (require router-v1 for router-input-ref-v1, confirm paired acceptance, and keep default [] dormant) for Engine recognition of router-input-ref-v1 while keeping URL4_CLOUD_ADVERTISED_CAPABILITIES dormant at [].",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_router_capabilities_config.py": {
+      "base_blob": "b6b0c4cf5832b60f9e4378ee96825ea9233d6097",
+      "approved_blob": "4966111f776168bbb4259206845980ade46e81ac"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_input_wiring.py": {
+      "base_blob": "ccb9591f789146e81ffdf402c82dd8ef6b89badb",
+      "approved_blob": "18a7db0c16240ee66c5b5b41ebf85fd6f9ee8629"
+    }
+  }
+}

@@ -49,6 +49,11 @@ _NESTED = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|[{}\[\]"]', re.DOTALL)
 # WHY: a JSON spelling of these names spends at most six characters (``\uXXXX``) on each one.
 _KEY_LIMIT = 2 + 6 * len("schema")
 _SCHEMA_LIMIT = 2 + 6 * len(ROUTER_SPEC_REF_SCHEMA)
+_REF_KEY = "definition_ref"
+_REF_KEY_LIMIT = 2 + 6 * len(_REF_KEY)
+
+PREPARED_CLAIM_TEXTS = (_REF_KEY, ROUTER_SPEC_REF_SCHEMA)
+"""What a claim `names_prepared_definition` accepts spells plainly or behind a JSON ``\\u``."""
 
 
 def _digest(value: str) -> str:
@@ -162,6 +167,22 @@ def _root_claims(text: str) -> bool:
     )
 
 
+def names_prepared_definition(text: str) -> bool:
+    """Whether ``text`` is one JSON object whose own members name a prepared definition.
+
+    The reference ``schema``, or any ``definition_ref`` member, however JSON escapes them, valid
+    or not: what a prepared request's marker reads (C14), never what ADMIT accepts.
+    WHY the root's members only, read as `_root_claims` reads them: one linear pass with no
+    recursion and no whole decode, so no ``q`` nests it deep enough to fail.
+    """
+    members = _root_members(text)
+    return members is not None and any(
+        (key := _decoded(text, *key_span, _REF_KEY_LIMIT)) == _REF_KEY
+        or (key == "schema" and _decoded(text, *value, _SCHEMA_LIMIT) == ROUTER_SPEC_REF_SCHEMA)
+        for key_span, value in members
+    )
+
+
 _Span = tuple[int, int]
 
 
@@ -269,9 +290,11 @@ def inline_router_spec(text: str, frozen: bytes | None) -> str:
 
 
 __all__ = [
+    "PREPARED_CLAIM_TEXTS",
     "ROUTER_SPEC_REF_SCHEMA",
     "DefinitionRef",
     "RouterSpecRef",
     "definition_reference",
     "inline_router_spec",
+    "names_prepared_definition",
 ]

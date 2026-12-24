@@ -1,0 +1,14 @@
+{
+  "issue": "OME-2223",
+  "branch": "OME-2223-frozen-copy-sweep-pause",
+  "approver": "owner (ionesio), approved in plain words in the OME-2223 session on 2026-12-21: \"design approved and test changes approved\"",
+  "date": "2026-12-21",
+  "scope": "test_frozen_copy_sweep_lifespan.py only: the _app helper turns AIGW_FROZEN_COPY_SWEEP_ENABLED on by default (None leaves it out); the first test is renamed from \"always arms\" to \"arms when enabled\"; test_no_setting_can_turn_the_sweep_off becomes test_the_switch_is_off_by_default_and_is_the_only_sweep_switch; the module docstring names the switch. Two new tests are added. The other test bodies do not change.",
+  "reason": "The temporary pause of the sweep (spec docs/spec/2026-12-21-frozen-copy-sweep-pause.md) adds a switch with the default off, which reverses the Q22 assertion that no switch exists.",
+  "files": {
+    "apps/aigateway/tests/unit/test_frozen_copy_sweep_lifespan.py": {
+      "base_blob": "657de6f00efbfd283f5b4d7d09ef7cdb16b6d36b",
+      "approved_blob": "35c3ff1f27bc8baded7ae1570948418cfd3059be"
+    }
+  }
+}

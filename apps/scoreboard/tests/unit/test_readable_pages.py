@@ -24,6 +24,7 @@ class Page(HTMLParser):
         self.text: dict[str, str] = {}
         self.links: list[str] = []
         self.cells: list[str] = []
+        self.cell_links: list[list[str]] = []
         self.tags: list[tuple[str, dict[str, str | None]]] = []
         self.stack: list[tuple[str, str | None]] = []
         self.feed(markup)
@@ -33,8 +34,11 @@ class Page(HTMLParser):
         self.tags.append((tag, values))
         if tag == "td":
             self.cells.append("")
+            self.cell_links.append([])
         if values.get("href"):
             self.links.append(str(values["href"]))
+            if any(open_tag == "td" for open_tag, _ in self.stack):
+                self.cell_links[-1].append(str(values["href"]))
         ident = values.get("id")
         if ident:
             self.elements[ident] = values

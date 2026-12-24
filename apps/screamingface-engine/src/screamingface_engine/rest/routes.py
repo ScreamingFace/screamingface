@@ -15,6 +15,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mappin
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, Request, Response
@@ -51,21 +52,31 @@ from screamingface_engine.rest.artifacts import artifact_response
 from screamingface_engine.rest.cache_policy import resolve
 from screamingface_engine.rest.caller_watch import WAIT_GONE, first_or_gone
 from screamingface_engine.rest.interest import SubscriberGate
+from screamingface_engine.rest.prepared_get import (
+    Started,
+    prepared_get_root,
+    read_prepared_get,
+    start_prepared_get,
+)
+from screamingface_engine.rest.prepared_pending import Answer, Pending, PendingGets, problem_for
 from screamingface_engine.rest.runs_boundary import (
     PRIVATE_HEADERS_DOC,
     RUN_CANCELED,
     problem,
     request_caller,
     request_source_credentials,
+    request_stopper,
 )
 from screamingface_engine.rest.selector import X_PROFILE_PARAMETER, refuse_selector
 from screamingface_engine.rest.sessions import RunSessions
-from screamingface_engine.rest.stopping import QUEUE_UNAVAILABLE_RETRY_AFTER_S, stop_topic
+from screamingface_engine.rest.stopping import QUEUE_UNAVAILABLE_RETRY_AFTER_S, stop_root
+from screamingface_engine.rest.topic_owner import claim_ordinary_topic
 from screamingface_engine.runner_queue import RunQueueUnavailable
+from screamingface_engine.runs.prepared_inputs import PreparedInputStore
 from screamingface_engine.scheduling import (  # noqa: F401 - the start route's helper, read by its tests
     named_dynamic_models as _named_dynamic_models,
 )
-from screamingface_engine.scheduling import schedule_run
+from screamingface_engine.scheduling import schedule_prepared_run, schedule_run
 from screamingface_engine.tracing.accept import AcceptSpan
 from screamingface_engine.world.wire import MALFORMED_HEADER
 from url4.streaming.interfaces import (
@@ -680,6 +691,66 @@ async def _run_sync(
     return response
 
 
+@dataclass(frozen=True, slots=True)
+class _PreparedStart:
+    """A prepared GET whose admission committed, as its pending answer reads it."""
+
+    topic: str
+    store: PreparedInputStore
+    started: Started
+    accept: AcceptSpan | None
+    mode: tuple[bool, str | None]
+    """The frozen-copy mode echo: capture, replay (OME-1307)."""
+
+
+async def _prepared_started(
+    deps: _Deps, run: _PreparedStart, pref: _Prefer, request: Request
+) -> Response:
+    """The answer to a prepared GET whose admission committed (C14), decided by its committed
+    kind (`rest/prepared_pending.py`): a ``respond-async`` start reads it once, a synchronous one
+    within its wait, under a hold that begins only now.
+
+    WHY a hold after the publish is safe: the orphan reaper arms when an audience LEAVES, so a run
+    nobody has held yet is not armed in the moment before this hold.
+    """
+    if run.started.confirmed:
+        _enqueued(run.accept)
+    pending = PendingGets(run.store, getattr(request.app.state, "prepared_signals", None))
+    wait = partial(pending.wait, deps.stream, run.topic, run.started.admission_id)
+    if pref.respond_async:
+        response = await _prepared_answer(deps, run, await wait(0.0))
+    else:
+        cap = deps.settings.sync_max_wait_s
+        async with deps.sessions.hold_sync(run.topic):
+            bound = cap if pref.wait_s is None else min(pref.wait_s, cap)
+            decided = await first_or_gone(wait(bound), request.is_disconnected)
+            # WHY a 202 for a caller who left: nobody reads this answer.
+            decided = decided if isinstance(decided, Pending) else Pending(Answer.ACCEPTED)
+            response = await _prepared_answer(deps, run, decided)
+    # WHY again after an unconfirmed start: an answer with no problem is a committed outcome.
+    _enqueued(run.accept)
+    return response
+
+
+async def _prepared_answer(deps: _Deps, run: _PreparedStart, decided: Pending) -> Response:
+    """The response a decided prepared answer is: a problem, a body, or the ``202``."""
+    if decided.answer is Answer.STOPPED:
+        # WHY: a stop this GET read is committed, so the runner frees what its own read after
+        # the publish could not.
+        await deps.job_runner.settle_prepared_stop(run.topic, run.started.admission_id)
+    problem_answer = problem_for(decided, confirmed=run.started.confirmed)
+    if problem_answer is not None:
+        raise problem_answer
+    if decided.terminal is not None:
+        response = await _terminal_response(decided.terminal, None, deps.artifact_store)
+    elif decided.answer is Answer.RESULT:
+        response = await _result_response(decided.result, deps.artifact_store)
+    else:
+        return _accepted(run.topic, *run.mode)
+    response.headers.update(_mode_echo(*run.mode))
+    return response
+
+
 @router.post(
     "/token",
     tags=["Token"],
@@ -728,8 +799,12 @@ _START_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
     409: {
         **_problem(
-            "A run already exists for this topic (single-shot), or the topic was stopped before "
-            "the run started (`code: run_canceled`)."
+            "A run already exists for this topic, even one that ended (single-shot), with no "
+            "code; or the topic was stopped before the run started (`code: run_canceled`). For a "
+            "run that reads prepared inputs, `run_canceled` is only sent before its admission; a "
+            "stop that wins after its admission while this response is pending is "
+            "`code: cancelled` (detail `the run was stopped`), for a synchronous or a "
+            "`respond-async` start alike."
         ),
         "headers": PRIVATE_HEADERS_DOC,
     },
@@ -745,8 +820,24 @@ _START_RESPONSES: dict[int | str, dict[str, Any]] = {
     504: _problem("The run exceeded its 16 h deadline."),
 }
 _STOP_RESPONSES: dict[int | str, dict[str, Any]] = {
-    204: {"description": "Stopped and the stream purged (idempotent)."},
+    204: {
+        "description": (
+            "The stop is done (idempotent; the same answer for any topic). For a run that reads "
+            "prepared inputs, its durable stop decision is committed and the stop operation "
+            "completed, with the bound stop where one applies; no stream is purged. Otherwise "
+            "the run is stopped and its stream deleted, keeping its terminal frame. A 204 does "
+            "not mean that a worker received the stop."
+        )
+    },
     403: _problem("The capability token is not authorized for that topic."),
+    503: {
+        **_problem(
+            "The stop could not be confirmed (the queue, or the stop decision of a run that "
+            "reads prepared inputs); retrying is safe. A committed decision survives a queue "
+            "failure, and a retry makes no second terminal transition."
+        ),
+        "headers": {"Retry-After": {"schema": {"type": "integer"}}},
+    },
 }
 
 
@@ -869,6 +960,10 @@ async def start_run(  # noqa: PLR0915 - one ordered accept path; each read refus
         # INVARIANT (C16): after auth and the selector refusal, before any application work: the
         # 503 below, `q` validation, `Prefer`, the subscriber 428, topic claim and scheduling.
         _refuse_oversized_target(request.scope)
+        # INVARIANT (C14): a prepared `q` on a node that serves none is refused here, before the
+        # 503 below and every later prerequisite; any other `q` goes on unchanged. An ambiguous
+        # `q` is read here by one off-loop scan, whose reading its admission holds.
+        prepared_root = await prepared_get_root(request, q)
         deps = _deps(request)
         url4 = _require_q(q)
         pref = _parse_prefer(prefer or "")
@@ -893,6 +988,38 @@ async def start_run(  # noqa: PLR0915 - one ordered accept path; each read refus
             if len(request.headers.getlist("User-Agent")) == 1
             else None
         )
+        if prepared_root is not None:
+            # INVARIANT (C14): no topic claim, queue read or audience hold before the admission
+            # commits; the runner commits it inside its start, after its own capacity check.
+            prepared = await read_prepared_get(request, claims, prepared_root, url4)
+            started = await start_prepared_get(
+                prepared,
+                partial(
+                    schedule_prepared_run,
+                    deps.job_runner,
+                    deps.model_admission,
+                    topic,
+                    url4,
+                    deps.settings.job_deadline_s,
+                    traceparent=accept.traceparent if accept is not None else inbound_traceparent,
+                    identity=identity,
+                    cache=_converge_cache(deps, topic, cache_control, clock),
+                    answer_seed=answer_seed,
+                    client_version=client_version,
+                    capture=capture,
+                    replay_frozen_copy=replay_frozen_copy,
+                    source_credentials=source_credentials,
+                    # WHY claimed: a worker begins a prepared run only for a claim it confirmed.
+                    exclusive=True,
+                ),
+            )
+            run = _PreparedStart(
+                topic, prepared_root.store, started, accept, (capture, replay_frozen_copy)
+            )
+            return await _prepared_started(deps, run, pref, request)
+        # INVARIANT (C14): the topic's kind after every check above, before its claim, queue read,
+        # audience hold or schedule: a prepared GET's topic is the existing 409 here.
+        await claim_ordinary_topic(request, claims)
         async with _claim_topic(deps, topic):
 
             async def schedule() -> None:
@@ -971,14 +1098,17 @@ def _accepting(accept: AcceptSpan | None) -> Iterator[None]:
 @router.delete(
     "/",
     tags=["Execution"],
-    summary="Stop a run and purge its stream",
+    summary="Stop a run",
     responses=_STOP_RESPONSES,
     description=(
-        "Stop the Job for the token's topic and purge its stream (idempotent) → ``204`` (spec §5)."
+        "Stop the Job for the token's topic (idempotent) -> ``204`` (spec section 5). An ordinary "
+        "run's stream is deleted, keeping its terminal frame; a run that reads prepared inputs is "
+        "stopped by its durable decision, then its bound stop, and no stream is purged."
     ),
 )
 async def stop_run(request: Request, claims: VerifiedClaims, topic: str | None = None) -> Response:
-    """Stop the run for the token's topic and purge its stream; raise 403 on a topic mismatch."""
+    """Stop the run for the token's topic; raise 403 on a topic mismatch. An ordinary run's
+    stream is deleted; a prepared run's stop purges nothing (C14)."""
     deps = _deps(request)
     sub = str(claims["sub"])
     if topic is not None and topic != sub:
@@ -988,5 +1118,6 @@ async def stop_run(request: Request, claims: VerifiedClaims, topic: str | None =
             detail="the capability token is not authorized for that topic",
         )
     _logger.info("run stop requested topic=%s", sub)
-    await stop_topic(deps.job_runner, deps.stream, sub)
+    stops = getattr(request.app.state, "prepared_stops", None)
+    await stop_root(deps.job_runner, deps.stream, stops, sub, request_stopper(request, claims))
     return Response(status_code=204)

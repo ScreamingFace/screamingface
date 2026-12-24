@@ -1,5 +1,9 @@
 # Frozen copy retention — stop the unbounded growth of the pinned cache store
 
+> **Paused 2026-12-21:** Q22 ("no switch") is paused. The sweep runs only when
+> `AIGW_FROZEN_COPY_SWEEP_ENABLED` is true, and the default is false. See
+> `docs/spec/2026-12-21-frozen-copy-sweep-pause.md`.
+
 **Issue:** OME-1947 (`bug`, no parent epic; filed 2026-11-17; all stacks stay under this issue
 `[stated ans:Q26]`) · **Status:** approved by the owner on 2026-11-17, after review round 6.
 Stack A is built (pull request #1911). The plans for stacks B and C are written and reviewed,

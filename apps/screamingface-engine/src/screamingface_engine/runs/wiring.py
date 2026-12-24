@@ -35,6 +35,17 @@ from screamingface_engine.ports import IdentityAwareJobRunner
 from screamingface_engine.runs import db
 from screamingface_engine.runs.consumer import DEFAULT_RETRY_S, OutcomeWriter
 from screamingface_engine.runs.driver import DriverSettings, RunDrivers
+from screamingface_engine.runs.prepared_inputs import prepared_input_store
+from screamingface_engine.runs.prepared_wiring import (
+    PREPARED_TASKS,
+    check_fleet_store,
+    check_fleet_switch,
+    clear_prepared,
+    fleet_settlement_store,
+    open_prepared,
+    publish_prepared,
+    start_prepared_tasks,
+)
 from screamingface_engine.runs.sealing import EmailSeal, decode_key
 from screamingface_engine.runs.store import TortoiseRunStore
 from screamingface_engine.runs.sweeps import RunSweeper
@@ -257,7 +268,19 @@ class _RunsLifecycle:
             migrate_first=self._local,
         )
         self._app.state.run_registry = store
-        writer = OutcomeWriter(self._outcomes, store, retry_s=self._writer_retry_s)
+        # WHY two stores: only an advertising node admits; a fleet that may admit settles (C14 G6).
+        inputs = prepared_input_store(
+            self._settings.advertised_capabilities, store.context, local=self._local
+        )
+        settling = fleet_settlement_store(self._settings, store.context, local=self._local)
+        check_fleet_store(self._settings, settling, local=self._local)
+        prepared = open_prepared(
+            self._settings, inputs, store.context, job_runner=self._job_runner, settling=settling
+        )
+        publish_prepared(self._app.state, prepared)
+        writer = OutcomeWriter(
+            self._outcomes, store, retry_s=self._writer_retry_s, prepared=prepared.outcomes
+        )
         loop = asyncio.get_running_loop()
         self._app.state.outcome_writer_task = loop.create_task(writer.run())
         sweeper = RunSweeper(
@@ -272,6 +295,7 @@ class _RunsLifecycle:
         self._app.state.run_sweep_task = loop.create_task(
             sweeper.run(interval_s=self._settings.run_sweep_interval_s)
         )
+        start_prepared_tasks(self._app.state, prepared, store.context, local=self._local, loop=loop)
         self._start_drivers(store, loop)
 
     def _start_drivers(self, store: TortoiseRunStore, loop: asyncio.AbstractEventLoop) -> None:
@@ -308,7 +332,7 @@ class _RunsLifecycle:
         try:
             # WHY the drivers before the writer: a driver settles Candidates and gives its leases
             # up, both through the registry, which closes below.
-            for name in ("run_sweep_task", "run_driver_task"):
+            for name in ("run_sweep_task", *PREPARED_TASKS, "run_driver_task"):
                 await self._cancel_task(name)
             drivers = getattr(self._app.state, "run_drivers", None)
             self._app.state.run_drivers = None
@@ -316,6 +340,8 @@ class _RunsLifecycle:
                 await drivers.aclose()
             await self._cancel_task("outcome_writer_task")
         finally:
+            # WHY first: the prepared input store shares the registry's context, closed below.
+            clear_prepared(self._app.state)
             store = self._app.state.run_registry
             self._app.state.run_registry = None
             try:
@@ -356,6 +382,8 @@ def install_runs(
     app.state.run_sweep_task = None
     app.state.run_drivers = None
     app.state.run_driver_task = None
+    # The prepared Router input parts (C14), each None while the PUT is dormant (`rest`).
+    clear_prepared(app.state)
     # Where the Run routes read results and contexts from (E5 P2 spec D9a, D9b).
     app.state.run_results = run_results
     # Spec D6: a hosted Run belongs to the verified `X-User-Email`; local mode is single-user.
@@ -374,6 +402,9 @@ def install_runs(
             "URL4_CLOUD_RUN_EMAIL_KEY is not set; a hosted Engine with Runs on seals each Run's "
             "owner email with it (DEPLOYMENT.md: turn Runs on)"
         )
+    check_fleet_switch(settings, hosted=not local and bool(url))
+    if not url:
+        check_fleet_store(settings, None, local=local)
     lifecycle = _RunsLifecycle(
         app,
         settings,

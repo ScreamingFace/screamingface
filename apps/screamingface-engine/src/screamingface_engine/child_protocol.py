@@ -30,12 +30,14 @@ import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, cast
 
 SPEC_VERSION = "2"
 """The RUN_SPEC major version (erd.md §3). A child refuses any other."""
 MAX_SPEC_BYTES = 1024 * 1024
 """The largest RUN_SPEC line a child reads (erd.md §3). A queue message is far smaller."""
+MAX_GRANT_CHARS = 1024
+"""The longest prepared input grant a RUN_SPEC carries: `runs.prepared_grant`'s own limit."""
 CONTROL_FD_ENV = "URL4_CLOUD_CONTROL_FD"
 """The env var naming the control pipe's write end in the child (inherited through the exec)."""
 ACK = b"ACK\n"
@@ -66,6 +68,11 @@ class Ready:
 class RunSpec:
     env: dict[str, str]
     io_concurrency: int
+    # FEATURE: Unit 6 prepared Router inputs (C14). The App's grant for the worker's claim: the
+    # one key a run reads its prepared inputs with. WHY here and not in `env`: the environment
+    # is inherited by whatever the run spawns and shows in process listings; this line is read
+    # once from a private pipe. Never in a repr.
+    grant: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -79,6 +86,8 @@ class Settled:
     finished_at: datetime = field(default_factory=lambda: datetime.now(UTC), compare=False)
     # The Candidate's record, cut to fit (`candidate_record.fit_record`), or None.
     record: dict[str, Any] | None = field(default=None, compare=False)
+    # Whether the run's terminal frame called its failure permanent; None when it had no error.
+    permanent: bool | None = None
 
 
 def encode_settled(settled: Settled) -> bytes:
@@ -91,6 +100,9 @@ def encode_settled(settled: Settled) -> bytes:
     }
     if settled.record is not None:
         body["record"] = settled.record
+    # INVARIANT: written only when known, so a line without it keeps its form.
+    if settled.permanent is not None:
+        body["permanent"] = settled.permanent
     return _SETTLED + json.dumps(body, separators=(",", ":")).encode() + b"\n"
 
 
@@ -113,16 +125,26 @@ def decode_settled(line: bytes) -> Settled:
         exact = None if cost is None else Decimal(cost)
     except InvalidOperation as exc:
         raise ProtocolError("a SETTLED cost travels as a decimal string") from exc
-    record = body.get("record")
-    if record is not None and not isinstance(record, dict):
-        raise ProtocolError("a SETTLED record is a JSON object")
+    record, permanent = _optional(body)
     return Settled(
         status=status,
         error_code=code,
         cost_usd=exact,
         finished_at=_aware_time(body.get("finished_at")),
         record=record,
+        permanent=permanent,
     )
+
+
+def _optional(body: dict[str, Any]) -> tuple[dict[str, Any] | None, bool | None]:
+    """A SETTLED line's optional record and permanence, each absent or of its one type."""
+    record, permanent = body.get("record"), body.get("permanent")
+    if record is not None and not isinstance(record, dict):
+        raise ProtocolError("a SETTLED record is a JSON object")
+    # WHY bool apart: 1 and 0 are ints to JSON readers, never a permanence.
+    if permanent is not None and not isinstance(permanent, bool):
+        raise ProtocolError("a SETTLED permanent is a JSON boolean")
+    return cast("dict[str, Any] | None", record), permanent
 
 
 def _aware_time(value: object) -> datetime:
@@ -170,8 +192,15 @@ def refused_code(line: bytes) -> str | None:
     return line[len(_REFUSED) :].strip().decode(errors="replace") or "spec_malformed"
 
 
-def encode_spec(env: dict[str, str], *, io_concurrency: int) -> bytes:
-    body = {"spec_version": SPEC_VERSION, "env": env, "io_concurrency": io_concurrency}
+def encode_spec(env: dict[str, str], *, io_concurrency: int, grant: str | None = None) -> bytes:
+    body: dict[str, Any] = {
+        "spec_version": SPEC_VERSION,
+        "env": env,
+        "io_concurrency": io_concurrency,
+    }
+    # INVARIANT: no grant, no key: the line is byte for byte what it was before grants.
+    if grant is not None:
+        body["grant"] = grant
     # `ensure_ascii=False`: `\uXXXX` escapes would grow a spec past the limit that its
     # decoded size fits.
     return json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
@@ -197,12 +226,25 @@ def decode_spec(line: bytes) -> RunSpec:
         raise SpecError("spec_malformed", "RUN_SPEC env must map strings to strings")
     if not isinstance(io, int) or isinstance(io, bool) or io < 1:
         raise SpecError("spec_malformed", "RUN_SPEC io_concurrency must be a positive integer")
-    return RunSpec(env=env, io_concurrency=io)
+    grant = body.get("grant")
+    if "grant" in body and not _grant_text(grant):
+        raise SpecError("spec_malformed", "RUN_SPEC grant must be printable ASCII text")
+    return RunSpec(env=env, io_concurrency=io, grant=grant if isinstance(grant, str) else None)
+
+
+def _grant_text(value: object) -> bool:
+    """Whether ``value`` is 1 to `MAX_GRANT_CHARS` printable ASCII characters, no spaces."""
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= MAX_GRANT_CHARS
+        and all("!" <= char <= "~" for char in value)
+    )
 
 
 __all__ = [
     "ACK",
     "CONTROL_FD_ENV",
+    "MAX_GRANT_CHARS",
     "MAX_SPEC_BYTES",
     "SPEC_VERSION",
     "ProtocolError",

@@ -258,9 +258,16 @@ storage, API, IR or serving decision cannot be stated unambiguously here.
   separately qualified activation.
 - url4 leaf: pinned in C19, the `url4.src` keyword `at_most_one=` and the two-plus failure code
   `x.expansion_too_many`.
-- Unit 7: placement refusal messages; the forms C18 leaves open (the member read, its route and the
-  marked member slot, the Pipeline gate, a Router as a panel Gate's decision call in the IR, the
-  report view of that Gate).
+- Unit 7 (**amendment pending owner approval**): the placement refusal messages are pinned in
+  [C18 Placement refusals](contracts-placement.md#placement-refusals), with the leaf that lifts
+  each. The forms C18 left open are pinned there too: the member read, its route and the marked
+  member slot in C18 Member slot; the Pipeline gate in C18 Pipeline; the report view of that Gate in
+  C18 Result and ownership. A Router as a panel Gate's decision call in the SDK IR (`BranchNode` /
+  `_sf_recipe`) stays held: its authoring and its Recipe metadata are refused as C18 Placement
+  refusals states, `_decode_gate` keeps requiring a Fusion panel, and the later SDK
+  compiler/rebuild leaf pins its closed form and decode/rebuild fixtures in C15/C18 before its
+  writer code. The first Router-in-Fusion leaf likewise pins in C15, before its writer code, how
+  both decoders read a Router node that is a direct member of the root Fusion.
 - Unit 8A (contract landed in #2082, `99072d273`): the checkpoint, artifact and serving boundary,
   native scalar wire, labels, token budget and refusal are pinned in the
   [C7 fixed-label reference](contracts-replay.md#fixed-label-reference-unit-8a). The isolated

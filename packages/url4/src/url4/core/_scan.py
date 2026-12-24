@@ -14,6 +14,7 @@ one implementation instead of each carrying their own copy.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 
 _OPENERS = "({"
@@ -25,6 +26,31 @@ _CLOSERS = ")}"
 ASCII_WHITESPACE = " \t\n\r\x0b\x0c"
 
 
+class _OpenTail(threading.local):
+    """Per thread: the last text seen to hold a quote run that never closes.
+
+    ``pair`` is that text and the earliest index whose scan ran off its end. Every
+    ``'`` at or after that index is open too (see ``skip_quoted``), so it is
+    answered without rescanning the tail.
+
+    WHY shared across calls: url4's own loops rescan ONE text call after call
+    (``balanced_body`` per group in ``grammar._parse_bare``, per ``!`` in
+    ``_splitters``), so state local to one call would still pay O(n) per call.
+    WHY per thread: a slot shared by all threads lets two threads rescanning
+    different texts evict each other's record before every call — quadratic
+    again. A single scan never relies on it (see its ``closes`` flag).
+    INVARIANT: ``pair`` only ever records a proven fact about an immutable
+    ``str``, matched by identity (``is``, never ``id()``), so it can change how
+    long an answer takes, never the answer. It holds one text per thread, until
+    that thread meets another open quote run or exits.
+    """
+
+    pair: tuple[str, int] = ("", 0)
+
+
+_open_tail = _OpenTail()
+
+
 def skip_quoted(text: str, i: int) -> int:
     """Return the index just past the quote run opening at ``i``.
 
@@ -33,7 +59,24 @@ def skip_quoted(text: str, i: int) -> int:
     literal character, preserving tolerance for malformed input. Callers can
     therefore detect the unterminated case by ``skip_quoted(t, i) == i + 1``
     (a terminated run, even the empty ``''``, always returns ``>= i + 2``).
+
+    Linear in total: once the run from ``u`` is known never to close, a ``'`` at
+    any ``p > u`` cannot close either. The scan from ``u`` either lands on ``p``
+    — then it would have closed there — or steps over ``p`` as the escaped half
+    of ``\\'`` and resumes at ``p + 1``, exactly where the scan from ``p`` starts,
+    so both end the same way. Such a ``p`` is answered without a scan.
+
+    The forward scanners below keep that fact in a local ``closes`` flag: once
+    one run is found open, every later ``'`` they meet is a literal and is not
+    asked about again. Each scan is thereby linear on its own, whatever runs
+    between or inside its steps.
+    INVARIANT: the flag is only sound because those scans move forward — every
+    later ``'`` lies after the run found open (negative starts included: the
+    indices still only grow).
     """
+    open_text, open_from = _open_tail.pair
+    if text is open_text and i >= open_from and text.startswith("'", i):
+        return i + 1
     j = i + 1
     n = len(text)
     # INVARIANT: everything scanned so far belongs to the quote run opened at
@@ -50,6 +93,8 @@ def skip_quoted(text: str, i: int) -> int:
             return j + 1
         else:
             j += 1
+    if text is not open_text or i < open_from:
+        _open_tail.pair = (text, i)
     return i + 1
 
 
@@ -66,6 +111,7 @@ def iter_top_level(expr: str) -> Iterator[tuple[int, str]]:
     depth = 0
     i = 0
     n = len(expr)
+    closes = True  # WHY: after one run never closes, later quotes are literals (skip_quoted)
     # INVARIANT: only characters at combined depth 0 OUTSIDE every quote run
     #     are yielded — a separator inside ``(…)``/``{…}`` or ``'…'`` always
     #     belongs to its enclosing region and is never seen as structural
@@ -75,7 +121,8 @@ def iter_top_level(expr: str) -> Iterator[tuple[int, str]]:
     while i < n:
         ch = expr[i]
         if ch == "'":
-            end = skip_quoted(expr, i)
+            end = skip_quoted(expr, i) if closes else i + 1
+            closes = end > i + 1
             if end == i + 1 and depth == 0:
                 yield i, ch
             i = end
@@ -99,19 +146,24 @@ def iter_non_string_chars(text: str) -> Iterator[tuple[int, str]]:
     """
     i = 0
     n = len(text)
+    closes = True
     # INVARIANT: a character inside a complete ``"…"`` literal is never
     #     yielded — structural characters there cannot perturb a caller's
     #     depth scan; only an unterminated ``"`` falls through as ordinary.
     # VARIANT: ``i`` strictly increases (``i = j + 1`` skips a whole literal,
     #     where ``j ≥ i + 1``; every other iteration adds 1), so iteration ends.
     while i < n:
-        if text[i] == '"':
+        if closes and text[i] == '"':
             j = i + 1
             while j < n and text[j] != '"':
                 j += 2 if text[j] == "\\" else 1
             if j < n:
                 i = j + 1
                 continue
+            # WHY: the argument in ``skip_quoted`` holds for ``"`` and its ``\\``
+            # escapes too — once one literal never closes, no later one does, so
+            # the rest is yielded without a scan per quote (linear, not quadratic).
+            closes = False
         yield i, text[i]
         i += 1
 
@@ -128,10 +180,13 @@ def balanced_braces(text: str, start: int) -> int | None:
     depth = 0
     i = start
     n = len(text)
+    closes = True  # WHY: after one run never closes, later quotes are literals (skip_quoted)
     while i < n:
         ch = text[i]
         if ch == "'":
-            i = skip_quoted(text, i)
+            end = skip_quoted(text, i) if closes else i + 1
+            closes = end > i + 1
+            i = end
             continue
         if ch == "{":
             depth += 1
@@ -154,10 +209,13 @@ def balanced_body(text: str, start: int) -> str | None:
     depth = 1
     j = start
     n = len(text)
+    closes = True  # WHY: after one run never closes, later quotes are literals (skip_quoted)
     while j < n and depth > 0:
         ch = text[j]
         if ch == "'":
-            j = skip_quoted(text, j)
+            end = skip_quoted(text, j) if closes else j + 1
+            closes = end > j + 1
+            j = end
             continue
         if ch == "(":
             depth += 1
@@ -177,9 +235,12 @@ def find_unquoted(text: str, chars: str, start: int = 0) -> int | None:
     """
     i = start
     n = len(text)
+    closes = True  # WHY: after one run never closes, later quotes are literals (skip_quoted)
     while i < n:
         if text[i] == "'":
-            i = skip_quoted(text, i)
+            end = skip_quoted(text, i) if closes else i + 1
+            closes = end > i + 1
+            i = end
             continue
         if text[i] in chars:
             return i

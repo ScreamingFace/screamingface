@@ -6,6 +6,10 @@ writer, in the App, calls `RunRegistry.settle`, so every database write stays in
 INVARIANT (spec R4): a delivery is acked only after its `settle` committed. An outcome whose write
 failed is tried again in place, then, if it still fails, left unacked for the stream to deliver
 again.
+
+FEATURE: Unit 6 prepared Router inputs (C14). While the prepared input store is open, a prepared
+root GET's terminal proposal is settled by the prepared consumer (`prepared_outcomes`), under the
+same rule: acked only once it settled, tried again in place, else left unacked.
 """
 
 from __future__ import annotations
@@ -32,6 +36,12 @@ class _Settles(Protocol):
     def settle(self, topic: str, outcome: CandidateOutcome) -> Awaitable[None]: ...
 
 
+class _SettlesPrepared(Protocol):
+    def settle(self, topic: str, outcome: CandidateOutcome) -> Awaitable[bool]:
+        """Settle a proposal it holds; False for any other outcome."""
+        ...
+
+
 class OutcomeWriter:
     def __init__(
         self,
@@ -39,10 +49,12 @@ class OutcomeWriter:
         registry: _Settles,
         *,
         retry_s: float = DEFAULT_RETRY_S,
+        prepared: _SettlesPrepared | None = None,
     ) -> None:
         self._stream = stream
         self._registry = registry
         self._retry_s = retry_s
+        self._prepared = prepared
 
     async def run(self) -> None:
         """Write outcomes until cancelled. A failure restarts the consumer after `retry_s`."""
@@ -75,7 +87,7 @@ class OutcomeWriter:
         """
         for tries_left in range(IN_PLACE_TRIES - 1, -1, -1):
             try:
-                await self._registry.settle(topic, outcome)
+                await self._write(topic, outcome)
                 return
             except Exception:
                 if not tries_left:
@@ -84,6 +96,12 @@ class OutcomeWriter:
                     "could not write the outcome of %s; trying it again", topic, exc_info=True
                 )
                 await asyncio.sleep(self._retry_s)
+
+    async def _write(self, topic: str, outcome: CandidateOutcome) -> None:
+        """WHY a proposal the prepared consumer does not hold goes on to the registry: there it
+        settles as any outcome, a no-op for a topic no Run holds."""
+        if self._prepared is None or not await self._prepared.settle(topic, outcome):
+            await self._registry.settle(topic, outcome)
 
 
 __all__ = ["DEFAULT_RETRY_S", "IN_PLACE_TRIES", "OutcomeWriter"]

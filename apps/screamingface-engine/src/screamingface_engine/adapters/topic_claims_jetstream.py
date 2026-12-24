@@ -203,18 +203,28 @@ class JetStreamTopicClaims:
             return decode_claim(entry.value or b"", entry.revision or 0)
 
     @_or_unavailable
-    async def take_over(self, topic: str, worker_id: str, revision: int) -> Claim | None:
+    async def take_over(
+        self, topic: str, worker_id: str, revision: int, *, begin_key: str | None = None
+    ) -> Claim | None:
         kv = await self._bucket()
+        value = encode_claim(worker_id, finished=False, begin_key=begin_key)
         try:
-            written = await kv.update(
-                _key(topic), encode_claim(worker_id, finished=False), last=revision
-            )
+            written = await kv.update(_key(topic), value, last=revision)
         except KeyWrongLastSequenceError:
             return None
-        return Claim(worker_id, written)
+        return Claim(worker_id, written, False, begin_key)
 
     @_or_unavailable
-    async def finish(self, topic: str, worker_id: str) -> None:
+    async def read(self, topic: str) -> Claim | None:
+        kv = await self._bucket()
+        try:
+            entry = await kv.get(_key(topic))
+        except KeyNotFoundError:
+            return None
+        return decode_claim(entry.value or b"", entry.revision or 0)
+
+    @_or_unavailable
+    async def finish(self, topic: str, worker_id: str, *, revision: int | None = None) -> None:
         kv = await self._bucket()
         key = _key(topic)
         try:
@@ -222,7 +232,10 @@ class JetStreamTopicClaims:
         except KeyNotFoundError:
             return
         claim = decode_claim(entry.value or b"", entry.revision or 0)
-        if claim.holder != worker_id or claim.finished:
+        # INVARIANT (C14): a revision-bound finish leaves any later claim alone, the same
+        # worker's included; the update below is then a compare-and-set on that revision.
+        stale = revision is not None and claim.revision != revision
+        if claim.holder != worker_id or claim.finished or stale:
             return
         try:
             await kv.update(key, encode_claim(worker_id, finished=True), last=claim.revision)

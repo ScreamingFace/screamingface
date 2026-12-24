@@ -22,12 +22,18 @@ from __future__ import annotations
 
 import contextlib
 from abc import abstractmethod
-from collections.abc import Iterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from datetime import datetime
+from enum import Enum
+from typing import Literal, Protocol, runtime_checkable
+from uuid import UUID
 
 from screamingface_engine.job_env import RunShape
 from url4.streaming.interfaces import JobRunner
-from url4.streaming.protocol import CachePolicy, OutboundFrame
+from url4.streaming.protocol import CachePolicy, ErrorInfo, OutboundFrame
+
+type TerminalStatus = Literal["succeeded", "failed", "stopped", "timed_out"]
+"""A run's terminal status, as its `terminated` frame carries it."""
 
 
 class QueueReadError(RuntimeError):
@@ -42,10 +48,70 @@ class QueueReadError(RuntimeError):
     """
 
 
+class AppendOutcome(Enum):
+    """What one conditional append of a frame after the subject's last one found (Unit 6, C14).
+
+    INVARIANT: only WRITTEN and TERMINAL_PRESENT end a writer's step; after either other answer a
+    later writer appends the frame, so neither may be read as "nothing to do".
+    """
+
+    WRITTEN = "written"
+    """This append stored the frame."""
+    TERMINAL_PRESENT = "terminal_present"
+    """The subject already ends with a terminal frame; nothing was written."""
+    CONFLICT_EXHAUSTED = "conflict_exhausted"
+    """Every try lost to another writer's frame; nothing of this writer's was stored."""
+    UNREADABLE = "unreadable"
+    """The subject could not be read, or the write's answer was lost: it may have been stored."""
+
+
 class StoppedBeforeSchedule(Exception):
     """`schedule()` found its topic already stopped by a bound stop (E5 P1 spec D12): nothing
     runs. WHY an error and not a normal return: the start must answer as canceled, and must not
     log or trace the run as scheduled."""
+
+
+class PreparedStartUnsupported(Exception):
+    """This substrate cannot start a run that reads prepared Router inputs (Unit 6, C14): it
+    called no ``admit`` and scheduled nothing."""
+
+
+type Reserve = Callable[[], Awaitable[None]]
+"""A prepared start's capacity check (Unit 6, C14): it reserves the run's capacity, or raises what
+`schedule`'s capacity check raises."""
+
+type PreparedAdmit = Callable[[Reserve], Awaitable[UUID]]
+"""A prepared start's admission (Unit 6, C14): it decides, calls ``reserve`` once, after its own
+refusals and before its commit, then commits and returns the admission id."""
+
+type PreparedStopped = Callable[[UUID], Awaitable[bool]]
+"""Whether a stop of the admission ``PreparedAdmit`` returned has committed (Unit 6, C14), read
+from the decision whichever App committed it. Raises when it cannot tell."""
+
+type PreparedFailure = Callable[[str, str, str], Awaitable[bool | None]]
+"""Runs' decision of a failure the queue's own writers make (Unit 6, C14): ``(topic, code,
+message)`` commits ``failed`` for the prepared root GET that holds ``topic`` and appends the kind
+that stands, this failure's frame when it won. None when no prepared GET holds the topic: the
+writer writes as for any run. Raises when the decision could not be read: the writer writes
+nothing."""
+
+
+@runtime_checkable
+class PreparedReplay(Protocol):
+    """A stream binding with the prepared reader rule (Unit 6, C14).
+
+    WHY a rule of its own: a prepared GET's terminal is appended again once the frames above it
+    were evicted, at a producer sequence that starts over below a resuming reader's cursor. The
+    ordinary read skips it, and that reader would wait for frames that never come.
+    """
+
+    def subscribe_ending_below(
+        self, topic: str, from_sequence: int, ends: Callable[[], Awaitable[bool]]
+    ) -> AsyncIterator[OutboundFrame]:
+        """Read as `EventConsumer.subscribe` from ``from_sequence``. At a terminal frame below it,
+        await ``ends``: True ends the read with `StreamNotFoundError`, False skips the terminal as
+        `subscribe` does, and what it raises ends the read."""
+        ...
 
 
 class IdentityAwareJobRunner(JobRunner):
@@ -128,6 +194,53 @@ class IdentityAwareJobRunner(JobRunner):
         shapes pass None."""
         ...
 
+    async def schedule_prepared(
+        self,
+        topic: str,
+        url4: str,
+        deadline_s: int,
+        *,
+        admit: PreparedAdmit,
+        stopped: PreparedStopped | None = None,
+        traceparent: str | None = None,
+        identity: Mapping[str, str] | None = None,
+        cache: CachePolicy | None = None,
+        answer_seed: int | None = None,
+        client_version: str | None = None,
+        capture: bool = False,
+        replay_frozen_copy: str | None = None,
+        source_credentials: Mapping[str, str] | None = None,
+        result_prefix: str | None = None,
+        exclusive: bool = False,
+        deadline_at: datetime | None = None,
+    ) -> str:
+        """Start the run of a prepared start (Unit 6, C14), as `schedule` does: an admitted root
+        GET, or a Run's marked Candidate, for which the driver sets ``result_prefix``,
+        ``exclusive`` and ``deadline_at`` as it does on `schedule`.
+
+        INVARIANT: after the publish, a start given ``stopped`` keeps no record of its run and
+        frees its capacity once ``stopped`` reads a committed stop of its admission: no schedule
+        outlives a stop that committed before the record was read back. A ``stopped`` that cannot
+        tell frees nothing.
+
+        INVARIANT (order): ``admit`` decides first and calls the substrate's capacity check as
+        its ``reserve``, after its own refusals and before its commit; the run, marked with the
+        admission id ``admit`` returned, follows the commit. So a full substrate never masks a
+        refusal, a capacity refusal commits nothing, and nothing runs unless ``admit`` returned
+        after it reserved. A start that ran nothing frees its capacity, whatever ``admit`` did.
+        WHY a default that refuses: a substrate that cannot run a prepared input must fail
+        closed, never run the start as an ordinary run.
+
+        Raises:
+            PreparedStartUnsupported: this substrate runs no prepared input; ``admit`` never ran.
+            StoppedBeforeSchedule: a bound stop of the topic landed before the run was queued,
+                before ``admit``, at its ``reserve`` or after it; or ``stopped`` read a committed
+                stop of the admission after the publish.
+            RuntimeError: ``admit`` returned without calling ``reserve``; nothing runs.
+            Whatever ``admit`` raises, and what `schedule` raises.
+        """
+        raise PreparedStartUnsupported(topic)
+
     @contextlib.contextmanager
     def start_attempt(self, topic: str) -> Iterator[None]:
         """Wrap one start of `topic`, from before its bind until it has scheduled or failed.
@@ -169,3 +282,47 @@ class IdentityAwareJobRunner(JobRunner):
             QueueReadError: the stream could not be read: not an answer.
         """
         return True
+
+    async def append_prepared_terminal(
+        self, topic: str, status: TerminalStatus, error: ErrorInfo | None
+    ) -> AppendOutcome:
+        """Append a prepared root GET's committed terminal as its run's own (root) frame, after the
+        subject's last frame and only while no terminal is there (Unit 6, C14).
+
+        WHY a default that refuses: a substrate that runs no prepared input has no prepared
+        subject, and must never write a terminal a prepared GET did not commit.
+
+        Raises:
+            PreparedStartUnsupported: this substrate runs no prepared input.
+        """
+        raise PreparedStartUnsupported(topic)
+
+    def observe_prepared_terminals(
+        self, observe: Callable[[TerminalStatus, TerminalStatus], None]
+    ) -> None:
+        """Have each `append_prepared_terminal` that finds a terminal already ending the subject
+        report ``observe(appended, found)``, from the read it already made (Unit 6, C14).
+
+        WHY a default that does nothing: a substrate that appends no prepared terminal finds none.
+        """
+        del observe
+
+    async def stop_prepared(self, topic: str) -> None:
+        """The bound stop of a prepared root GET (Unit 6, C14): ask whichever worker holds the
+        topic to stop it, whatever the subject's tail shows. Returns once the ask was sent,
+        answered or not. Writes no frame, no tombstone and no stop record.
+
+        Raises:
+            PreparedStartUnsupported: this substrate runs no prepared input.
+            Whatever the transport raises when the ask could not be sent.
+        """
+        raise PreparedStartUnsupported(topic)
+
+    async def settle_prepared_stop(self, topic: str, admission_id: UUID) -> None:
+        """A committed stop of ``admission_id`` that its own GET confirmed after the start's
+        ``stopped`` could not tell (Unit 6, C14): free what that read would have freed, the
+        record and the capacity of that start, and nothing of any other start of ``topic``.
+
+        WHY a default that does nothing: a substrate that keeps no record of a prepared start
+        has nothing to free.
+        """

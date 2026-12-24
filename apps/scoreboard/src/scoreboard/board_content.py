@@ -10,6 +10,7 @@ from urllib.parse import quote, urlencode
 
 from .board_citation import citation_markup
 from .board_compact import compact_parts
+from .board_models import model_details
 from .page_data import embed, fill, reveal, safe_url, score, text
 from .routes.leaderboard import LeaderboardResponse
 
@@ -49,7 +50,8 @@ def _authors(row: dict[str, Any]) -> str:
         if result:
             result.append((", ", None))
         result.append((label, url))
-    return compact_parts(result, 20, "author list") if result else "—"
+    # WHY: credited authors can differ from the submitter; do not infer evaluation credit.
+    return compact_parts(result, 20, "credit list") if result else "—"
 
 
 def _cost(value: str | None) -> str:
@@ -82,7 +84,7 @@ def _community_cells(row: dict[str, Any], benchmark_id: str) -> list[str]:
     href = "/spec.html?" + urlencode({"benchmark": benchmark_id, "spec": row["spec_id"]})
     return [
         "",
-        compact_parts([(row["spec_id"], href)], 25, "submission name"),
+        compact_parts([(row["spec_id"], href)], 25, "submission name") + model_details(row),
         text(", ".join(row["ran_with_providers"])) or "—",
         _authors(row),
         _score_cell(row),
@@ -183,7 +185,7 @@ def leaderboard_page(
         "",
         "Submission",
         "Backends",
-        "Authors",
+        "Credit",
         "Score",
         "Cost",
         "Added",

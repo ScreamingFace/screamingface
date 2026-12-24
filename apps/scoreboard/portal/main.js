@@ -352,6 +352,11 @@ window.ScorePortal = (function () {
     });
     return wrap;
   }
+  function formatCredit(entry, names) {
+    names = names || formatAuthors(entry.authors, entry.authors_metadata);
+    // Credit may differ from the submitter; composition does not establish a person's role.
+    return window.SFCompactText ? window.SFCompactText.create(names, 20, "credit list") : names;
+  }
   function formatCount(value, singular, plural) {
     var count = typeof value === "number" && !isNaN(value) ? value : 0;
     return count.toLocaleString(PORTAL_LOCALE) + " " + (count === 1 ? singular : plural);
@@ -626,6 +631,7 @@ window.ScorePortal = (function () {
     formatProviders: formatProviders,
     formatSubmitter: formatSubmitter,
     formatAuthors: formatAuthors,
+    formatCredit: formatCredit,
     formatCount: formatCount,
     createVerifiedBadge: createVerifiedBadge,
     createCopyButton: createCopyButton,

@@ -27,6 +27,7 @@ from decimal import (
     Overflow,
 )
 from typing import Any, Literal, Protocol, cast, get_args
+from uuid import UUID
 
 # INVARIANT: exactly the statuses a terminal frame can carry (url4 `TerminatedData.status`).
 # `lost` is not one: only the registry's reconcile writes it, once no outcome can still arrive.
@@ -150,10 +151,30 @@ outlast it (spec R6)."""
 
 
 @dataclass(frozen=True, slots=True)
+class EndReport:
+    """The grant a prepared run's child reported to its supervisor before it ended: the claim and
+    its epoch (Unit 6, C14). Its arrival is the proof that this grant's paid work ended."""
+
+    claim_id: UUID
+    epoch: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.claim_id, UUID):
+            raise ValueError("an end report names its claim by a UUID")
+        # WHY bool apart: it is an int to Python, never an epoch to the fence.
+        if isinstance(self.epoch, bool) or not isinstance(self.epoch, int) or self.epoch < 1:
+            raise ValueError("an end report's epoch is a positive integer")
+
+
+@dataclass(frozen=True, slots=True)
 class CandidateOutcome:
     """A Candidate's end: its status, the error code when it failed, and the exact cost when
     known. INVARIANT: cost is exact only, as on the wire (spec R3); an unknown cost is `None`,
-    never an estimate."""
+    never an estimate.
+
+    FEATURE: Unit 6 prepared Router inputs (C14). An outcome that names ``admission_id`` is a
+    prepared root GET's terminal proposal, which the App commits before anything appends it.
+    """
 
     status: OutcomeStatus
     error_code: str | None = None
@@ -166,8 +187,18 @@ class CandidateOutcome:
     # not compared: it describes the run, not the verdict, and a dict would make the outcome
     # unhashable.
     record: Mapping[str, Any] | None = field(default=None, compare=False)
+    # The admission of the prepared root GET this outcome proposes a terminal for; None for every
+    # other run. WHY compared: it names which GET the verdict is for.
+    admission_id: UUID | None = None
+    # The grant the run's child reported, when it reported one. WHY not compared: copies of one
+    # verdict may carry it or not.
+    end_report: EndReport | None = field(default=None, compare=False)
+    # Whether the run's own terminal frame called its failure permanent; None when unknown. WHY
+    # not compared: copies of one verdict from an older producer do not carry it.
+    permanent: bool | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
+        _check_carried(self)
         if self.record is not None:
             if not isinstance(self.record, Mapping):
                 raise ValueError("an outcome's record is a JSON object")
@@ -193,6 +224,14 @@ class CandidateOutcome:
             raise ValueError("an outcome's finished_at must be timezone-aware")
 
 
+def _check_carried(outcome: CandidateOutcome) -> None:
+    """Refuse an end report without its admission, and a permanence that is not a bool."""
+    if outcome.end_report is not None and outcome.admission_id is None:
+        raise ValueError("an end report rides only a proposal that names its admission")
+    if outcome.permanent is not None and not isinstance(outcome.permanent, bool):
+        raise ValueError("an outcome's permanent is a bool")
+
+
 def encode_outcome(topic: str, outcome: CandidateOutcome) -> bytes:
     """The outcome's wire form. WHY the cost as a string: a JSON number is a float to most
     readers, and a float cannot hold an exact cost.
@@ -212,6 +251,14 @@ def encode_outcome(topic: str, outcome: CandidateOutcome) -> bytes:
     # INVARIANT (E5 P2 plan E2): written only when set, so an outcome without one is P1's.
     if outcome.record is not None:
         body["record"] = outcome.record
+    # INVARIANT (Unit 6, C14): written only when set, so every other outcome keeps its wire form.
+    if outcome.admission_id is not None:
+        body["admission_id"] = str(outcome.admission_id)
+    if outcome.end_report is not None:
+        report = outcome.end_report
+        body["end_report"] = {"claim_id": str(report.claim_id), "epoch": report.epoch}
+    if outcome.permanent is not None:
+        body["permanent"] = outcome.permanent
     payload = json.dumps(body, separators=(",", ":")).encode()
     if len(payload) > MAX_OUTCOME_BYTES:
         raise ValueError(f"an outcome is at most {MAX_OUTCOME_BYTES} bytes; this one is larger")
@@ -241,14 +288,47 @@ def decode_outcome(payload: bytes) -> tuple[str, CandidateOutcome]:
     record = body.get("record")
     if record is not None and not isinstance(record, dict):
         raise ValueError("an outcome's record is a JSON object")
+    permanent = body.get("permanent")
+    # WHY bool apart: 1 and 0 are ints to JSON readers, never a permanence.
+    if permanent is not None and not isinstance(permanent, bool):
+        raise ValueError("an outcome's permanent is a JSON boolean")
     outcome = CandidateOutcome(
         cast(OutcomeStatus, status),
         error_code,
         _decimal(body.get("cost_usd")),
         _finished_at(body.get("finished_at")),
         cast(dict[str, Any] | None, record),
+        _admission_id(body.get("admission_id")),
+        _end_report(body.get("end_report")),
+        permanent,
     )
     return topic, outcome
+
+
+def _admission_id(value: object) -> UUID | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("an outcome's admission id is a UUID string")
+    try:
+        return UUID(value)
+    except ValueError as exc:
+        raise ValueError("an outcome's admission id is a UUID string") from exc
+
+
+def _end_report(value: object) -> EndReport | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("an outcome's end report is a JSON object")
+    body = cast(dict[str, object], value)
+    claim_id, epoch = body.get("claim_id"), body.get("epoch")
+    if not isinstance(claim_id, str) or not isinstance(epoch, int):
+        raise ValueError("an outcome's end report names a claim id and an epoch")
+    try:
+        return EndReport(UUID(claim_id), epoch)
+    except ValueError as exc:
+        raise ValueError(f"an outcome's end report is malformed: {exc}") from exc
 
 
 def _finished_at(value: object) -> datetime:
@@ -358,6 +438,7 @@ __all__ = [
     "OUTCOME_STATUSES",
     "CandidateOutcome",
     "CandidateOutcomeStream",
+    "EndReport",
     "OutcomeNotAccepted",
     "OutcomeDelivery",
     "OutcomeStatus",

@@ -9,9 +9,11 @@ out of the runners.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 from typing import Any, Protocol
+
+from tortoise.backends.base.client import BaseDBAsyncClient
 
 from screamingface_engine.candidate_outcomes import CandidateOutcome
 from screamingface_engine.runs.records import (
@@ -53,6 +55,22 @@ class InvalidCursor(LookupError):
     """The `list` cursor names no Run of this owner, for example one retention has deleted (422)."""
 
 
+type WriteRun = Callable[[BaseDBAsyncClient], Awaitable[None]]
+"""The rows of one new Run and its Candidates, written on the transaction it is given."""
+
+
+class PreparedRegistration(Protocol):
+    """A new Run whose Candidates may read prepared Router inputs (Unit 6, C14)."""
+
+    async def register(self, run_id: str, write: WriteRun) -> bool:
+        """Check the Run's prepared inputs, then ``write`` the Run and admit them in one
+        transaction. Whatever it raises leaves no Run.
+
+        Returns False, having written nothing, when no Candidate reads a prepared input: the
+        Run is then registered as an ordinary one."""
+        ...
+
+
 class RunRegistry(Protocol):
     async def create(self, owner: OwnerKey, spec: RunSpec) -> RunRecord:
         """Register a Run, or return the owner's existing Run with the same `client_key`.
@@ -61,9 +79,12 @@ class RunRegistry(Protocol):
         """
         ...
 
-    async def register(self, owner: OwnerKey, spec: RunSpec) -> tuple[RunRecord, bool]:
+    async def register(
+        self, owner: OwnerKey, spec: RunSpec, *, prepared: PreparedRegistration | None = None
+    ) -> tuple[RunRecord, bool]:
         """`create`, and whether this call created the Run (`POST /runs` 201) or found it
-        (200)."""
+        (200). ``prepared`` registers a new Run instead, only once no Run holds its
+        `client_key`."""
         ...
 
     async def get(self, owner: OwnerKey, run_id: str) -> RunRecord | None:
@@ -207,8 +228,10 @@ __all__ = [
     "CandidateAlreadyStarted",
     "ClientKeyConflict",
     "InvalidCursor",
+    "PreparedRegistration",
     "RunCanceled",
     "RunNotFound",
     "RunRegistry",
     "UnknownCandidate",
+    "WriteRun",
 ]

@@ -28,6 +28,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from screamingface_engine.artifacts.run_results import RunResultStore, context_key
 from screamingface_engine.auth import ProblemException
 from screamingface_engine.rest.gateway_route import problem_responses
+from screamingface_engine.rest.prepared_runs import prepared_registration
 from screamingface_engine.rest.runs_boundary import (
     CLIENT_KEY_CONFLICT,
     INVALID_CURSOR,
@@ -155,8 +156,11 @@ async def _store_context(request: Request, key: str, data: bytes) -> ContextRef:
 async def _register(
     request: Request, registry: RunRegistry, owner: OwnerKey, spec: RunSpec, context: str | None
 ) -> tuple[RunRecord, bool]:
+    prepared = prepared_registration(request, owner, spec)
+    # WHY only when set (Unit 6, C14): a Run with no prepared input registers as it always did.
+    extra = {} if prepared is None else {"prepared": prepared}
     if context is None:
-        return await registry.register(owner, spec)
+        return await registry.register(owner, spec, **extra)
     assert spec.run_id is not None
     key = context_key(spec.run_id)
     data = _context_bytes(request, context)
@@ -164,7 +168,7 @@ async def _register(
     # WHY nothing is deleted when no Run names this context (a register that failed, or a
     # repeated `client_key`, whose first Run keeps its own): every object goes by age (spec
     # R13), and a register whose answer was lost may still have committed a Run that names it.
-    return await registry.register(owner, dataclasses.replace(spec, context=ref))
+    return await registry.register(owner, dataclasses.replace(spec, context=ref), **extra)
 
 
 async def _read(

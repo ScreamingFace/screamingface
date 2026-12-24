@@ -43,7 +43,7 @@ def member(call: StepCall) -> str:
     calls = current_operation_calls()
     if calls is None:
         raise benchmark_contract_error("router member reads a live capture scope")
-    join, record = _completed(calls, router)
+    join, record = completed(calls, router)
     # INVARIANT (C18): the context is the lexical `$router_N_block` value, so it equals what JOIN
     # returned; the check supplements, never replaces, the binding and the dependency edge.
     # WHY no size bound of its own: an equal context is no larger than the output JOIN published.
@@ -52,7 +52,7 @@ def member(call: StepCall) -> str:
     return _projected(router, join.output, record)
 
 
-def _completed(calls: Sequence[OperationCall], router: str) -> tuple[OperationCall, RouterDecision]:
+def completed(calls: Sequence[OperationCall], router: str) -> tuple[OperationCall, RouterDecision]:
     """The one call of this scope that is ``router``'s JOIN, with its completed record.
 
     INVARIANT (C18): every call that claims to be this Router's JOIN, by route and binding param
@@ -106,4 +106,4 @@ def _projected(router: str, output: str, record: RouterDecision) -> str:
     )
 
 
-__all__ = ["member"]
+__all__ = ["completed", "member"]

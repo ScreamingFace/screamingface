@@ -837,18 +837,33 @@ copies that no run uses again. No user flow starts it. The spec is in
   than 5 seconds. It stops with the cause `budget` when it reaches the budget. The next run
   continues the purge.
 
-### No switch
+### Switch (paused 2026-12-21)
 
-- No setting turns the sweep or a rule off. No setting holds a date. No person approves a list
-  before the sweep deletes (owner decisions Q22 and Q23).
-- This is also true for a local or development gateway on SQLite.
-- The old image has no sweep. A rollback of the image is the only way to stop the sweep (see
-  "Rollback and restore" below).
+- **The sweep is off by default.** It runs only when `AIGW_FROZEN_COPY_SWEEP_ENABLED` is
+  `true`. This pauses owner decision Q22 ("no switch") for a time
+  (`docs/spec/2026-12-21-frozen-copy-sweep-pause.md`).
+- The chart does not set the variable. To turn the sweep on, add it through `extraEnv`:
+
+  ```yaml
+  extraEnv:
+    - name: AIGW_FROZEN_COPY_SWEEP_ENABLED
+      value: "true"
+  ```
+
+- When the sweep is off, the gateway writes one WARNING line at start:
+
+  ```text
+  frozen copy sweep disabled (AIGW_FROZEN_COPY_SWEEP_ENABLED=false); open copies are not swept
+  ```
+
+- The command below does not read the switch. An operator can run one pass by hand.
+- No setting holds a date. No person approves a list before the sweep deletes (Q23).
 
 ### Settings
 
 | Environment variable | Chart key | Default | Limit | Meaning |
 | --- | --- | --- | --- | --- |
+| `AIGW_FROZEN_COPY_SWEEP_ENABLED` | none (use `extraEnv`) | `false` | bool | The switch. The sweep runs only when it is `true` (pause of 2026-12-21). |
 | `AIGW_FROZEN_COPY_SWEEP_INTERVAL_SECONDS` | `config.frozenCopySweep.intervalSeconds` | `3600` | ≥ 60 | The time between two periodic runs. |
 | `AIGW_FROZEN_COPY_OPEN_IDLE_SECONDS` | `config.frozenCopySweep.openIdleSeconds` | `691200` | > 0 | The idle time. An `open` copy with no new entry for this time becomes `abandoned`. |
 | `AIGW_FROZEN_COPY_SWEEP_MAX_ENTRIES` | `config.frozenCopySweep.maxEntries` | `100000` | ≥ 1 | The budget: the most entries that one run deletes. |
@@ -857,7 +872,7 @@ copies that no run uses again. No user flow starts it. The spec is in
 - **CAUTION:** Keep the idle time above the longest engine run. The longest run is the
   Candidate of a detached Run: up to 7 days (OME-2085). A lower value abandons the copy of a
   run that is in progress. That run then reports a partial capture.
-- At start, the gateway writes one INFO line with the three values:
+- When the sweep is on, the gateway writes one INFO line at start with the three values:
 
   ```text
   frozen copy sweep armed (interval_s=3600, open_idle_s=691200, max_entries=100000)

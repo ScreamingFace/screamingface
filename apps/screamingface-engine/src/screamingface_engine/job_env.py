@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, cast
+from uuid import UUID
 
 from url4.streaming.protocol import CachePolicy
 
@@ -272,6 +273,35 @@ def result_prefix_from_env(env: Mapping[str, str]) -> str | None:
 
 def exclusive_from_env(env: Mapping[str, str]) -> bool:
     return env.get(EXCLUSIVE) == "1"
+
+
+PREPARED_ADMISSION = "URL4_PREPARED_ADMISSION"
+"""The admission id of a run that reads prepared Router inputs (Unit 6, C14). Set only by the App.
+It routes the start to the worker's begin and authorizes nothing: only the grant that begin
+returns does, and a marked run never runs without one."""
+
+
+def prepared_from_env(env: Mapping[str, str]) -> bool:
+    """Whether a run is a prepared one.
+
+    WHY presence, not value: a marked run that cannot name its admission fails closed at its
+    begin, never runs as an ordinary one.
+    """
+    return PREPARED_ADMISSION in env
+
+
+def prepared_get_from_env(env: Mapping[str, str]) -> bool:
+    """Whether a run is a prepared root GET, whose terminal is the App's to append (Unit 6, C14).
+
+    WHY the result prefix: a Run's Candidate is marked too, and its terminal is its own.
+    """
+    return prepared_from_env(env) and result_prefix_from_env(env) is None
+
+
+def prepared_admission_env(admission: UUID | None) -> dict[str, str]:
+    """Render an admitted run's admission id for its message; nothing for any other run, so its
+    message stays byte for byte what an old worker reads."""
+    return {} if admission is None else {PREPARED_ADMISSION: str(admission)}
 
 
 WORLD_DIGEST = "URL4_CLOUD_WORLD_DIGEST"
@@ -873,6 +903,7 @@ WRITTEN_BY_APP = frozenset(
         WORLD_DIGEST,
         RESULT_PREFIX,
         EXCLUSIVE,
+        PREPARED_ADMISSION,
         SOURCE_CREDENTIALS,
         *IDENTITY_HEADER_ENV.values(),
     }
@@ -971,6 +1002,7 @@ __all__ = [
     "JOB_DEADLINE_AT",
     "MIN_DEADLINE_LEFT_S",
     "NATS_URL",
+    "PREPARED_ADMISSION",
     "REQUIRED",
     "RESULT_HARD_CAP_BYTES",
     "RESULT_PREFIX",
@@ -1009,6 +1041,8 @@ __all__ = [
     "identity_for_forwarding",
     "identity_to_env",
     "number_from_env",
+    "prepared_admission_env",
+    "prepared_from_env",
     "result_prefix_from_env",
     "shape_env",
     "upstream_headers",

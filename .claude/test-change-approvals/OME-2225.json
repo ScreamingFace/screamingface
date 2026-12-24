@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2225",
+  "branch": "OME-2225-engine-prepared-router-inputs-transport",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-21",
+  "reason": "Approve adding prepared_input_grant_key and its reviewed-decision comment to test_no_setting_holds_an_aigateway_credential in test_catalog_wiring.py (URL4_CLOUD_PREPARED_INPUT_GRANT_KEY, empty default fails closed, App-only, never sent to workers, no chart Secret change this release).",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_catalog_wiring.py": {
+      "base_blob": "f1d1b5eb572609c22807db344a3f5eabf5d34102",
+      "approved_blob": "f99b817f11282f8dc2b63007cafcbcdc070a6a82"
+    }
+  }
+}

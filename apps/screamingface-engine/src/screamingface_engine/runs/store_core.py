@@ -105,6 +105,11 @@ class StoreCore:
         # The Engine's own Tortoise context (`db.open_context`), or None to use the current one.
         self._context = context
 
+    @property
+    def context(self) -> TortoiseContext | None:
+        """The store's own Tortoise context, which other Run-registry stores share."""
+        return self._context
+
     async def aclose(self) -> None:
         """Close the store's own database connections, when it owns a context."""
         if self._context is not None:

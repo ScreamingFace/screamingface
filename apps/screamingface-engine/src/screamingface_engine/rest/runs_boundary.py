@@ -5,7 +5,8 @@ answer carries, and stopping a Run's Candidate. Shared by the `/runs` routes.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Request, Response
@@ -25,6 +26,7 @@ from screamingface_engine.rest.selector import refuse_selector
 from screamingface_engine.rest.stopping import QUEUE_UNAVAILABLE_RETRY_AFTER_S, stop_topic
 from screamingface_engine.runs.db import UNAVAILABLE_ERRORS
 from screamingface_engine.runs.ids import RUN_ID_PATTERN
+from screamingface_engine.runs.prepared_stops import Stopper
 from screamingface_engine.runs.records import (
     OwnerKey,
     owner_key,
@@ -124,7 +126,7 @@ class RunsRoute(APIRoute):
             except UNAVAILABLE_ERRORS as exc:
                 # WHY inside the same envelope: the answer depends on who asks, so even a failure
                 # stays a private Problem rather than a shared plain-text 500 (spec §4.1).
-                raise _registry_unavailable(exc) from None
+                raise registry_unavailable(exc) from None
             except Exception as exc:
                 # WHY not 503: retrying a bug fails the same way, so the Client is not told to.
                 raise _unexpected_failure(exc) from None
@@ -174,7 +176,8 @@ async def _capped(request: Request) -> Request:
     return Request(request.scope, replay)
 
 
-def _registry_unavailable(exc: Exception) -> ProblemException:
+def registry_unavailable(exc: Exception) -> ProblemException:
+    """The private, code-less 503 of a registration that wrote nothing; same key retries it."""
     _logger.warning("the Run registry could not answer; the request can be retried", exc_info=exc)
     return ProblemException(
         status=503,
@@ -246,6 +249,28 @@ def request_caller(connection: HTTPConnection) -> OwnerKey | None:
         return owner_key(_LOCAL_OWNER)
     email = request_email(connection)
     return None if email is None else owner_key(email)
+
+
+def signed_expiry(claims: Mapping[str, object]) -> datetime | None:
+    """A verified capability's ``exp`` as an instant; None when it carries no integer one.
+
+    WHY None and never a stand-in: `JwtCodec.verify` admits a token with no ``exp``, and no
+    issue time bounds its life, so whatever an expiry bounds must refuse it instead.
+    """
+    exp = claims.get("exp")
+    if not isinstance(exp, int) or isinstance(exp, bool):
+        return None
+    try:
+        return datetime.fromtimestamp(exp, UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def request_stopper(connection: HTTPConnection, claims: Mapping[str, object]) -> Stopper:
+    """Who sends a root stop (`DELETE /`, the WebSocket `stop`, Unit 6 C14): the verified caller,
+    and the signed ``exp`` of the capability it stops with."""
+    # WHY one key for every caller with no verified identity: their marker work is bounded as one.
+    return Stopper(caller=request_caller(connection) or "", expires_at=signed_expiry(claims))
 
 
 def request_owner(request: Request) -> OwnerKey:

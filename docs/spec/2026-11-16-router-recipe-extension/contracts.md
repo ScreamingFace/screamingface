@@ -958,10 +958,12 @@ prepared-question read failure is phase `input` of its occurrence (C11).
   raw bytes for SHA-256; validate size, digest and decoded format before committed visibility.
   `PUT` and the reader accept definition bytes only when they equal the canonical C3 encoding of
   their own strict decode, so the raw digest is the C2 `definition_ref.sha256` of that `D`.
-  The closed receipt has `contract="router-input-ref-v1"`, `kind`, `sha256="sha256:<hex>"`,
-  integer `size_bytes` and `expires_at` (RFC 3339 UTC with `Z`). A same-scope retry while valid
-  returns the existing receipt without extending expiry; explicit authorized re-preparation can
-  restore an expired source. This never retries a run.
+  The closed receipt has exactly `contract="router-input-ref-v1"`, `kind`, `sha256="sha256:<hex>"`,
+  integer `size_bytes` and `expires_at`, a whole-second UTC time `YYYY-MM-DDTHH:MM:SSZ` (RFC 3339
+  without fractional seconds). The Engine truncates only the displayed `expires_at` to the second;
+  the stored expiry is never shortened or rounded. A same-scope retry while valid returns the
+  existing receipt without extending expiry; explicit authorized re-preparation can restore an
+  expired source. This never retries a run.
 - The internal resource ref `/ensemble/router/v1/input/question` takes a closed
   `{contract, kind, sha256}` value under the receipt's types and delivers the C4 input document.
   A definition reference is not a resource ref: it is only the `definition_ref` of a literal
@@ -1082,10 +1084,14 @@ a framework-free port; only `runs/` may import the database stack or own new mig
 | WebSocket `StopEvent` | Stop decided | Unchanged: no acknowledgement; an attached stream receives the stopped terminal frame |
 | WebSocket `StopEvent` | Stop cannot be confirmed | `ai.url4.error` with `code: stop_unconfirmed` and `ref_id` set to the `StopEvent` id, to the sending connection only. A database failure makes no queue stop |
 | Prepared `GET /?q=` | A marker or terminal state won before admission and before any publish | `409` problem with `code: run_canceled`, before any admission row, hold or enqueue |
-| Prepared `GET /?q=` | Stop won the durable terminal decision for this GET's admission while the response is pending | Immediate `409` problem with `code: cancelled` and detail `the run was stopped`; `Cache-Control: private, no-store`, `Vary: X-User-Email`, and no `Retry-After`. Same response for a synchronous GET and `Prefer: respond-async` |
+| Prepared `GET /?q=` | Stop won the durable terminal decision for this GET's admission, and the pending response's last read of that decision sees it | Immediate `409` problem with `code: cancelled` and detail `the run was stopped`; `Cache-Control: private, no-store`, `Vary: X-User-Email`, and no `Retry-After`. Same response for a synchronous GET and `Prefer: respond-async` |
 | Prepared `GET /?q=` | Publication or continuation uncertain after the admission commit, with no confirmed terminal outcome | `503` problem with `code: start_unconfirmed`, without `Retry-After` or advice to resend |
 | Repeated prepared `GET /?q=` | The topic already has an admission, even one that ended | `409` without a code, no new enqueue |
-| Ordinary root `GET /?q=` | Any | Unchanged |
+| Prepared `GET /?q=` | An ordinary run owns the topic | The same `409` without a code, before any admission row, hold or enqueue. A marker on the topic answers `409 run_canceled` first |
+| Ordinary root `GET /?q=` | Fleet switch on, and a prepared GET owns the topic | The existing ordinary `409` without a code, after every existing check and before any topic claim, queue read, audience hold or enqueue. The first run is unchanged |
+| Ordinary root `GET /?q=` | Fleet switch on, and the topic's owner cannot be read | The existing `503` with `Retry-After`; nothing is enqueued |
+| Ordinary root `GET /?q=` | Fleet switch on, and a new ordinary claim finds the capability expired on the database clock | The existing `401`; nothing is claimed or enqueued |
+| Ordinary root `GET /?q=` | Any other | Unchanged |
 
 - The root `DELETE` response declaration lists only `204` and `403` today. Declare the `503`, and
   state that `204` means the durable decision is committed and the stop operation completed, with
@@ -1097,13 +1103,27 @@ a framework-free port; only `runs/` may import the database stack or own new mig
   publish (`StoppedBeforeSchedule`). A prepared GET never yields `run_canceled` after admission.
   If stop wins after admission, the original pending GET returns `409 cancelled` even if the
   publish acknowledgment was lost. A stop attempt, a queue sequence or a missing acknowledgment
-  does not prove which terminal won. A `202` already sent is not rewritten. The ordinary root GET
-  keeps its existing behavior.
+  does not prove which terminal won. A `202` already sent is not rewritten. The pending response's
+  last read of the terminal decision is the final read of a synchronous wait or the single read
+  of a `Prefer: respond-async` start. A stop that this read does not see, because the stop
+  commits after it (even before the response is written) or the read fails, is not this GET's
+  answer: the GET answers `202` after a confirmed start, or `503 start_unconfirmed` after an
+  uncertain one. Apart from the topic's kind below, the ordinary root GET keeps its existing
+  behavior.
+- One execution kind per root topic. While the fleet switch is on, the first committed claim fixes
+  a topic's kind, ordinary or prepared, for good (`public.c14_topic_owners`, migration 0007). A
+  prepared GET claims after it wins the topic's decision and before anything is read or held, so
+  every refusal rolls its claim back. An ordinary GET claims in its own transaction, and the claim
+  stays even when its start later fails or is refused. The opposite kind gets the existing `409`
+  without a code; it is not a cache hit and does not attach to the first run. The claim adds no
+  JWT, WebSocket, URL4, Run ID or retry semantics. While the switch is off, nothing is claimed.
 - For a prepared `409 cancelled`, the SDK applies C13's structured HTTP error mapping: it raises
   `ExecutionError` with `code="cancelled"` and `permanent=True`, states that the call may have
-  run and been billed, and counts `may_have_billed` as `True`. Permanence comes from the SDK
-  mapping, independent of any `permanent` member in the problem. The SDK opens no recovery
-  WebSocket and never resends the execution GET.
+  run and been billed, and counts `may_have_billed` as `True` (the attribute exists only on
+  `RouterExecutionError` and `RouterResultError`; a plain `ExecutionError` expresses this count
+  through its message and the call context, and an absent attribute never means `False`).
+  Permanence comes from the SDK mapping, independent of any `permanent` member in the problem.
+  The SDK opens no recovery WebSocket and never resends the execution GET.
 - The prepared path never reuses the ordinary root GET's queue-unavailable branch or its
   `Retry-After`. Only an Engine-authored `start_unconfirmed` marks a start as uncertain; any other
   structured `503` proves nothing about whether the execution started (C13).

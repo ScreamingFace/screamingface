@@ -22,6 +22,7 @@ import sys
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, cast
 
@@ -52,6 +53,14 @@ from screamingface_engine.subjects import (
 from screamingface_engine.worker.memory_watch import MEMORY_POLL_S, RunMemoryGuard
 from screamingface_engine.worker.metrics import WorkerMetrics
 from screamingface_engine.worker.outcome_retry import OutcomeRetries
+from screamingface_engine.worker.prepared_proposals import (
+    PreparedGet,
+    PreparedProposals,
+    end_report_of,
+    exit_proposal,
+    prepared_get,
+)
+from screamingface_engine.worker.prepared_start import PreparedStarts, Step, begin_step
 from screamingface_engine.worker.topic_claim import ClaimGate, FinishingMessage
 from screamingface_engine.worker.warm_pool import SPAWN_FAILED, LaunchFailed
 from url4.streaming.protocol import (
@@ -91,6 +100,11 @@ _REFUSALS: dict[tuple[bool, bool], tuple[str, str]] = {
     (True, False): (WORKER_LOST, "the run lost its worker after its start window"),
     (False, True): (QUEUE_EXPIRED, "the Run's deadline passed before the run started"),
     (False, False): (QUEUE_EXPIRED, "the run's capability expired while queued"),
+}
+# The text of a prepared start its begin ended before any child existed (Unit 6, C14).
+_UNBEGUN: dict[str, str] = {
+    WORKER_LOST: "the run lost its worker; its prepared inputs are not read a second time",
+    QUEUE_EXPIRED: "the run's prepared inputs expired while it was queued",
 }
 WORKER_DRAINING = "worker_draining"
 """The worker is draining and stopped the run before it finished."""
@@ -246,6 +260,15 @@ class _Launcher(Protocol):
     ) -> _ChildProcess: ...
 
 
+class _GrantLauncher(Protocol):
+    """A `_Launcher` that also hands a prepared run's grant to its child, never through its
+    environment (Unit 6, C14): the warm child pool and `DirectLauncher`, which drops it."""
+
+    async def launch(
+        self, env: Mapping[str, str], *, io_budget: Callable[[], int], grant: str | None = None
+    ) -> _ChildProcess: ...
+
+
 def cold_child_env(
     environ: Mapping[str, str], run_env: Mapping[str, str], io_concurrency: int
 ) -> dict[str, str]:
@@ -282,8 +305,11 @@ class DirectLauncher:
         self._memory_budget_bytes = memory_budget_bytes
 
     async def launch(
-        self, env: Mapping[str, str], *, io_budget: Callable[[], int]
+        self, env: Mapping[str, str], *, io_budget: Callable[[], int], grant: str | None = None
     ) -> _ChildProcess:
+        # INVARIANT (C14): a grant never goes into an environment. This launcher has no private
+        # pipe, so a run it starts gets none and its prepared input reads fail closed.
+        del grant
         return await self._spawn(
             sys.executable,
             "-m",
@@ -353,14 +379,24 @@ class RunSupervisor:
         # FEATURE (E5 P2 spec R6): retries a driver-started run's outcome the stream could not
         # take. `None` publishes every outcome once, as before.
         outcome_retries: OutcomeRetries | None = None,
+        # FEATURE (Unit 6, C14): asks the App for a prepared run's grant before its child exists.
+        # `None` runs no prepared start: one is left for redelivery, never run without a grant.
+        prepared: PreparedStarts | None = None,
     ) -> None:
-        self._outcomes, self._claim_gate, self._outcome_retries = (
+        self._outcomes, self._claim_gate, self._outcome_retries, self._prepared = (
             outcomes,
             claim_gate,
             outcome_retries,
+            prepared,
         )
-        # The topics of the driver-started runs this worker is supervising (E5 P2 spec D7).
-        self._driver_topics: set[str] = set()
+        # The topics of the driver-started runs this worker is supervising (E5 P2 spec D7), and
+        # (FEATURE, Unit 6, C14) the prepared root GETs it holds, by topic, whose endings are
+        # proposed to the App and never written to their subjects.
+        self._driver_topics, self._prepared_gets, self._proposals = (
+            set[str](),
+            dict[str, PreparedGet](),
+            PreparedProposals(outcomes),
+        )
         self._publisher = publisher
         # The sha256 of the world file this worker's children load; None compares nothing.
         self._world_digest = world_digest
@@ -491,8 +527,7 @@ class RunSupervisor:
                 await self._claim(msg, topic)
                 ending = self._endings.pop(topic, "unknown")
             finally:
-                self._endings.pop(topic, None)
-                self._driver_topics.discard(topic)
+                self._forget_claim(topic)
                 if self._claim_gate is not None:
                     # A run that ended without its ack stops being answered for, unfinished,
                     # so another worker may take its claim over.
@@ -506,6 +541,12 @@ class RunSupervisor:
                 # FEATURE: queue visibility in the logs (OME-1924). Every claim that reached
                 # here ends with one `run finished` line, whatever path ended it.
                 self._log_finished(topic, ending, started)
+
+    def _forget_claim(self, topic: str) -> None:
+        """Drop what the claim of ``topic`` kept: its ending, its driver mark, its prepared GET."""
+        self._endings.pop(topic, None)
+        self._driver_topics.discard(topic)
+        self._prepared_gets.pop(topic, None)
 
     def _log_finished(self, topic: str, outcome: str, started: float) -> None:
         logger.info(
@@ -576,6 +617,9 @@ class RunSupervisor:
         # WHY first (#1759 review): a cancel accepted while the run started publishes its
         # outcome too, and a driver-started run's goes out with retries (`_send_outcome`).
         msg = self._finishing(msg, topic)
+        held = prepared_get(decode_message(msg.data), msg.in_progress)
+        if held is not None:
+            self._prepared_gets[topic] = held
         if topic in self._cancelled:
             await self._enact_accepted_cancel(msg, topic)
             return
@@ -643,7 +687,54 @@ class RunSupervisor:
             await self._settled_by_tail(msg, topic)
             or await self._settled_unsupported_spec(msg, topic)
             or await self._settled_world_mismatch(msg, topic)
+            or await self._settled_before_spawn(msg, topic)
         )
+
+    async def _settled_before_spawn(self, msg: ClaimedMessage, topic: str) -> bool:
+        """A prepared run's begin, the last gate before its child exists (Unit 6, C14).
+
+        A run without the App's marker spawns as before. A marked one spawns only with the grant
+        its begin returned, which rides this delivery to `_run_child`; every other answer is
+        settled here.
+        INVARIANT: no grant, no child: a marked run is never run as an ordinary one.
+        """
+        if not job_env.prepared_from_env(decode_message(msg.data)):
+            return False
+        gate = self._claim_gate
+        exclusive = gate is not None and topic in self._driver_topics
+        proof = gate.proof(topic) if gate is not None and exclusive else None
+        step, grant = await begin_step(self._prepared, proof, redelivered=self._redelivered(msg))
+        # WHY on the delivery: a grant lives exactly as long as the claim it was begun for, and
+        # only an exclusive start behind the gate, which is a `FinishingMessage`, has one.
+        if grant is not None and isinstance(msg, FinishingMessage):
+            msg.grant = grant
+            return False
+        await self._settle_unbegun(msg, topic, step)
+        return True
+
+    async def _settle_unbegun(self, msg: ClaimedMessage, topic: str, step: Step) -> None:
+        """Settle a prepared start its begin did not grant; no child, so no exit report.
+
+        INVARIANT: a committed outcome is never inferred as a cancel. Its terminal frame is the
+        App's to write, so the copy is acked only once that frame is on the stream.
+        """
+        if step in (Step.LOST, Step.EXPIRED):
+            lost = step is Step.LOST
+            code = WORKER_LOST if lost else QUEUE_EXPIRED
+            await self._publish_terminal(topic, "failed", code, _UNBEGUN[code], started=lost)
+            await msg.ack()
+        elif step is Step.ACK or (step is Step.TERMINAL and await self._tail_is_terminal(topic)):
+            self._endings[topic] = "duplicate"
+            await msg.ack()
+        else:
+            logger.warning("prepared start of %s not begun (%s); left for redelivery", topic, step)
+            self._endings[topic] = "redelivery"
+
+    async def _tail_is_terminal(self, topic: str) -> bool:
+        try:
+            return await self._terminal_frame_exists(topic)
+        except QueueReadError:
+            return False
 
     async def _settled_by_tail(self, msg: ClaimedMessage, topic: str) -> bool:
         """Whether this claim is finished without running: the run is over, or it expired.
@@ -733,6 +824,11 @@ class RunSupervisor:
         if gate is None or topic not in self._driver_topics:
             return await self._refuse_cross_pod_duplicate(msg, topic)
         if await gate.admit(topic):
+            # INVARIANT (Unit 6, C14): this delivery's ack finishes the claim it confirmed and no
+            # later one, the same worker's included.
+            proof = gate.proof(topic)
+            if proof is not None and isinstance(msg, FinishingMessage):
+                msg.bind(proof.revision)
             return False
         logger.warning("a copy of %s acked away: another worker has, or had, its run", topic)
         if self._metrics is not None:
@@ -821,7 +917,17 @@ class RunSupervisor:
                 # The io budget is a CALLABLE, read by the launcher at the hand-off itself —
                 # after any wait for a child's READY — so the fair share divides by the runs
                 # alive when this run starts (WRM-18).
-                proc = await self._launcher.launch(env, io_budget=self._io_budget)
+                grant = msg.grant if isinstance(msg, FinishingMessage) else None
+                # WHY the cast: only a marked run carries a grant, and the launchers that start
+                # one in production are `_GrantLauncher`s; every other launcher keeps the plain
+                # call it always had.
+                proc = await (
+                    self._launcher.launch(env, io_budget=self._io_budget)
+                    if grant is None
+                    else cast(_GrantLauncher, self._launcher).launch(
+                        env, io_budget=self._io_budget, grant=grant
+                    )
+                )
             except (OSError, LaunchFailed) as exc:
                 # The run cannot start at all — a named failure beats silence, and the
                 # message is acked so the run is not redelivered to fail the same way.
@@ -833,11 +939,21 @@ class RunSupervisor:
             self._children.add(proc)
             self._spawning -= 1  # the registries count this spawn from here — no double count
             promoted = True
+            self._note_launch(topic, grant)
             await self._supervise_live_child(msg, topic, proc, env)
             self._schedule_reclaim(topic, env)
         finally:
             if not promoted:
                 self._spawning -= 1  # the spawn never registered — release its reservation
+
+    def _note_launch(self, topic: str, grant: str | None) -> None:
+        """Bind a held prepared GET's later proposals to the grant its child was launched with.
+
+        INVARIANT (Unit 6, C14): only a proposal made after the launch carries an end report.
+        """
+        held = self._prepared_gets.get(topic)
+        if held is not None:
+            self._prepared_gets[topic] = replace(held, end_report=end_report_of(grant))
 
     async def _supervise_live_child(
         self, msg: ClaimedMessage, topic: str, proc: _ChildProcess, env: Mapping[str, str]
@@ -900,8 +1016,11 @@ class RunSupervisor:
         A run that ended `failed`/`timed_out` is NOT purged (OME-946): its frames are the
         post-mortem, left for the events stream's 24 h `max_age` — see `evidence_retention` —
         and capped by `trim_retained` (OME-1462) so a failure storm cannot fill the stream.
+
+        INVARIANT (Unit 6, C14): a prepared root GET's subject is never purged here. Its terminal
+        is appended by the App, maybe after this grace, and its purge is the App's.
         """
-        if self._reclaim is None:
+        if self._reclaim is None or job_env.prepared_get_from_env(env):
             return
         grace_s = _float_or_none(env.get(job_env.STREAM_GRACE_S))
         delay = job_env.DEFAULT_STREAM_GRACE_S if grace_s is None else grace_s
@@ -1292,8 +1411,10 @@ class RunSupervisor:
             # drain-caused kills are exactly the ones `_wait_for_child` reports as
             # `"draining"` (it saw the drain fire for THIS child); that causality is the
             # classifier's only input.
+            # WHY failed for a prepared GET (Unit 6, C14): only its owner's stop ends it
+            # stopped; a drain is this worker not finishing it.
             status, code, message = (
-                "stopped",
+                "failed" if topic in self._prepared_gets else "stopped",
                 WORKER_DRAINING,
                 "the worker is draining; the run was stopped",
             )
@@ -1411,8 +1532,15 @@ class RunSupervisor:
         at `last + 1` under `Nats-Expected-Last-Subject-Sequence` — the broker no longer
         assigns the sequence — so the client's replay cursor advances past it exactly as it
         would past the child's own terminal frame.
+
+        INVARIANT (Unit 6, C14): no worker writes a prepared root GET's terminal. Its ending is
+        proposed to the App, which appends the kind it commits.
         """
         self._endings[topic] = str(status)  # the `run finished` outcome (OME-1924)
+        held = self._prepared_gets.get(topic)
+        if held is not None:
+            await self._proposals.propose(topic, held, CandidateOutcome(status, code))
+            return
         if self._metrics is not None:
             self._metrics.terminals.labels(code=code).inc()
         await self._publisher.ensure_stream(topic)
@@ -1442,7 +1570,17 @@ class RunSupervisor:
         classification: tuple[TerminalStatus, str, str] | None,
         proc: _ChildProcess,
     ) -> None:
-        """The run's terminal frame when the child wrote none, then the child's own outcome."""
+        """The run's terminal frame when the child wrote none, then the child's own outcome.
+
+        A prepared root GET gets neither: one proposal for the exit (Unit 6, C14).
+        """
+        held = self._prepared_gets.get(topic)
+        if held is not None:
+            child = await self._child_outcome(topic, proc)
+            ending = exit_proposal(child, classification, clean_exit=CHILD_EXITED)
+            self._endings[topic] = str(ending.status)
+            await self._proposals.propose(topic, held, ending)
+            return
         if classification is not None:
             self._endings[topic] = str(classification[0])
         await self._publish_if_needed(topic, classification)
@@ -1481,9 +1619,15 @@ class RunSupervisor:
             return None
         try:
             status = cast(OutcomeStatus, settled.status)
-            # E5 P2 spec §4.3: the child's record, as it cut it to fit, rides the outcome.
+            # E5 P2 spec §4.3: the child's record, as it cut it to fit, rides the outcome; so does
+            # its frame's permanence (C14), for a prepared GET's frame the App appends.
             return CandidateOutcome(
-                status, settled.error_code, settled.cost_usd, settled.finished_at, settled.record
+                status,
+                settled.error_code,
+                settled.cost_usd,
+                settled.finished_at,
+                settled.record,
+                permanent=settled.permanent,
             )
         except ValueError as exc:
             logger.warning("the child of %s reported an outcome no run can have: %r", topic, exc)

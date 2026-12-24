@@ -1,0 +1,19 @@
+{
+  "issue": "OME-1972",
+  "branch": "OME-1972-solo-evaluation-credit",
+  "reason": "The user authorized retaining evaluation credit and implementing the agreed neutral Credit heading. Update only the obsolete history heading expectation; preserve all existing name, submitter and link checks. New structural heading coverage is in test_evaluation_credit.py. On 18 December the user explicitly approved remaking the implementation for E30 after the author/evaluator conflict was explained. Replace this PR's obsolete inferred-role expectations with neutral credit, retaining link, safety, disclosure and absence checks; add distinct submitter/author cases.",
+  "files": {
+    "apps/scoreboard/tests/unit/test_multiple_authors.py": {
+      "base_blob": "f686a3137adff3611f5d474a2f1e90e6c02019cc",
+      "approved_blob": "7aa12d0cd11510208ed4abf4b7ac4c34cbd4af87"
+    },
+    "apps/scoreboard/tests/portal/credit.test.js": {
+      "base_blob": "8eefb279e44f3f0ad4d74d98db5f054618d0333b",
+      "approved_blob": "0a8598370638ed4c673b4ee299b1562f67fbf9d0"
+    },
+    "apps/scoreboard/tests/unit/test_evaluation_credit.py": {
+      "base_blob": "5d9323ed9b0288c97b887486aa4bc8537f69936f",
+      "approved_blob": "0e16d50fd539e738831f51b3447a65dff30fa9fb"
+    }
+  }
+}

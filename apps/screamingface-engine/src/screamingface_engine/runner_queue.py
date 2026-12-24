@@ -28,6 +28,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 import nats
 
@@ -263,6 +264,7 @@ def _env_mapping(
     exclusive: bool = False,
     deadline_at: datetime | None = None,
     source_credentials: Mapping[str, str] | None = None,
+    prepared_admission: UUID | None = None,
 ) -> dict[str, str]:
     """The per-run env mapping a queue message carries, keyed by env name.
 
@@ -310,6 +312,9 @@ def _env_mapping(
     # WHY (OME-2085 spec C3, plan P7): written only when given, so a message without it stays
     # today's message, byte for byte, and its version does not change.
     env.update(job_env.deadline_at_to_env(deadline_at))
+    # FEATURE (Unit 6, C14): an admitted prepared root GET's run. WHY no inprocess twin: a local
+    # node serves no prepared input, so only a queued run is ever one.
+    env.update(job_env.prepared_admission_env(prepared_admission))
     return env
 
 
@@ -334,6 +339,7 @@ def encode_message(
     exclusive: bool = False,
     deadline_at: datetime | None = None,
     source_credentials: Mapping[str, str] | None = None,
+    prepared_admission: UUID | None = None,
 ) -> bytes:
     """Encode a run submission as the queue message body: the per-run env mapping, JSON."""
     return json.dumps(
@@ -357,6 +363,7 @@ def encode_message(
             exclusive=exclusive,
             deadline_at=deadline_at,
             source_credentials=source_credentials,
+            prepared_admission=prepared_admission,
         ),
         sort_keys=True,
     ).encode("utf-8")

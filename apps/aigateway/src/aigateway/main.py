@@ -205,6 +205,8 @@ async def _lifespan(app):
     # WHY: shutdown removes only a trigger that this lifespan built, so a later lifespan of the
     # same app builds one from its own settings; a trigger that a test put there stays.
     sweep_trigger_built = False
+    # WHY: shutdown stops a trigger only when this lifespan started it; a paused sweep starts none.
+    sweep_trigger_started = False
     try:
         # Install the encryption-at-rest provider BEFORE any credential read/write.
         # The JWT-secret bootstrap below goes through the now-encrypting ORMStore, so the
@@ -253,20 +255,29 @@ async def _lifespan(app):
                 app.state.settings.cache_snapshot_s3_bucket,
             )
 
-        # FEATURE (OME-1947): the frozen copy sweep is always armed; no setting turns it off (Q22).
-        # WHY getattr: a test can put its own trigger on app.state before the lifespan starts.
-        sweep_trigger = getattr(app.state, "frozen_copy_sweep_trigger", None)
-        if sweep_trigger is None:
-            sweep_trigger = build_sweep_trigger(app.state.settings)
-            app.state.frozen_copy_sweep_trigger = sweep_trigger
-            sweep_trigger_built = True
-        sweep_trigger.start()
-        logger.info(
-            "frozen copy sweep armed (interval_s=%s, open_idle_s=%s, max_entries=%s)",
-            app.state.settings.frozen_copy_sweep_interval_seconds,
-            app.state.settings.frozen_copy_open_idle_seconds,
-            app.state.settings.frozen_copy_sweep_max_entries,
-        )
+        # FEATURE (OME-1947, paused 2026-12-21): the frozen copy sweep is armed only when
+        # AIGW_FROZEN_COPY_SWEEP_ENABLED is true; the default is off (pause of owner decision Q22,
+        # spec docs/spec/2026-12-21-frozen-copy-sweep-pause.md).
+        if app.state.settings.frozen_copy_sweep_enabled:
+            # WHY getattr: a test can put its own trigger on app.state before the lifespan starts.
+            sweep_trigger = getattr(app.state, "frozen_copy_sweep_trigger", None)
+            if sweep_trigger is None:
+                sweep_trigger = build_sweep_trigger(app.state.settings)
+                app.state.frozen_copy_sweep_trigger = sweep_trigger
+                sweep_trigger_built = True
+            sweep_trigger_started = True
+            sweep_trigger.start()
+            logger.info(
+                "frozen copy sweep armed (interval_s=%s, open_idle_s=%s, max_entries=%s)",
+                app.state.settings.frozen_copy_sweep_interval_seconds,
+                app.state.settings.frozen_copy_open_idle_seconds,
+                app.state.settings.frozen_copy_sweep_max_entries,
+            )
+        else:
+            logger.warning(
+                "frozen copy sweep disabled (AIGW_FROZEN_COPY_SWEEP_ENABLED=false); "
+                "open copies are not swept"
+            )
 
         yield
     finally:
@@ -277,7 +288,7 @@ async def _lifespan(app):
             # stop must skip none of the steps after it.
             sweep_trigger = getattr(app.state, "frozen_copy_sweep_trigger", None)
             try:
-                if sweep_trigger is not None:
+                if sweep_trigger is not None and sweep_trigger_started:
                     await sweep_trigger.stop()
                 if sweep_trigger_built:
                     app.state.frozen_copy_sweep_trigger = None

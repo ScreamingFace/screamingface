@@ -29,7 +29,7 @@
     // identities, and providers.length > 1 is not a valid fusion/solo test,
     // so the header says what the cell holds.
     { key: "ran_with_providers", label: "Backends", sort: null },
-    { key: "authors", label: "Authors", sort: "string", dir: "asc" },
+    { key: "authors", label: "Credit", sort: "string", dir: "asc" },
     { key: "score", label: "Score", sort: "number", dir: "desc", cls: "num" },
     // WHY: total_questions remains on each spec's detail page rather than widening this table
     // and pushing the primary "Run Locally" action farther off-screen. Cost does not use the
@@ -246,6 +246,10 @@
       specTd.appendChild(
         P.el("span", "sr-only", " (" + L.candidateKindLabel(entry).toLowerCase() + ")")
       );
+      if (window.SFModelDetails) {
+        var models = window.SFModelDetails.create(entry);
+        if (models) specTd.appendChild(models);
+      }
       tr.appendChild(specTd);
 
       // The entry's open/closed verdict rides in this cell as a second line. With the
@@ -258,7 +262,7 @@
       tr.appendChild(backendsTd);
       var authorsTd = P.el("td", "col-authors");
       var authorList = P.formatAuthors(entry.authors, entry.authors_metadata);
-      authorsTd.appendChild(window.SFCompactText ? window.SFCompactText.create(authorList, 20, "author list") : authorList);
+      authorsTd.appendChild(P.formatCredit(entry, authorList));
       tr.appendChild(authorsTd);
       tr.appendChild(appendGradedNote(renderScoreCell(entry.score, barMin, barMax), entry));
       // WHY the title: the cell rounds to cents, but the frontier compares the full stored

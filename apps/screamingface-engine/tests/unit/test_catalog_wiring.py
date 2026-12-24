@@ -108,6 +108,17 @@ async def test_no_setting_holds_an_aigateway_credential() -> None:
     #                           email before writing the Run and opens it to start the Candidates
     #                           (E5 P2 spec R16). Blast radius if leaked: with a copy of the Runs
     #                           database too, the owners' emails. No provider or model credentials.
+    #   prepared_input_grant_key  a VALUE, from `URL4_CLOUD_PREPARED_INPUT_GRANT_KEY`. Empty by
+    #                           default, and then no prepared Router input is served (it fails
+    #                           closed); set but shorter than 32 bytes, the App refuses to start.
+    #                           WHY the App must hold it: it signs the grant each worker's prepared
+    #                           input begin gets, and verifies that grant on every read (Unit 6,
+    #                           C14). The App alone holds it; no worker, run or job env receives it,
+    #                           and the chart attaches no Secret for it in this release.
+    #                           Blast radius if leaked: with the NATS access of a worker, a holder
+    #                           can forge grant tokens; a read still needs a live grant on record,
+    #                           so at most the prepared inputs of accepted claims it can name. No
+    #                           provider or model credentials.
     assert suspicious == {
         "jwt_secret",
         "artifact_s3_access_key",
@@ -118,6 +129,7 @@ async def test_no_setting_holds_an_aigateway_credential() -> None:
         "run_results_s3_access_key",
         "run_results_s3_secret_key",
         "run_email_key",
+        "prepared_input_grant_key",
     }, "a new secret-shaped setting appeared — confirm it is sourced from a Secret reference"
 
 
