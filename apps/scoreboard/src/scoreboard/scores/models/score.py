@@ -210,6 +210,10 @@ class BaseScore(BaseScoreboardModel):
     # multiple NULLs don't violate a unique constraint, and every row created from
     # here on always gets one (the store always computes it on submit).
     content_hash = fields.CharField(max_length=64, unique=True, null=True)
+    # FEATURE: OME-1728 — a withdrawal moves `content_hash` here, so the recipe identity is free
+    # for another submitter while the owner's retry can still be refused. Set only on withdrawn
+    # rows. WHY not recompute it: the hash reads the wire providers, the row stores derived ones.
+    released_content_hash = fields.CharField(max_length=64, null=True, db_index=True)
     # FEATURE: OME-323 — manual open/closed correction, operator-only (never set via
     # the public submission API). `null` defers to the classification registry
     # (scoreboard.classification.openness); an explicit "open"/"closed" wins outright

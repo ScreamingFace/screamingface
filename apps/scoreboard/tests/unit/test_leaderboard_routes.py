@@ -528,6 +528,7 @@ async def test_every_score_field_reaches_at_least_one_read_dto() -> None:
     # (OME-1909); `regraded_from_id` is the foreign key's id column, published as `regraded_from`.
     internal = {
         "withdrawn_at",  # Retained only on the internal record.
+        "released_content_hash",  # A withdrawn run's recipe identity (OME-1728).
         "content_hash",
         "benchmark",
         "idempotency_keys",

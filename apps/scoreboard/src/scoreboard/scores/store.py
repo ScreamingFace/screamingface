@@ -783,7 +783,9 @@ def _recipe_digest(identity: Mapping[str, object]) -> str:
 
 
 def _has_legacy_digest(row: Score, submission: ScoreSubmission, revision: str | None) -> bool:
-    if row.content_hash is None:
+    # A withdrawal moves the hash aside (OME-1728); only a row that never had one is pre-hash.
+    digest = row.content_hash if row.content_hash is not None else row.released_content_hash
+    if digest is None:
         return True
 
     # Binary-era writers hashed the canonical ratio even when they stored a rounded accuracy.
@@ -799,7 +801,7 @@ def _has_legacy_digest(row: Score, submission: ScoreSubmission, revision: str | 
     }
     pre_revision_hash = _recipe_digest(identity)
     identity["benchmark_revision"] = revision
-    return row.content_hash in (pre_revision_hash, _recipe_digest(identity))
+    return digest in (pre_revision_hash, _recipe_digest(identity))
 
 
 def _decode_raw_column(name: str, raw: object) -> object:
@@ -1625,8 +1627,17 @@ class ScoreStore:
         return None
 
     async def _check_historical_withdrawals(
-        self, connection: Any, submission: ScoreSubmission, previous_hash: str
+        self, connection: Any, submission: ScoreSubmission, previous_hash: str, content_hash: str
     ) -> None:
+        # FEATURE: OME-1728 — a withdrawal moved the run's hash to `released_content_hash`, which
+        # freed it for other submitters. Both identities are checked, so a board flip since the
+        # withdrawal cannot hide it. The withdrawal has committed, so there is nothing to wait on.
+        released = Score.filter(
+            released_content_hash__in=(content_hash, previous_hash),
+            submitted_by=submission.submitted_by,
+        )
+        if await released.using_db(connection).exists():
+            raise ScoreWithdrawn
         # A board flip changes recipe identity. Inspect only the credited submitter's row.
         # Lock even an active match so that a withdrawal already in flight is observed.
         previous = await (
@@ -1655,7 +1666,7 @@ class ScoreStore:
                 total_questions=submission.total_questions,
             )
             .using_db(connection)
-            .only("id", "content_hash", "correct_questions")
+            .only("id", "content_hash", "released_content_hash", "correct_questions")
         )
         for candidate in candidates:
             if not _has_legacy_digest(candidate, submission, revision):
@@ -1696,7 +1707,9 @@ class ScoreStore:
     ) -> Score:
         """Write the row and bind its idempotency key, inside the caller's transaction."""
         if previous_hash is not None:
-            await self._check_historical_withdrawals(connection, submission, previous_hash)
+            await self._check_historical_withdrawals(
+                connection, submission, previous_hash, content_hash
+            )
         if stored_key is not None:
             # Clear only what this request is entitled to clear: an EXPIRED mapping, or the exact
             # row `_resolve_owned` observed and refused.
@@ -2229,7 +2242,10 @@ class ScoreStore:
                 # preserves the active duplicate responses from the current unique constraints.
                 credited = submission.model_copy(update={"submitted_by": source.submitted_by})
                 await self._check_historical_withdrawals(
-                    connection, credited, _content_hash(credited, per_submitter=True)
+                    connection,
+                    credited,
+                    _content_hash(credited, per_submitter=True),
+                    _content_hash(credited),
                 )
         return row
 

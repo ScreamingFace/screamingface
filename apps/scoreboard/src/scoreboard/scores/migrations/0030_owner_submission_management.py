@@ -28,6 +28,11 @@ class Migration(migrations.Migration):
             field=fields.CharField(max_length=160, null=True),
         ),
         ops.AddField(
+            model_name="Score",
+            name="released_content_hash",
+            field=fields.CharField(max_length=64, null=True, db_index=True),
+        ),
+        ops.AddField(
             model_name="ScoreMetadataEvent",
             name="old_variant_note",
             field=fields.CharField(max_length=160, null=True),

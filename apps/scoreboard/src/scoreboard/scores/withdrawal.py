@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
-from tortoise.expressions import Q
+from tortoise.expressions import F, Q
 from tortoise.transactions import in_transaction
 
 from scoreboard.db import DEFAULT_CONNECTION
@@ -48,5 +48,11 @@ async def withdraw_run(score_id: UUID, owner: str) -> bool:
             submitted_by=owner,
             withdrawn_at__isnull=True,
         )
-        await family.using_db(connection).update(withdrawn_at=datetime.now(UTC))
+        # The recipe identity moves aside in the same statement, so another submitter may publish
+        # the same result; `ScoreStore` still refuses the owner's retry by the released hash.
+        await family.using_db(connection).update(
+            withdrawn_at=datetime.now(UTC),
+            released_content_hash=F("content_hash"),
+            content_hash=None,
+        )
     return True
