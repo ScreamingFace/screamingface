@@ -309,6 +309,9 @@ def _env_mapping(
         env[job_env.STREAM_GRACE_S] = str(job_env.DIRECT_STREAM_GRACE_S)
     # E5 P2 spec R15: only a driver-started run carries these, and only it is version 3.
     env.update(job_env.driver_start_env(result_prefix, exclusive))
+    # INVARIANT (C12): after the driver's version, which would otherwise overwrite it: a Run's
+    # Router Candidate must be refused by an older worker as a plain Router start is.
+    env.update(job_env.router_fence_env(url4))
     # WHY (OME-2085 spec C3, plan P7): written only when given, so a message without it stays
     # today's message, byte for byte, and its version does not change.
     env.update(job_env.deadline_at_to_env(deadline_at))
