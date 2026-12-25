@@ -53,6 +53,20 @@ Unit must prove, the first failing tests and the prior-test transitions that nee
 | 7, first Router-in-Fusion leaf | `packages/screamingface/tests/test_router_chat_placement.py` | `test_the_binding_check_says_a_complete_router_node_was_refused` (`:418-429`) pins `_RouterBelowRootError` from `_topology_from_expression` for every `METADATA` case (`:239-254`). Its `fusion-member` and `N22-fusion-member` cases are synthetic, edited metadata in the direct root Fusion member shape; once the reader accepts that node they may stop raising there. Every other case, the executable cases and the chat message stay | `c8cf90f13be298c6bedeb3ebbcf87ed6b0b19658` |
 | 7, first Router-in-Fusion leaf | `packages/screamingface/tests/test_router_recipe_metadata.py` | `test_a_non_root_router_node_is_still_refused_by_the_binding_check` (`:206-217`) pins the site `_binding` on both decoders for `N20`, `N21` and `N22`. `N22`, a Router node as a Fusion member, is synthetic: it stays refused but may move from `_binding` to a later rule. `N20` and `N21` stay | `9d7fa718149a9ff5502776c6ce69c92632436173` |
 | 7, first Router-in-Fusion leaf | `packages/screamingface/tests/data/router_recipe_metadata.json` | Only if the leaf adds a valid direct-member entry here rather than in a new fixture file | `08cf6eadb50635f1fd58320d6f71860d78c3f867` |
+| 7, Pipeline stage leaf | `packages/screamingface/tests/test_router_member_surface.py` | The shared text `_RULE` (`:29`), used at `:103`, `:111`, `:123` and `:240`, takes the replacement message of C18 Placement refusals. No case becomes accepted: the `Pipeline stage` position (`:80`) has the Router last, and all six `_CHAINS` cases (`:228-235`) hold a Router member | `1a3ce3f360b9f632df8e49dbac5cd7393aeebac9` |
+| 7, Pipeline stage leaf | `packages/screamingface/tests/test_router_gate_branch.py` | The same text at `:87-90`; error type, timing and tripwires unchanged | `e1f13b855db4fc06fb561d43128694c031f91a1e` |
+| 7, last-stage leaf | `packages/screamingface/tests/test_router_member_surface.py` | `Pipeline stage` (`:80`) with the holder `router` is accepted; with the holder `fusion` it stays refused | The Pipeline stage leaf's result; `1a3ce3f360b9f632df8e49dbac5cd7393aeebac9` before it |
+| 7, last-stage leaf | `packages/screamingface/tests/test_router_surface.py` | `test_a_router_pipeline_stage_is_refused_when_authored` (`:440-442`): a chain of one Router ends in a Router and is accepted | `048938ba3df0e3356d353ce87eb24123ccd0c8a0` |
+| 7, last-stage leaf | `packages/screamingface/tests/test_router_recipe_metadata.py` | `N20` in `test_a_non_root_router_node_is_still_refused_by_the_binding_check` (`:206-216`) is a synthetic Pipeline of one Router: it stays refused but may move from `_binding` to a later rule. `N21`, a Router as a Gate `panel`, never changes | `023b51e5fb3ab15212255576dd94aabf4e9c3213` |
+| 7, last-stage leaf | `packages/screamingface/tests/test_router_chat_placement.py` | `test_the_binding_check_says_a_complete_router_node_was_refused` (`:433-443`): the synthetic cases `N20-pipeline-sole-stage` (`:241`) and `pipeline-last-stage` (`:247`) may stop raising in the topology reader. Their chat refusal and its recognizing rule stay. `pipeline-ending-in-a-pipeline` (`:248`) keeps raising: rule 2d does not accept its inner `pipeline` | `b5aad5dc07628835a48c9c7c6da4403165cc1aba` |
+| 7, Gate branch leaf | `packages/screamingface/tests/test_router_member_surface.py` | `sf.Gate then=` and `sf.Gate otherwise=` (`:86-87`) with the holder `router` are accepted; with `fusion` they stay refused | At the leaf's base; `1a3ce3f360b9f632df8e49dbac5cd7393aeebac9` before Unit 7's remaining leaves |
+| 7, Gate branch leaf | `packages/screamingface/tests/test_router_gate_branch.py` | `test_a_router_in_a_gate_branch_is_refused_when_the_gate_is_written` (`:79-91`): both forms and both branches are accepted | At the leaf's base; `e1f13b855db4fc06fb561d43128694c031f91a1e` before Unit 7's remaining leaves |
+| 7, Gate branch leaf | `packages/screamingface/tests/test_router_chat_placement.py` | The synthetic cases `gate-then` and `gate-otherwise` (`:244-245`) of the same test, as above | At the leaf's base; `b5aad5dc07628835a48c9c7c6da4403165cc1aba` before Unit 7's remaining leaves |
+| 7, Cascade leaf | `packages/screamingface/tests/test_router_member_surface.py` | `sf.Cascade tier` (`:88`) with the holder `router`, and `test_a_later_cascade_tier_refuses_a_router` (`:115-124`), are accepted; with `fusion` the tier stays refused | At the leaf's base; `1a3ce3f360b9f632df8e49dbac5cd7393aeebac9` before Unit 7's remaining leaves |
+| 7, Fusion synthesizer leaf | `packages/screamingface/tests/test_router_member_surface.py` | `sf.Synthesize model` (`:81`) with the holder `router` is accepted; with `fusion` it stays refused | At the leaf's base; `1a3ce3f360b9f632df8e49dbac5cd7393aeebac9` before Unit 7's remaining leaves |
+| 7, Fusion synthesizer leaf | `packages/screamingface/tests/test_router_chat_placement.py` | The synthetic case `fusion-synthesizer` (`:251`) of the same test, as above | At the leaf's base; `b5aad5dc07628835a48c9c7c6da4403165cc1aba` before Unit 7's remaining leaves |
+| 7, budget leaf | `packages/screamingface/tests/test_router_member_surface.py` | `sf.WithBudget recipe` (`:82`) is accepted with both holders, because the budget wraps the whole candidate | At the leaf's base; `1a3ce3f360b9f632df8e49dbac5cd7393aeebac9` before Unit 7's remaining leaves |
+| 7, all remaining leaves | `packages/screamingface/tests/test_router_member_metadata.py` | None: every case of `test_a_router_node_anywhere_else_is_still_refused_by_the_binding_check` (`:121-130`) puts the Router node inside a member, or beside a Router member, and stays refused with the same message and site. Rerun unchanged | `673dabb5afb4abdf34f7b4c0638ff16a7fe81503` |
 
 Unit 6 inventory blobs above are from `99072d273706f5ac673d49f5cd605a763e66c220`, except the
 result-writer row, which is from `27b8d9b425f2df2b77e2ca0f0d2d230af41bc8a7`; none is an
@@ -88,6 +102,12 @@ only then fixes each listed metadata case's new site and message and obtains its
 its own manifest, before it edits the file. A synthetic case keeps a refusal and is never relabelled
 as the valid member. A genuinely valid direct-member Candidate, and its chat refusal on both entries
 of C18 Placement refusals, are proved by new tests, not by an edited prior case.
+
+The rows of the later Unit 7 leaves, from the Pipeline stage leaf on, take their blobs and lines from
+`b3e0db6af01082b5817ccad4d4f3eff078b0c0ac`; none is an approval. Several leaves change the same file, so
+each leaf pins the exact old and new blobs at its own base and obtains its own approval before the
+edit. The names and input leaf and the readers leaf change no prior test. New behavior is proved in
+new test files; a synthetic metadata case is never relabelled as a valid Candidate.
 
 ## 3. First failing tests
 
@@ -284,9 +304,9 @@ All against a fake HTTP upstream; it must pass before Unit 5.2 depends on the co
 | 6, Recipe metadata | C14, C15 | Prepared rule 4, on the metadata decoder given stored `router_definitions` whose rows each pass the stored-row checks on their own (sorted, unique, revision recomputed from the row's `D`), so each refusal is rule 4's, before the recompile: a row whose `binding` names no ADMIT or an inline ADMIT; a prepared ADMIT without a row; a row for another `D`, whose `revision` differs from the intent's; a stale `definition_ref.sha256` that is not the canonical C3 SHA-256 of a row `D` carrying the intent's revision; a row `D` within the canonical bound whose rebuilt `R` exceeds 65,536 UTF-8 bytes. The same `url4` with no rows, a bare `url4`, is refused at rule 4 by both decoders, `_replayed_url4` included, while its source is still readable. An inline Router given no rows decodes and replays as before |
 | 6, Recipe metadata | C14, C15 | Prepared rule 6, offline: with the source removed and a double that counts source, frozen-copy and network reads, a stored prepared Router decodes with its rows, rebuilds and recompiles to its original `router-spec-ref.v1` bytes with zero reads, and its inline twin recompiles to its own `router-spec.v1` bytes. A `url4` whose `definition_ref.sha256` is stale for a row `D` whose revision matches is refused by rule 4 and, with rule 4's digest check removed, still by rule 6. Each mutant fails at least one case: a recompile that writes the inline carrier for a prepared Router; one that copies `definition_ref.sha256` from the `url4` instead of deriving it from the row's `D`; any decoder or rebuild read of the source |
 | 6, Recipe metadata | C1, C15 | An unnamed Router encodes the name `router`; replacing candidate Models leaves the name unchanged, and rebuilding and recompiling preserves the unnamed Candidate's exact bytes. For a route used only by `LlmSelector`, `Candidate.models` omits it but parameter preflight checks its details before run registration. A bare HTTP 404 gives `engine_contract_error` without the route name and registers no run. A candidate sharing the route remains in `Candidate.models`. |
-| 7 | C18 | Gate branch: a taken Router terminal with a matching completed JOIN gives `answered` for `Paris` and `""`, or `abstain` with the exact `no_selection` or synthesis reason, with no other branch call. A failed JOIN fails the Gate with its original code. Missing, wrong-route, wrong-binding, ambiguous and wrong-Case/Attempt Router terminal records refuse with `benchmark_contract_error`; a missing ordinary Model record retains its existing behavior. |
-| 7 | C18 | Cascade: optional marked Router tier with quorum 0 under `sf.escalate_if(sf.unanswered())` does not escalate after a non-blank answer, and advances exactly once after `no_selection`, synthesis abstention, Router failure or a blank answer (`""` is an answered C5 record but an `empty` Vote member, so the tier Vote abstains `no_votes` as for any blank tier answer). A final Router tier abstains with its own reason; a bare Router tier before another signal line is refused before submission. The pre-D7 optional missing-route control can silently drop an answered tier and opens the otherwise-eligible next tier; it is not an admission safety condition. |
-| 7 | C18 | Pipeline: the `router_N_block` edge orders AFTER and DECIDE after JOIN; `then` reads the outer block value. Selected and default `Paris` and answered `""` run the next stage exactly once with those exact bytes; no-selection and synthesis abstention produce zero downstream calls and preserve their reasons; failed classify/admit produces zero downstream calls and keeps the JOIN code. Compare the Engine and SDK `gate-decision.v1` / `PanelLink` projections, including the unchanged combine handoff of `""` (AB-D2); reject a malformed Router panel or missing/mismatched C5. |
+| 7 | C18 | Gate branch: a taken Router terminal with a matching completed JOIN gives `answered` for `Paris` and `""`, or `abstain` with the exact `no_selection` or synthesis reason, with no other branch call. A failed JOIN fails the Gate with its original code. Missing, wrong-route, wrong-binding, ambiguous and wrong-Case/Attempt Router terminal records refuse with `benchmark_contract_error`; a missing ordinary Model record retains its existing behavior. SDK, Gate branch leaf: a Router as `then` and as `otherwise`, under an input Gate and a panel Gate, compiles, decodes and recompiles to the same bytes. |
+| 7 | C18 | Cascade: optional marked Router tier with quorum 0 under `sf.escalate_if(sf.unanswered())` does not escalate after a non-blank answer, and advances exactly once after `no_selection`, synthesis abstention, Router failure or a blank answer (`""` is an answered C5 record but an `empty` Vote member, so the tier Vote abstains `no_votes` as for any blank tier answer). A final Router tier abstains with its own reason; a bare Router tier before another signal line is refused before submission. The pre-D7 optional missing-route control can silently drop an answered tier and opens the otherwise-eligible next tier; it is not an admission safety condition. SDK, Cascade leaf: cases F7.1-F7.8 below. |
+| 7 | C18 | Pipeline: the `router_N_block` edge orders AFTER and DECIDE after JOIN; `then` reads the outer block value. Selected and default `Paris` and answered `""` run the next stage exactly once with those exact bytes; no-selection and synthesis abstention produce zero downstream calls and preserve their reasons; failed classify/admit produces zero downstream calls and keeps the JOIN code. Compare the Engine and SDK `gate-decision.v1` / `PanelLink` projections, including the unchanged combine handoff of `""` (AB-D2); reject a malformed Router panel or missing/mismatched C5. SDK, readers, Pipeline stage and last-stage leaves: cases V1-V9, D1-D17, N-A to N-D, F1.1-F1.6 and F4.1-F4.15 below. |
 | url4 leaf | C19 | Text panel: zero elements give no position, no `$name` binding, no entry and no failure, under `;required` and under `;optional`; one element packs `name: element` and binds `$name` to the raw element, `""` included; `quorum` counts zero and one |
 | url4 leaf | C19 | Broadcast panel: zero elements give no part; one element gives `source_name: name`, never `name[0]`; the quorum gate counts as the text panel does |
 | url4 leaf | C19 | Code binding: one element binds as `name` with the declared weight, never `name[0]` with a divided weight; zero elements bind nothing |
@@ -298,8 +318,8 @@ All against a fake HTTP upstream; it must pass before Unit 5.2 depends on the co
 | 7 | C12, C19 | Without `router-placement-v1`, the same Recipe is refused before mint or submission with zero submission requests and no marked source written. With it, the guarded `member_i` contains the C4 block and member read, `;expand` and the mark. The parser mark and a later reader failure are not pre-I/O protection; exercise the actual C12 fence under Unit 9. |
 | 7 | C18 | Fusion member: exact `Paris`, `x)y` and `""` are one named answer at the original weight in text, broadcast and code; `no_selection` and synthesis abstention produce no position, binding or failure. Test default, required and optional failure. Test wrong binding, missing/wrong-scope or wrong-route record, nonempty intent and a recorded `Paris` with context `Lyon`: required refuses, optional omits by source failure, neither returns successful `[]`. The shared fixture uses the real C4 block once available and catches a mutant that always emits `[""]` and a mutant that skips context equality. |
 | 7 | C18 | Quorum with one abstained Router of three members: quorum `"all"` and `3` fail without synthesis, quorum `2` synthesizes only over the two answers; optional abstention under a numeric quorum is the same absence, not a tolerated failure. A required Router failure prevents synthesis; with skip members the floor counts the abstained Router as selected and unanswered. Include an all-required answered panel and an answered optional Router. |
-| 7 | C18 | Synthesizer: a Router synthesizer's recorded terminal is the enclosing answer, abstention or failure; `no_selection` gives final root Case abstention with that reason and gives abstention for the same Fusion as a taken Gate branch. No additional synthesis call and no alternate branch. |
-| 7 | C18 | Budget: a Router branch refused by `sf.WithBudget` records `budget_refused` with zero classifier/model calls; after a Router starts, its classifier/selected/default/synthesis charges reach later decisions; captured classifier price reaches replay through `cache.reference`, so live and replay make the same budget decisions |
+| 7 | C18 | Synthesizer: a Router synthesizer's recorded terminal is the enclosing answer, abstention or failure; `no_selection` gives final root Case abstention with that reason and gives abstention for the same Fusion as a taken Gate branch. No additional synthesis call and no alternate branch. SDK, Fusion synthesizer leaf: cases F2.1-F2.7 and F8.1-F8.6 below. |
+| 7 | C18 | Budget: a Router branch refused by `sf.WithBudget` records `budget_refused` with zero classifier/model calls; after a Router starts, its classifier/selected/default/synthesis charges reach later decisions; captured classifier price reaches replay through `cache.reference`, so live and replay make the same budget decisions. SDK, budget leaf: the DECIDE after a scoring Router folds its classify call with the recorded fingerprint, and a mutant without it fails; an unpriced classifier counts as zero with the existing warning; a budgeted Candidate with a Router, as the compiler writes it, becomes valid, and a budget source added by hand is still held to that form (D14 below) |
 | 7, stored read-back | C15 | Prepared members of a root Fusion, on both decoders, offline: two prepared members with two rows, one prepared beside one inline member in each order, and more than nine members (rows sorted as strings, `router_10` before `router_2`) decode, replay and account as their inline twin, and the stored bytes stay as saved. Refused with `URL4 Candidate has an invalid Router definition`: a missing, extra, repeated, reordered or exchanged row, a row for an inline member, a row for another `D`, a stale `definition_ref.sha256`, and any row for a Fusion with no Router member. Accounting then builds no plan and keeps every declared call. A reference in an `iterate` body counts for the binding set and for `router-input-ref-v1`. No rows: every prepared member stays refused. Authoring a prepared member stays refused |
 | 7 | C9, C18 | Three sibling Routers with identical classifier request bodies retain distinct binding/occurrence evidence: capture then replay reproduces all three decisions and costs without exchanging entries or making live calls |
 
@@ -310,6 +330,148 @@ block as a negative control: it can be passed literally and supplies no edge. Pi
 render, both panels, code input and exact Gate intent/report projection after Unit 6 renders the
 block. Run the composed positive/failure counterparts with the real E7 readers, not patched reader
 doubles. The fixture lands with those tests, not with the contract amendment.
+
+### C18 placement cases of the remaining Unit 7 leaves
+
+The case IDs below are local to this subsection; they are not the C3 vectors or the C15 falsifiers with
+similar names. `r`, `r1` and `r2` are Routers, `a`, `b`, `c` and `m` are Models, `s` is a source and `Q`
+is the Case question. Every refusal has a control: the same bytes without the mutation. Every leaf
+starts from a failing test, keeps the root and direct-member goldens byte-identical and makes no live
+call.
+
+**Names and input leaf.** Two subset Routers in one compile take distinct `panel_N`, `synthesis_N`,
+`selector_N` and `keywords_N`. The range of a Router block equals each row of the C18 call range table;
+the mutants "scoring counts as a model call" and "default added to the maximum" fail. The root and
+direct-member goldens do not change.
+
+**Valid Candidates.** Each compiles, decodes on both decoders and recompiles to the same bytes, and
+`Candidate.models` and `Candidate.name` are equal on compile and on replay. For V2, `Candidate.name` is
+`a->gate` unnamed and the authored name when named.
+
+| ID | Recipe | Leaf |
+|---|---|---|
+| V1 | `r >> m` with `select="one"` | Pipeline stage |
+| V2 | `a >> r >> b >> c`, named and unnamed | Pipeline stage |
+| V3 | `r1 >> r2 >> m`, and `r` before a named Pipeline | Pipeline stage |
+| V4 | `r >> sf.Fusion(...) >> m`, `r` with `select="all"` and a Model synthesizer: two `synthesis_N`, two panels | Pipeline stage |
+| V5 | `r >> m`, `r` with `select="all"` and `sf.Vote`; two such Routers in one chain | Pipeline stage |
+| V6 | A RegexClassifier, an LLMClassifier and a scoring Router, each before a stage | Pipeline stage |
+| V7 | `r1 >> r2 >> sf.Gate(...)` with an LLMClassifier in the last Gate: its call is inside the `then` of the second generated Gate | Pipeline stage |
+| V8 | `select="all"` with a default before a stage: the order of `Candidate.models` | Pipeline stage |
+| V9 | `m >> r`, and `r1 >> r2`. An intent that names a foreign or an inner block is refused (rule 3f) | Last stage |
+
+**Refused Candidates** (C15 rules 2d to 6d; Pipeline stage leaf).
+
+| ID | Mutation | Refused by |
+|---|---|---|
+| D1 | A Router node under `panel` | The existing `_binding` refusal |
+| D2 | `decision` is a Fusion, a Model or a reducer node | 2d |
+| D3 | Each alone: `panel` beside `decision`; `optional`; a word as `then`; `otherwise` `fail_closed`; an empty `selectors`; `gate_0_block`; another name | 2d |
+| D4 | The same Gate node as a Fusion member, a corrective member, an `otherwise` branch | 2d, position |
+| D5 | Two nodes with one `router_N`; two blocks of one name in one scope | 4d |
+| D6 | The block moved from the Candidate into `then`, and the reverse | 4d, and not only by rule 6. The mutant is a search of the whole Candidate |
+| D7 | Spec `panel.binding` names another Router or `router_N_block`; DECIDE and JOIN specs differ | 4e |
+| D8 | `r1` of AFTER is `$router_1`, or is missing | 4e |
+| D9 | A stage outside `then` reads `$router_N_block` | 5. The mutant adds the name to the shared reference pattern |
+| D10 | Two Vote Routers with their `router_floor` exchanged | 5d. The mutant keeps one JOIN name for all Routers |
+| D11 | `D` in ADMIT edited with the node unchanged; the node name edited | 4; 6d |
+| D12 | The Router JOIN on the combine route | 5 |
+| D13 | The `gate` node hidden: a `pipeline` of the Router and the Model | 2a, in `_binding`, before rule 5: the Router-below-root refusal, `URL4 Candidate has invalid Recipe topology metadata` |
+| D14 | A budget source added by hand | 6d. From the budget leaf too, unless the whole `url4` is the one that the compiler writes |
+| D15 | Any later metadata error beside an accepted `decision`, sent to chat | 2e: the chat refusal, zero requests |
+| D16 | A Python rebuild of each of V1-V9 | The C18 Rebuild row |
+| D17 | Stored rows for a decision Router, under rule 4g. Valid: a prepared `decision` with its row, alone and beside an inline one. Refused: a missing, extra, repeated or exchanged row; a row for a binding that is no accepted position; two prepared ADMITs of one binding; a prepared ADMIT only in an `iterate` body that is no Router position; the last two for a root Fusion too. Authoring a prepared Router before a stage stays refused | 4g |
+
+**Readers that fail open.** Each reader below gives a wrong result without an error when it does not
+know `decision`. Each case has a mutant that removes `decision` from that one reader and must fail
+there. The readers leaf proves them on hand-built values and hand-written url4 text, with D6, D8, D9 and
+F4.2-F4.4, while decode and authoring still refuse the form; the Pipeline stage leaf repeats them end to
+end.
+
+| ID | Reader | Input | Must hold | Silent failure it catches |
+|---|---|---|---|---|
+| N-A | The placed-Router requirement, at compile, at url4 replay and in chat | V1 compiled, V1 as url4, V1 as chat text | `router-placement-v1` is required; a run is refused before mint with zero requests | A run sent to a fleet without placement |
+| N-B | The classifier preflight of a url4 | V6 with a scoring Router, as url4 | The preflight runs before submission | An unchecked classifier route |
+| N-C | The classifier preflight and the operator read of a Recipe | V6 with a scoring Router, and V5, as lowered Recipes | The preflight runs; the operator catalog is read once | No preflight; a Vote compiled without its catalog |
+| N-D | The authored-Recipe walk of chat | V1 as a Recipe: sync, async, stream | `recipe_not_supported`, zero requests | Compiled Router text sent to chat |
+
+The readers leaf also proves that the stored-row checks run in a direct `inline_router_url4` call
+(`_evaluation/router_reference.py:39`), and that a prepared ADMIT in an `Iteration.collection` counts for
+the binding set.
+
+**Selectors after a Router** (Pipeline stage leaf; F1.4 last-stage leaf). In F1.1 `r1` answers the
+text `T`.
+
+| ID | Input | Must hold | Wrong change it catches |
+|---|---|---|---|
+| F1.1 | `r1 >> sf.Gate(...)` with an LLMClassifier | The selector call reads `{"input": Q}`; the branch call reads `T` | The selector reads the stage |
+| F1.2 | The same with a RegexClassifier that matches `T` and not `Q` | The no-match branch runs | KEYWORDS reads the stage |
+| F1.3 | F1.1 with `r1` abstaining | No selector call, no branch call, one KEYWORDS run, selector record `not_run` | The LLMClassifier call placed at the tree top |
+| F1.4 | `r1 >> r2` with an LLMClassifier in `r2` | The classifier call of `r2` reads the raw text `T`, with no JSON object | ADMIT still reads `$input` |
+| F1.5 | `r1 >> gate >> gate` with one LLMClassifier in both Gates | One selector call; the control with a Model in place of `r1` makes two | One Gate tree per stage |
+| F1.6 | A Gate after a Router with only LLMClassifiers | `keywords_N` is present and DECIDE accepts | KEYWORDS dropped when no regex needs it |
+
+**Router as the writer of a Fusion** (Fusion synthesizer leaf). F2.1 is
+`sf.Fanout([a, b]) >> sf.Synthesize(r)`.
+
+| ID | Input | Must hold | Wrong change it catches |
+|---|---|---|---|
+| F2.1 | As above | One `context_1` source; ADMIT reads `{input: '$context_1'}`; the classifier input parses as JSON with `input` and `outputs` | Raw struct text inside ADMIT, which ADMIT accepts |
+| F2.2 | A root Router alone | Bytes unchanged, no `context_N` | Binding without a condition |
+| F2.3 | F2.1 on a Case with a picture | The selected Model receives the picture part | A quoted context |
+| F2.4 | Pattern `(?m)^yes`; the second line of an answer is `yes` | No match; the control pattern `yes` matches | The text un-escaped without a word |
+| F2.5 | `max_text_chars` between the longest answer and the sum | Refused before any paid classifier call | The limit checked per answer |
+| F2.6 | Eight nested blocks with a Router as the innermost writer | The nesting `ValueError` at the level that passes eight; one level less compiles | The Router's own layer not counted |
+| F2.7 | The JOIN operation of F2.1 | `depends_on` has every member operation first, then every Router call | The member edges dropped |
+
+**Tails inside a generated `then`** (Pipeline stage leaf).
+
+| ID | Input | Must hold |
+|---|---|---|
+| F4.1 | `r >> sf.DataSource(query=m)` at the end | `ValueError` with the "is not an answer" text; the control `a >> sf.DataSource(query=m)` raises it today |
+| F4.2 | `r >> sf.DataSource(query=m) >> b` | Compiles, and decode and recompile give the same bytes, without a budget: a budget hides the missing walk |
+| F4.3 | `r >> sf.Model(..., context=[s])`, where `s` has a query model | As F4.2, for the `context` half of the walk |
+| F4.4 | The same with a text query | Compiles and decodes; a source call never carries the binding parameter |
+| F4.5 | F4.2 with `r` abstaining | No source call, no query call; the Case abstains |
+| F4.6 | F4.4 | `calls.then` is `{min: 1, max: 1}` |
+| F4.7 | One source as `context=` of the Models before and after `r` | One source call; compiles |
+| F4.8 | `r >> sf.DataSource(...)` with a text query | `ValueError` `SOURCE_AFTER_STAGE`, unchanged |
+| F4.9 | `r >> m >> sf.CorrectiveLoop(...)` | The existing `TypeError` text, unchanged |
+| F4.10 | Metadata with a loop as a stage of the generated `then` | `ValueError` `URL4 Candidate does not match its Recipe metadata`, never a raw `TypeError` |
+| F4.11 | `r >> sf.Fanout([skip members]) >> sf.Synthesize(m)`; `r` answers and one label is set | One selector call, one member call, one writer call |
+| F4.12 | The same, `r` abstains | No call after `r` |
+| F4.13 | The same, compile, decode, recompile | The same bytes; selectors on the generated Gate only |
+| F4.14 | The same, `r` answers and no label matches | The status and reason that this Fusion gives today without `r` |
+| F4.15 | A Gate nest at the depth limit with `r` put in front | `ValueError` `sf.Gate nests at most 8 deep`; one level less compiles |
+
+**Router tiers** (Cascade leaf).
+
+| ID | Input | Must hold |
+|---|---|---|
+| F7.1 | `sf.Cascade(r, sf.escalate_if(sf.unanswered()), m)`, `r` abstains | No selected call; `m` runs once; the Case is answered |
+| F7.2 | The same, the classifier of `r` fails | `m` runs once. A required slot fails here and not in F7.1 |
+| F7.3 | The same, `r` answers | No call of `m`; the answer is the Router's text, byte for byte |
+| F7.4 | `sf.Cascade(r, sf.escalate_if(sf.agreement() < 0.5), m)` | `TypeError` with the existing tier-shape text |
+| F7.5 | `sf.Cascade(m, sf.escalate_if(sf.unanswered()), r)`, `m` fails | `r` runs; when it abstains, the Case abstains with the Router's reason. Repeat with `r` as the third tier |
+| F7.6 | A tier `r >> m` | Still refused: a tier that holds a Router is not a Router |
+| F7.7 | An authored `sf.Fanout([r]) >> sf.Vote()` | Still the C18 block `ValueError` |
+| F7.8 | A prepared Router, and one with `select="all"`, as the first tier | The two C18 member refusals, as member 1 |
+
+**Fusion synthesizer outcome** (Fusion synthesizer leaf).
+
+| ID | Input | Must hold |
+|---|---|---|
+| F8.1 | F2.1, `r` abstains | The Case abstains with the Router's reason; both member calls are charged |
+| F8.2 | F2.1, compile, decode, recompile | The same bytes, on both decoders |
+| F8.3 | `sf.Synthesize(r, prompt="x")` | The existing `ValueError` for `prompt=` with a recipe writer |
+| F8.4 | `sf.Synthesize(r >> m)` | Still refused |
+| F8.5 | `sf.Fanout([a, b]) >> sf.Concat() >> sf.Synthesize(r)` | Compiles as a last-stage Router; the classifier reads the combined text without the question |
+| F8.6 | A Router node as the writer in metadata, before this leaf | `ValueError` `URL4 Candidate has invalid Recipe topology metadata` |
+
+**Router site limit** (Pipeline stage leaf). 256 Router declarations that include decision Routers are
+accepted and 257 are refused before submission (C16). A Router whose block is inside a `then` counts
+once. One chain cannot reach the limit, because the Gate depth is eight, so the count comes from
+several Candidates: a Router member beside another Router placement stays refused.
 
 ### C14 admission and cancellation
 
