@@ -1,0 +1,21 @@
+{
+  "issue": "OME-2251",
+  "branch": "OME-2251-engine-router-spec-version-4-fence",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-25",
+  "reason": "Update three single-value assertions for Engine queue message major version 4 fleet fence: add version 4 to SUPPORTED_SPEC_MAJORS in test_run_queue_driver_start.py and expect ROUTER_SPEC_VERSION for prepared Router root GET messages in test_prepared_root_get_start.py and test_prepared_get_full_chain.py.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_prepared_get_full_chain.py": {
+      "base_blob": "009eabad85cabb9d9f665328fb9260985a11c855",
+      "approved_blob": "572ae282737788b249597423bbb7873dd0d26ac1"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_root_get_start.py": {
+      "base_blob": "9c39284268e3f6c973482a3f9f2a00a8d8edcc8d",
+      "approved_blob": "e6f781f0ad53f88545a427d6acca807d56297d5d"
+    },
+    "apps/screamingface-engine/tests/unit/test_run_queue_driver_start.py": {
+      "base_blob": "2ac010da74eee1d4ea9d7cf7ad11a5138cc8fe42",
+      "approved_blob": "5c068ffa73aff8de22e7e8370fca96470001e9ef"
+    }
+  }
+}

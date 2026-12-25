@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, cast
+from urllib.parse import unquote_plus
 from uuid import UUID
 
 from url4.streaming.protocol import CachePolicy
@@ -240,10 +241,51 @@ major version with a ``failed`` terminal frame, code ``unsupported_spec_version`
 
 CURRENT_SPEC_VERSION = "2"
 DRIVER_SPEC_VERSION = "3"
-"""The version of a message that carries `RESULT_PREFIX` and `EXCLUSIVE` (E5 P2 spec R15). Every
-other message stays version 2, so the runner pool rolls before the App and an older worker refuses
-only the runs it could not finish correctly."""
-SUPPORTED_SPEC_MAJORS = frozenset({"1", "2", DRIVER_SPEC_VERSION})
+"""The version of a message that carries `RESULT_PREFIX` and `EXCLUSIVE` (E5 P2 spec R15), unless
+its run needs `ROUTER_SPEC_VERSION`. Every other message stays version 2, so the runner pool rolls
+before the App and an older worker refuses only the runs it could not finish correctly."""
+ROUTER_SPEC_VERSION = "4"
+"""The version of a message whose run can hold a Router or a C19 mark (C12), driver-started or not.
+A worker that lists it has the member route, the C18 Gate readers and the C19 parser."""
+SUPPORTED_SPEC_MAJORS = frozenset({"1", "2", DRIVER_SPEC_VERSION, ROUTER_SPEC_VERSION})
+
+ROUTER_ROUTE_PREFIX = "/ensemble/router/v1"
+"""What every Router step's route starts with (`world.router_steps.ROUTER_PREFIX`)."""
+AT_MOST_ONE_MARKER = "expand.at_most_one"
+"""The C19 source key, as url4's grammar spells it.
+
+WHY both texts are repeated here: the queue encoder may import only shared leaves, so neither the
+world nor url4's grammar. `test_router_spec_version_fence.py` pins them to the originals."""
+_FENCE_DECODE_ROUNDS = 8  # as url4's own remote-call precheck (`url4.dag._remote_walk`)
+
+
+def needs_router_spec_version(url4: str) -> bool:
+    """Whether ``url4`` can hold a Router call or a C19 mark: a text test, never a parse.
+
+    INVARIANT: it errs toward True. A prompt that only quotes a marker makes an older worker
+    refuse one run during a rollout; a missed call lets that worker run a Router it cannot finish.
+    WHY every round: a Candidate can ride percent-encoded inside another call's query, once per
+    level. WHY no backslash: url4 quoting escapes with it at any depth.
+    NOTE: it reads only this text: a marker encoded more than `_FENCE_DECODE_ROUNDS` times,
+    or built by the run from parts that do not spell it, is not found.
+    """
+    text = url4
+    for _ in range(_FENCE_DECODE_ROUNDS + 1):
+        plain = text.replace("\\", "")
+        if ROUTER_ROUTE_PREFIX in plain or AT_MOST_ONE_MARKER in plain:
+            return True
+        decoded = unquote_plus(text)
+        if decoded == text:
+            return False
+        text = decoded
+    return False
+
+
+def router_fence_env(url4: str) -> dict[str, str]:
+    """The version a run that can hold a Router adds to its message; nothing for any other run,
+    so its message stays byte for byte what it was."""
+    return {SPEC_VERSION: ROUTER_SPEC_VERSION} if needs_router_spec_version(url4) else {}
+
 
 RESULT_PREFIX = "URL4_CLOUD_RESULT_PREFIX"
 """Where the runner writes the run's result in the run-results store, ``runs/{run_id}/{index}``
@@ -982,6 +1024,7 @@ __all__ = [
     "ARTIFACT_S3_SECRET_KEY",
     "ARTIFACT_SIGNING_KEY",
     "ARTIFACT_STORE",
+    "AT_MOST_ONE_MARKER",
     "BLOBS_DIR",
     "BLOB_S3_ACCESS_KEY",
     "BLOB_S3_BUCKET",
@@ -1006,6 +1049,8 @@ __all__ = [
     "REQUIRED",
     "RESULT_HARD_CAP_BYTES",
     "RESULT_PREFIX",
+    "ROUTER_ROUTE_PREFIX",
+    "ROUTER_SPEC_VERSION",
     "RUN_RESULT_WRITE_BUDGET_S",
     "RUN_RESULTS_DIR",
     "RUN_RESULTS_S3_ACCESS_KEY",
@@ -1040,10 +1085,12 @@ __all__ = [
     "identity_from_headers",
     "identity_for_forwarding",
     "identity_to_env",
+    "needs_router_spec_version",
     "number_from_env",
     "prepared_admission_env",
     "prepared_from_env",
     "result_prefix_from_env",
+    "router_fence_env",
     "shape_env",
     "upstream_headers",
 ]

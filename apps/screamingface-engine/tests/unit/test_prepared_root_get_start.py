@@ -210,7 +210,7 @@ async def test_an_admitted_get_is_queued_as_a_claimed_start_that_stores_no_resul
     env = decode_message(message)
     # WHY claimed: a worker begins a prepared run only for a claim it confirmed, and only a
     # claimed start has one. No result prefix: the run stores no Candidate result.
-    assert (env[job_env.EXCLUSIVE], env[job_env.SPEC_VERSION]) == ("1", job_env.DRIVER_SPEC_VERSION)
+    assert (env[job_env.EXCLUSIVE], env[job_env.SPEC_VERSION]) == ("1", job_env.ROUTER_SPEC_VERSION)
     assert job_env.RESULT_PREFIX not in env
     assert job_env.exclusive_from_env(env) and job_env.result_prefix_from_env(env) is None
 
