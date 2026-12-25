@@ -24,8 +24,8 @@ from url4 import (
     walk,
 )
 
+from screamingface._evaluation.router_decision import has_placed_router
 from screamingface._evaluation.router_ir import PREFIX
-from screamingface._evaluation.router_member import has_router_member
 from screamingface._evaluation.router_topology import _block
 from screamingface._evaluation.topology import (
     _has_source,
@@ -39,7 +39,7 @@ from screamingface.errors import PlanningError
 ROUTER = "router-v1"
 CLASSIFY_FROZEN_COPY = "classify-frozen-copy-v1"
 ROUTER_INPUT_REF = "router-input-ref-v1"
-# C12: a Router that is not the root, today a direct member of the root Fusion.
+# C12: a Router that is not the root: a direct member of the root Fusion, or a Gate's decision.
 ROUTER_PLACEMENT = "router-placement-v1"
 # FEATURE (SyftHub route, PD42): a plan that reads a SyftHub source needs the Engine to run the
 # route for a benchmark Candidate (spec D16.6).
@@ -57,7 +57,7 @@ def capabilities_for(
 ) -> frozenset[str]:
     """The IDs a plan of these root Candidate kinds needs; ``frozen_copy`` for capture or replay,
     ``prepared`` when a Router input is stored on the Engine or sent by reference (C14), and
-    ``placed`` when a Router is a member of a root Fusion.
+    ``placed`` when a Router is below the root (``router_decision``).
 
     INVARIANT (C12): only a Router and a SyftHub source need an ID today; every other plan is empty
     and asks the Engine nothing. ``classify-frozen-copy-v1``, ``router-input-ref-v1`` and
@@ -101,7 +101,7 @@ def chat_capabilities(text: str) -> frozenset[str]:
         frozen_copy=False,
         source=_has_source(topology),
         prepared=_by_reference(root),
-        placed=has_router_member(topology),
+        placed=has_placed_router(topology),
     )
 
 
@@ -159,8 +159,8 @@ def _router_below_root(text: str) -> Literal["metadata", "executable"] | None:
     proved_subset = False
     try:
         topology = _topology_from_expression(root)
-        # WHY before any call check: the reader accepts a Router member, and chat runs none.
-        member = has_router_member(topology)
+        # WHY before any call check: the reader accepts a placed Router, and chat runs none.
+        member = has_placed_router(topology)
         if topology.router is not None and topology.router.synthesizer is not None:
             from screamingface.url4 import _decode_candidate
 

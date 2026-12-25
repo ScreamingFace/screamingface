@@ -37,10 +37,10 @@ from screamingface._evaluation.combine_spec import (
     decode_combine_spec,
     spec_operator_pairs,
 )
-from screamingface._evaluation.fusion_layers import context_references
 from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.policy import role_default_prompt
 from screamingface._evaluation.reducer_signals import _ProjectionReducer
+from screamingface._evaluation.router_decision import call_dependencies, scoped_nodes
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
 from screamingface._evaluation.router_member import (
     checked_member_routers,
@@ -76,7 +76,6 @@ from screamingface._operation_bindings import (
     SOURCE_BINDING,
     SOURCE_BINDING_NAME,
     block_join,
-    gate_join,
 )
 from screamingface._signals import JUDGE_SIGNAL
 from screamingface.blocks import ReduceNode
@@ -243,10 +242,10 @@ def _candidate_expression(root: Node) -> tuple[Expression, bool]:
 
 def _calls(candidate: Expression) -> dict[str, _Call]:
     calls: dict[str, _Call] = {}
-    panels = _panel_dependencies(candidate)
-    # OME-1741: a nested Fusion reads the outer context by reference (`$context_N`).
-    contexts = context_references(_executable_nodes(candidate), _references)
-    for node in _executable_nodes(candidate):
+    # C15 rule 4f: only a call inside a generated Gate's `then` reads that Gate's Router block.
+    nodes = tuple(scoped_nodes(candidate, _executable_nodes))
+    dependencies = call_dependencies(nodes, _REFERENCE, _panel_dependencies(candidate))
+    for node, readable in nodes:
         if (
             not isinstance(node, Source)
             or node.name is None
@@ -259,18 +258,10 @@ def _calls(candidate: Expression) -> dict[str, _Call]:
         # PD38: a source call reads a binding only through its query (its context is the id of
         # the provider, PD50), so its dependencies come from its intent.
         read = node.value.intent.value if _is_source(node.name) else context
-        dependencies = tuple(
-            dict.fromkeys(
-                dependency
-                for reference in _references(read)
-                for name in contexts.get(reference, (reference,))
-                for dependency in panels.get(name, (gate_join(name),))
-            )
-        )
         calls[node.name] = _Call(
             binding=node.name,
             model=node.value.path.removeprefix("/"),
-            dependencies=dependencies,
+            dependencies=dependencies(read, readable),
             context=context,
             prompt=_python_text(node.value.intent.value),
             params=_params(node.value.params),
@@ -630,7 +621,12 @@ def _gated_bindings(value: _RecipeTopology) -> frozenset[str]:
 
 
 def _leaf_holders(node: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
-    """Every child node of ``node`` outside a Gate's branches: recipes, signals, samples."""
+    """Every child node of ``node`` outside a Gate's branches: recipes, signals, samples, a Gate's
+    decision, the sources of ``context=`` and the query model of a source.
+
+    WHY the query model: inside a Gate's body its call carries the binding param, as any model call
+    there; the source call itself never does (``_require_node_call``).
+    """
 
     signals = tuple(
         child
@@ -640,9 +636,12 @@ def _leaf_holders(node: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
     )
     samples = tuple(source for sample in node.samples for source in sample.sources)
     others = tuple(
-        child for child in (node.synthesizer, node.judge, node.panel) if child is not None
+        child
+        for child in (node.synthesizer, node.judge, node.panel, node.decision, node.query)
+        if isinstance(child, _RecipeTopology)
     )
-    return (*node.members, *node.stages, *others, *node.selectors, *signals, *samples)
+    children = (*node.members, *node.stages, *node.context, *others)
+    return (*children, *node.selectors, *signals, *samples)
 
 
 def _require_call_kind(
