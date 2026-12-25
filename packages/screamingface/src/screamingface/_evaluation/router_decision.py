@@ -1,13 +1,14 @@
-"""Read a sf.Router that is the decision of a generated Gate (C15 rules 4d to 4f, C18).
+"""Read a sf.Router that is the decision of a generated Gate (C15 rules 4d to 4g, C18).
 
 FEATURE: Router placement, the stages after a Router. ``router >> stages`` compiles to the Router
-block and one generated Gate, whose ``then`` holds the stages. These readers answer three questions
+block and one generated Gate, whose ``then`` holds the stages. These readers answer four questions
 for every consumer:
 
 - where a Router can be in a checked Candidate (``routers_with_position``, ``has_placed_router``,
   ``places_router``);
 - which url4 source list, the scope, holds the block of each decision (``decision_envelopes``,
-  ``checked_decision_routers``);
+  ``checked_decisions``);
+- which stored rows a Candidate can take (``rows_name_routers``);
 - which calls can read a Router block (``scoped_nodes``, ``call_dependencies``).
 
 INVARIANT: a scope is one source list, walked from the Candidate into each ``gate_G_then`` body. A
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
@@ -27,7 +29,9 @@ from url4.core.nodes import children
 
 from screamingface._evaluation.branch import AFTER_ROUTE, DECIDE_ROUTE, JOIN_ROUTE
 from screamingface._evaluation.fusion_layers import context_references
+from screamingface._evaluation.router_admits import references
 from screamingface._evaluation.router_fields import strict_json
+from screamingface._evaluation.router_stored import rows_name_references
 from screamingface._evaluation.router_topology import (
     _DEFINITION,
     _block,
@@ -101,15 +105,74 @@ def places_router(candidate: Candidate) -> bool:
 # --- the scope and the link of a decision ---------------------------------------------------------
 
 
+def rows_name_routers(
+    candidate: Expression, topology: _RecipeTopology, rows: Sequence[Mapping[str, object]]
+) -> bool:
+    """Rules 4b and 4g: each prepared ADMIT of the whole Candidate is the only one of its binding
+    and is the ADMIT of a placed Router, and the stored rows name exactly those ADMITs.
+
+    WHY no row can pass here: a Router whose prepared ADMIT has no row is refused as a bare url4
+    is, by the inline check of that ADMIT.
+    """
+
+    if not has_placed_router(topology):
+        return not rows
+    prepared = [binding for binding, _, _ in references(candidate)]
+    placed = {block_join(node.binding) for node in routers_with_position(topology)}
+    if len(set(prepared)) != len(prepared) or not placed.issuperset(prepared):
+        return False
+    return not rows or rows_name_references(candidate, rows)
+
+
 def checked_decision_routers(
     candidate: Expression, topology: _RecipeTopology, routes: Mapping[str, str]
 ) -> dict[str, Router]:
     """Rules 4d and 4e, then rule 4: the ``sf.Router`` of each decision, by its block binding."""
 
-    return {
-        node.binding: checked_router(scope, node, routes)[0]
+    return checked_decisions(candidate, topology, routes)[0]
+
+
+def checked_decisions(
+    candidate: Expression,
+    topology: _RecipeTopology,
+    routes: Mapping[str, str],
+    rows: Sequence[Mapping[str, object]] = (),
+) -> tuple[dict[str, Router], _RecipeTopology]:
+    """``checked_decision_routers``, and the topology with the synthesizer kind each ``D`` names.
+
+    ``rows`` are a stored result's trusted rows, already held to ``rows_name_routers``. WHY only a
+    Router's own row goes with it: one with no row is then held to the inline form.
+    """
+
+    checked = {
+        node.binding: checked_router(
+            scope,
+            node,
+            routes,
+            router_definitions=[
+                row for row in rows if row.get("binding") == block_join(node.binding)
+            ],
+        )
         for scope, node in _decision_scopes(candidate, topology)
     }
+    nodes = {binding: node for binding, (_, node) in checked.items()}
+    routers = {binding: router for binding, (router, _) in checked.items()}
+    return routers, _with_decisions(topology, nodes)
+
+
+def _with_decisions(
+    node: _RecipeTopology, decisions: Mapping[str, _RecipeTopology]
+) -> _RecipeTopology:
+    gate = _generated_gate(node)
+    if gate is None or gate.decision is None:
+        return node
+    then = gate.then_branch
+    selected = replace(
+        gate,
+        decision=decisions[gate.decision.binding],
+        then_branch=_with_decisions(then, decisions) if isinstance(then, _RecipeTopology) else then,
+    )
+    return replace(node, stages=(*node.stages[:-1], selected))
 
 
 def decision_envelopes(
@@ -348,9 +411,11 @@ def _block_reader(
 __all__ = [
     "call_dependencies",
     "checked_decision_routers",
+    "checked_decisions",
     "decision_envelopes",
     "has_placed_router",
     "places_router",
     "routers_with_position",
+    "rows_name_routers",
     "scoped_nodes",
 ]

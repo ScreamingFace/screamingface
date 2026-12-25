@@ -16,10 +16,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from url4 import Node, Url4Error, build, render
+from url4 import Expression, Node, Url4Error, build, render
 
 from screamingface._evaluation.combine_spec import canonical_json
 from screamingface._evaluation.router_admits import references, with_admits
+from screamingface._evaluation.router_decision import has_placed_router
 from screamingface._evaluation.router_definitions import check_router_definitions, definition_digest
 from screamingface._evaluation.router_ir import (
     ENVELOPE_SCHEMA,
@@ -27,6 +28,7 @@ from screamingface._evaluation.router_ir import (
     REFERENCE_KIND,
     REFERENCE_SCHEMA,
 )
+from screamingface._evaluation.topology import _topology_from_expression
 from screamingface._immutable_json import thaw_json
 from screamingface.errors import ExecutionError
 from screamingface.url4 import _candidate_expression
@@ -44,16 +46,17 @@ def inline_router_url4(kind: str, url4: str, rows: Sequence[Mapping[str, object]
     reference replaced by its inline envelope ``R``. None when that Candidate's prepared ADMIT
     bindings are not exactly the row bindings, a reference is not the bytes its original carrier
     writes for the row's ``D``, or that Candidate embeds a deeper one the decode would read.
-    None too for rows ``check_router_definitions`` refuses, and for any root but a Router or a
-    Fusion with a stored row.
+    None too for rows ``check_router_definitions`` refuses, and for any root but a Router, or a
+    Fusion or a Pipeline with a stored row.
     """
 
-    # INVARIANT (C15 rule 4b): a row proves a root Router or a Router member of the root Fusion. The
-    # decoders refuse it for any other root, so there it must prove no call unopened.
-    if kind != "router" and (kind != "fusion" or not rows):
+    # INVARIANT (C15 rules 4b, 4g): a row proves a root Router, a Router member of the root Fusion
+    # or a Router stage of the root Pipeline. The decoders refuse it for any other root, so there
+    # it must prove no call unopened.
+    if kind != "router" and (kind not in ("fusion", "pipeline") or not rows):
         return None if rows else url4
     try:
-        return _rebuilt(url4, _definitions(rows))
+        return _rebuilt(kind, url4, _definitions(rows))
     except (Url4Error, ExecutionError, ValueError):
         # WHY no error (#2373): an unproved Router has no plan, so every member keeps its row.
         return None
@@ -72,7 +75,15 @@ def _definitions(rows: Sequence[Mapping[str, object]]) -> dict[str, object]:
     return {row["binding"]: row["definition"] for row in checked}
 
 
-def _rebuilt(url4: str, definitions: Mapping[str, object]) -> str:
+def _is_routed_pipeline(candidate: Expression) -> bool:
+    """Whether the Recipe metadata is a root Pipeline with an accepted decision (C15 rule 4g): a
+    root Router, or a Fusion, under the kind ``pipeline`` contradicts it and proves nothing."""
+
+    topology = _topology_from_expression(candidate)
+    return topology.kind == "pipeline" and has_placed_router(topology)
+
+
+def _rebuilt(kind: str, url4: str, definitions: Mapping[str, object]) -> str:
     """The recompiled Candidate of ``url4`` with each reference replaced by ``R``.
 
     ``url4`` itself when that Candidate holds no reference and no row is stored. Raises when a
@@ -82,6 +93,8 @@ def _rebuilt(url4: str, definitions: Mapping[str, object]) -> str:
     # INVARIANT (C15): the rows prove the Candidate the inline checks recompile (the embedded
     # `candidate` Text of a linked url4), never a reference in another source.
     candidate, _linked = _candidate_expression(build(url4))
+    if kind == "pipeline" and not _is_routed_pipeline(candidate):
+        raise ValueError(_UNPROVED)
     envelopes = _envelopes(candidate, definitions)
     if not envelopes:
         return url4

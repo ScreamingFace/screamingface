@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, overload
 
 from url4 import Expression, Source, Text, build
@@ -32,7 +33,7 @@ from screamingface._evaluation.model import (
 from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.outcome import with_run_id
 from screamingface._evaluation.results import report_from_url4_outcome
-from screamingface._evaluation.router_decision import places_router
+from screamingface._evaluation.router_decision import places_router, routers_with_position
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
 from screamingface._evaluation.router_member import router_selectors
 from screamingface._evaluation.router_site_limit import check_evaluation_routers
@@ -604,11 +605,11 @@ def _candidate_from_topology(
         else ()
     )
     # C15: a Router's models follow its validated bindings, the compiler's author order.
-    order = None if topology.router is None else bindings
+    routers = _router_model_calls(topology)
     models = (
         tuple(dict.fromkeys(calls[name][0] for name in bindings if calls[name][0] != COMBINE_MODEL))
         if corrective
-        else _models(_result_binding(topology), calls, selectors, classifiers, order)
+        else _models(_result_binding(topology), calls, selectors, classifiers, routers)
     )
     return _compiled_candidate(
         name=topology.name,
@@ -759,28 +760,41 @@ def _with_join_edges(
     return edges
 
 
+def _router_model_calls(topology: _RecipeTopology) -> dict[str, tuple[str, ...]]:
+    """Each model call of a placed Router, mapped to its candidates, default and synthesizer."""
+
+    groups: dict[str, tuple[str, ...]] = {}
+    for node in routers_with_position(topology):
+        assert node.router is not None
+        synthesizer = node.router.synthesizer
+        names = (*node.router.opened, *(() if synthesizer is None else (synthesizer,)))
+        groups |= dict.fromkeys(names, names)
+    return groups
+
+
 def _models(
     name: str,
     calls: dict[str, tuple[str, tuple[str, ...]]],
     selectors: dict[str, tuple[str, ...]],
     excluded: frozenset[str] = frozenset(),
-    order: Iterable[str] | None = None,
+    routers: Mapping[str, tuple[str, ...]] = MappingProxyType({}),
 ) -> tuple[str, ...]:
     """The routes ``name`` reaches, in call order; ``selectors`` maps a Gate's JOIN to its own.
     ``excluded`` are calls that are not models of the Candidate (each Router's classifier).
-    ``order`` replaces call order with a Router's bindings: candidates, default, synthesizer.
+    ``routers`` maps each model call of a Router to all of them, in author order.
 
     WHY a selector moves to its JOIN (E4c): the url4 hoists a selector call above its Gate tree,
     but the compiler lists a Gate's models as panel, bodies, then selectors (``_Gate._resolved``),
     and a Candidate's models are ordered.
-    WHY a Router's bindings (C15): its url4 nests the synthesis call in the panel, ahead of the
-    default's source, so call order would list the synthesizer before a distinct default.
+    WHY a Router's calls stand together at the first one (C15): its url4 nests the synthesis call
+    in the panel, ahead of the default's source, so call order would list the synthesizer before a
+    distinct default.
     """
 
     selected = _dependency_closure(name, calls)
     hoisted = {selector for join in selected for selector in selectors.get(join, ())}
     ordered: list[str] = []
-    for key in calls if order is None else order:
+    for key in dict.fromkeys(item for call in calls for item in routers.get(call, (call,))):
         # PD33: a source call is not a model of the Candidate.
         if SOURCE_BINDING.fullmatch(key) is not None:
             continue

@@ -85,8 +85,8 @@ def test_a_router_in_a_gate_branch_is_refused_when_the_gate_is_written(
 ) -> None:
     # INVARIANT (C18): a branch holds no Router, and the Gate says so before lowering.
     refusal = (
-        f"sf.Gate {branch}= cannot hold a sf.Router: in this version a sf.Router runs only at the "
-        "root or as a member of the root sf.Fusion"
+        f"sf.Gate {branch}= cannot hold a sf.Router: this placement is not supported in this "
+        "version"
     )
     with pytest.raises(TypeError, match=f"^{re.escape(refusal)}$"):
         _FORMS[form](branch, _router())

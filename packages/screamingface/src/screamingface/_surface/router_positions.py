@@ -1,7 +1,8 @@
 """The positions of a sf.Router: where a recipe can hold one, and the refusals (C18).
 
-FEATURE: Router placement, the direct root Fusion member. A sf.Router runs at the root, or as a
-direct member of the one sf.Fanout block that is the whole recipe and that sf.Synthesize closes.
+FEATURE: Router placement. A sf.Router runs at the root, as a direct member of the one sf.Fanout
+block that is the whole recipe and that sf.Synthesize closes, or as a stage of the root
+sf.Pipeline that another stage follows.
 Every other place refuses it while the recipe is written, with a message that names the position.
 INVARIANT: an existing refusal of the same value comes first; these rows follow the contract's
 table order.
@@ -20,13 +21,13 @@ if TYPE_CHECKING:
     from screamingface._surface.fanout import Fanout
     from screamingface.recipe import Recipe
 
-_ONLY = "in this version a sf.Router runs only at the root or as a member of the root sf.Fusion"
+_UNSUPPORTED = "this placement is not supported in this version"
 
 
 def router_refused(position: str) -> str:
     """The message of a refused position: ``position`` names the piece and its place."""
 
-    return f"{position} cannot hold a sf.Router: {_ONLY}"
+    return f"{position} cannot hold a sf.Router: {_UNSUPPORTED}"
 
 
 def is_router(value: object) -> bool:
@@ -48,14 +49,39 @@ def holds_router(value: object) -> bool:
     return False
 
 
+def takes_stage(value: object) -> bool:
+    """Whether ``value`` is a stage that brings a Router into a chain: a sf.Router with an inline
+    definition, or the Gate that the lowering made of one.
+
+    A Router with a prepared definition runs only at the root, so it is no stage.
+    """
+
+    # WHY lazy: router.py builds on screamingface.recipe, as recipe.py does.
+    from screamingface._surface.router import Router
+
+    if isinstance(value, Router):
+        return value._prepared is None
+    return _is_generated_gate(value)
+
+
+def _is_generated_gate(value: object) -> bool:
+    # WHY lazy: branch.py builds on screamingface.recipe, as recipe.py does.
+    from screamingface.branch import BranchNode
+
+    return isinstance(value, BranchNode) and value.decision is not None
+
+
 def accepts_router(value: object, position: str, *, allowed: bool) -> bool:
-    """Whether ``value`` is a Router that ``position`` takes; False for a value with no Router.
+    """Whether ``value`` holds a Router that ``position`` takes; False for a value with no Router.
+
+    ``allowed`` is the position's own answer for this value: ``is_router`` for a sf.Fanout member,
+    ``takes_stage`` for a sf.Pipeline stage, False for each other position.
 
     Raises:
         TypeError: ``value`` is or holds a Router that ``position`` does not take.
     """
 
-    if allowed and is_router(value):
+    if allowed:
         return True
     if holds_router(value):
         raise TypeError(router_refused(position))
@@ -122,20 +148,45 @@ def check_router_block(
 
 
 def check_router_chain(chain: Pipeline) -> None:
-    """A chain that holds a Router is one plain block, closed or still open, and nothing else."""
-
-    # WHY lazy: chain.py calls this.
-    from screamingface._surface.chain import _Block
+    """A chain that holds a Router is one plain block with a Router member, closed or still open,
+    or it holds each Router as a stage before its last one."""
 
     if not holds_router(chain):
         return
-    one_block = (
-        isinstance(chain._stages[0], _Block) and len(chain._stages) == 1 and not chain._open
-        if chain._stages
-        else bool(chain._open)
-    )
-    if chain._is_named or chain.optional or not one_block:
+    if chain.optional or not (_is_member_block(chain) or _has_router_stages(chain)):
         raise TypeError(router_refused("Pipeline stage"))
+
+
+def _is_member_block(chain: Pipeline) -> bool:
+    # WHY lazy: chain.py calls check_router_chain.
+    from screamingface._surface.chain import _Block
+
+    if chain._is_named:
+        return False
+    if not chain._stages:
+        return bool(chain._open)
+    return isinstance(chain._stages[0], _Block) and len(chain._stages) == 1 and not chain._open
+
+
+def _has_router_stages(chain: Pipeline) -> bool:
+    """Whether each Router of the chain is a stage of its own and a stage comes after the last.
+
+    INVARIANT: the lowered form is accepted too, one generated Gate as the last stage, because the
+    lowering builds its value with the same constructor.
+    """
+
+    # WHY lazy: as above.
+    from screamingface._surface.chain import _Block
+
+    # WHY the node: a closed block's own steps are not values that holds_router reads.
+    stages = [stage.node if isinstance(stage, _Block) else stage for stage in chain._stages]
+    holders = [stage for stage in stages if holds_router(stage)]
+    if chain._open:
+        in_open_block = any(holds_router(step) for step in chain._open)
+        return not in_open_block and all(is_router(stage) for stage in holders)
+    if len(holders) == 1 and holders[0] is stages[-1]:
+        return _is_generated_gate(holders[0])
+    return all(is_router(stage) for stage in holders) and holders[-1] is not stages[-1]
 
 
 __all__ = [
@@ -146,4 +197,5 @@ __all__ = [
     "holds_router",
     "is_router",
     "router_refused",
+    "takes_stage",
 ]

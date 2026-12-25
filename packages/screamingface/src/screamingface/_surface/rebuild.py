@@ -205,6 +205,9 @@ def _writer_of(stages: list[Recipe]) -> Recipe:
 def _gate(node: BranchNode) -> Recipe:
     """A Gate node as its sf.Gate (E4c): an input gate alone; a panel gate closes its block."""
 
+    if node.decision is not None:
+        # The Gate generated after a sf.Router has no code form, as the Router itself has none.
+        raise ValueError(_CANNOT_REBUILD)
     judges: list[JudgeNode] = []
     then, otherwise = _branch_value(node.then, judges), _branch_value(node.otherwise, judges)
     then, otherwise = _estimated(then, node.estimates[0]), _estimated(otherwise, node.estimates[1])

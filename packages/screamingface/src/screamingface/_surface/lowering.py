@@ -27,6 +27,7 @@ from screamingface._surface.refs import (
     is_rule_name,
     with_normalizer,
 )
+from screamingface._surface.router import Router
 from screamingface._surface.selectors import LabelCondition
 from screamingface._surface.steps import (
     ArgMax,
@@ -450,10 +451,41 @@ def _chain(chain: Pipeline, active: _Active) -> Recipe:
     if not chain._is_named and len(stages) == 1 and blocks:
         # LO-5: an unnamed chain of one closed block is that block's node; its flag moves there.
         return _optional_node(stages[0]) if chain.optional else stages[0]
-    if not blocks and all(new is old for new, old in zip(stages, chain._stages, strict=True)):
+    folded = _folded(stages)
+    same = all(new is old for new, old in zip(stages, chain._stages, strict=True))
+    if same and folded is stages and not blocks:
         return chain  # LO-0: a chain of recipes that lower to themselves is already lowered
-    # LO-6: a named chain keeps its grouping; an unnamed one inside is flattened (LO-4).
-    return Pipeline(stages, name=chain.name if chain._is_named else None, optional=chain.optional)
+    # LO-6: a named chain keeps its grouping; an unnamed one inside is flattened (LO-4). C18: the
+    # chain stays a sf.Pipeline, also when a generated Gate is its only stage.
+    return Pipeline(folded, name=chain.name if chain._is_named else None, optional=chain.optional)
+
+
+def _folded(stages: tuple[Recipe, ...]) -> tuple[Recipe, ...]:
+    """C18: the stages after a Router, as the ``then`` of one generated Gate that reads it.
+
+    ``a >> router >> b`` runs ``b`` only when the Router answered, and a Gate already says that to
+    the Engine. A second Router folds in the same way inside that ``then``.
+    INVARIANT: with no Router among them the stages come back as they are (LO-0).
+    """
+
+    position = next((i for i, stage in enumerate(stages) if isinstance(stage, Router)), None)
+    if position is None:
+        return stages
+    decision = stages[position]
+    assert isinstance(decision, Router)
+    after = stages[position + 1 :]
+    # INVARIANT: check_router_chain refused a chain that ends in a Router.
+    assert after, "a Router stage has a stage after it"
+    rest = _folded(after)
+    # WHY the identity check: a generated Gate runs only as a stage of a chain, so it keeps one.
+    then = rest[0] if len(rest) == 1 and rest[0] is after[0] else Pipeline(rest)
+    gate = BranchNode(
+        condition=BranchCondition(observe="answered", cmp="eq", value=True),
+        decision=decision,
+        then=then,
+        otherwise="abstain",
+    )
+    return (*stages[:position], gate)
 
 
 def _optional_node(node: Recipe) -> Recipe:

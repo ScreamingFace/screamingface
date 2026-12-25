@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, Any
 from url4 import Expression, RelExpr, Source, Text
 
 from screamingface._evaluation.router_ir import MEMBER_ROUTE, rebuilt_router
-from screamingface._evaluation.router_stored import rows_name_references
 from screamingface._evaluation.router_topology import _DEFINITION, check_router_admit
 from screamingface._evaluation.topology import _has_source, _is_skip_gate, _RecipeTopology
 from screamingface._operation_bindings import (
@@ -45,15 +44,6 @@ def has_router_member(topology: _RecipeTopology) -> bool:
     return topology.kind == "fusion" and any(item.kind == "router" for item in topology.members)
 
 
-def rows_name_members(
-    candidate: Expression, topology: _RecipeTopology, rows: Sequence[Mapping[str, object]]
-) -> bool:
-    """Rule 4b: stored rows belong to a root Fusion only when it has a Router member and they name
-    exactly the prepared ADMITs of the whole Candidate."""
-
-    return has_router_member(topology) and rows_name_references(candidate, rows)
-
-
 def checked_member_routers(
     candidate: Expression,
     topology: _RecipeTopology,
@@ -63,7 +53,8 @@ def checked_member_routers(
     """Rules 4b and 4a: the ``sf.Router`` of each Router member, by its block binding.
 
     Empty for a Candidate with no Router member. ``routes`` maps each call to its model route;
-    ``rows`` are a stored result's trusted rows, already held to ``rows_name_members``.
+    ``rows`` are a stored result's trusted rows, already held to the whole Candidate
+    (``router_decision.rows_name_routers``).
     """
 
     if not has_router_member(topology):
@@ -231,6 +222,5 @@ __all__ = [
     "has_router_member",
     "member_envelopes",
     "router_selectors",
-    "rows_name_members",
     "slot_dependencies",
 ]

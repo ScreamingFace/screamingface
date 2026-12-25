@@ -352,8 +352,13 @@ class _Chain:
             self.steps.append(item)
             self._add_step(item)
         else:
+            # WHY lazy: router_positions builds on this module.
+            from screamingface._surface.router_positions import takes_stage
+
             # PD36: a stage is one of the two places that can hold a source.
-            recipe = _recipe(item, "Pipeline stage", allow_source=True)
+            recipe = _recipe(
+                item, "Pipeline stage", allow_source=True, allow_router=takes_stage(item)
+            )
             self.steps.append(recipe)
             self._add_stage(recipe)
 
