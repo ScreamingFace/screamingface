@@ -2,8 +2,8 @@
   "issue": "OME-1728",
   "branch": "OME-1728-owner-submission-management",
   "approver": "Filip Boltuzic",
-  "date": "2026-12-14",
-  "reason": "Owner asked to proceed after the three required test updates were identified. Add variant_note to the expected history fields, classify withdrawn_at as internal, and exercise a nonempty variant note in the exhaustive private-board field projection test. All previous field and privacy assertions remain. The latest-run edit action gains a Python preview. The history test now counts that preview and verifies it matches the copied public metadata. The owner approved regression coverage for unavailable public detail, including the saved paper URL prompt in the preview and clipboard.",
+  "date": "2026-12-25",
+  "reason": "Owner asked to proceed after the three required test updates were identified. Add variant_note to the expected history fields, classify withdrawn_at as internal, and exercise a nonempty variant note in the exhaustive private-board field projection test. All previous field and privacy assertions remain. The latest-run edit action gains a Python preview. The history test now counts that preview and verifies it matches the copied public metadata. The owner approved regression coverage for unavailable public detail, including the saved paper URL prompt in the preview and clipboard. Review fixes, approved by the owner on 2026-12-25: classify released_content_hash as internal; a retry key leading to another submitter's score is ignored, so the store reclaim race uses one submitter and the cross-board replay test expects the caller's own new score; list _caller_key in the visibility exit guard; compare the edit preview as whole strings. test_multiple_authors.py is unchanged by the fix round and is re-recorded because main changed it before the rebase. Changes to tests this PR added (regrade withdrawal family, retry key winner race, variant note on any run, 0030 downgrade, preflight counts, edit snippet) were approved together.",
   "files": {
     "apps/scoreboard/tests/unit/test_credit_metadata_review_round2.py": {
       "base_blob": "9c8764b9464fab3c455b5206693af1c825123aa8",
@@ -11,15 +11,23 @@
     },
     "apps/scoreboard/tests/unit/test_leaderboard_routes.py": {
       "base_blob": "b51d7a29c6f5a0d7a9588b5983a2715840c23b2c",
-      "approved_blob": "17536abbde3f96cb5d6505916b6643ce1409d7c7"
+      "approved_blob": "5a3820d270b2542521acbcb42f12d32479b8db18"
     },
     "apps/scoreboard/tests/unit/test_multiple_authors.py": {
-      "base_blob": "f686a3137adff3611f5d474a2f1e90e6c02019cc",
-      "approved_blob": "8415fcaf836987c33f9aa131ec7e7405deaf5edc"
+      "base_blob": "7aa12d0cd11510208ed4abf4b7ac4c34cbd4af87",
+      "approved_blob": "e669d8c19870077d870214da1930734e85086def"
     },
     "apps/scoreboard/tests/portal/spec-meta-lines.test.js": {
       "base_blob": "a07a7c38fcff9cec5b14ba35ab8bc8d88d920e3a",
-      "approved_blob": "0609fcfbd1cb12a2adf04d1f76049fbfa1a8456b"
+      "approved_blob": "677a79be3190aa7bc0340b84effe25749e60b862"
+    },
+    "apps/scoreboard/tests/unit/scores/test_store.py": {
+      "base_blob": "586169afa3c1fb4cff1d4f33cdf30407fa9bbad8",
+      "approved_blob": "bc3dc1cf9fa64d60b2cd527201d85d75018824a7"
+    },
+    "apps/scoreboard/tests/unit/guards/test_visibility_exit_guard.py": {
+      "base_blob": "1ce9e2d5cfd3450ab7f0a8a86ec8cee3dcad8429",
+      "approved_blob": "f188a828a0aeb50923eb1a5771b94546f20a108e"
     }
   }
 }
