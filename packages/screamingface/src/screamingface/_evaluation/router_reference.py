@@ -20,7 +20,7 @@ from url4 import Node, Url4Error, build, render
 
 from screamingface._evaluation.combine_spec import canonical_json
 from screamingface._evaluation.router_admits import references, with_admits
-from screamingface._evaluation.router_definitions import definition_digest
+from screamingface._evaluation.router_definitions import check_router_definitions, definition_digest
 from screamingface._evaluation.router_ir import (
     ENVELOPE_SCHEMA,
     REFERENCE_CONTRACT,
@@ -44,19 +44,32 @@ def inline_router_url4(kind: str, url4: str, rows: Sequence[Mapping[str, object]
     reference replaced by its inline envelope ``R``. None when that Candidate's prepared ADMIT
     bindings are not exactly the row bindings, a reference is not the bytes its original carrier
     writes for the row's ``D``, or that Candidate embeds a deeper one the decode would read.
-    None too for any root but a Router or a Fusion with a stored row.
+    None too for rows ``check_router_definitions`` refuses, and for any root but a Router or a
+    Fusion with a stored row.
     """
 
     # INVARIANT (C15 rule 4b): a row proves a root Router or a Router member of the root Fusion. The
     # decoders refuse it for any other root, so there it must prove no call unopened.
     if kind != "router" and (kind != "fusion" or not rows):
         return None if rows else url4
-    definitions = {str(row["binding"]): thaw_json(row["definition"]) for row in rows}
     try:
-        return _rebuilt(url4, definitions)
+        return _rebuilt(url4, _definitions(rows))
     except (Url4Error, ExecutionError, ValueError):
         # WHY no error (#2373): an unproved Router has no plan, so every member keeps its row.
         return None
+
+
+def _definitions(rows: Sequence[Mapping[str, object]]) -> dict[str, object]:
+    """The ``D`` of each binding, from rows checked as the result reader checks them.
+
+    INVARIANT (C3, C15): a ``D`` proves a reference only as part of a valid row, so a direct caller
+    gets no url4 from a stale revision, or from the last of two rows for one binding.
+    """
+
+    if not rows:
+        return {}  # WHY: an inline Router stores no row, and the check refuses an empty list.
+    checked = check_router_definitions([thaw_json(row) for row in rows], "router_definitions")
+    return {row["binding"]: row["definition"] for row in checked}
 
 
 def _rebuilt(url4: str, definitions: Mapping[str, object]) -> str:
@@ -86,10 +99,14 @@ def _envelopes(tree: Node, definitions: Mapping[str, object]) -> dict[str, str]:
 
     envelopes: dict[str, str] = {}
     bindings: set[str] = set()
-    # WHY no duplicate or extra-parameter check here: the inline checks refuse a block with more
-    # than one ADMIT and an ADMIT whose parameters are not exactly its binding (C4).
+    # WHY no extra-parameter check here: the inline checks refuse an ADMIT whose parameters are not
+    # exactly its binding (C4).
     for binding, text, literal in references(tree):
         if binding is None or binding not in definitions:
+            raise ValueError(_UNPROVED)
+        # INVARIANT (C15 rule 4): one row proves one ADMIT, and the rewrite finds an ADMIT by its
+        # literal, so neither a binding nor a literal repeats.
+        if binding in bindings or text in envelopes:
             raise ValueError(_UNPROVED)
         bindings.add(binding)
         envelopes[text] = canonical_json(_inline_envelope(text, literal, definitions[binding]))
