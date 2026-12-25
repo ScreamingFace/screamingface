@@ -94,7 +94,9 @@ GATE_SPEC_SCHEMA = "screamingface.gate-spec.v1"
 _ENSEMBLE = "/ensemble/"
 # The bindings any scope may read: the Case input, and a nested Recipe invocation's input.
 _ALWAYS_IN_SCOPE = frozenset({"input", "_sf_recipe_input"})
-_REFERENCE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
+# INVARIANT: url4 reads `$$` as one literal dollar, left to right, before any reference, so only an
+# odd run of dollars reads a name. A prompt has each `$` doubled: `$$name` in it is text.
+_REFERENCE = re.compile(r"(?<!\$)(?:\$\$)*\$([A-Za-z_][A-Za-z0-9_]*)")
 _SLOT_NAMES = {"then": "then", "otherwise": "else"}
 
 type _Path = tuple[tuple[int, str], ...]
