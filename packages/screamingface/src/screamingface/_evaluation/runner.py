@@ -55,6 +55,7 @@ from screamingface._evaluation.outcome import (
     raise_candidates_failed,
     settle,
 )
+from screamingface._evaluation.router_decision import places_router
 from screamingface._evaluation.router_member import router_selectors
 from screamingface._evaluation.router_prepare import recipes_bind_definitions, recipes_pin_catalog
 from screamingface._evaluation.router_site_limit import check_evaluation_routers
@@ -520,15 +521,15 @@ async def _operators_async(
 def _plan_capabilities(
     candidates: Sequence[Candidate], capture: bool, *, source: bool, prepared: bool
 ) -> frozenset[str]:
-    """The IDs the compiled plan needs: a Router root or member, its capture (C12), a Router bound
-    to a prepared definition (C14), and a SyftHub source (PD42)."""
+    """The IDs the compiled plan needs: a Router at the root or below it, its capture (C12), a
+    Router bound to a prepared definition (C14), and a SyftHub source (PD42)."""
 
     return capabilities_for(
         (candidate.kind for candidate in candidates),
         frozen_copy=capture,
         source=source,
         prepared=prepared,
-        placed=any(member.kind == "router" for item in candidates for member in item.members),
+        placed=any(places_router(candidate) for candidate in candidates),
     )
 
 

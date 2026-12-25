@@ -146,7 +146,7 @@ class _RecipeTopology:
     then_branch: _RecipeTopology | _BranchWord | None = None
     otherwise_branch: _RecipeTopology | _BranchWord | None = None
     selectors: tuple[_RecipeTopology, ...] = ()
-    # C15 Router (kind "router", root only): its call bindings.
+    # C15 Router (kind "router"; the positions are in ``router_decision``): its call bindings.
     router: _RouterCalls | None = None
     # PD38 source (kind "source"): its full id (PD50), its query and its limit. The query is a
     # text, the request mark sf.REQUEST (None: the call reads '$input', PD51), or the model node of
@@ -156,6 +156,8 @@ class _RecipeTopology:
     limit: int | None = None
     # PD37: the source nodes a model node lists in context= (empty for every other node).
     context: tuple[_RecipeTopology, ...] = ()
+    # C18: the Router node a generated Gate decides on; it excludes ``panel``.
+    decision: _RecipeTopology | None = None
 
     @property
     def join_binding(self) -> str:
@@ -283,7 +285,7 @@ class _TopologyWalker:
         elif node.kind == "gate":
             self._gate(node, context, operations)
         elif node.kind == "router":
-            self._router(node)
+            self._router(node, operations)
         else:
             self._fusion(node, context, operations)
 
@@ -376,10 +378,16 @@ class _TopologyWalker:
     ) -> None:
         """A Gate (E4c): its selector calls read only the Case input; the panel and both bodies
         read the Gate's input; the JOIN reads no binding (its context names only Gate helpers)
-        and depends on the decision call and each recipe body's result."""
+        and depends on the decision call and each recipe body's result.
+
+        C18: a Router decision reads the Gate's input; the body reads the Router's answer in place
+        of that input, so the JOIN depends on the Router's JOIN and then on the body's result."""
 
         for selector in node.selectors:
             self._model(selector, (), ())
+        if node.decision is not None:
+            self._visit(node.decision, context, operations)
+            context = operations = (_result_binding(node.decision),)
         results: list[str] = []
         if node.panel is not None:
             self._visit(node.panel, context, operations)
@@ -391,10 +399,12 @@ class _TopologyWalker:
         join = _RecipeTopology(kind="model", name=node.name, binding=node.join_binding, role="gate")
         self._model(join, (), (*operations, *dict.fromkeys(results)))
 
-    def _router(self, node: _RecipeTopology) -> None:
-        """A root Router (C15): no leaf references another model call in its URL4 context.
+    def _router(self, node: _RecipeTopology, operations: tuple[str, ...]) -> None:
+        """A Router (C15): no leaf references another model call in its URL4 context.
 
         The synthesis operation depends on the panel members through FLOOR; JOIN follows every leaf.
+        ``operations`` are the upstream operations of a placed Router, empty at the root. WHY first
+        on the JOIN and on it alone: ADMIT reads them and is no operation.
         """
 
         assert node.router is not None
@@ -411,7 +421,8 @@ class _TopologyWalker:
             leaf = _router_leaf(node, binding, "synthesis", kind)
             self._model(leaf, (), node.router.candidates)
             leaves.append(binding)
-        self._model(_router_leaf(node, block_join(node.binding), "router"), (), tuple(leaves))
+        join = _router_leaf(node, block_join(node.binding), "router")
+        self._model(join, (), (*operations, *leaves))
 
     def _corrective(
         self,
@@ -675,6 +686,8 @@ def _encode_gate(value: _RecipeTopology) -> dict[str, object]:
     }
     if value.panel is not None:
         encoded["panel"] = _encode_node(value.panel)
+    if value.decision is not None:
+        encoded["decision"] = _encode_node(value.decision)
     if value.selectors:
         encoded["selectors"] = [
             {"binding": node.binding, "kind": node.kind, "name": node.name, "role": node.role}
@@ -1229,7 +1242,7 @@ def _has_gate(value: _RecipeTopology) -> bool:
 
 def _topology_children(value: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
     children = (*value.members, *value.stages, *value.context)
-    for child in (value.synthesizer, value.judge, value.panel):
+    for child in (value.synthesizer, value.judge, value.panel, value.decision):
         if child is not None:
             children += (child,)
     for branch in (value.then_branch, value.otherwise_branch):

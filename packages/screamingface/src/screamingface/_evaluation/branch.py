@@ -246,6 +246,10 @@ def compile_branch(
 ) -> _ResolvedRecipe:
     """Render one Gate (and, at the top of a Gate tree, its selector sources)."""
 
+    if node.decision is not None:
+        # INVARIANT (C18): the renderer below reads a panel or an input condition only. A Router
+        # decision is refused here, so it can never compile to a Gate without its Router.
+        raise ValueError("a sf.Gate with a sf.Router decision cannot be compiled in this version")
     state = compiler._branch_state()
     if state.depth >= MAX_GATE_DEPTH:
         raise ValueError(f"sf.Gate nests at most {MAX_GATE_DEPTH} deep")

@@ -32,6 +32,7 @@ from screamingface._evaluation.model import (
 from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.outcome import with_run_id
 from screamingface._evaluation.results import report_from_url4_outcome
+from screamingface._evaluation.router_decision import places_router
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
 from screamingface._evaluation.router_member import router_selectors
 from screamingface._evaluation.router_site_limit import check_evaluation_routers
@@ -277,7 +278,7 @@ def _replay_capabilities(
         (replay.candidate.kind,),
         frozen_copy=frozen_copy,
         source=source,
-        placed=any(member.kind == "router" for member in replay.candidate.members),
+        placed=places_router(replay.candidate),
     )
 
 
@@ -658,12 +659,13 @@ def _direct_fusion_output_names(value: _RecipeTopology) -> dict[str, str]:
 
 
 def _child_nodes(node: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
-    """The recipe children a Fusion name walk enters (E4c: a Gate's panel and recipe branches)."""
+    """The recipe children a Fusion name walk enters (E4c: a Gate's panel or Router decision, and
+    its recipe branches)."""
 
     if node.kind == "gate":
         return tuple(
             child
-            for child in (node.panel, node.then_branch, node.otherwise_branch)
+            for child in (node.panel, node.decision, node.then_branch, node.otherwise_branch)
             if isinstance(child, _RecipeTopology)
         )
     return node.stages if node.kind == "pipeline" else node.members
