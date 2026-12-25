@@ -14,12 +14,13 @@ would accept two exchanged slot bodies. This module never imports ``url4.py``, w
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from url4 import Expression, RelExpr, Source, Text
 
 from screamingface._evaluation.router_ir import MEMBER_ROUTE, rebuilt_router
+from screamingface._evaluation.router_stored import rows_name_references
 from screamingface._evaluation.router_topology import _DEFINITION, check_router_admit
 from screamingface._evaluation.topology import _has_source, _is_skip_gate, _RecipeTopology
 from screamingface._operation_bindings import (
@@ -44,17 +45,30 @@ def has_router_member(topology: _RecipeTopology) -> bool:
     return topology.kind == "fusion" and any(item.kind == "router" for item in topology.members)
 
 
+def rows_name_members(
+    candidate: Expression, topology: _RecipeTopology, rows: Sequence[Mapping[str, object]]
+) -> bool:
+    """Rule 4b: stored rows belong to a root Fusion only when it has a Router member and they name
+    exactly the prepared ADMITs of the whole Candidate."""
+
+    return has_router_member(topology) and rows_name_references(candidate, rows)
+
+
 def checked_member_routers(
-    candidate: Expression, topology: _RecipeTopology, routes: Mapping[str, str]
+    candidate: Expression,
+    topology: _RecipeTopology,
+    routes: Mapping[str, str],
+    rows: Sequence[Mapping[str, object]] = (),
 ) -> dict[str, Router]:
     """Rules 4b and 4a: the ``sf.Router`` of each Router member, by its block binding.
 
-    Empty for a Candidate with no Router member. ``routes`` maps each call to its model route.
+    Empty for a Candidate with no Router member. ``routes`` maps each call to its model route;
+    ``rows`` are a stored result's trusted rows, already held to ``rows_name_members``.
     """
 
     if not has_router_member(topology):
         return {}
-    envelopes = member_envelopes(candidate, topology, routes)
+    envelopes = member_envelopes(candidate, topology, routes, rows)
     routers = {
         member.binding: _member_router(member, envelopes[member.binding]["definition"])
         for member in topology.members
@@ -65,13 +79,27 @@ def checked_member_routers(
 
 
 def member_envelopes(
-    candidate: Expression, topology: _RecipeTopology, routes: Mapping[str, str]
+    candidate: Expression,
+    topology: _RecipeTopology,
+    routes: Mapping[str, str],
+    rows: Sequence[Mapping[str, object]] = (),
 ) -> dict[str, dict[str, Any]]:
-    """Rule 4 in each Router member's own slot: its checked ADMIT envelope, by block binding."""
+    """Rule 4 in each Router member's own slot: its checked ADMIT envelope, by block binding.
+
+    WHY only the member's own row goes with its slot: a member with no row is then held to the
+    inline form, so a prepared ADMIT needs its row and no row proves another member.
+    """
 
     panel = _member_panel(candidate)
     return {
-        member.binding: check_router_admit(_slot(panel, position), member, routes)
+        member.binding: check_router_admit(
+            _slot(panel, position),
+            member,
+            routes,
+            router_definitions=[
+                row for row in rows if row.get("binding") == block_join(member.binding)
+            ],
+        )
         for position, member in enumerate(topology.members, 1)
         if member.kind == "router"
     }
@@ -203,5 +231,6 @@ __all__ = [
     "has_router_member",
     "member_envelopes",
     "router_selectors",
+    "rows_name_members",
     "slot_dependencies",
 ]

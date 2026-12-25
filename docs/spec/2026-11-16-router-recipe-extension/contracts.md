@@ -1306,9 +1306,16 @@ above), and the C11 presentation of reserved input codes.
     member, or a Router block, JOIN or member read, is never that result.
   - 4b. Occurrence. For the Router at one-based position `i`, rule 4 runs with its block looked up
     directly in the panel slot `member_i`, never by a search over every slot. Its ADMIT intent is
-    inline, and definition rows with a Fusion root stay refused. Its `D` has `select` `one` and a
-    `null` synthesizer. A `D` with `select` `all` is refused here, before rule 5, with
-    `URL4 Candidate has an invalid Router definition`.
+    in either form of rule 4, and one Fusion can hold inline and prepared members. The stored rows
+    are held to the whole Candidate once, before any slot: its prepared ADMIT bindings equal the
+    row bindings exactly. Each prepared ADMIT is then proved by the row of its own binding, so a
+    row never proves another member. The same binding set counts an ADMIT inside an `iterate` body,
+    which adds no Router position: rule 2a still refuses a Router there. Rows with a root Fusion
+    that has no Router member, or with any other root but a Router, are refused. All of these
+    refusals are `URL4 Candidate has an invalid Router definition`. This is read-back only:
+    authoring a member with a prepared definition stays refused (C18 Placement refusals). Its `D`
+    has `select` `one` and a `null` synthesizer. A `D` with `select` `all` is refused here, before
+    rule 5, with `URL4 Candidate has an invalid Router definition`.
   - 4a. Shape. The root is not `optional`; no member is or holds a source, or is a skip-Gate. The
     writer is any Recipe without a Router that `sf.Synthesize` accepts, and never a reducer.
     Exactly one top-level `panel_P` holds the member blocks, and its slots are exactly
@@ -1322,7 +1329,9 @@ above), and the C11 presentation of reserved input codes.
   - 5. The walk yields exactly the parsed calls. The writer's context dependencies are the member
     results in member order, a Router's being `router_N`.
   - 6. The whole Fusion, each Router rebuilt from its checked `D` and node `name`, recompiles to the
-    same bytes, always, whatever policy the `url4` shows.
+    same bytes, always, whatever policy the `url4` shows. Each ADMIT is written in its own original
+    carrier: the reference form exactly for the bindings that have a stored row, and the inline
+    form for every other member.
 
   The node stays closed for both synthesizers. A `sf.Vote` synthesizer is a combine call, which
   the walk must know before it checks the call (`_require_call_kind`), so the walk takes the

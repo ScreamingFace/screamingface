@@ -42,7 +42,11 @@ from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.policy import role_default_prompt
 from screamingface._evaluation.reducer_signals import _ProjectionReducer
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
-from screamingface._evaluation.router_member import checked_member_routers, slot_dependencies
+from screamingface._evaluation.router_member import (
+    checked_member_routers,
+    rows_name_members,
+    slot_dependencies,
+)
 from screamingface._evaluation.router_stored import with_reference_carriers
 from screamingface._evaluation.router_topology import (
     _DEFINITION as _ROUTER_DEFINITION,
@@ -395,7 +399,7 @@ def _validate_topology(
     # C15 rule 4 and the supported-mode check come before rule 5 (the general check below).
     router, value = _router_rules(candidate, value, calls, router_definitions)
     routes = {name: call.model for name, call in calls.items()}
-    member_routers = checked_member_routers(candidate, value, routes)
+    member_routers = checked_member_routers(candidate, value, routes, router_definitions)
     if value.kind in {"corrective_loop", "self_corrective"}:
         _validate_compiled_corrective(candidate, value, calls)
         return value
@@ -414,9 +418,10 @@ def _validate_topology(
     if routed is not None:
         # C15 rule 6: a Router, at the root or a member, always proves its bytes, whatever policy
         # the url4 shows; WHY no _with_budget: sf.WithBudget takes no Router, so a budgeted Router
-        # url4 cannot recompile and is refused here. A stored root Router proves them in its
-        # original (reference) carrier: rule 4 refused rows otherwise.
-        _require_recompiles(candidate, routed, calls, stored=bool(router_definitions))
+        # url4 cannot recompile and is refused here. Each Router with a stored row proves them in
+        # its original (reference) carrier: rule 4 refused any other row.
+        stored = frozenset(str(row["binding"]) for row in router_definitions)
+        _require_recompiles(candidate, routed, calls, stored=stored)
         return value
     # INVARIANT: default-valued metadata cannot conceal executable policy.
     # WHY the signals clause (E4b part 7 unit 5): a declared source adds calls, so it must prove
@@ -475,13 +480,13 @@ def _router_rules(
 ) -> tuple[Recipe | None, _RecipeTopology]:
     """C15 rule 4 and the select check for a Router: the rebuilt Router and its topology.
 
-    ``(None, value)`` for any other Candidate. INVARIANT (C15 rule 4): a stored row proves a
-    prepared Router ADMIT, so a Candidate with no Router has no binding for it. WHY before the
-    corrective check: that check returns early, and would never see the rows.
+    ``(None, value)`` for any other Candidate. INVARIANT (C15 rules 4, 4b): a stored row proves a
+    prepared Router ADMIT, so any other row, and every row of a Candidate with no Router, is
+    refused. WHY before the corrective check: that check returns early, and never sees the rows.
     """
 
     if value.kind != "router":
-        if router_definitions:
+        if router_definitions and not rows_name_members(candidate, value, router_definitions):
             raise ValueError(_ROUTER_DEFINITION)
         return None, value
     routes = {name: call.model for name, call in calls.items()}
@@ -494,7 +499,7 @@ def _require_recompiles(
     calls: Mapping[str, _Call],
     *,
     check_surface: _CheckSurface | None = None,
-    stored: bool = False,
+    stored: frozenset[str] = frozenset(),
 ) -> None:
     """Refuse a url4 unless the Recipe it describes recompiles to it byte for byte.
 
@@ -502,8 +507,8 @@ def _require_recompiles(
     ids the url4 itself pins, so the check needs no I/O. WHY the warnings are silenced: this
     recompile only proves the url4 is canonical; the researcher already heard about a duplicate
     member or a writer that uses the judge's model when they compiled the Candidate, and recovery
-    runs far from their code. ``stored``: a prepared Router proved by its stored row, compared in
-    its reference carrier (``_recompiles``).
+    runs far from their code. ``stored``: the bindings of the prepared Routers proved by a stored
+    row, each compared in its reference carrier (``_recompiles``).
     """
 
     if not _recompiles(candidate, recipe, calls, check_surface=check_surface, stored=stored):
@@ -516,7 +521,7 @@ def _recompiles(
     calls: Mapping[str, _Call],
     *,
     check_surface: _CheckSurface | None = None,
-    stored: bool = False,
+    stored: frozenset[str] = frozenset(),
 ) -> bool:
     """Whether ``recipe`` compiles to ``candidate`` byte for byte (see ``_require_recompiles``).
 
@@ -532,7 +537,7 @@ def _recompiles(
         expected = compile_candidate(recipe, check_surface=check_surface, operators=operators).url4
     if stored:
         # C15 rule 6: the original carrier, its digest re-derived from the compiled D.
-        expected = with_reference_carriers(expected)
+        expected = with_reference_carriers(expected, stored)
     return render(candidate) == expected
 
 
