@@ -60,7 +60,7 @@ from screamingface._evaluation.router_ir import (
     OPEN_ROUTE,
     definition,
 )
-from screamingface._evaluation.router_names import ROOT, RouterNames, allocate
+from screamingface._evaluation.router_names import ROOT, RouterNames, allocate, model_calls_range
 from screamingface._evaluation.router_vote_compile import supports_vote, vote_synthesis
 from screamingface._evaluation.topology import _RecipeTopology
 from screamingface._operation_bindings import OPERATION_BINDING_PARAM
@@ -79,10 +79,6 @@ if TYPE_CHECKING:
     from screamingface._evaluation.operators import _OperatorCatalog
     from screamingface._surface.router import Router
 
-# INVARIANT (C18): a member selects one candidate, so only a root Router holds a subset panel.
-_PANEL = f"panel_{ROOT.number}"
-_FLOOR = f"{ROOT.join}_floor"
-_SYNTHESIS = f"synthesis_{ROOT.number}"
 SELECT_ALL = (
     'sf.Router select="all" requires Model synthesis with no params; '
     'an authored default requires quorum="all"'
@@ -186,17 +182,21 @@ def _router_block(
             id=f"op_{names.join}",
             kind="router",
             label=f"{router.name} router",
-            depends_on=_join_dependencies(router, calls),
+            depends_on=_join_dependencies(names, router, calls),
         )
     )
+    compiler._branch_state().ranges[names.block] = model_calls_range(router)
     return names, _resolved(names, router, calls), block
 
 
-def _join_dependencies(router: Router, calls: list[_SourceCall]) -> tuple[str, ...]:
+def _join_dependencies(
+    names: RouterNames, router: Router, calls: list[_SourceCall]
+) -> tuple[str, ...]:
     """JOIN follows every call; a Vote's combine call is not a counted call, so it is added here."""
 
     operations = tuple(f"op_{call.binding}" for call in calls)
-    return (*operations, f"op_{_SYNTHESIS}") if isinstance(router.synthesizer, Vote) else operations
+    voted = isinstance(router.synthesizer, Vote)
+    return (*operations, f"op_{names.synthesis}") if voted else operations
 
 
 def _subset_panel(
@@ -242,20 +242,19 @@ def _subset_panel(
         broadcast=isinstance(synthesis, Vote),
         params=(("quorum", "0"),),
     )
-    sources.append(Source(value=panel, name=_PANEL, weight=0.0))
-    floor = render(
-        struct({"admit": f"${names.admit}", "decision": f"${names.decide}", "panel": f"${_PANEL}"})
-    )
-    sources.append(_helper(names, _FLOOR, FLOOR_ROUTE, floor, "", bound=True))
+    sources.append(Source(value=panel, name=names.panel, weight=0.0))
+    reads = {"admit": names.admit, "decision": names.decide, "panel": names.panel}
+    floor = render(struct({key: f"${name}" for key, name in reads.items()}))
+    sources.append(_helper(names, names.floor, FLOOR_ROUTE, floor, "", bound=True))
     ops = tuple(candidate_ops)
     if isinstance(synthesis, Vote):
-        context = render(struct({"input": names.input, "panel": f"${_FLOOR}"}))
+        context = render(struct({"input": names.input, "panel": f"${names.floor}"}))
         sources.append(
             vote_synthesis(
                 compiler,
                 router,
                 synthesis,
-                binding=_SYNTHESIS,
+                binding=names.synthesis,
                 join=names.join,
                 context=context,
                 dependencies=ops,
@@ -271,7 +270,7 @@ def _subset_panel(
                 iterate(
                     url4_ref(opener),
                     body=tuple(sources),
-                    intent=Text(f"${_SYNTHESIS}"),
+                    intent=Text(f"${names.synthesis}"),
                     on_error="collect",
                 ),
                 name=f"{names.join}_panel",
@@ -291,10 +290,10 @@ def _synthesis(
     dependencies: tuple[str, ...],
 ) -> Source:
     route = _canonical_model(model.model)
-    params = ((OPERATION_BINDING_PARAM, _SYNTHESIS), ("router_floor", names.join))
-    call = compiler._count_call(_SYNTHESIS, _model_route(route), params)
+    params = ((OPERATION_BINDING_PARAM, names.synthesis), ("router_floor", names.join))
+    call = compiler._count_call(names.synthesis, _model_route(route), params)
     calls.append(call)
-    operation_id = f"op_{_SYNTHESIS}"
+    operation_id = f"op_{names.synthesis}"
     compiler._append_operation(
         _compiled_operation(
             id=operation_id,
@@ -307,11 +306,11 @@ def _synthesis(
     return Source(
         value=RelExpr(
             path=call.path,
-            context=render(struct({"input": names.input, "outputs": f"${_FLOOR}"})),
+            context=render(struct({"input": names.input, "outputs": f"${names.floor}"})),
             intent=Text(_url4_text(model.prompt or DEFAULT_SYNTHESIS_PROMPT)),
             params=call.params,
         ),
-        name=_SYNTHESIS,
+        name=names.synthesis,
         weight=0.0,
     )
 
@@ -387,14 +386,19 @@ def admit_envelope(
     }
 
 
-def _admit(compiler: _CandidateCompiler, names: RouterNames, router: Router) -> Node:
-    """ADMIT, whose literal intent is the C2 envelope, or its reference for a bound Router."""
+def _admit(
+    compiler: _CandidateCompiler, names: RouterNames, router: Router, input_context: str = "$input"
+) -> Node:
+    """ADMIT, whose literal intent is the C2 envelope, or its reference for a bound Router.
+
+    ``input_context`` is what a Model in the Router's position reads (C4's ``Q``).
+    """
 
     # WHY the shared encoder: the stored-Recipe reader proves these very bytes, in this
     # carrier or in the reference carrier it writes for the same R.
     text = admit_carrier(admit_envelope(router, compiler._operators, names), router._prepared)
     return _helper(
-        names, names.admit, ADMIT_ROUTE, render(struct({"input": "$input"})), text, bound=True
+        names, names.admit, ADMIT_ROUTE, render(struct({"input": input_context})), text, bound=True
     )
 
 
