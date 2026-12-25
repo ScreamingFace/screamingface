@@ -26,7 +26,7 @@ from _router_member_fixtures import (
 import screamingface as sf
 from screamingface._surface.gate import Condition
 
-_RULE = "in this version a sf.Router runs only at the root or as a member of the root sf.Fusion"
+_RULE = "this placement is not supported in this version"
 
 
 def _refused(build: Callable[[], object], error: type[Exception], message: str) -> None:

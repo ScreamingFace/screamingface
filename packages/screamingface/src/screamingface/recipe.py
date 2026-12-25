@@ -125,8 +125,8 @@ def _recipe(
 
     if isinstance(value, WithBudget):
         raise ValueError(_BU11)  # BU-11
-    # WHY one switch (C18): only a sf.Fanout member passes True, and it takes a Router itself, never
-    # a recipe that holds one.
+    # WHY one switch (C18): only a sf.Fanout member and a sf.Pipeline stage can pass True, and only
+    # for a value that brings a Router itself, never for a recipe that holds one deeper.
     from screamingface._surface.router_positions import accepts_router
 
     if not accepts_router(value, label, allowed=allow_router) and not _is_supported_recipe(value):

@@ -145,8 +145,9 @@ class BranchNode(Recipe):
     __hash__: ClassVar[Any] = None
 
     def __repr__(self) -> str:
+        decision = "" if self.decision is None else f"decision={self.decision!r}, "
         return (
-            f"BranchNode(condition={self.condition!r}, then={self.then!r}, "
+            f"BranchNode(condition={self.condition!r}, {decision}then={self.then!r}, "
             f"otherwise={self.otherwise!r})"
         )
 

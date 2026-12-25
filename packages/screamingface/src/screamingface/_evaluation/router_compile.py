@@ -7,7 +7,8 @@ classifier evidence, DECIDE, one opened iterate per candidate (and the default),
 its binding param first, like a call in a Gate body.
 
 A direct member of the root Fusion compiles to the same block, beside the member read its slot
-answers with (C18). The names below are the first Router's; ``router_names`` allocates each.
+answers with, and so does the decision of a generated Gate, whose ADMIT reads the stage before it
+(C18). The names below are the first Router's; ``router_names`` allocates each.
 
     router_1_admit  = /ensemble/router/v1/admit({input})?binding=router_1   ! envelope
     router_1_scores = /ensemble/router/v1/classify($router_1_admit)          (scoring)
@@ -121,10 +122,17 @@ def supports_router(router: Router) -> bool:
     )
 
 
-def compile_router(compiler: _CandidateCompiler, router: Router) -> _ResolvedRecipe:
-    """Append the Router block to ``compiler`` and return the Router as the candidate's root."""
+def compile_router(
+    compiler: _CandidateCompiler,
+    router: Router,
+    *,
+    input_context: str = "$input",
+    input_dependencies: tuple[str, ...] = (),
+) -> _ResolvedRecipe:
+    """Append the Router block to ``compiler``: the candidate's root, or the decision of a
+    generated Gate, which reads the stage before it (C18)."""
 
-    _, resolved, block = _router_block(compiler, router)
+    _, resolved, block = _router_block(compiler, router, input_context, input_dependencies)
     compiler._append_source(block)
     return resolved
 
@@ -144,7 +152,10 @@ def compile_router_member(
 
 
 def _router_block(
-    compiler: _CandidateCompiler, router: Router
+    compiler: _CandidateCompiler,
+    router: Router,
+    input_context: str = "$input",
+    input_dependencies: tuple[str, ...] = (),
 ) -> tuple[RouterNames, _ResolvedRecipe, Source]:
     """The Router's block, after its operations are appended; the caller places the source."""
 
@@ -152,7 +163,8 @@ def _router_block(
         raise ValueError(SELECT_ALL)
     # INVARIANT (C15): the names come first, so the envelope states the calls compiled after it.
     names = allocate(compiler, router)
-    sources: list[Node] = [_admit(compiler, names, router)]
+    # WHY only ADMIT: every later source of the block reads the input that ADMIT accepted.
+    sources: list[Node] = [_admit(compiler, names, router, input_context)]
     calls: list[_SourceCall] = []
     evidence = _evidence(compiler, names, router, sources, calls)
     context = render(struct({"admit": f"${names.admit}", "evidence": f"${evidence}"}))
@@ -182,7 +194,7 @@ def _router_block(
             id=f"op_{names.join}",
             kind="router",
             label=f"{router.name} router",
-            depends_on=_join_dependencies(names, router, calls),
+            depends_on=_join_dependencies(names, router, calls, input_dependencies),
         )
     )
     compiler._branch_state().ranges[names.block] = model_calls_range(router)
@@ -190,13 +202,14 @@ def _router_block(
 
 
 def _join_dependencies(
-    names: RouterNames, router: Router, calls: list[_SourceCall]
+    names: RouterNames, router: Router, calls: list[_SourceCall], upstream: tuple[str, ...]
 ) -> tuple[str, ...]:
-    """JOIN follows every call; a Vote's combine call is not a counted call, so it is added here."""
+    """JOIN follows the stage before the Router and every call; a Vote's combine call is not a
+    counted call, so it is added here."""
 
     operations = tuple(f"op_{call.binding}" for call in calls)
-    voted = isinstance(router.synthesizer, Vote)
-    return (*operations, f"op_{names.synthesis}") if voted else operations
+    voted = (f"op_{names.synthesis}",) if isinstance(router.synthesizer, Vote) else ()
+    return (*upstream, *operations, *voted)
 
 
 def _subset_panel(
@@ -344,7 +357,7 @@ def _evidence(
 
 
 def _resolved(names: RouterNames, router: Router, calls: list[_SourceCall]) -> _ResolvedRecipe:
-    """The Router as the candidate's root: its block reference, JOIN operation and C15 node."""
+    """The Router where it runs: its block reference, JOIN operation and C15 node."""
 
     return _ResolvedRecipe(
         reference=f"${names.block}",

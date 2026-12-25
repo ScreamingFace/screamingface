@@ -1,8 +1,8 @@
 """The readers of a Gate whose decision is a sf.Router, on hand-built values (C15, C18).
 
 FEATURE: Router placement, the stages after a Router. A reader that does not know ``decision``
-gives a wrong result without an error, so each one has its own case here. The metadata decoder, the
-compiler and the authoring surface still refuse the form; the last test holds that.
+gives a wrong result without an error, so each one has its own case here. The values are not what
+the compiler writes, so the url4 decoder refuses them; the last test holds that.
 """
 
 from __future__ import annotations
@@ -426,17 +426,14 @@ def test_chat_refuses_a_recipe_with_a_placed_router(mode: str, asynchronous: boo
     assert (getattr(refused, "code", refused), engine.log) == ("recipe_not_supported", [])
 
 
-# --- still closed --------------------------------------------------------------------------------
+# --- the compiled form and the hand-built one ----------------------------------------------------
 
 
-def test_authoring_the_compiler_and_the_decoder_still_refuse_the_form() -> None:
+def test_the_compiler_writes_the_form_and_the_decoder_refuses_the_hand_built_text() -> None:
     candidate, topology = placed(llm_router())
     metadata = f"_sf_recipe:0.0:'{_encode_topology(topology)}'"
     whole = f"{url4.render(candidate).removesuffix(chr(33) + repr('$gate_1_block'))[:-1]}"
 
-    with pytest.raises(TypeError, match="cannot hold a sf.Router"):
-        _ = llm_router() >> sf.Model("acme/after")
-    with pytest.raises(ValueError, match="a sf.Router decision cannot be compiled"):
-        compile_candidate(recipe(llm_router()))
-    with pytest.raises(ValueError, match="URL4 Candidate has invalid Gate topology metadata"):
+    assert compile_candidate(llm_router() >> sf.Model("acme/after")).kind == "pipeline"
+    with pytest.raises(ValueError, match="URL4 Candidate does not match its Recipe metadata"):
         url4._decode_candidate(f"{whole}, {metadata})!'$gate_1_block'")

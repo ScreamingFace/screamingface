@@ -1586,7 +1586,8 @@ def _judge_routes(  # noqa: PLR0911
 
     if isinstance(stage, BranchNode) and id(stage) not in active:
         # E4c: a Gate's judges are its panel's and its branches' (a lazy E4b fallback judge sits
-        # in the otherwise body, call #2).
+        # in the otherwise body, call #2). WHY not its decision: a sf.Router has no judge, only
+        # models that write an answer.
         return frozenset(
             route
             for value in (stage.panel, stage.then, stage.otherwise)

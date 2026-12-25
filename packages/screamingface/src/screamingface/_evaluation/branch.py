@@ -16,6 +16,8 @@ spec is the intent of a combine call, so the url4 decode reads it from the JOIN 
 and, once at the top of each Gate tree that reads a selector, ``keywords_N`` (the pure KEYWORDS
 source, which also returns the Case input summary) and each LLMClassifier call ``selector_N`` at the
 lowest scope that holds every Gate that reads it (``;optional``: a failed call takes the default).
+A Gate whose decision is a sf.Router (C18) reads the Router's JOIN as a panel Gate reads its combine
+call: ``router_N_block`` stands before ``gate_N_block`` and the then body reads it.
 STORY: OPEN returns a one-item collection only for the branch DECIDE chose, and url4 runs no
 element of an empty collection, so the other body never runs.
 
@@ -58,7 +60,7 @@ from url4 import ref as url4_ref
 from screamingface._evaluation.combine_spec import canonical_json
 from screamingface._evaluation.model import _compiled_operation
 from screamingface._evaluation.topology import _BranchWord, _RecipeTopology
-from screamingface._operation_bindings import gate_join
+from screamingface._operation_bindings import SOURCE_BINDING, block_join, gate_join
 from screamingface._surface.selectors import LLMClassifier, RegexClassifier, Selector
 from screamingface.branch import (
     GATE_IN_LOOP,
@@ -80,6 +82,7 @@ if TYPE_CHECKING:
         _ResolvedRecipe,
     )
     from screamingface._evaluation.topology import _SignalTopology
+    from screamingface._surface.router import Router
 
 BRANCH_PREFIX = "/ensemble/branch/v1"
 AFTER_ROUTE = f"{BRANCH_PREFIX}/after"
@@ -246,10 +249,6 @@ def compile_branch(
 ) -> _ResolvedRecipe:
     """Render one Gate (and, at the top of a Gate tree, its selector sources)."""
 
-    if node.decision is not None:
-        # INVARIANT (C18): the renderer below reads a panel or an input condition only. A Router
-        # decision is refused here, so it can never compile to a Gate without its Router.
-        raise ValueError("a sf.Gate with a sf.Router decision cannot be compiled in this version")
     state = compiler._branch_state()
     if state.depth >= MAX_GATE_DEPTH:
         raise ValueError(f"sf.Gate nests at most {MAX_GATE_DEPTH} deep")
@@ -445,6 +444,8 @@ class _Gate:
         compiler, node = self._compiler, self._node
         if node.panel is not None:
             self._render_panel(node.panel)
+        if node.decision is not None:
+            self._render_router(node.decision)
         bodies = {branch: self._body(branch) for branch in ("then", "otherwise")}
         spec = self._spec(bodies)
         visible = _top_level_names(compiler._sources) | _ALWAYS_IN_SCOPE
@@ -486,6 +487,22 @@ class _Gate:
         if any(_is_skip_member(member) for member in panel.members):
             # SM-11: a second reducer step skips the same members as the decision call.
             self._skip_selection = _skip_selection(panel, self._decision.members)
+
+    def _render_router(self, router: Router) -> None:
+        """C18: the Router block runs unconditionally, before this Gate, as a panel does; the
+        ``then`` body reads its answer in the place of this Gate's own input."""
+
+        # WHY lazy: the Router compiler imports this module's KEYWORDS route at load.
+        from screamingface._evaluation.router_compile import compile_router
+
+        self._decision = compile_router(
+            self._compiler,
+            router,
+            input_context=self._input,
+            input_dependencies=self._dependencies,
+        )
+        self._input = self._decision.reference
+        self._dependencies = (self._decision.operation_id,)
 
     # --- bodies --------------------------------------------------------------------------------
 
@@ -566,6 +583,12 @@ class _Gate:
                 f"a sf.{body.resolved.selection} must be followed by sf.Synthesize inside a gate "
                 "branch"
             )
+        if SOURCE_BINDING.fullmatch(body.resolved.reference.removeprefix("$")):
+            # PD33: the end of a branch is an answer, as the end of the Candidate is; a source
+            # after a sf.Router reaches this place, because the Router's Gate hides it there.
+            from screamingface._evaluation.candidate import SOURCE_NOT_AN_ANSWER
+
+            raise ValueError(SOURCE_NOT_AN_ANSWER)
         return body
 
     def _captured(
@@ -577,9 +600,13 @@ class _Gate:
         compiler = self._compiler
         start = len(compiler._sources)
         compiler._gated_depth += 1
+        # PD35: the body's sources go in a gated iterate, so a source call made here has no name
+        # outside it; a call of an outer scope is visible here.
+        compiler._source_memo.append({})
         try:
             resolved = compile_body()
         finally:
+            compiler._source_memo.pop()
             compiler._gated_depth -= 1
         sources = tuple(compiler._sources[start:])
         del compiler._sources[start:]
@@ -835,14 +862,15 @@ class _Gate:
         state, reads = self._state, self._selectors.reads
         spec = {
             "schema": GATE_SPEC_SCHEMA,
-            "kind": "panel" if self._node.panel is not None else "input",
+            "kind": "input" if self._decision is None else "panel",
             "when": self._when(),
             "then": then.kind,
             "otherwise": otherwise.kind,
             "panel": (
                 None
                 if self._decision is None
-                else {"binding": self._decision.reference.removeprefix("$")}
+                # C18: a Router's record is the one of its JOIN, not of its block.
+                else {"binding": block_join(self._decision.reference.removeprefix("$"))}
             ),
             "calls": {
                 "then": {"min": then.calls[0], "max": then.calls[1]},
@@ -921,11 +949,13 @@ class _Gate:
                 *self._selector_models(),
             )
         )
+        read = None if decision is None else decision.topology
         topology = _RecipeTopology(
             kind="gate",
             name=node.name,
             binding=f"{self._id}_block",
-            panel=None if decision is None else decision.topology,
+            panel=read if node.decision is None else None,
+            decision=None if node.decision is None else read,
             then_branch=_branch_topology(bodies["then"]),
             otherwise_branch=_branch_topology(bodies["otherwise"]),
             selectors=self._selector_topology(),
@@ -992,11 +1022,13 @@ def _terminal(reference: str) -> str:
 
 
 def _calls_range(nodes: Sequence[Node], ranges: dict[str, _Range]) -> _Range:
-    """The model-call leaves on the shortest and longest path through ``nodes`` (ans:Q22)."""
+    """The model-call leaves on the shortest and longest path through ``nodes`` (ans:Q22).
+
+    A source call is no model call (PD33); the call of its query model is one."""
 
     low = high = 0
     for node in nodes:
-        if not isinstance(node, Source):
+        if not isinstance(node, Source) or SOURCE_BINDING.fullmatch(node.name or ""):
             continue
         value = node.value
         if _model_call(value):
