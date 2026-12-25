@@ -30,6 +30,10 @@ class RouterNames:
     evidence: int = 1
     # The key of the one regex spec in the KEYWORDS intent; the Engine never reads its name.
     keywords_key: str = "sel_1"
+    # The subset panel and the synthesis call. INVARIANT (C4): each takes the Candidate's own count,
+    # so its suffix need not equal ``number``. A Router with no synthesizer uses neither.
+    panel: str = "panel_1"
+    synthesis: str = "synthesis_1"
 
     @property
     def join(self) -> str:
@@ -46,6 +50,10 @@ class RouterNames:
     @property
     def decide(self) -> str:
         return f"{self.join}_decide"
+
+    @property
+    def floor(self) -> str:
+        return f"{self.join}_floor"
 
     @property
     def member(self) -> str:
@@ -74,7 +82,7 @@ class RouterNames:
             candidates=tuple(f"model_{k}" for k in range(self.first_model, after)),
             classifier=self.selector if classified else None,
             default=None if router.default is None else f"model_{after}",
-            synthesizer=None if router.synthesizer is None else f"synthesis_{self.number}",
+            synthesizer=None if router.synthesizer is None else self.synthesis,
             synthesizer_kind="vote" if isinstance(router.synthesizer, Vote) else "model",
         )
 
@@ -86,7 +94,8 @@ def allocate(compiler: _CandidateCompiler, router: Router) -> RouterNames:
     """The names of the next Router of ``compiler``.
 
     WHY the Gate counters: a sibling member can hold a Gate, whose selectors and KEYWORDS source
-    use the same names, so one Candidate has one count of each.
+    use the same names, so one Candidate has one count of each. A Fusion names its panel and its
+    synthesis the same way, so a subset Router takes those numbers from the Fusion's counters.
     """
 
     state = compiler._branch_state()
@@ -98,12 +107,36 @@ def allocate(compiler: _CandidateCompiler, router: Router) -> RouterNames:
     elif isinstance(router.classifier, RegexClassifier):
         state.keywords += 1
         evidence, key = state.keywords, state.selector_id(router.classifier)
+    panel, synthesis = ROOT.panel, ROOT.synthesis
+    if router.synthesizer is not None:
+        compiler._panel_count += 1
+        panel = f"panel_{compiler._panel_count}"
+        synthesis = compiler._next_binding("synthesis")
     return RouterNames(
         number=state.routers,
         first_model=compiler._model_count + 1,
         evidence=evidence,
         keywords_key=key,
+        panel=panel,
+        synthesis=synthesis,
     )
 
 
-__all__ = ["ROOT", "RouterNames", "allocate"]
+def model_calls_range(router: Router) -> tuple[int, int]:
+    """The model calls on the shortest and longest path through one Router block that ends in an
+    answer or an abstention (C4).
+
+    WHY not the block's sources: they are gated iterates, which hold their calls as text.
+    INVARIANT: only a call on a model route counts, as in a Gate body. A scoring classifier and a
+    sf.Vote run on Engine routes, so neither does.
+    """
+
+    classifier = int(isinstance(router.classifier, LLMClassifier))
+    low = classifier + int(router.default is not None)
+    if router.select == "one":
+        return low, classifier + 1
+    writer = int(not isinstance(router.synthesizer, Vote))
+    return low, classifier + len(router.candidates) + writer
+
+
+__all__ = ["ROOT", "RouterNames", "allocate", "model_calls_range"]
