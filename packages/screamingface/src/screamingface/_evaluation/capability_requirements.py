@@ -24,6 +24,7 @@ from url4 import (
     walk,
 )
 
+from screamingface._evaluation.branch import _eager_references
 from screamingface._evaluation.router_decision import has_placed_router
 from screamingface._evaluation.router_ir import PREFIX
 from screamingface._evaluation.router_topology import _block
@@ -39,7 +40,8 @@ from screamingface.errors import PlanningError
 ROUTER = "router-v1"
 CLASSIFY_FROZEN_COPY = "classify-frozen-copy-v1"
 ROUTER_INPUT_REF = "router-input-ref-v1"
-# C12: a Router that is not the root: a direct member of the root Fusion, or a Gate's decision.
+# C12: a Router that is not the root: a direct member of the root Fusion, a Gate's decision, or the
+# last stage of a Pipeline.
 ROUTER_PLACEMENT = "router-placement-v1"
 # FEATURE (SyftHub route, PD42): a plan that reads a SyftHub source needs the Engine to run the
 # route for a benchmark Candidate (spec D16.6).
@@ -194,9 +196,17 @@ def _root_router_calls(root: Expression) -> frozenset[int]:
         return frozenset()
     binding = intent.value[1:]
     block = _block(root, binding) if ROUTER_BLOCK.fullmatch(binding) else None
-    if block is None:
+    # INVARIANT: a Router that ends a Pipeline is named by the result too, but its block reads the
+    # stage before it, another source of the Candidate; a root Router reads only the Case input.
+    if block is None or not _source_names(root).isdisjoint(_eager_references(block)):
         return frozenset()
     return frozenset(id(node.value) for node in block.sources if isinstance(node, Source))
+
+
+def _source_names(root: Expression) -> frozenset[str]:
+    return frozenset(
+        node.name for node in root.sources if isinstance(node, Source) and node.name is not None
+    )
 
 
 def _router_call(node: Node) -> bool:

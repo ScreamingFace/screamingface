@@ -546,8 +546,9 @@ def _topology_from_expression(value: Expression) -> _RecipeTopology:
     recipe = payload["recipe"]
     if isinstance(recipe, dict) and recipe.get("kind") == "router":
         # C15 rule 2: a root Router node has its own closed reader; below the root only a direct
-        # member of the root Fusion (rule 2a) and the decision of a generated Gate (rule 2d) do,
-        # and _decode_node refuses every other one.
+        # member of the root Fusion (rule 2a), the decision of a generated Gate (rule 2d) and the
+        # end of a Pipeline or of such a Gate's `then` (rule 2f) do, and _decode_node refuses
+        # every other one.
         from screamingface._evaluation.router_topology import read_router_node
 
         return read_router_node(recipe)
@@ -730,8 +731,8 @@ def _router_calls(value: _RecipeTopology) -> dict[str, object]:
 
 def _decode_node(value: object, *, root: bool = False, then: bool = False) -> _RecipeTopology:
     """One node; ``root`` says it is the whole Recipe, so a Fusion's direct member can be a Router
-    and a Pipeline can end in a generated Gate; ``then`` says it is the ``then`` of such a Gate,
-    where an unnamed Pipeline can end in a further one (C15 rules 2a and 2d).
+    and a Pipeline can end in a generated Gate or a Router; ``then`` says it is the ``then`` of such
+    a Gate, where an unnamed Pipeline can end in one of them too (C15 rules 2a, 2d and 2f).
 
     WHY passed, not inferred in the decoders: a Gate panel and a Fusion under a Pipeline are
     Fusion nodes too, and neither takes a Router."""
@@ -741,6 +742,7 @@ def _decode_node(value: object, *, root: bool = False, then: bool = False) -> _R
     # WHY lazy: the generated Gate's reader imports this module.
     from screamingface._evaluation.router_gate_metadata import (
         decode_routed_pipeline,
+        ends_in_router,
         is_generated_gate,
         misplaced_gate,
     )
@@ -753,8 +755,12 @@ def _decode_node(value: object, *, root: bool = False, then: bool = False) -> _R
     value = {key: field for key, field in value.items() if key != "optional"}
     kind = value.get("kind")
     name = _text(value.get("name"))
-    binding = _binding(value.get("binding"), value)
     routed = not optional and (root or (then and value.get("named") is False))
+    # C15 rule 2f: only a Pipeline that ends in an accepted Router has the binding of that Router's
+    # block, which the shared pattern does not name.
+    binding = value.get("binding")
+    if not (routed and ends_in_router(value)):
+        binding = _binding(binding, value)
     decoder = {
         "model": _decode_model,
         "pipeline": decode_routed_pipeline if routed else _decode_pipeline,

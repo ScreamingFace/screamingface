@@ -2,7 +2,7 @@
 
 FEATURE: Router placement. A sf.Router runs at the root, as a direct member of the one sf.Fanout
 block that is the whole recipe and that sf.Synthesize closes, or as a stage of the root
-sf.Pipeline that another stage follows.
+sf.Pipeline.
 Every other place refuses it while the recipe is written, with a message that names the position.
 INVARIANT: an existing refusal of the same value comes first; these rows follow the contract's
 table order.
@@ -149,7 +149,7 @@ def check_router_block(
 
 def check_router_chain(chain: Pipeline) -> None:
     """A chain that holds a Router is one plain block with a Router member, closed or still open,
-    or it holds each Router as a stage before its last one."""
+    or it holds each Router as a stage of its own."""
 
     if not holds_router(chain):
         return
@@ -169,7 +169,7 @@ def _is_member_block(chain: Pipeline) -> bool:
 
 
 def _has_router_stages(chain: Pipeline) -> bool:
-    """Whether each Router of the chain is a stage of its own and a stage comes after the last.
+    """Whether each Router of the chain is a stage of its own.
 
     INVARIANT: the lowered form is accepted too, one generated Gate as the last stage, because the
     lowering builds its value with the same constructor.
@@ -184,9 +184,9 @@ def _has_router_stages(chain: Pipeline) -> bool:
     if chain._open:
         in_open_block = any(holds_router(step) for step in chain._open)
         return not in_open_block and all(is_router(stage) for stage in holders)
-    if len(holders) == 1 and holders[0] is stages[-1]:
-        return _is_generated_gate(holders[0])
-    return all(is_router(stage) for stage in holders) and holders[-1] is not stages[-1]
+    if len(holders) == 1 and holders[0] is stages[-1] and _is_generated_gate(holders[0]):
+        return True
+    return all(is_router(stage) for stage in holders)
 
 
 __all__ = [

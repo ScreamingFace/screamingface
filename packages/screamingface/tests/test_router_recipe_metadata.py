@@ -204,7 +204,21 @@ def test_an_ungated_model_call_with_a_binding_param_is_still_refused(decoder: st
 
 
 @pytest.mark.parametrize("decoder", sorted(DECODERS))
-@pytest.mark.parametrize("mutation", sorted(DATA["nonroot"].keys() - {"N22"}))
+def test_a_pre_compiler_router_that_ends_a_pipeline_is_refused_by_the_recompile(
+    decoder: str,
+) -> None:
+    # C15 rule 2f reads N20's Router node; its ADMIT envelope has the key order from before the
+    # compiler, so rule 6 refuses the bytes.
+    entry = DATA["nonroot"]["N20"]
+    assert sha256(entry["candidate"]) == entry["candidate_sha256"]
+
+    message, site = refusal(DECODERS[decoder], entry["candidate"])
+
+    assert (message, site) == (f"URL4 Candidate {RULE_6[0]}", RULE_6[1])
+
+
+@pytest.mark.parametrize("decoder", sorted(DECODERS))
+@pytest.mark.parametrize("mutation", sorted(DATA["nonroot"].keys() - {"N20", "N22"}))
 def test_a_non_root_router_node_is_still_refused_by_the_binding_check(
     decoder: str, mutation: str
 ) -> None:

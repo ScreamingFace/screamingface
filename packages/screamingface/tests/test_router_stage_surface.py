@@ -159,11 +159,24 @@ def _prepared() -> sf.Router:
     )
 
 
-STAGES: dict[str, Callable[[], object]] = {
+# A Router that ends the chain is accepted.
+LAST: dict[str, Callable[[], object]] = {
     "last-stage": lambda: sf.Model("acme/a") >> llm_router(),
     "last-of-two-routers": lambda: llm_router() >> llm_router("second"),
     "alone": lambda: sf.Pipeline([llm_router()]),
     "last-of-a-named-chain": lambda: sf.Pipeline([llm_router(), llm_router("second")], name="x"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(LAST))
+def test_a_router_that_ends_a_chain_is_accepted_when_it_is_written(name: str) -> None:
+    chain = LAST[name]()
+
+    assert isinstance(chain, sf.Pipeline)
+    assert isinstance(chain._stage_values()[-1], sf.Router)
+
+
+STAGES: dict[str, Callable[[], object]] = {
     "optional-chain": lambda: sf.Pipeline([llm_router(), AFTER], optional=True),
     "prepared": lambda: _prepared() >> sf.Model(AFTER),
     "prepared-later": lambda: sf.Pipeline([llm_router(), _prepared(), AFTER]),

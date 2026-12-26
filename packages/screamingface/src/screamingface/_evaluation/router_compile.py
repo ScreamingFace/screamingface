@@ -7,8 +7,9 @@ classifier evidence, DECIDE, one opened iterate per candidate (and the default),
 its binding param first, like a call in a Gate body.
 
 A direct member of the root Fusion compiles to the same block, beside the member read its slot
-answers with, and so does the decision of a generated Gate, whose ADMIT reads the stage before it
-(C18). The names below are the first Router's; ``router_names`` allocates each.
+answers with, and so do the decision of a generated Gate and the last stage of a Pipeline, whose
+ADMIT reads the stage before it (C18). The names below are the first Router's; ``router_names``
+allocates each.
 
     router_1_admit  = /ensemble/router/v1/admit({input})?binding=router_1   ! envelope
     router_1_scores = /ensemble/router/v1/classify($router_1_admit)          (scoring)
@@ -129,8 +130,8 @@ def compile_router(
     input_context: str = "$input",
     input_dependencies: tuple[str, ...] = (),
 ) -> _ResolvedRecipe:
-    """Append the Router block to ``compiler``: the candidate's root, or the decision of a
-    generated Gate, which reads the stage before it (C18)."""
+    """Append the Router block to ``compiler``: the candidate's root, the last stage of a Pipeline
+    or the decision of a generated Gate. The last two read the stage before them (C18)."""
 
     _, resolved, block = _router_block(compiler, router, input_context, input_dependencies)
     compiler._append_source(block)

@@ -76,8 +76,9 @@ def _definitions(rows: Sequence[Mapping[str, object]]) -> dict[str, object]:
 
 
 def _is_routed_pipeline(candidate: Expression) -> bool:
-    """Whether the Recipe metadata is a root Pipeline with an accepted decision (C15 rule 4g): a
-    root Router, or a Fusion, under the kind ``pipeline`` contradicts it and proves nothing."""
+    """Whether the Recipe metadata is a root Pipeline with an accepted Router stage, the last one
+    included (C15 rule 4g): a root Router, or a Fusion, under the kind ``pipeline`` contradicts it
+    and proves nothing."""
 
     topology = _topology_from_expression(candidate)
     return topology.kind == "pipeline" and has_placed_router(topology)

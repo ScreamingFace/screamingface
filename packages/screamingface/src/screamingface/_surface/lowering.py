@@ -474,10 +474,11 @@ def _folded(stages: tuple[Recipe, ...]) -> tuple[Recipe, ...]:
     decision = stages[position]
     assert isinstance(decision, Router)
     after = stages[position + 1 :]
-    # INVARIANT: check_router_chain refused a chain that ends in a Router.
-    assert after, "a Router stage has a stage after it"
+    if not after:
+        return stages  # the last stage: nothing waits for its answer, so there is no Gate
     rest = _folded(after)
-    # WHY the identity check: a generated Gate runs only as a stage of a chain, so it keeps one.
+    # WHY the identity check: a generated Gate runs only as a stage of a chain, so it keeps one; a
+    # last Router comes back as it is, and is the whole `then`.
     then = rest[0] if len(rest) == 1 and rest[0] is after[0] else Pipeline(rest)
     gate = BranchNode(
         condition=BranchCondition(observe="answered", cmp="eq", value=True),

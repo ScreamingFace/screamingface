@@ -51,6 +51,7 @@ from screamingface._evaluation.topology import (
 from screamingface._operation_bindings import (
     FINAL_BINDING,
     GATE_BLOCK,
+    ROUTER_BLOCK,
     SOURCE_BINDING,
     block_join,
     gate_join,
@@ -523,7 +524,7 @@ def _replayed_url4(
     calls = {name: (call.model, call.dependencies) for name, call in parsed_calls.items()}
     final = (
         router_final_binding(candidate, topology, calls)
-        if topology.kind == "router"
+        if ROUTER_BLOCK.fullmatch(topology.binding)
         else _final_binding(candidate.intent.value, calls, topology)
     )
     # C15 (C1): walk the topology the check returns; a Router's names its checked synthesizer kind.
