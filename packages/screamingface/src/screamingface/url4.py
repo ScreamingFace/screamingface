@@ -1264,7 +1264,7 @@ def _fusion_from_topology(
     routers: Mapping[str, Recipe] = MappingProxyType({}),
 ) -> Recipe:
     """One Fusion; its members show only the params the author wrote (P16, DS-D10). ``routers``
-    holds the checked Router of each Router member, by its block binding (C15)."""
+    holds the checked Router of each Router member and writer, by its block binding (C15)."""
 
     from screamingface.fusion import FusionNode
 
@@ -1284,7 +1284,9 @@ def _fusion_from_topology(
         # E4c: a lazy fallback's call #1 is rebuilt from its call #2 (the caller passes it).
         synthesizer=synthesizer
         if synthesizer is not None
-        else _synthesizer_from_topology(value.synthesizer, calls, editable=editable),
+        else _synthesizer_from_topology(
+            value.synthesizer, calls, editable=editable, routers=routers
+        ),
         quorum=value.quorum,
         optional=value.optional,
     )
@@ -1309,10 +1311,14 @@ def _injected_names(declared: Mapping[str, SignalSource] | None) -> frozenset[st
 
 
 def _synthesizer_from_topology(
-    value: _RecipeTopology, calls: dict[str, _Call], *, editable: bool = False
+    value: _RecipeTopology,
+    calls: dict[str, _Call],
+    *,
+    editable: bool = False,
+    routers: Mapping[str, Recipe] = MappingProxyType({}),
 ) -> Recipe | Reducer:
     if value.kind != "reducer":
-        return _recipe_from_topology(value, calls, editable=editable)
+        return _recipe_from_topology(value, calls, editable=editable, routers=routers)
     return _reducer_from_topology(value, calls)
 
 

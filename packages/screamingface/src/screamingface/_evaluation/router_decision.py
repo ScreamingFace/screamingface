@@ -1,9 +1,9 @@
 """Check a sf.Router below the root of a Candidate, and read its block (C15 rules 4b and 4d to 4g).
 
-FEATURE: Router placement, a stage of a Pipeline, a branch of a Gate and a tier of a Cascade. Each
-Router that is not the root or a member of the root Fusion has a scope of its own
-(``router_scopes``) and is a *decision* in the names here. These readers answer three questions for
-every consumer:
+FEATURE: Router placement, a stage of a Pipeline, the writer of the root Fusion, a branch of a Gate
+and a tier of a Cascade. Each Router that is not the root or a member of the root Fusion has a scope
+of its own (``router_scopes``) and is a *decision* in the names here. These readers answer three
+questions for every consumer:
 
 - which ``sf.Router`` or ADMIT envelope each decision has (``checked_decisions``,
   ``checked_decision_routers``, ``decision_envelopes``);
@@ -27,7 +27,11 @@ from url4.core.nodes import children
 
 from screamingface._evaluation.fusion_layers import context_references
 from screamingface._evaluation.router_admits import references
-from screamingface._evaluation.router_places import has_placed_router, routers_with_position
+from screamingface._evaluation.router_places import (
+    has_placed_router,
+    routers_with_position,
+    writer_routers,
+)
 from screamingface._evaluation.router_scopes import (
     branch_body,
     ending,
@@ -123,6 +127,8 @@ def _with_decisions(
         return decisions[node.binding]
     if node.kind == "gate":
         return _with_branches(node, decisions)
+    for writer in writer_routers(node):
+        node = replace(node, synthesizer=decisions[writer.binding])
     end = ending(node)
     last = () if end is None else (_with_decisions(end, decisions),)
     return replace(node, stages=(*node.stages[: len(node.stages) - len(last)], *last))

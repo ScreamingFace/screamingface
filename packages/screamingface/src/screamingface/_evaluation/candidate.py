@@ -534,8 +534,8 @@ class _CandidateCompiler:
     def _router(
         self, recipe: Recipe, input_context: str, input_dependencies: tuple[str, ...]
     ) -> _ResolvedRecipe:
-        """A sf.Router that is the whole Recipe, the last stage of a Pipeline or a whole branch of a
-        Gate (C15, C18); the authoring checks refuse every other place."""
+        """A sf.Router that is the whole Recipe, the last stage of a Pipeline, the writer of a
+        Fusion or a whole branch of a Gate (C15, C18); authoring refuses every other place."""
 
         # WHY lazy: the Router compiler imports this module's helpers at load.
         from screamingface._evaluation.router_compile import compile_router

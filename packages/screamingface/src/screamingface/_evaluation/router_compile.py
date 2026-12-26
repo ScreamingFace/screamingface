@@ -8,8 +8,9 @@ its binding param first, like a call in a Gate body.
 
 A direct member of the root Fusion, or the member of a Cascade tier, compiles to the same block,
 beside the member read its slot answers with, and so do the decision of a generated Gate and the
-last stage of a Pipeline, whose ADMIT reads the stage before it, and a branch of a Gate, in its own
-body (C18). The names below are the first Router's; ``router_names`` allocates each.
+last stage of a Pipeline, whose ADMIT reads the stage before it, the writer of the root Fusion,
+whose ADMIT reads the bound Fusion context, and a branch of a Gate, in its own body (C18). The
+names below are the first Router's; ``router_names`` allocates each.
 
     router_1_admit  = /ensemble/router/v1/admit({input})?binding=router_1   ! envelope
     router_1_scores = /ensemble/router/v1/classify($router_1_admit)          (scoring)
@@ -130,10 +131,17 @@ def compile_router(
     input_context: str = "$input",
     input_dependencies: tuple[str, ...] = (),
 ) -> _ResolvedRecipe:
-    """Append the Router block to ``compiler``: the candidate's root, a branch of a Gate, the last
-    stage of a Pipeline or the decision of a generated Gate. The last two read the stage before
-    them (C18)."""
+    """Append the Router block to ``compiler``: the candidate's root, a branch of a Gate, the writer
+    of a Fusion, the last stage of a Pipeline or the decision of a generated Gate. The last two read
+    the stage before them (C18)."""
 
+    # WHY bound: ADMIT accepts the raw url4 text of a Fusion context and would hand that text to the
+    # classifier. A ``context_N`` source is JSON text. Any other input stays as it is.
+    input_context, bound = compiler._layers.bind(input_context)
+    if bound is not None:
+        compiler._append_source(bound)
+    # INVARIANT (C18): the Router's own context is one more layer of the limit of eight.
+    compiler._layers.layers(input_context)
     _, resolved, block = _router_block(compiler, router, input_context, input_dependencies)
     compiler._append_source(block)
     return resolved

@@ -2,8 +2,9 @@
 
 FEATURE: Router placement. ``router >> stages`` compiles to the Router block and one generated Gate,
 whose ``then`` holds the stages; a Router with no stage after it is its block alone, the result of
-its source list; a Router that is a branch of a chained Gate is the same in the body of that branch;
-a Router that is a Cascade tier is in the one slot of a panel beside its Gate.
+its source list, and so is a Router that writes the root Fusion; a Router that is a branch of a
+chained Gate is the same in the body of that branch; a Router that is a Cascade tier is in the one
+slot of a panel beside its Gate.
 INVARIANT: a scope is one source list, walked from the Candidate into each ``gate_G_then`` and
 ``gate_G_else`` body. A search of the whole Candidate would accept a block moved to another scope.
 """
@@ -23,6 +24,7 @@ from screamingface._evaluation.router_places import (
     chained_gates,
     scoped_routers,
     tier_routers,
+    writer_routers,
 )
 from screamingface._evaluation.router_topology import _DEFINITION, _block, router_final_binding
 from screamingface._evaluation.topology import _has_router, _RecipeTopology
@@ -39,11 +41,13 @@ def router_scopes(
 ) -> list[_Scoped]:
     """Each Router that is not the root or a member, with its scope.
 
-    INVARIANT: every such Router of the topology is found on the one path of its Gates, once; one
-    anywhere else has no scope and is refused, never skipped.
+    INVARIANT: every such Router of the topology is found once, as the writer of the root Fusion or
+    on the one path of its Gates; one anywhere else has no scope and is refused, never skipped.
     """
 
     found = [
+        # The decoder held the result of the Candidate to this block before it asks (rule 3f).
+        *((candidate, router) for router in writer_routers(topology)),
         *_branch_scopes(candidate, topology, routes),
         *_stage_scopes(candidate, topology, routes),
     ]

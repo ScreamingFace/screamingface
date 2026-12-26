@@ -417,7 +417,12 @@ def _synthesizer(value: object, members: tuple[Recipe, ...]) -> Recipe | Reducer
         for step in (*_narrow_steps(value), value):
             step._check_members(len(members))
         return value
-    return _recipe(value, "the writer")
+    # WHY lazy: router_positions.py builds on this module's recipes.
+    from screamingface._surface.router_positions import is_inline_router, is_router
+
+    # C18: a sf.Router writes only a block with no sf.Router member.
+    writes = is_inline_router(value) and not any(is_router(member) for member in members)
+    return _recipe(value, "the writer", allow_router=writes)
 
 
 def _members(values: object, kind: str = "Fanout") -> tuple[Recipe, ...]:

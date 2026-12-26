@@ -1,9 +1,10 @@
 """The positions of a sf.Router: where a recipe can hold one, and the refusals (C18).
 
 FEATURE: Router placement. A sf.Router runs at the root, as a direct member of the one sf.Fanout
-block that is the whole recipe and that sf.Synthesize closes, as a stage of the root sf.Pipeline,
-as a whole branch of the root sf.Gate, or as a tier of the root sf.Cascade: the last one, or one
-with a sf.escalate_if(sf.unanswered()) line after it.
+block that is the whole recipe and that sf.Synthesize closes, as the writer of such a block with no
+Router member, as a stage of the root sf.Pipeline, as a whole branch of the root sf.Gate, or as a
+tier of the root sf.Cascade: the last one, or one with a sf.escalate_if(sf.unanswered()) line after
+it.
 Every other place refuses it while the recipe is written, with a message that names the position.
 INVARIANT: an existing refusal of the same value comes first; these rows follow the contract's
 table order.
@@ -54,7 +55,7 @@ def holds_router(value: object) -> bool:
 def is_inline_router(value: object) -> bool:
     """Whether ``value`` is itself a sf.Router with an inline definition.
 
-    A Router with a prepared definition runs only at the root, so it is no stage and no branch.
+    A Router with a prepared definition runs only at the root, so it is no stage, branch or writer.
     """
 
     # WHY lazy: router.py builds on screamingface.recipe, as recipe.py does.
@@ -81,8 +82,8 @@ def accepts_router(value: object, position: str, *, allowed: bool) -> bool:
     """Whether ``value`` holds a Router that ``position`` takes; False for a value with no Router.
 
     ``allowed`` is the position's own answer for this value: ``is_router`` for a sf.Fanout member,
-    ``takes_stage`` for a sf.Pipeline stage, ``is_inline_router`` for a sf.Gate branch, False for
-    each other position.
+    ``takes_stage`` for a sf.Pipeline stage, ``is_inline_router`` for a sf.Gate branch or the writer
+    of a block, False for each other position.
 
     Raises:
         TypeError: ``value`` is or holds a Router that ``position`` does not take.
@@ -176,7 +177,7 @@ def check_router_block(
     fanout: Fanout, judge: Step | None, narrow: tuple[Step, ...], terminal: Step
 ) -> None:
     """A block with a Router member is closed by one sf.Synthesize and nothing else, but for the
-    block that a sf.Cascade makes of a Router tier."""
+    block that a sf.Cascade makes of a Router tier; its writer is no Router."""
 
     # WHY lazy: synthesize.py builds on chain.py, which calls this.
     from screamingface._surface.synthesize import Synthesize
@@ -196,6 +197,8 @@ def check_router_block(
             f"sf.Synthesize, not sf.{type(step).__name__}: in this version only sf.Synthesize "
             "reads a sf.Router member"
         )
+    if isinstance(terminal, Synthesize) and is_router(terminal.model):
+        raise TypeError(router_refused("sf.Synthesize model"))
 
 
 def check_router_chain(chain: Pipeline) -> None:

@@ -161,10 +161,6 @@ PLACES: dict[str, tuple[Callable[[], str], str]] = {
         lambda: with_node(compiled(fusion(["acme/x", SIBLING])), _in_a_member),
         METADATA,
     ),
-    "the-writer-of-a-fusion": (
-        lambda: with_node(compiled(fusion(["acme/x", SIBLING])), _as_the_writer),
-        METADATA,
-    ),
     "a-branch-of-a-gate": (
         lambda: with_node(
             compiled(sf.Pipeline([DRAFT, label_gate()])),
@@ -187,6 +183,15 @@ def test_a_router_ends_a_recipe_in_its_two_places_only(name: str, decoder: str) 
 
     assert _refused(decoder, url4) == message
     assert _below_root(url4)
+
+
+@_BOTH
+def test_a_router_node_that_writes_a_fusion_needs_its_block(decoder: str) -> None:
+    # The node is accepted there (rule 2f); the calls are the ones of a Model that writes (3f).
+    url4 = with_node(compiled(fusion(["acme/x", SIBLING])), _as_the_writer)
+
+    assert _refused(decoder, url4) == RESULT
+    assert _router_below_root(url4) is not None
 
 
 @_BOTH
