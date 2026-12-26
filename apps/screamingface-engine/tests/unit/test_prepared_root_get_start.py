@@ -79,7 +79,10 @@ def _node(store: Any, *, cap: int = 1, at: datetime | None = None) -> _Node:
     now = at or datetime.now(UTC)
     app = create_app(
         Settings(
-            jwt_secret=SECRET, iat_window_s=WINDOW_S, prepared_input_grant_key=SecretStr(GRANT)
+            jwt_secret=SECRET,
+            iat_window_s=WINDOW_S,
+            prepared_input_grant_key=SecretStr(GRANT),
+            advertised_capabilities=["router-v1", "router-placement-v1"],
         ),
         stream=InMemoryEventStream(),
         job_runner=runner,

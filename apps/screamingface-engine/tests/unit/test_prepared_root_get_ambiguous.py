@@ -70,7 +70,10 @@ def _app(
 ) -> FastAPI:
     app = create_app(
         Settings(
-            jwt_secret=SECRET, iat_window_s=WINDOW_S, prepared_input_grant_key=SecretStr(GRANT)
+            jwt_secret=SECRET,
+            iat_window_s=WINDOW_S,
+            prepared_input_grant_key=SecretStr(GRANT),
+            advertised_capabilities=["router-v1", "router-placement-v1"],
         ),
         stream=InMemoryEventStream(),
         job_runner=None if no_runner else runner or RecordingJobRunner(),

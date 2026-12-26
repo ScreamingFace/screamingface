@@ -13,6 +13,10 @@ INVARIANT (outage vs refusal): on a dormant node a root the scan cannot read is 
 a busy scan the private ``503 internal_error``, both there; an enabled node answers either where a
 marked root's own scan answers, after every check an ordinary ``GET`` makes.
 INVARIANT: one scan per request: an ambiguous root's admission holds the reading made there.
+INVARIANT (C12): a root that needs a Router capability the Engine does not advertise is ``400
+engine_capability_missing``: one with no prepared input there, before any later check, so its token
+can still start a run; a prepared one after the dormant refusal, where its scan answers, before the
+admission. So a proven ordinary root whose text can hold a Router is scanned there too.
 INVARIANT (admission order): every check an ordinary ``GET`` makes, then one static scan of the
 whole ``q``, then the verified caller, then one admission transaction inside the runner's start:
 its refusals, then the runner's capacity check, then its commit, and the run is queued after it.
@@ -48,6 +52,11 @@ from screamingface_engine.ports import (
     StoppedBeforeSchedule,
 )
 from screamingface_engine.rest.prepared_scan import app_scan_pool
+from screamingface_engine.rest.router_capability import (
+    CAPABILITY_MISSING,
+    CAPABILITY_MISSING_DETAIL,
+    lacks_capability,
+)
 from screamingface_engine.rest.router_inputs import prepared_inputs
 from screamingface_engine.rest.runs_boundary import (
     INVALID_REQUEST,
@@ -70,12 +79,14 @@ from screamingface_engine.runs.prepared_inputs import PreparedInputStore
 from screamingface_engine.runs.prepared_terminals import committed_kind_in
 from screamingface_engine.runs.scan_pool import ScanBusy
 from screamingface_engine.world.errors import RunnerRequestError
-from screamingface_engine.world.gateway_endpoints import (
-    PREPARED_ROOT_UNREADABLE,
-    prepared_get_sources,
-    prepared_root_sources,
-)
+from screamingface_engine.world.gateway_endpoints import PREPARED_ROOT_UNREADABLE
 from screamingface_engine.world.prepared_marker import Marking, classify_root
+from screamingface_engine.world.recipe_routes import needs_reading
+from screamingface_engine.world.router_admission import (
+    ROUTER_START_UNREADABLE,
+    StartReading,
+    read_start,
+)
 from screamingface_engine.world.router_prepared_input import SourceBinding
 from url4.streaming.interfaces import JobRunnerAtCapacity
 
@@ -115,7 +126,8 @@ class PreparedRoot:
     """A root ``q`` admitted through ``store``, with the one reading its ambiguous form was given.
 
     ``sources`` is None for a marked root, scanned at its admission. ``deferred`` is the answer an
-    enabled node gives there instead: an ambiguous root its scan could not read, or a busy scan.
+    enabled node gives there instead: an ambiguous root its scan could not read, a busy scan, or a
+    Router capability the Engine does not advertise.
     """
 
     store: PreparedInputStore
@@ -127,32 +139,51 @@ async def prepared_get_root(request: Request, q: str | None) -> PreparedRoot | N
     """How a prepared ``q`` is admitted; None for a ``q`` that holds no prepared input.
 
     Raises:
-        ProblemException: the dormant ``400 invalid_request`` with the private cache headers, for
+        ProblemException: with the private cache headers, the dormant ``400 invalid_request`` for
             a prepared ``q`` or one the scan cannot read, on a node with no prepared input store;
-            there, ``503 internal_error`` for a busy scan.
+            ``400 engine_capability_missing`` for a ``q`` with no prepared input that needs a
+            Router capability this Engine does not advertise; ``400 invalid_request`` for a proven
+            ordinary one whose Router calls cannot be read; ``503 internal_error`` for a busy scan
+            of a proven ordinary one, or of any on a dormant node.
     """
-    if q is None:
+    marking = Marking.ORDINARY if q is None else classify_root(q)
+    ordinary = marking is Marking.ORDINARY
+    if q is None or (ordinary and not needs_reading(q)):
         return None
-    marking = classify_root(q)
-    if marking is Marking.AMBIGUOUS:
-        return await _settle(request, q)
-    return PreparedRoot(prepared_inputs(request)) if marking is Marking.PREPARED else None
+    if marking is Marking.PREPARED:
+        return PreparedRoot(prepared_inputs(request))
+    return await _settle(request, q, ordinary=ordinary)
 
 
-async def _settle(request: Request, q: str) -> PreparedRoot | None:
-    """Read an ambiguous ``q`` once with its run's own scan: None only when the scan reads all of
-    ``q`` and finds no site."""
+async def _settle(request: Request, q: str, *, ordinary: bool) -> PreparedRoot | None:
+    """Read an unmarked ``q`` once with its run's own scan: None only when the scan reads all of
+    ``q``, finds no prepared input and needs no capability this Engine lacks.
+
+    WHY an ``ordinary`` one is answered here on every node: the lexical read proved it holds no
+    prepared input, so no prepared path waits to answer for it.
+    """
+    sources: tuple[SourceBinding, ...] | None = None
+    deferred: Callable[[], ProblemException] | None
     try:
-        sources = await app_scan_pool(request).run(partial(prepared_root_sources, q))
+        reading = await _read(request, q, marked=False)
     except ScanBusy:
         # WHY an outage, not a refusal: nothing proved the root ordinary or prepared.
-        if getattr(request.app.state, "prepared_inputs", None) is None:
+        if ordinary or getattr(request.app.state, "prepared_inputs", None) is None:
             raise _internal_error() from None
-        return PreparedRoot(prepared_inputs(request), deferred=_internal_error)
+        deferred = _internal_error
     except RunnerRequestError:
         # INVARIANT: never ordinary: a root the scan cannot read whole may hold a site.
-        return PreparedRoot(prepared_inputs(request), deferred=_unreadable)
-    return None if sources is None else PreparedRoot(prepared_inputs(request), sources)
+        if ordinary:
+            raise _unreadable(ROUTER_START_UNREADABLE) from None
+        deferred = _unreadable
+    else:
+        sources = reading.sources
+        deferred = _capability_missing if _lacks(request, reading) else None
+        if sources is None and deferred is None:
+            return None
+        if sources is None:
+            raise _capability_missing()
+    return PreparedRoot(prepared_inputs(request), sources, deferred)
 
 
 async def read_prepared_get(
@@ -162,7 +193,8 @@ async def read_prepared_get(
     expiry. Writes nothing.
 
     Raises:
-        ProblemException: ``400 invalid_request`` for a ``q`` its run cannot read; ``401`` for no
+        ProblemException: ``400 invalid_request`` for a ``q`` its run cannot read; ``400
+            engine_capability_missing`` for a Router this Engine does not advertise; ``401`` for no
             verified caller or no token expiry; ``503 internal_error`` for a busy scan or no
             grant key.
     """
@@ -267,11 +299,26 @@ class _Attempt:
 
 async def _scan(request: Request, q: str) -> tuple[SourceBinding, ...]:
     try:
-        return await app_scan_pool(request).run(partial(prepared_get_sources, q))
+        reading = await _read(request, q, marked=True)
     except ScanBusy:
         raise _internal_error() from None
     except RunnerRequestError:
         raise _unreadable() from None
+    if reading.sources is None:
+        raise _unreadable()
+    if _lacks(request, reading):
+        raise _capability_missing()
+    return reading.sources
+
+
+async def _read(request: Request, q: str, *, marked: bool) -> StartReading:
+    """``q``'s one reading, off the event loop."""
+    return await app_scan_pool(request).run(partial(read_start, q, marked=marked, question=True))
+
+
+def _lacks(request: Request, reading: StartReading) -> bool:
+    """Whether ``reading`` needs a Router capability this Engine does not advertise now (C12)."""
+    return lacks_capability(request.app.state.settings.advertised_capabilities, reading.use)
 
 
 def _key_id(request: Request) -> str:
@@ -314,12 +361,21 @@ def _input_unavailable() -> ProblemException:
     )
 
 
-def _unreadable() -> ProblemException:
+def _unreadable(detail: str = PREPARED_ROOT_UNREADABLE) -> ProblemException:
+    return _permanent(detail, INVALID_REQUEST)
+
+
+def _capability_missing() -> ProblemException:
+    """A Router this Engine does not advertise (C12): no retry of the same ``q`` could pass."""
+    return _permanent(CAPABILITY_MISSING_DETAIL, CAPABILITY_MISSING)
+
+
+def _permanent(detail: str, code: str) -> ProblemException:
     return ProblemException(
         status=400,
         title="Bad Request",
-        detail=PREPARED_ROOT_UNREADABLE,
-        code=INVALID_REQUEST,
+        detail=detail,
+        code=code,
         permanent=True,
         headers=dict(PRIVATE_HEADERS),
     )
