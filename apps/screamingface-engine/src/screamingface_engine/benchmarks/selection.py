@@ -1,9 +1,10 @@
 """Which Cases one run covers: the first N, or a fixed list of Case ids (OME-1739).
 
 Think of it as the seating plan for one sitting of an exam: either "the first 20 seats" or
-"seats 3, 17 and 42". The plan is written into the recipe once per place that used to carry a
-bare count (the Cases step, the aggregate, the early-result route), and every one of those
-reads it back with :meth:`CaseSelection.parse`.
+"seats 3, 17 and 42". Three places of the recipe carry the plan (the Cases step, the aggregate,
+the early-result route), and every one of those reads it back with :meth:`CaseSelection.parse`.
+A count is written in each place; an id list is written one time, as the ``case_selection``
+source those places refer to (OME-2214, ``protocol.selection_text``).
 
 Worked example. ``CaseSelection.of([42, 3, 17])`` keeps ``case_ids = (3, 17, 42)`` and writes
 ``[3,17,42]``; the Cases step serves those three rows, url4 slices ``0:3``, and the aggregate
@@ -24,10 +25,11 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-# WHY 1,000 (OME-1739 limits check, 2026-11-02): the SDK starts a run with the whole recipe in
-# the URL, and the hosted edge answers normally only up to about 32 KiB of URL. The id list
-# rides that recipe more than once, and two URL-encoded copies of ~2,000 ids already reach
-# ~26 KiB, so a list is capped well under that.
+# WHY 1,000 (OME-1739 limits check, 2026-11-02; figures corrected for OME-2214): a recipe must
+# fit one `GET /?q=` target, at most 16,384 bytes (`rest.routes.MAX_ROOT_TARGET_BYTES`). The id
+# list is written one time in the recipe (`protocol.CASE_SELECTION_BINDING`) and costs 7 URL
+# bytes for a four-digit id and 8 for a five-digit id, so 1,000 ids take 7 to 8 KB and leave
+# room for the Benchmark's recipe and the Candidate.
 MAX_SELECTED_CASE_IDS = 1000
 
 

@@ -1,0 +1,18 @@
+{
+  "issue": "OME-2221",
+  "branch": "OME-2221-case-selection-single-copy",
+  "approver": "Ionesio Junior (owner), in session, 2026-12-21; a maintainer reviews them again on the PR",
+  "date": "2026-12-21",
+  "scope": "Only the expected recipe text of a Case id list, which OME-2221 writes one time. test_case_selection_ids.py: in test_an_id_list_rides_every_place_the_count_rode the three pins of the list in the Cases step, the aggregate intent and the early-result intent become the one case_selection source plus the three $case_selection references; in test_medxpert_builds_an_id_list_recipe_and_keeps_its_count_recipe the two pins of the list in the aggregate and early-result intents become the source plus the two references. test_benchmark_selection_route.py: in test_a_selection_returns_the_recipe_for_exactly_those_cases the two pins of the list in the Cases step and the aggregate intent become the source plus the two references. No other assertion changes; the count recipe pins stay.",
+  "reason": "The owner approved the spec and the plan (2026-12-21) that write a Case id list one time in the recipe, as the fix for OME-2214, and approved these three test edits in session on the same day. Each pin of the three-copy shape changes by design; the routes still receive the same intent text, which the new test file proves.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_benchmark_selection_route.py": {
+      "base_blob": "187b4840c0089ada7dd4284b8014f2fb34d26dda",
+      "approved_blob": "df92778d5c82f9a48b7fb7d7604e05a9c85b2d09"
+    },
+    "apps/screamingface-engine/tests/unit/test_case_selection_ids.py": {
+      "base_blob": "f066119eafa96fd97a8b11ce93fd155d6c25e0c1",
+      "approved_blob": "1b5f886db2c2e395d4d7ee049deb951d6e69e60d"
+    }
+  }
+}

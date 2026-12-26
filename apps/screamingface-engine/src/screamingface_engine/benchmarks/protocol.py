@@ -10,10 +10,19 @@ from screamingface_engine.benchmarks.contract import CANDIDATE_ROUTE
 from screamingface_engine.benchmarks.graded_answer import CASE_ATTEMPTS_ROUTE, GRADED_ANSWER_ROUTE
 from screamingface_engine.benchmarks.grading_endpoints import positive_count
 from screamingface_engine.benchmarks.selection import CaseSelection
-from url4 import Node, RelExpr, Text, expr, iterate, render, src, struct
+from url4 import Node, RelExpr, Text, expr, iterate, render, src, struct, text
 from url4.core.nodes import Expression, Iteration, RemoteExpr, Source, StructObject, walk
 
 EVALUATION_PROTOCOL_REVISION = "outcome-preserving-case-evaluation-v1"
+
+CASE_SELECTION_BINDING = "case_selection"
+"""The named source that holds a run's Case id list, e.g. ``[3,17,42]`` (OME-2214).
+
+FEATURE (OME-2214): a ``cases=`` run on a long id list. The list is written one time, in this
+source, and the Cases step, the early-result intent and the aggregate intent refer to it as
+``$case_selection``. Three copies cost 21 to 24 URL bytes for each id, so 1,000 ids did not fit
+the 16,384-byte limit of ``GET /?q=``; one copy costs 7 or 8.
+"""
 
 # A Candidate Invocation written inside a template string (an ``iterate`` body, a context): the
 # route followed by anything but more path, so a longer route sharing the prefix is not counted.
@@ -290,9 +299,10 @@ def build_evaluation_protocol(
     """Compose ordered Case evaluation and typed Aggregation around one Case node.
 
     ``selected_case_count`` is the run's selection: a bare count ``N`` (Cases 1 to N, the
-    historic form) or a :class:`CaseSelection` naming explicit Case ids (OME-1739). Its text
-    form rides the Cases step and the aggregate, e.g. ``3`` or ``[3,17,42]``; the Cases step
-    serves exactly those rows, so url4 slices ``0:selection.count``.
+    historic form) or a :class:`CaseSelection` naming explicit Case ids (OME-1739). The Cases
+    step and the aggregate carry ``selection_text``: the count ``3``, or a reference to the one
+    ``case_selection`` source that holds ``[3,17,42]`` (OME-2214). The Cases step serves exactly
+    those rows, so url4 slices ``0:selection.count``.
     """
 
     _route(cases_route, "cases_route")
@@ -316,7 +326,7 @@ def build_evaluation_protocol(
     # sibling sources and may run side by side; when one fails the run's TaskGroup cancels
     # its in-flight siblings, whose provider spend is not recorded (spec §4).
     case_evaluations = iterate(
-        RelExpr(path=cases_route, intent=Text(str(selection))),
+        RelExpr(path=cases_route, intent=Text(selection_text(selection))),
         body=(src(case_evaluation, name="evaluated", weight=0.0),),
         intent=Text("$evaluated"),
         concurrency=1,
@@ -330,18 +340,45 @@ def build_evaluation_protocol(
         intent=Text("$selected_case_evaluations"),
     )
     return expr(
+        *_selection_binding(selection),
         src(selected_case_evaluations, name="case_evaluations", weight=0.0),
         src(
             RelExpr(
                 path=aggregate_route,
                 context="$case_evaluations",
-                intent=Text(f"aggregate:{selection}"),
+                intent=Text(f"aggregate:{selection_text(selection)}"),
             ),
             name="result",
             weight=0.0,
         ),
         intent=Text("$result"),
     )
+
+
+def selection_text(selection: CaseSelection) -> str:
+    """What an intent carries for ``selection``: the count, or ``$case_selection``.
+
+    Worked example: Cases 1 to 3 give ``3``; Cases 3, 17 and 42 give ``$case_selection``, which
+    url4 fills with ``[3,17,42]`` from the one source `build_evaluation_protocol` binds. Each
+    route therefore receives the text it received when the list was written in its intent.
+
+    INVARIANT: a count is written in the intent itself, with no source, so a ``limit=N`` recipe,
+    its cache keys and every frozen copy already pinned stay byte-identical.
+    """
+
+    return str(selection) if selection.is_prefix else f"${CASE_SELECTION_BINDING}"
+
+
+def _selection_binding(selection: CaseSelection) -> tuple[Node, ...]:
+    """The one source that holds an id list; nothing for a count.
+
+    WHY the outermost group: url4 resolves a name through the enclosing groups, so the Cases
+    step, the early result inside the iteration body and the aggregate all see this one source.
+    """
+
+    if selection.is_prefix:
+        return ()
+    return (src(text(str(selection)), name=CASE_SELECTION_BINDING, weight=0.0),)
 
 
 def _route(value: object, label: str) -> str:
@@ -351,10 +388,12 @@ def _route(value: object, label: str) -> str:
 
 
 __all__ = [
+    "CASE_SELECTION_BINDING",
     "early_result",
     "EVALUATION_PROTOCOL_REVISION",
     "build_evaluation_protocol",
     "preserve_candidate_outcome",
+    "selection_text",
 ]
 
 
@@ -363,8 +402,9 @@ def early_result(
 ) -> Node:
     """Carry the canonical grade into aggregation before admitting the next case.
 
-    The intent is ``<served position>:<selection>``, e.g. ``$index:[3,17,42]``: url4 fills
-    ``$index`` with the 0-based position, so position 1 is Case 17.
+    The intent is ``<served position>:<selection>``, e.g. ``$index:3`` for a count, or
+    ``$index:$case_selection`` for an id list, which the route receives as ``1:[3,17,42]``: url4
+    fills ``$index`` with the 0-based position, so position 1 is Case 17.
     """
     selection: CaseSelection = CaseSelection.coerce(selected_case_count)
     return expr(
@@ -373,7 +413,7 @@ def early_result(
             RelExpr(
                 path=aggregate_route + "/case-result",
                 context="$execution",
-                intent=Text(f"$index:{selection}"),
+                intent=Text(f"$index:{selection_text(selection)}"),
             ),
             name="graded",
             weight=0.0,

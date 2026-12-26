@@ -121,9 +121,12 @@ def _protocol(selected: int | CaseSelection, *, early: bool = False) -> str:
 def test_an_id_list_rides_every_place_the_count_rode() -> None:
     url4: str = _protocol(CaseSelection.of([3, 17, 42]), early=True)
 
-    assert "/cases()!'[3,17,42]'" in url4
-    assert "!'aggregate:[3,17,42]'" in url4
-    assert "!'$index:[3,17,42]'" in url4
+    # OME-2214: the list is written one time, as the `case_selection` source; the three places
+    # refer to it, and each route still receives `[3,17,42]` (test_case_selection_single_copy).
+    assert "case_selection:0.0:'[3,17,42]'" in url4
+    assert "/cases()!'$case_selection'" in url4
+    assert "!'aggregate:$case_selection'" in url4
+    assert "!'$index:$case_selection'" in url4
     # url4 slices the 3 served rows, never the first 42.
     assert ";iteration.slice=0:3)" in url4
 
@@ -141,8 +144,9 @@ def test_an_id_above_the_available_cases_fails_the_build() -> None:
 def test_medxpert_builds_an_id_list_recipe_and_keeps_its_count_recipe() -> None:
     selected: str = render(MEDXPERT.protocol(CaseSelection.of([3, 17, 42])))
 
-    assert "!'aggregate:[3,17,42]'" in selected
-    assert "!'$index:[3,17,42]'" in selected
+    assert "case_selection:0.0:'[3,17,42]'" in selected
+    assert "!'aggregate:$case_selection'" in selected
+    assert "!'$index:$case_selection'" in selected
     # The Candidate is told the run's size, not the highest id (progress reads "Case 2 of 3").
     assert "case_count: '3'" in selected
     assert "case_count: '42'" not in selected
