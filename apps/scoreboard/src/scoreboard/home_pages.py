@@ -17,6 +17,25 @@ CATALOG_PATH = "/v1/homepage"
 PAGE_SIZE = 9
 
 
+def _card_facts(board: BenchmarkSummary) -> str:
+    facts = []
+    if board.case_count is not None:
+        noun = "case" if board.case_count == 1 else "cases"
+        facts.append(f'<span class="card-case-count">{board.case_count:,} {noun}</span>')
+    labels = {"near_ceiling": "Near ceiling", "below_90": "Below 90%"}
+    label = labels.get(board.score_status, "Not assessed")
+    explanation = (
+        "Requires an eligible reproducible score for the current registered revision "
+        "and a supported metric with a maximum of 1."
+        if board.score_status == "not_assessed"
+        else "Based on the best reproducible score for the current revision. "
+        "Near ceiling means at least 90% on a metric with a maximum of 1; "
+        "below 90% means less than 90%."
+    )
+    facts.append(f'<span class="card-score-status" title="{text(explanation)}">{label}</span>')
+    return '<div class="card-facts">' + "".join(facts) + "</div>"
+
+
 def _card(board: BenchmarkSummary) -> str:
     focus = f'<div class="card-focus">{text(board.focus)}</div>' if board.focus else ""
     desc = board.description or ""
@@ -27,7 +46,7 @@ def _card(board: BenchmarkSummary) -> str:
         '<div class="card-head"><div class="card-title">'
         f"{text(board.display_name or board.id)}</div>"
         '<span class="card-go" aria-hidden="true">→</span></div>'
-        f'{focus}{description}<div class="card-best">'
+        f'{focus}{description}{_card_facts(board)}<div class="card-best">'
         '<span class="card-best-label">Best reproducible</span>'
         f'<span class="card-best-val mono">{score(board.best_score)}</span></div></a>'
     )

@@ -551,6 +551,23 @@ window.ScorePortal = (function () {
     return b.description || null;
   }
 
+  function benchmarkFacts(b) {
+    var facts = el("div", "card-facts");
+    if (Number.isSafeInteger(b.case_count) && b.case_count > 0) {
+      facts.appendChild(el("span", "card-case-count", b.case_count.toLocaleString(PORTAL_LOCALE) +
+        (b.case_count === 1 ? " case" : " cases")));
+    }
+    // The API assesses current scope and scale; old responses must not guess from a score.
+    var assessed = b.score_status === "near_ceiling" || b.score_status === "below_90";
+    var label = assessed ? (b.score_status === "near_ceiling" ? "Near ceiling" : "Below 90%") : "Not assessed";
+    var verdict = el("span", "card-score-status", label);
+    verdict.setAttribute("title", assessed ?
+      "Based on the best reproducible score for the current revision. Near ceiling means at least 90% on a metric with a maximum of 1; below 90% means less than 90%." :
+      "Requires an eligible reproducible score for the current registered revision and a supported metric with a maximum of 1.");
+    facts.appendChild(verdict);
+    return facts;
+  }
+
   // One catalogue card. The whole card is the link to the board: title + focus + up to 100
   // characters of description + best reproducible. Every value is written via textContent (el),
   // never innerHTML — display_name / focus / description are community-submitted (see file header).
@@ -572,6 +589,8 @@ window.ScorePortal = (function () {
     if (b.focus) card.appendChild(el("div", "card-focus", b.focus));
     var desc = benchmarkSubtitle(b);
     if (desc) card.appendChild(el("div", "card-desc", SFLeaderboardLogic.truncate(desc, 100)));
+    var facts = benchmarkFacts(b);
+    if (facts) card.appendChild(facts);
 
     // Best reproducible footer: formatScore, not formatPercent — scores are benchmark-native and
     // can be fractional or negative. Em dash when the board is empty or the fetch failed.
