@@ -72,3 +72,8 @@ Three self-reviews of PR #2381 (repo lanes; privacy and authorization; concurren
   - **Fixed:** migration 0030 now creates the `released_content_hash` index (`idx_scores_released_content_hash`). Tortoise's `AddField` ignores `db_index=True`, so a migrated database had no index for the lookup that runs on every verified insert. `test_migration_0030_reverse.py` pins it on both databases.
   - **Fixed:** a comment in `_check_legacy_withdrawals` described the wrong SQLite index.
   - **Not changed:** the DELETE route's 422 uses FastAPI's default schema in OpenAPI.
+- Self-review round 12 (2026-12-26): clean. Rounds 10, 11 and 12 were three clean rounds in a row, which ends the review loop.
+  - **Test gaps closed (tests only):**
+    - Two PostgreSQL probes in `test_withdrawal_family_races.py` cover the locks that keep a concurrent re-grade from republishing a withdrawn run. Removing either lock fails its probe.
+    - `test_variant_note_any_run.py` checks that spec history returns the note.
+  - **Still untested:** the note on the server-rendered board and in the two portal renderers.

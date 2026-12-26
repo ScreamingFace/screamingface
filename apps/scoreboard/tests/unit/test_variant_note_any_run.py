@@ -73,3 +73,19 @@ async def test_a_replay_that_changes_the_candidate_kind_keeps_the_note(
     assert replay.status_code == 200, replay.text
     row = await Score.get(id=score_id)
     assert (row.variant_note, row.metadata) == ("Vote", SOLO)
+
+
+async def test_spec_history_shows_the_runs_note(client: AsyncClient) -> None:
+    """The spec asks for the note in run history, beside the ranked board's."""
+    score_id = await _submit(client)
+    patched = await client.patch(
+        f"/v1/scores/{score_id}", json={"variant_note": "Majority vote"}, headers=_as(ALICE)
+    )
+    assert patched.status_code == 200, patched.text
+
+    history = await client.get("/v1/leaderboard/hle/history", params={"spec_id": "spec-1"})
+
+    assert history.status_code == 200, history.text
+    assert [(row["id"], row["variant_note"]) for row in history.json()["submissions"]] == [
+        (score_id, "Majority vote")
+    ]
