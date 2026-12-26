@@ -418,11 +418,10 @@ def _validate_topology(
         _require_node_call(binding.node, calls[name], gated=gated_call, router_join=joins.get(name))
     if routed:
         # C15 rule 6: a Router, at any position, always proves its bytes, whatever policy the url4
-        # shows; WHY no _with_budget: sf.WithBudget takes no Router, so a budgeted Router url4
-        # cannot recompile and is refused here. Each Router with a stored row proves them in its
-        # original (reference) carrier: rule 4 refused any other row.
+        # shows, a budget included. Each Router with a stored row proves them in its original
+        # (reference) carrier: rule 4 refused any other row.
         stored = frozenset(str(row["binding"]) for row in router_definitions)
-        recipe = _routed_recipe(value, calls, routed)
+        recipe = _routed_recipe(candidate, value, calls, routed)
         _require_recompiles(candidate, recipe, calls, stored=stored)
         return value
     # INVARIANT: default-valued metadata cannot conceal executable policy.
@@ -457,16 +456,20 @@ def _validate_topology(
 
 
 def _routed_recipe(
-    value: _RecipeTopology, calls: dict[str, _Call], routers: Mapping[str, Recipe]
+    candidate: Expression,
+    value: _RecipeTopology,
+    calls: dict[str, _Call],
+    routers: Mapping[str, Recipe],
 ) -> Recipe:
-    """The whole Recipe with each Router rebuilt from its checked ``D``, never from its node.
+    """The whole Recipe, its budget included, with each Router rebuilt from its checked ``D``, never
+    from its node.
 
     WHY every refusal becomes the metadata one: a node the public constructors refuse beside a
-    Router (a corrective loop) is a Recipe that never compiled to this url4.
+    Router (a corrective loop), or a cap they refuse, is a Recipe that never compiled to this url4.
     """
 
     try:
-        return _recipe_from_topology(value, calls, routers=routers)
+        return _with_budget(candidate, _recipe_from_topology(value, calls, routers=routers))
     except (TypeError, ValueError):
         raise ValueError(_METADATA) from None
 
@@ -573,17 +576,17 @@ def _binding_first(call: _Call) -> bool:
     return call.params[:1] == ((OPERATION_BINDING_PARAM, call.binding),)
 
 
+def _budget_source(candidate: Expression) -> Source | None:
+    """The candidate's own ``_sf_budget`` source (E4c BU-1), its caps unread, or None."""
+
+    sources = (node for node in candidate.sources if isinstance(node, Source))
+    return next((source for source in sources if source.name == "_sf_budget"), None)
+
+
 def _candidate_budget(candidate: Expression) -> tuple[float | None, int | None] | None:
     """The (usd, tokens) caps of the candidate's ``_sf_budget`` source (E4c BU-1), or None."""
 
-    source = next(
-        (
-            node
-            for node in candidate.sources
-            if isinstance(node, Source) and node.name == "_sf_budget"
-        ),
-        None,
-    )
+    source = _budget_source(candidate)
     if source is None:
         return None
     caps = dict(source.budgets)
@@ -592,8 +595,20 @@ def _candidate_budget(candidate: Expression) -> tuple[float | None, int | None] 
     usd, tokens = caps.get("usd"), caps.get("tokens")
     return (
         None if usd is None else float(str(usd)),
-        None if tokens is None else int(float(str(tokens))),
+        None if tokens is None else _tokens_cap(str(tokens)),
     )
+
+
+def _tokens_cap(text: str) -> int:
+    """A tokens cap as the whole number the author wrote, with no float between."""
+
+    try:
+        # WHY: a float does not hold every whole number above 2**53, and the recompile compares the
+        # bytes, so a rounded cap made the Candidate's own url4 unreadable.
+        return int(text)
+    except ValueError:
+        # A spelling the compiler never writes ("1e3", "10.0"): the recompile refuses its bytes.
+        return int(float(text))
 
 
 def _with_budget(candidate: Expression, recipe: Recipe) -> Recipe:

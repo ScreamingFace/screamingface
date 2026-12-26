@@ -1,0 +1,33 @@
+{
+  "issue": "OME-2262",
+  "branch": "OME-2262-sdk-router-with-budget",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-26",
+  "reason": "Update the 6 Router surface and refusal test files for lifted sf.WithBudget support over accepted root sf.Router Recipes (keeping Gate sf.Estimate supported, Cascade tiers unestimated, and invalid/non-canonical budget tampers refused).",
+  "files": {
+    "packages/screamingface/tests/test_router_branch_refusals.py": {
+      "base_blob": "0771f90e5c29555743d8c2e730011090db400317",
+      "approved_blob": "dc829214c2b5893c65a73f12cd1180956b19df2d"
+    },
+    "packages/screamingface/tests/test_router_branch_surface.py": {
+      "base_blob": "c0b13d2c432b2fc9ad88326bff76a384349b7b09",
+      "approved_blob": "cb86e8748c6166e74a2a86c04c6a05b99651b831"
+    },
+    "packages/screamingface/tests/test_router_last_surface.py": {
+      "base_blob": "d4a5c60c10ac0a6de807032b6d9efa1188c8773f",
+      "approved_blob": "a3a1733530fee17eb471dc0a8e72e813a81aa33d"
+    },
+    "packages/screamingface/tests/test_router_member_surface.py": {
+      "base_blob": "48dc29868b302a7cbbba633e0af54549539d28ea",
+      "approved_blob": "64e4fc520c1a8c87b1c61f56cd73ccaaf58b48e1"
+    },
+    "packages/screamingface/tests/test_router_tier_surface.py": {
+      "base_blob": "047999bb7fa6e9cdbb20ccc7981a6bca064965f8",
+      "approved_blob": "3428a984f8aada6c1718abf67adc022516c9450b"
+    },
+    "packages/screamingface/tests/test_router_writer_surface.py": {
+      "base_blob": "7a7eb74de5a8d90ce09aac8382a39326f3b796b1",
+      "approved_blob": "49eb3c618ea916d2a9bba47d9d8e4086e8450ec9"
+    }
+  }
+}

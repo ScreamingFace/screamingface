@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal, overload
 from url4 import Expression, Source, Text, build
 
 from screamingface._core.ports import AsyncRunTransport, SyncRunTransport, _RunOutcome
-from screamingface._evaluation.capability_requirements import capabilities_for
+from screamingface._evaluation.capability_requirements import capabilities_for, needs_placement
 from screamingface._evaluation.classifier_preflight import (
     preflight_classifiers_async,
     preflight_classifiers_sync,
@@ -35,7 +35,7 @@ from screamingface._evaluation.outcome import with_run_id
 from screamingface._evaluation.results import report_from_url4_outcome
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
 from screamingface._evaluation.router_member import router_selectors
-from screamingface._evaluation.router_places import places_router, routers_with_position
+from screamingface._evaluation.router_places import routers_with_position
 from screamingface._evaluation.router_site_limit import check_evaluation_routers
 from screamingface._evaluation.router_topology import router_final_binding
 from screamingface._evaluation.source_run import sent_source_auth
@@ -280,7 +280,7 @@ def _replay_capabilities(
         (replay.candidate.kind,),
         frozen_copy=frozen_copy,
         source=source,
-        placed=places_router(replay.candidate),
+        placed=needs_placement(replay.candidate),
     )
 
 

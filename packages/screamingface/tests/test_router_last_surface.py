@@ -153,7 +153,6 @@ POSITIONS: dict[str, Callable[[sf.Recipe], object]] = {
     "sf.Gate then=": lambda chain: _gate(then=chain),
     "sf.Gate otherwise=": lambda chain: _gate(otherwise=chain),
     "sf.Cascade tier": lambda chain: sf.Cascade(chain, sf.escalate_if(sf.unanswered()), SIBLING),
-    "sf.WithBudget recipe": lambda chain: sf.WithBudget(chain, max_tokens=10),
 }
 
 
