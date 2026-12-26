@@ -21,7 +21,7 @@ from enum import Enum
 from typing import Final
 
 from screamingface_engine.benchmarks.contract import CANDIDATE_BINDING, CANDIDATE_ROUTE
-from screamingface_engine.job_env import needs_router_spec_version
+from screamingface_engine.job_env import spells_router
 from screamingface_engine.world.branch import KEYWORDS_ROUTE
 from screamingface_engine.world.errors import RunnerRequestError
 from screamingface_engine.world.gateway_endpoints import (
@@ -224,7 +224,7 @@ def _use(url4: str, report: ExecutionCarrierReport, seen: _Seen) -> RouterUse:
         calls, found = _again(url4, answers=True)
         placed |= found
         _refuse_uncounted(calls, declared)
-    if not (placed or any(needs_router_spec_version(call.path or "") for call in calls)):
+    if not (placed or any(spells_router(call.path or "") for call in calls)):
         return RouterUse.NONE
     # WHY no fetch beside a root: it is work of the start that is not its Router's.
     if placed or seen.fetches or len(declared) != 1:
@@ -258,7 +258,7 @@ def _reads_ordinary(call: _Call) -> bool:
     by_address = isinstance(call, StaticCall) and call.final_intent is None
     recipe = stated_recipe(call.path or "") if by_address else None
     calls, found = ([], True) if recipe is None else _again(recipe)
-    return not (found or any(c.path is None or needs_router_spec_version(c.path) for c in calls))
+    return not (found or any(c.path is None or spells_router(c.path) for c in calls))
 
 
 def _again(url4: str, *, answers: bool = False) -> tuple[list[_Call], bool]:
