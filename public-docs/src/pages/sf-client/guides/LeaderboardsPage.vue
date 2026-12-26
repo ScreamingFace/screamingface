@@ -215,7 +215,9 @@ replay.candidates.only.reproduction  # None: no published score to compare`
           <td>
             Publishes one evaluated <code>CandidateResult</code>. The Client derives the benchmark
             id, spec id, url4, the benchmark-native score, the providers, and the idempotency key from
-            that result. An optional author list supplies the exact credit line. An optional
+            that result. If you supply an author list, the Client sends it in order, including
+            duplicates. The board credits each distinct email address once, ignoring case, in the
+            order it first appears. An optional
             <code>paper_url</code> links the paper, and the metadata objects add details about the
             authors and the paper. A result from a <code>cases=</code> run raises
             <code>ValueError</code>, because a leaderboard takes full runs only.
@@ -346,10 +348,13 @@ replay.candidates.only.reproduction  # None: no published score to compare`
 
     <ul>
       <li>
-        <code>authors=[...]</code>: the exact, ordered credit line. One to ten email addresses, with
-        duplicates preserved, in the order you give. It never adds the authenticated submitter for
-        you; omit it to use the leaderboard's default credit line. Authorship grants credit, not
-        ownership or access to a private submission.
+        Omit <code>authors</code> on submission to use the leaderboard's default credit line. When
+        you supply a list to <code>submit</code> or <code>edit</code>, include at least one full
+        email address. You can credit up to ten distinct addresses, counting addresses that differ
+        only in case once. The Client sends exactly the addresses you list, with their original
+        spelling, order, and duplicates. Every entry counts toward the 4096-byte limit for the list
+        encoded as compact UTF-8 JSON. Authorship grants credit only. Ownership and access to a
+        private submission are separate.
       </li>
       <li>
         <code>paper_url="https://…"</code>: the paper that reports the result. An <code>http</code> or

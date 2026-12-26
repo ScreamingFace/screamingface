@@ -1,0 +1,13 @@
+{
+  "issue": "OME-1139",
+  "branch": "OME-1139-sdk-distinct-author-limits",
+  "approver": "Filip Boltuzic",
+  "date": "2026-12-24",
+  "reason": "Update the invalid-author case to reject eleven distinct email addresses. Repeated addresses are valid under OME-1139; separate tests cover case-insensitive duplicates and the byte limit.",
+  "files": {
+    "packages/screamingface/tests/test_leaderboards.py": {
+      "base_blob": "15972c322366be19c4c30f72f9c66a23b2d5a165",
+      "approved_blob": "7b7fb72b2778fe4248f0deeacba96658e810c3ea"
+    }
+  }
+}
