@@ -23,7 +23,7 @@ import logging
 import math
 import re
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
@@ -256,35 +256,80 @@ AT_MOST_ONE_MARKER = "expand.at_most_one"
 
 WHY both texts are repeated here: the queue encoder may import only shared leaves, so neither the
 world nor url4's grammar. `test_router_spec_version_fence.py` pins them to the originals."""
+_NODE_ADDRESS = "/v1"
+RECIPE_ADDRESSES = (
+    ROUTER_ROUTE_PREFIX,
+    _NODE_ADDRESS,
+    "/benchmarks/candidate",
+    "/ensemble/corrective/v1/member",
+    "/ensemble/corrective/v1/role",
+)
+"""What every address that can run a Router, or that is given a recipe to run, starts with
+(`world.recipe_routes`): `test_router_fence_hidden_address.py` pins them to the originals."""
 _FENCE_DECODE_ROUNDS = 8  # as url4's own remote-call precheck (`url4.dag._remote_walk`)
 
+_ADDRESS_CUTS = {address[:end] for address in RECIPE_ADDRESSES for end in range(1, len(address))}
+# WHY not after a letter: there a slash is inside a longer address, `/openrouter/v1/...`.
+# The last form is an address that the run completes: `/v$s` can become the node's own.
+_RECIPE_ADDRESS = re.compile(
+    rf"(?<!\w){_NODE_ADDRESS}"
+    rf"|{'|'.join(address for address in RECIPE_ADDRESSES if address != _NODE_ADDRESS)}"
+    rf"|(?<!\w)(?:{'|'.join(sorted(_ADDRESS_CUTS))})\$",
+    re.ASCII,
+)
 
-def needs_router_spec_version(url4: str) -> bool:
-    """Whether ``url4`` can hold a Router call or a C19 mark: a text test, never a parse.
 
-    INVARIANT: it errs toward True. A prompt that only quotes a marker makes an older worker
-    refuse one run during a rollout; a missed call lets that worker run a Router it cannot finish.
+def _spellings(url4: str) -> Iterator[str]:
+    """``url4`` and each text that percent-decoding makes of it, as it is and with no backslash.
+
     WHY every round: a Candidate can ride percent-encoded inside another call's query, once per
-    level. WHY no backslash: url4 quoting escapes with it at any depth.
-    NOTE: it reads only this text: a marker encoded more than `_FENCE_DECODE_ROUNDS` times,
-    or built by the run from parts that do not spell it, is not found.
+    level. WHY no backslash: url4 quoting escapes with it at any depth. WHY as it is too: without
+    its backslash, an address can join the word before it.
     """
     text = url4
     for _ in range(_FENCE_DECODE_ROUNDS + 1):
-        plain = text.replace("\\", "")
-        if ROUTER_ROUTE_PREFIX in plain or AT_MOST_ONE_MARKER in plain:
-            return True
+        yield text
+        if "\\" in text:
+            yield text.replace("\\", "")
         decoded = unquote_plus(text)
         if decoded == text:
-            return False
+            return
         text = decoded
-    return False
 
 
-def router_fence_env(url4: str) -> dict[str, str]:
+def _names_router(text: str) -> bool:
+    return ROUTER_ROUTE_PREFIX in text or AT_MOST_ONE_MARKER in text
+
+
+def spells_router(url4: str) -> bool:
+    """Whether ``url4`` spells a Router call or a C19 mark, in a prompt too: a text test."""
+    return any(map(_names_router, _spellings(url4)))
+
+
+def needs_router_spec_version(url4: str) -> bool:
+    """Whether the run of ``url4`` can hold a Router call or a C19 mark: a text test, never a parse.
+
+    INVARIANT: it errs toward True. A prompt that only quotes a marker, or an ordinary recipe at
+    one of `RECIPE_ADDRESSES`, makes an older worker refuse one run during a rollout; a missed
+    call lets that worker run a Router it cannot finish.
+    WHY an address too: the recipe that it is given can be built by the run from parts that spell
+    no Router, and so can the address itself.
+    NOTE: a marker or an address encoded more than `_FENCE_DECODE_ROUNDS` times is not found.
+    """
+    return any(
+        _names_router(text) or _RECIPE_ADDRESS.search(text) is not None for text in _spellings(url4)
+    )
+
+
+def router_fence_env(url4: str, shape: RunShape) -> dict[str, str]:
     """The version a run that can hold a Router adds to its message; nothing for any other run,
-    so its message stays byte for byte what it was."""
-    return {SPEC_VERSION: ROUTER_SPEC_VERSION} if needs_router_spec_version(url4) else {}
+    so its message stays byte for byte what it was.
+
+    WHY a ``direct`` run is asked only for what it spells: it runs the one handler of a Model or
+    data mount and no recipe, so the child refuses the node's own address and a Benchmark's.
+    """
+    needed = spells_router(url4) if shape == "direct" else needs_router_spec_version(url4)
+    return {SPEC_VERSION: ROUTER_SPEC_VERSION} if needed else {}
 
 
 RESULT_PREFIX = "URL4_CLOUD_RESULT_PREFIX"
@@ -1049,6 +1094,7 @@ __all__ = [
     "REQUIRED",
     "RESULT_HARD_CAP_BYTES",
     "RESULT_PREFIX",
+    "RECIPE_ADDRESSES",
     "ROUTER_ROUTE_PREFIX",
     "ROUTER_SPEC_VERSION",
     "RUN_RESULT_WRITE_BUDGET_S",
@@ -1092,5 +1138,6 @@ __all__ = [
     "result_prefix_from_env",
     "router_fence_env",
     "shape_env",
+    "spells_router",
     "upstream_headers",
 ]

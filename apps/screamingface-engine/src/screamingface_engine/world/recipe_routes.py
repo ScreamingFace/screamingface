@@ -11,7 +11,7 @@ import re
 from typing import Final
 from urllib.parse import unquote_plus
 
-from screamingface_engine.job_env import ROUTER_ROUTE_PREFIX, needs_router_spec_version
+from screamingface_engine.job_env import ROUTER_ROUTE_PREFIX, spells_router
 from screamingface_engine.source_credentials import SYFTHUB_ROUTE
 from screamingface_engine.world.classification import CLASSIFY_ROUTE
 from screamingface_engine.world.config import DEFAULT_EVAL_PATH
@@ -72,13 +72,15 @@ def could_be_recipe_route(address: str) -> bool:
 def needs_reading(url4: str) -> bool:
     """Whether ``url4`` can run a Router or a C19 mark: a text test, which errs toward True.
 
-    WHY more than the worker's fence: a call by address can carry a recipe built from parts, or
+    WHY more than `spells_router`: a call by address can carry a recipe built from parts, or
     encoded any number of times, that spells no Router. The address itself is always spelled: url4
     refuses an encoded one, and one built from parts has a ``$``, which `classify_root` never calls
     ordinary.
+    INVARIANT: the worker's fence, `needs_router_spec_version`, finds whatever this finds, and an
+    address built from parts too: no `classify_root` stands before it.
     """
     return (
-        needs_router_spec_version(url4)
+        spells_router(url4)
         or _NODE_CALL.search(url4) is not None
         or any(route in url4 for route in EXPRESSION_INTENT_ROUTES)
     )
