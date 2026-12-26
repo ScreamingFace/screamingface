@@ -407,7 +407,7 @@ EDITS: dict[str, tuple[Callable[[], str], str]] = {
         lambda: with_node(_url4("input-then"), lambda gate: gate.update(optional=False)),
         METADATA,
     ),
-    "budget": (lambda: _budgeted("input-then"), BYTES),
+    "budget": (lambda: _budgeted("llm-then"), BYTES),
     # Rule 5 finds the members of the panel, calls no Gate holds; only the bytes tell the rest.
     "budget-over-an-open-panel": (lambda: _budgeted("panel-otherwise"), CALLS),
 }

@@ -9,7 +9,7 @@ re-grade and a chat call ask for the same IDs for the same plan. The Engine read
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from url4 import (
     Expression,
@@ -26,7 +26,7 @@ from url4 import (
 
 from screamingface._evaluation.branch import _eager_references
 from screamingface._evaluation.router_ir import PREFIX
-from screamingface._evaluation.router_places import has_placed_router
+from screamingface._evaluation.router_places import has_placed_router, places_router
 from screamingface._evaluation.router_topology import _block
 from screamingface._evaluation.topology import (
     _has_source,
@@ -37,11 +37,15 @@ from screamingface._evaluation.topology import (
 from screamingface._operation_bindings import ROUTER_BLOCK
 from screamingface.errors import PlanningError
 
+if TYPE_CHECKING:
+    from screamingface._evaluation.model import Candidate
+
 ROUTER = "router-v1"
 CLASSIFY_FROZEN_COPY = "classify-frozen-copy-v1"
 ROUTER_INPUT_REF = "router-input-ref-v1"
 # C12: a Router that is not the root: a direct member of the root Fusion, a Gate's decision, the
-# last stage of a Pipeline, a whole branch of a Gate, or a tier of a Cascade.
+# last stage of a Pipeline, a whole branch of a Gate, or a tier of a Cascade. A root Router under a
+# sf.WithBudget needs it too (`_has_budget`).
 ROUTER_PLACEMENT = "router-placement-v1"
 # FEATURE (SyftHub route, PD42): a plan that reads a SyftHub source needs the Engine to run the
 # route for a benchmark Candidate (spec D16.6).
@@ -59,7 +63,7 @@ def capabilities_for(
 ) -> frozenset[str]:
     """The IDs a plan of these root Candidate kinds needs; ``frozen_copy`` for capture or replay,
     ``prepared`` when a Router input is stored on the Engine or sent by reference (C14), and
-    ``placed`` when a Router is below the root (``router_places``).
+    ``placed`` when a Router is below the root (``router_places``) or under a sf.WithBudget.
 
     INVARIANT (C12): only a Router and a SyftHub source need an ID today; every other plan is empty
     and asks the Engine nothing. ``classify-frozen-copy-v1``, ``router-input-ref-v1`` and
@@ -103,8 +107,34 @@ def chat_capabilities(text: str) -> frozenset[str]:
         frozen_copy=False,
         source=_has_source(topology),
         prepared=_by_reference(root),
-        placed=has_placed_router(topology),
+        placed=has_placed_router(topology) or (topology.kind == "router" and _has_budget(root)),
     )
+
+
+def needs_placement(candidate: Candidate) -> bool:
+    """Whether a compiled or decoded Candidate needs ``router-placement-v1``: a Router below its
+    root, or a root Router under a sf.WithBudget."""
+
+    if candidate.kind != "router":
+        return places_router(candidate)
+    # WHY lazy: `screamingface.url4` imports the evaluation readers, which import this module.
+    from screamingface.url4 import _candidate_expression
+
+    return _has_budget(_candidate_expression(build(candidate.url4))[0])
+
+
+def _has_budget(root: Expression) -> bool:
+    """Whether the Recipe is under a sf.WithBudget.
+
+    INVARIANT (C12): the Engine takes a Router for the root only when the Candidate is its block
+    and an inert description. The budget is one more source, so the Engine asks for the placement
+    ID even at the root, and an Engine without it must be refused before a Run exists.
+    """
+
+    # WHY lazy: as in `needs_placement`.
+    from screamingface.url4 import _budget_source
+
+    return _budget_source(root) is not None
 
 
 def _root_topology(root: Expression) -> _RecipeTopology | None:
@@ -268,4 +298,5 @@ __all__ = [
     "capabilities_for",
     "chat_capabilities",
     "check_chat_placement",
+    "needs_placement",
 ]
