@@ -54,6 +54,7 @@ from screamingface_engine.rest.chat_openapi import (
 from screamingface_engine.rest.chat_stream import ChatStreamResponse, StreamPlan, stream_answer
 from screamingface_engine.rest.chat_tools import check_tool_steps
 from screamingface_engine.rest.chat_wait import settle_wait, wait_for_run
+from screamingface_engine.rest.prepared_scan import app_scan_pool
 from screamingface_engine.rest.routes import (
     _converge_cache,
     _Deps,
@@ -164,7 +165,7 @@ async def _complete(request: Request, facts: RequestFacts) -> Response:
     body = await read_chat_body(request, state.chat_parse_gate)
     facts.digest, facts.size, facts.messages = body.digest, body.size, body.messages
     recipe = await _recipe(
-        state, body, identity, traceparent, deps.settings.advertised_capabilities
+        request, body, identity, traceparent, deps.settings.advertised_capabilities
     )
     topic = new_topic()
     scope = BlobScope.for_caller((identity or {}).get(_EMAIL_HEADER), topic)
@@ -194,7 +195,7 @@ async def _complete(request: Request, facts: RequestFacts) -> Response:
 
 
 async def _recipe(
-    state: Any,
+    request: Request,
     body: ChatBody,
     identity: dict[str, str] | None,
     traceparent: str | None,
@@ -202,10 +203,11 @@ async def _recipe(
 ) -> str:
     """Stage 4: the recipe of the run; with tools, stage 4b: the with-tools recipe check
     (TC-S7 to TC-S11), then the tool support of each final model (TC-S10). A Router root runs
-    only while `capabilities`, the Engine's current list, holds `router-v1` (B1).
+    only while `capabilities`, the Engine's current list, holds what it needs (B1, C12).
 
     INVARIANT: each refusal comes before the input write, so no blob and no run exist.
     """
+    state = request.app.state
     recipe = await recipe_for(
         body.model,
         identity=identity,
@@ -213,6 +215,7 @@ async def _recipe(
         cache=state.chat_model_cache,
         traceparent=traceparent,
         advertised_capabilities=capabilities,
+        scan_pool=app_scan_pool(request),
     )
     if body.has_tools:
         await check_tool_steps(recipe, identity=identity, catalog=state.catalog)

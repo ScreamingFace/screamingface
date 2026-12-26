@@ -58,16 +58,7 @@ from screamingface_engine.world.router_steps import (
 )
 from url4.core.at_most_one import is_at_most_one
 from url4.core.errors import Url4Error
-from url4.core.nodes import (
-    Expression,
-    Iteration,
-    Node,
-    RelExpr,
-    Source,
-    StructObject,
-    Text,
-    VarRef,
-)
+from url4.core.nodes import Expression, Iteration, Node, RelExpr, Source, StructObject, Text, VarRef
 from url4.core.parser import build
 from url4.dag import DagNode
 from url4.dag import nodes as dag
@@ -152,9 +143,10 @@ class _Seen:
     """Each address with a reference in it, of a scan that reads answers as empty."""
 
 
-def read_start(url4: str, *, marked: bool, question: bool) -> StartReading:
+def read_start(url4: str, *, marked: bool, question: bool, chat: bool = False) -> StartReading:
     """Read ``url4``. A ``marked`` start must hold a prepared input; ``question`` is
-    `prepared_get_sources`'s own.
+    `prepared_get_sources`'s own. A ``chat`` recipe reads the messages as its ``$input``, which only
+    the run knows: a recipe or an address made of them can be a Router's.
 
     Raises:
         RouterLimitError: ``router_definition_invalid``, for the start's Router limits (C16).
@@ -162,12 +154,12 @@ def read_start(url4: str, *, marked: bool, question: bool) -> StartReading:
     """
     seen = _Seen()
     try:
-        report = _carriers(url4, chat=False, registry=_reader(seen))
+        report = _carriers(url4, chat=chat, registry=_reader(seen))
     except _UNREADABLE:
         raise _unreadable() from None
     read = prepared_get_sources if marked else prepared_root_sources
     sources = read(url4, question=question, report=report)
-    return StartReading(sources, _use(url4, report, seen))
+    return StartReading(sources, _use(url4, report, seen, chat=chat))
 
 
 def _reader(seen: _Seen, *, again: bool = False, answers: bool = False) -> LoweringRegistry:
@@ -208,20 +200,20 @@ def _is_candidate_step(node: Node) -> bool:
     )
 
 
-def _use(url4: str, report: ExecutionCarrierReport, seen: _Seen) -> RouterUse:
+def _use(url4: str, report: ExecutionCarrierReport, seen: _Seen, *, chat: bool) -> RouterUse:
     # WHY the report and never the text alone: a start can build a route or a mark from parts that
     # do not spell it, and url4 reads what they make.
     if report.root_malformed or report.malformed_carriers:
         raise _unreadable()
     calls = _calls(report)
-    declared = inspect_router_declarations(url4, chat=False, report=report).by_binding
+    declared = inspect_router_declarations(url4, chat=chat, report=report).by_binding
     _refuse_uncounted(calls, declared)
     placed = seen.marked or any(_hides_recipe(call) and not _reads_ordinary(call) for call in calls)
     if any(map(_has_unread_recipe, calls)):
-        calls, found = _again(url4)
+        calls, found = _again(url4, chat=chat)
         placed |= found
     if any(call.path is None or _has_unread_recipe(call) for call in calls):
-        calls, found = _again(url4, answers=True)
+        calls, found = _again(url4, answers=True, chat=chat)
         placed |= found
         _refuse_uncounted(calls, declared)
     if not (placed or any(spells_router(call.path or "") for call in calls)):
@@ -261,7 +253,7 @@ def _reads_ordinary(call: _Call) -> bool:
     return not (found or any(c.path is None or spells_router(c.path) for c in calls))
 
 
-def _again(url4: str, *, answers: bool = False) -> tuple[list[_Call], bool]:
+def _again(url4: str, *, answers: bool = False, chat: bool = False) -> tuple[list[_Call], bool]:
     """The calls of ``url4`` read with each step given only the Candidate as that Candidate, and
     whether that reading finds a C19 mark or a part that could run a Router.
 
@@ -274,7 +266,10 @@ def _again(url4: str, *, answers: bool = False) -> tuple[list[_Call], bool]:
         # WHY the run's own evaluators: what they give a recipe, as its `$input`, is not known here.
         reader = _reader(seen, again=True, answers=answers)
         report = inspect_execution_carriers(
-            url4, evaluator_routes=_DECLARATION_EVALUATORS, registry=reader
+            url4,
+            evaluator_routes=_DECLARATION_EVALUATORS,
+            dynamic_env=("input",) if chat else (),
+            registry=reader,
         )
     except _UNREADABLE:
         raise _unreadable() from None

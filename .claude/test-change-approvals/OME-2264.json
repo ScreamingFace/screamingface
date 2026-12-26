@@ -1,0 +1,17 @@
+{
+  "issue": "OME-2264",
+  "branch": "OME-2264-engine-chat-c19-admission",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-26",
+  "reason": "Align 4 C19 Router capability starts in test_chat_completions_router.py to require both router-v1 and router-placement-v1 (keeping all 5 select-one starts on router-v1 alone), and add screamingface_engine/world/router_whole_root.py to _ALLOWED_RUNNER_IMPORTERS in test_url4_executor.py.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_chat_completions_router.py": {
+      "base_blob": "a6fe5032b0a1ae56e5de7a2b9041f4d0f12c5610",
+      "approved_blob": "e443823f244c41b7790dd594f15f91b71087c7bb"
+    },
+    "apps/screamingface-engine/tests/unit/test_url4_executor.py": {
+      "base_blob": "d276a313119cee1ab966bf51c23e87d8a13aaad0",
+      "approved_blob": "675f87bf1814f2fbd45cbed600c33c08f5069879"
+    }
+  }
+}

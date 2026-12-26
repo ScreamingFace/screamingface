@@ -38,12 +38,14 @@ from router_chat_support import (
 )
 
 from screamingface_engine.chat.recipe import one_model_recipe
-from screamingface_engine.config import ROUTER_CAPABILITY_ID
+from screamingface_engine.config import ROUTER_CAPABILITY_ID, ROUTER_PLACEMENT_CAPABILITY_ID
 from screamingface_engine.rest.chat_body import MAX_MODEL_CHARS
 
 pytestmark = pytest.mark.asyncio
 
 _ON = (ROUTER_CAPABILITY_ID,)
+# A Model subset or Vote root carries C19 marks, so it needs `router-placement-v1` too (C12).
+_MARKED_ON = (ROUTER_CAPABILITY_ID, ROUTER_PLACEMENT_CAPABILITY_ID)
 _TOOL = {"type": "function", "function": {"name": "get_weather", "parameters": {"type": "object"}}}
 
 
@@ -78,7 +80,7 @@ async def _refused(ca: ChatApp, model: str, code: str, **extra: Any) -> None:
 
 @pytest.mark.parametrize("shape", list(BLOCKS))
 async def test_an_advertised_engine_schedules_the_router_root_as_sent(shape: str) -> None:
-    ca = _app()
+    ca = _app(capabilities=_ON if shape.startswith("one-") else _MARKED_ON)
     model = canonical(shape)
 
     response = await post(ca.app, body(model=model))
@@ -92,7 +94,7 @@ async def test_an_advertised_engine_schedules_the_router_root_as_sent(shape: str
 
 
 async def test_a_router_root_streams_to_done() -> None:
-    ca = _app()
+    ca = _app(capabilities=_MARKED_ON)
     model = canonical("vote-gb-two")
 
     response = await post(ca.app, body(model=model, stream=True))
@@ -124,7 +126,7 @@ async def test_without_router_v1_a_router_root_is_not_supported(
 async def test_withdrawal_refuses_a_router_root_that_ran_before() -> None:
     """A stale endpoint snapshot cannot bypass the Engine's current capabilities (C12 rollback)."""
 
-    ca = _app()
+    ca = _app(capabilities=_MARKED_ON)
     model = canonical("vote-gb-two")
     assert (await post(ca.app, body(model=model))).status_code == 200
     _advertise(ca, [])
@@ -219,7 +221,7 @@ async def test_an_abstained_router_answers_with_its_reason() -> None:
 async def test_a_failed_router_run_maps_like_any_run(code: str, status: int) -> None:
     """A Router run's terminal error takes the existing chat mapping; worker codes are scrubbed."""
 
-    ca = _app(ended("failed", code, permanent=True))
+    ca = _app(ended("failed", code, permanent=True), capabilities=_MARKED_ON)
 
     response = await post(ca.app, body(model=canonical("vote-gb-two")))
 
