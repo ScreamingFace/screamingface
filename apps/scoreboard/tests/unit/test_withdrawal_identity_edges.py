@@ -147,3 +147,11 @@ async def test_a_repost_of_the_withdrawn_runs_own_copy_is_refused(client: AsyncC
     assert (repost.status_code, repost.json()["detail"]["code"]) == (422, "frozen_copy_claimed")
     assert rerun.status_code == 201, rerun.text
     assert (await Score.get(id=rerun.json()["id"])).submitted_by == BOB
+
+
+async def test_the_withdrawal_route_documents_its_refusals(client: AsyncClient) -> None:
+    spec = (await client.get("/openapi.json")).json()
+
+    operation = spec["paths"]["/v1/scores/{score_id}"]["delete"]
+
+    assert set(operation["responses"]) == {"204", "401", "403", "404", "422", "503"}

@@ -10,6 +10,7 @@ from tortoise.exceptions import OperationalError
 from scoreboard.routes.dependencies import PRIVATE_CACHE_HEADERS, VerifiedIdentity
 from scoreboard.routes.metadata_validation import MetadataValidationRoute
 from scoreboard.routes.scores import (
+    OWNER_ONLY_RESPONSES,
     STORE_UNAVAILABLE_DETAIL,
     _load_owned_score,
     _score_not_found,
@@ -43,7 +44,15 @@ class Withdrawal(BaseModel):
         return value
 
 
-@router.delete("/{score_id}", status_code=204)
+# A withdrawal never conflicts: a repeat answers 204 again (`withdraw_run`).
+WITHDRAW_RESPONSES = {
+    code: response
+    for code, response in OWNER_ONLY_RESPONSES.items()
+    if code != status.HTTP_409_CONFLICT
+}
+
+
+@router.delete("/{score_id}", status_code=204, responses=WITHDRAW_RESPONSES)
 async def withdraw_submission(
     score_id: UUID, confirmation: Withdrawal, request: Request, identity: OwnerIdentity
 ) -> Response:

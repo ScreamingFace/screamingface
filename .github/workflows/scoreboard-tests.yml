@@ -229,6 +229,11 @@ jobs:
             tests/unit/test_owner_management_review.py \
             tests/unit/test_withdrawal_legacy_identity.py \
             tests/unit/test_withdrawal_retries.py \
+            tests/unit/test_withdrawal_identity_edges.py \
+            tests/unit/test_withdrawal_released_identity.py \
+            tests/unit/test_retry_key_ownership.py \
+            tests/unit/test_migration_0030_reverse.py \
+            tests/unit/test_owner_rollback_preflight.py \
             tests/unit/test_delete_scores_postgres.py \
             tests/unit/test_readyz_pool_postgres.py \
             tests/unit/test_score_text_validation.py \

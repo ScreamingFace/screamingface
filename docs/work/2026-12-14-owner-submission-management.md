@@ -42,3 +42,8 @@ Three self-reviews of PR #2381 (repo lanes; privacy and authorization; concurren
     - The edit snippet can name the unranked original when it ties on `submitted_at` with its re-grade. The tie and the "latest row" choice come from main.
     - A later re-grade copies the root's note, not a note set on an earlier re-grade. This matches how credit behaves since OME-1909.
     - Two checks in the `regrade` IntegrityError path cannot fire.
+- Self-review round 4 (2026-12-26):
+  - **CI never ran the new PostgreSQL race tests or the PostgreSQL reverse of 0030.** The reviewer showed that reverting the round-2 fix left CI green. Fixed: the PostgreSQL job now runs `test_withdrawal_identity_edges.py`, `test_withdrawal_released_identity.py`, `test_retry_key_ownership.py`, `test_migration_0030_reverse.py` and `test_owner_rollback_preflight.py`.
+  - **`DELETE /v1/scores/{id}` documented only 204 and 422.** It now documents 401, 403, 404 and 503 too.
+  - **The owner's own new run with the same result is refused with 410.** This was decided on 2026-12-24; the spec and README now say it in words.
+  - **Not changed:** the note length limit applies before trimming, matching the documented `maxLength`.
