@@ -1,0 +1,18 @@
+{
+  "issue": "OME-2198",
+  "branch": "OME-2198-run-result-lost",
+  "approver": "Tauquir Ahmed (owner)",
+  "date": "2026-12-17",
+  "scope": "Expected code only: the gone-from-store and foreign-digest cases leave test_a_result_the_run_does_not_name_is_not_found (and its now-unused `store` local) for the new test_a_result_its_record_names_but_the_store_lost_is_lost, which expects run_result_lost and still asserts another Run's bytes are never served; test_a_result_replaced_in_the_store_is_not_served expects run_result_lost instead of result_not_found, its warning assertion unchanged, and its docstring says so. No other edits. Update 2026-12-21 (review of #2408): only new tests appended (no store; the 31-day object lifetime); no other prior edits. Update 2026-12-21 (review round 2 of #2408): in test_run_result_store_contract.py the _FakeS3 helper's GET of an absent key answers 404 with a NoSuchKey body, as S3 and Garage do, since only that now reads as absent; otherwise only new tests and the S3StorageError import are added.",
+  "reason": "OME-1967 item 4 (filed as OME-2198): a Run's rows go a day before its objects (spec R13), so a result its record still names but the store no longer holds, or holds at another size, was lost, not expired; the result route now answers run_result_lost. The owner approved moving these prior expectations on 2026-12-17.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_runs_context_and_results.py": {
+      "base_blob": "91500e799413ef1d803c8bd77e4f7000998cd4a6",
+      "approved_blob": "f9960615073db9c0286dcff2d7c69b299057f469"
+    },
+    "apps/screamingface-engine/tests/unit/test_run_result_store_contract.py": {
+      "base_blob": "878a08b18adf204fe3739d53a936a3dfc0f0212e",
+      "approved_blob": "343cb1b1f030ec4c5703e31931e6a7aed4c2d2c7"
+    }
+  }
+}

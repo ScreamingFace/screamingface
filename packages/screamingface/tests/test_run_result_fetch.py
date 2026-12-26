@@ -302,3 +302,36 @@ def test_an_application_error_on_the_result_route_is_not_tried_again(tmp_path) -
 
     assert raised.value.status == 500
     assert len(seen) == 1
+
+
+def _lost(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        404,
+        json={"code": "run_result_lost", "detail": "The store lost it; run that Candidate again"},
+        headers={"content-type": "application/problem+json"},
+    )
+
+
+def test_a_result_the_engine_lost_is_lost_not_expired(tmp_path) -> None:
+    """OME-2198: within its Run's retention a missing result was lost, and the Engine's hint to
+    run that Candidate again reaches the user, not an expiry that never happened."""
+    saved = ResultStore(tmp_path).record(ENGINE, _candidate(), _outcome())
+
+    with httpx.Client(base_url=ENGINE, transport=httpx.MockTransport(_lost)) as http:
+        with pytest.raises(ExecutionError) as raised:
+            download_sync(http, saved, _never_minted)
+
+    assert (raised.value.code, raised.value.permanent) == ("run_result_lost", True)
+    assert "run that Candidate again" in str(raised.value.hint)
+    assert not saved.path.exists()
+
+
+@pytest.mark.asyncio
+async def test_a_result_the_engine_lost_is_lost_not_expired_async(tmp_path) -> None:
+    saved = ResultStore(tmp_path).record(ENGINE, _candidate(), _outcome())
+
+    async with httpx.AsyncClient(base_url=ENGINE, transport=httpx.MockTransport(_lost)) as http:
+        with pytest.raises(ExecutionError) as raised:
+            await download_async(http, saved, _never_minted_async)
+
+    assert raised.value.code == "run_result_lost"

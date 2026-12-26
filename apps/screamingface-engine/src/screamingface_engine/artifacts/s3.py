@@ -212,6 +212,32 @@ class S3ArtifactStore:
             stream=self._stream(key), size_bytes=int(head.headers.get("content-length", 0))
         )
 
+    def key_absent(self, key: str) -> bool:
+        """Whether the store confirms no object holds `key`: a GET's 404 naming `NoSuchKey`.
+
+        WHY a GET: a HEAD's 404 has no body, and only the store's error XML tells an absent key
+        from a bucket that does not exist (OME-2198 review). INVARIANT (review round 2): any
+        other answer, an unreadable body included, is False, so nothing unconfirmed reads as
+        absent. WHY `identity`: an encoded error body is never read (`read_error_detail`).
+        Called only after a HEAD found nothing, so it costs a round trip on that path alone.
+        """
+        # WHY unsigned: a proxy may rewrite `accept-encoding`, which must not break the signature.
+        headers = {
+            **self._signed_headers("GET", key, payload_sha256=EMPTY_PAYLOAD_SHA256),
+            "accept-encoding": "identity",
+        }
+        url = f"{self._config.endpoint_url.rstrip('/')}{self._url_path(key)}"
+        try:
+            with (
+                self._client_factory() as client,
+                client.stream("GET", url, headers=headers) as response,
+            ):
+                if response.status_code != 404:
+                    return False
+                return "<Code>NoSuchKey</Code>" in read_error_detail(response)
+        except httpx.HTTPError as exc:
+            raise S3StorageError(f"GET {key} could not reach object storage: {exc}") from exc
+
     def put_object_if_absent(self, key: str, data: bytes) -> bool:
         """Create `key` only if no object holds it yet; True when this call created it.
 

@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, Path, Request, Response
 
 from screamingface_engine.artifacts.ports import ArtifactContent, LocalFile, RemoteStream
 from screamingface_engine.artifacts.run_results import (
+    OBJECT_LIFETIME,
     RunResultStore,
     context_key,
     recorded_result_key,
@@ -39,11 +40,13 @@ from screamingface_engine.rest.runs_boundary import (
     run_not_found,
 )
 from screamingface_engine.runs.ids import RUN_ID_PATTERN
-from screamingface_engine.runs.records import MAX_CANDIDATES
+from screamingface_engine.runs.records import MAX_CANDIDATES, OwnerKey
+from screamingface_engine.runs.registry import RunRegistry
 
 _logger = logging.getLogger(__name__)
 CONTEXT_NOT_FOUND = "context_not_found"
 RESULT_NOT_FOUND = "result_not_found"
+RUN_RESULT_LOST = "run_result_lost"
 _CONTEXT_MEDIA_TYPE = "text/plain; charset=utf-8"
 _OCTETS = "application/octet-stream"
 # A media type as a runner records it. WHY checked: it becomes a response header, so anything
@@ -75,7 +78,9 @@ def _not_found(detail: str, code: str) -> ProblemException:
 async def _open(request: Request, key: str) -> ArtifactContent | None:
     store: RunResultStore | None = getattr(request.app.state, "run_results", None)
     if store is None:
-        return None
+        # WHY not absent (OME-2198 review): an App with no store cannot tell a Run's object is
+        # gone, so it must not report it lost; `POST /runs` refuses a context the same way.
+        raise result_store_unavailable(None)
     try:
         return await asyncio.to_thread(store.open, key)
     except Exception as exc:
@@ -103,7 +108,7 @@ def _as_recorded(content: ArtifactContent, size: int, what: str) -> ArtifactCont
 
     WHY (#1759 review): the store's own length is the object's, so an object damaged or replaced
     in the store would be served past the size the Run bounds. The Client checks the checksum.
-    The warning tells a damaged object from one past retention, which both answer 404.
+    The warning tells a damaged object from one the store lost, which both answer 404.
     """
     found: int | None
     if isinstance(content, LocalFile):
@@ -145,6 +150,17 @@ async def _at_most(stream: AsyncIterator[bytes], size: int) -> AsyncIterator[byt
             await close()
 
 
+async def _past_lifetime(registry: RunRegistry, owner: OwnerKey, run_id: str) -> bool:
+    """Whether the store's lifecycle rule may have removed the Run's objects by age.
+
+    WHY the Run's age (OME-2198 review): the Runs' retention is a setting and the bucket's rule
+    is the operator's, so rows can outlive objects; a result is written after its Run is
+    created, so before `OBJECT_LIFETIME` no rule can have removed it. Read only on that path.
+    """
+    run = await registry.summary(owner, run_id)
+    return run is None or registry.now() - run.created_at >= OBJECT_LIFETIME
+
+
 @router.get(
     "/{run_id}/context",
     summary="Read a Run's context",
@@ -184,8 +200,8 @@ async def get_context(request: Request, run_id: str) -> Response:
         },
         **private_problems(
             {
-                404: "The Candidate has not ended, has no result, or its result is past "
-                "retention (`result_not_found`).",
+                404: "The Candidate has not ended or has no result (`result_not_found`), or "
+                "the run-results store lost the result its record names (`run_result_lost`).",
                 422: "An invalid index (`invalid_request`).",
             }
         ),
@@ -207,8 +223,22 @@ async def get_result(
     content = None if named is None else await _open(request, named[0])
     if named is not None and content is not None:
         content = _as_recorded(content, named[2], f"result of Candidate {index} of Run {run_id}")
-    if named is None or content is None:
+    if named is None:
         raise _not_found(f"Candidate {index} of this Run has no result", RESULT_NOT_FOUND)
+    if content is None and await _past_lifetime(registry, owner, run_id):
+        raise _not_found(
+            f"Candidate {index}'s result is past the run-results store's retention",
+            RESULT_NOT_FOUND,
+        )
+    if content is None:
+        # WHY lost, not expired (OME-1967): no lifecycle rule can have removed the object yet,
+        # so while its record names a result, a missing or damaged object is a loss (a store
+        # crash loses the last seconds of writes, OME-1966); the Candidate must run again.
+        raise _not_found(
+            f"The run-results store lost the result of Candidate {index} of this Run; "
+            "run that Candidate again",
+            RUN_RESULT_LOST,
+        )
     return content_response(content, named[1], PRIVATE_HEADERS)
 
 

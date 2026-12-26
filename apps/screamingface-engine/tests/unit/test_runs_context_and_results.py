@@ -155,29 +155,45 @@ async def test_a_media_type_with_non_ascii_letters_is_served_as_plain_bytes(
     assert resp.headers["content-type"] == "application/octet-stream"
 
 
-@pytest.mark.parametrize(
-    "case", ["not-ended", "no-result", "gone-from-store", "unknown-index", "foreign-digest"]
-)
+@pytest.mark.parametrize("case", ["not-ended", "no-result", "unknown-index"])
 async def test_a_result_the_run_does_not_name_is_not_found(
     registry: Registry, tmp_path: Path, case: str
 ) -> None:
     engine = _engine(registry, tmp_path)
     run_id = await _run(engine)
-    store = engine.app.state.run_results
     index = 5 if case == "unknown-index" else 0
     if case == "no-result":
         await _settle(registry, run_id, 0, {"usage": {}})
-    elif case in ("gone-from-store", "unknown-index"):
-        await _settle(registry, run_id, 0, _with_result())
-    elif case == "foreign-digest":
-        # The bytes exist under another Run's key; this Run's record names its own key only.
-        other = await _run(engine, client_key="key-2")
-        store.put(result_key(result_prefix(other, 0), DIGEST), RESULT)
+    elif case == "unknown-index":
         await _settle(registry, run_id, 0, _with_result())
 
     resp = await engine.client.get(f"/runs/{run_id}/candidates/{index}/result", headers=ALICE)
 
     assert _code(resp) == (404, "result_not_found")
+
+
+@pytest.mark.parametrize("case", ["gone-from-store", "foreign-digest"])
+async def test_a_result_its_record_names_but_the_store_lost_is_lost(
+    registry: Registry, tmp_path: Path, case: str
+) -> None:
+    """OME-1967 item 4: a Run's rows go before its objects (spec R13), so a result its record
+    still names but the store no longer holds was lost (a store crash), not expired."""
+    engine = _engine(registry, tmp_path)
+    run_id = await _run(engine)
+    if case == "foreign-digest":
+        # INVARIANT (spec D9a): the bytes exist under another Run's key; this Run's record names
+        # its own key only, so they are never served.
+        other = await _run(engine, client_key="key-2")
+        engine.app.state.run_results.put(result_key(result_prefix(other, 1), DIGEST), RESULT)
+    await _settle(registry, run_id, 1, _with_result())
+
+    resp = await engine.client.get(f"/runs/{run_id}/candidates/1/result", headers=ALICE)
+
+    assert _code(resp) == (404, "run_result_lost")
+    assert "Candidate 1" in resp.json()["detail"]
+    assert "again" in resp.json()["detail"]
+    assert RESULT not in resp.content
+    assert resp.headers["Cache-Control"] == "private, no-store"
 
 
 async def test_a_record_with_a_malformed_digest_serves_nothing(
@@ -246,7 +262,7 @@ async def test_a_result_replaced_in_the_store_is_not_served(
     registry: Registry, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """#1759 review: the store's length is the object's, so a replaced one would be served past
-    the size the Run recorded. A warning tells it from a result past retention."""
+    the size the Run recorded. It is lost (OME-1967), and a warning tells it from a missing one."""
     engine = _engine(registry, tmp_path)
     run_id = await _run(engine)
     engine.app.state.run_results.put(result_key(result_prefix(run_id, 0), DIGEST), RESULT * 2)
@@ -255,7 +271,7 @@ async def test_a_result_replaced_in_the_store_is_not_served(
     with caplog.at_level(logging.WARNING, logger="screamingface_engine.rest.runs_objects"):
         resp = await engine.client.get(f"/runs/{run_id}/candidates/0/result", headers=ALICE)
 
-    assert _code(resp) == (404, "result_not_found")
+    assert _code(resp) == (404, "run_result_lost")
     assert [r.getMessage() for r in caplog.records if r.name.endswith(".runs_objects")] == [
         f"The stored result of Candidate 0 of Run {run_id} is {len(RESULT) * 2} bytes, not the "
         f"{len(RESULT)} its Run recorded; it is served as absent"
@@ -288,3 +304,40 @@ async def test_a_streamed_object_is_cut_at_the_size_the_run_recorded() -> None:
     assert isinstance(served, RemoteStream)
     assert b"".join([chunk async for chunk in served.stream]) == b"abcde"
     assert _as_recorded(RemoteStream(body(), 8), 5, "object") is None
+
+
+# --- lost or not (OME-2198 review) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["context", "candidates/0/result"])
+async def test_an_app_without_a_store_cannot_serve_what_a_run_names(
+    registry: Registry, tmp_path: Path, path: str
+) -> None:
+    """An App with no run-results store cannot tell whether an object is there, so it says so
+    and does not report it lost, as `POST /runs` refuses a context it cannot keep."""
+    engine = _engine(registry, tmp_path)
+    run_id = await _run(engine, context="ctx")
+    engine.app.state.run_results.put(result_key(result_prefix(run_id, 0), DIGEST), RESULT)
+    await _settle(registry, run_id, 0, _with_result())
+    engine.app.state.run_results = None
+
+    resp = await engine.client.get(f"/runs/{run_id}/{path}", headers=ALICE)
+
+    assert _code(resp) == (503, "result_store_unavailable")
+    assert resp.headers["Retry-After"]
+
+
+@pytest.mark.parametrize(("age", "code"), [(30, "run_result_lost"), (31, "result_not_found")])
+async def test_a_result_is_lost_only_while_no_lifecycle_rule_can_have_removed_it(
+    registry: Registry, tmp_path: Path, age: int, code: str
+) -> None:
+    """OME-2198 review: the bucket removes objects at 31 days whatever the Runs' retention, and
+    a result is written after its Run is created, so only a younger Run's is surely lost."""
+    engine = _engine(registry, tmp_path)
+    run_id = await _run(engine)
+    await _settle(registry, run_id, 0, _with_result())
+    registry.clock.advance(days=age, minutes=1 if age == 31 else -1)
+
+    resp = await engine.client.get(f"/runs/{run_id}/candidates/0/result", headers=ALICE)
+
+    assert _code(resp) == (404, code)

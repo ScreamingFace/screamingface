@@ -132,7 +132,7 @@ Engine paths are relative to `apps/screamingface-engine/src/screamingface_engine
 | `GET /runs/{id}?view=summary` | as P1 | the Run and its Candidates without `start` or `record`. `Run.progress()` and `Run.refresh()` read this |
 | `GET /runs/{id}/context` | owner-checked | the context as it was sent, streamed from the run-results store, for the Client to check against the Run's checksum; 404 `context_not_found` for a Run that has none, or after retention |
 | `GET /runs/{id}/events` | WebSocket, owner-checked | the frames of §4.2; `?events=false` leaves out every `candidate.event` |
-| `GET /runs/{id}/candidates/{index}/result` | owner-checked | the result bytes, streamed from the run-results store, with their media type; 404 `result_not_found` before the Candidate ends, when it has no result, or after retention |
+| `GET /runs/{id}/candidates/{index}/result` | owner-checked | the result bytes, streamed from the run-results store, with their media type; 404 `result_not_found` before the Candidate ends, when it has no result, or once the Run is 31 days old (the bucket's rule may have removed it); 404 `run_result_lost` when the store no longer holds the result a younger Run's record names (no rule can have removed it, R13, so that is a loss; OME-1967); 503 `result_store_unavailable` with no store, or when the store does not confirm the absence (only a 404 naming `NoSuchKey` does) |
 | `DELETE /runs/{id}` | as P1 | as P1; records `stopped_by: "canceled"` |
 | `GET /` (start) | as today | unchanged for raw url4. The `X-SF-Run` binding (P1 R2) is removed |
 
