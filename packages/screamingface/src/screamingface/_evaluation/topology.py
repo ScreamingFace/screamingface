@@ -546,9 +546,9 @@ def _topology_from_expression(value: Expression) -> _RecipeTopology:
     recipe = payload["recipe"]
     if isinstance(recipe, dict) and recipe.get("kind") == "router":
         # C15 rule 2: a root Router node has its own closed reader; below the root only a direct
-        # member of the root Fusion (rule 2a), the decision of a generated Gate (rule 2d), the end
-        # of a Pipeline or of such a Gate's `then` (rule 2f) and a branch of a chained Gate do, and
-        # _decode_node refuses every other one.
+        # member of the root Fusion (rule 2a) or its writer (rule 2f), the decision of a generated
+        # Gate (rule 2d), the end of a Pipeline or of such a Gate's `then` (rule 2f) and a branch of
+        # a chained Gate do, and _decode_node refuses every other one.
         from screamingface._evaluation.router_topology import read_router_node
 
         return read_router_node(recipe)
@@ -732,9 +732,10 @@ def _router_calls(value: _RecipeTopology) -> dict[str, object]:
 def _decode_node(
     value: object, *, root: bool = False, then: bool = False, chained: bool = False
 ) -> _RecipeTopology:
-    """One node; ``root`` says it is the whole Recipe, so a Fusion's direct member can be a Router
-    and a Pipeline can end in a generated Gate or a Router; ``then`` says it is the ``then`` of such
-    a Gate, where an unnamed Pipeline can end in one of them too (C15 rules 2a, 2d and 2f).
+    """One node; ``root`` says it is the whole Recipe, so a Fusion can have a Router as a direct
+    member or as its writer and a Pipeline can end in a generated Gate or a Router; ``then`` says it
+    is the ``then`` of such a Gate, where an unnamed Pipeline can end in one of them too (C15 rules
+    2a, 2d and 2f).
     ``chained`` says it is the ``otherwise`` of a chained Gate; a Gate there or at the root is one.
 
     WHY passed, not inferred in the decoders: a Gate panel and a Fusion under a Pipeline are
@@ -751,6 +752,7 @@ def _decode_node(
         is_generated_gate,
         misplaced_gate,
     )
+    from screamingface._evaluation.router_topology import written_by_router
 
     if is_generated_gate(value):
         raise misplaced_gate(value)
@@ -763,10 +765,11 @@ def _decode_node(
     kind = value.get("kind")
     name = _text(value.get("name"))
     routed = not optional and (root or (then and value.get("named") is False))
-    # C15 rule 2f: only a Pipeline that ends in an accepted Router has the binding of that Router's
-    # block, which the shared pattern does not name.
+    # C15 rule 2f: only a Pipeline that ends in an accepted Router, and the root Fusion that one
+    # writes, has the binding of that Router's block, which the shared pattern does not name.
     binding = value.get("binding")
-    if not (routed and ends_in_router(value)):
+    written = root and not optional and written_by_router(value)
+    if not (written or (routed and ends_in_router(value))):
         binding = _binding(binding, value)
     decoder = {
         "model": _decode_model,
@@ -893,16 +896,24 @@ def _decode_root_fusion(
     name: str,
     binding: str,
 ) -> _RecipeTopology:
-    """The root Fusion: a direct member may be the closed Router node (C15 rules 2a to 2c).
+    """The root Fusion: a direct member may be the closed Router node (C15 rules 2a to 2c), or its
+    writer may (rule 2f).
 
     WHY recognition only: a check of the Router against its siblings, its shape or its calls here
     would refuse a node the chat check must still see as a Router below the root (C12).
     """
 
     # WHY lazy: the Router node reader imports this module.
-    from screamingface._evaluation.router_topology import complete_router, read_router_node
+    from screamingface._evaluation.router_topology import (
+        complete_router,
+        read_router_node,
+        written_by_router,
+    )
 
     with _RouterSeen() as router:
+        # WHY before the first member: the binding check, which this node skips, saw the Router
+        # there too, so a refusal of any other part still says where the Router is.
+        router.seen = written = written_by_router(cast("dict[str, object]", value))
 
         def member(item: object) -> _RecipeTopology:
             # INVARIANT (2a): the raw node, with any `optional` key still in it, is what is closed.
@@ -911,7 +922,12 @@ def _decode_root_fusion(
                 return read_router_node(item)
             return _decode_node(item)
 
-        return _decode_fusion(value, name, binding, member=member)
+        def writer(item: object) -> _RecipeTopology:
+            if written and isinstance(item, dict):
+                return read_router_node(item)
+            return _decode_synthesizer(item)
+
+        return _decode_fusion(value, name, binding, member=member, writer=writer)
 
 
 def _decode_fusion(
@@ -920,6 +936,7 @@ def _decode_fusion(
     binding: str,
     *,
     member: Callable[[object], _RecipeTopology] = _decode_node,
+    writer: Callable[[object], _RecipeTopology] | None = None,
 ) -> _RecipeTopology:
     expected = {"binding", "kind", "members", "name", "synthesizer"}
     if set(value) not in (expected, expected | {"quorum"}):
@@ -928,7 +945,7 @@ def _decode_fusion(
     if not isinstance(members_value, list):
         raise ValueError("URL4 Candidate has invalid fusion topology metadata")
     members = tuple(member(item) for item in members_value)
-    synthesizer = _decode_synthesizer(value["synthesizer"])
+    synthesizer = (writer or _decode_synthesizer)(value["synthesizer"])
     if not members or binding != synthesizer.binding:
         raise ValueError("URL4 Candidate has invalid fusion topology metadata")
     return _RecipeTopology(

@@ -90,9 +90,10 @@ _POSITIONS: dict[str, Callable[[sf.Recipe], object]] = {
 
 
 # The positions below that take a Router itself, with what each one builds: the last stage of a
-# Pipeline, the two branches of a Gate and a tier of a Cascade.
-_TAKES_A_ROUTER: dict[str, type[sf.Recipe]] = {
+# Pipeline, the writer of a block, the two branches of a Gate and a tier of a Cascade.
+_TAKES_A_ROUTER: dict[str, type[object]] = {
     "Pipeline stage": sf.Pipeline,
+    "sf.Synthesize model": sf.Synthesize,
     "sf.Cascade tier": sf.Pipeline,
     "sf.Gate then=": sf.Gate,
     "sf.Gate otherwise=": sf.Gate,
@@ -100,7 +101,9 @@ _TAKES_A_ROUTER: dict[str, type[sf.Recipe]] = {
 
 
 @pytest.mark.parametrize("position", sorted(_TAKES_A_ROUTER))
-def test_a_last_stage_a_gate_branch_and_a_cascade_tier_take_a_router(position: str) -> None:
+def test_a_last_stage_a_writer_a_gate_branch_and_a_cascade_tier_take_a_router(
+    position: str,
+) -> None:
     assert isinstance(_POSITIONS[position](_HOLDERS["router"]()), _TAKES_A_ROUTER[position])
 
 

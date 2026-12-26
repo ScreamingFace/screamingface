@@ -1,9 +1,9 @@
 """Where a sf.Router can be in a checked Recipe topology (C15, C18).
 
 FEATURE: Router placement. The one list of the positions, for every reader that walks a topology:
-the root, a direct member of the root Fusion, the decision of a generated Gate, the end of a
-Pipeline or of the ``then`` of such a Gate, and, of a chained Gate, a whole branch or the one
-member of its panel.
+the root, a direct member of the root Fusion or its writer, the decision of a generated Gate, the
+end of a Pipeline or of the ``then`` of such a Gate, and, of a chained Gate, a whole branch or the
+one member of its panel.
 INVARIANT: this module reads the topology alone. Which url4 source list holds the block of a Router
 is ``router_scopes``.
 """
@@ -38,7 +38,14 @@ def scoped_routers(topology: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
 
     gates = chained_gates(topology)
     held = (router for gate in gates for router in (*tier_routers(gate), *branch_routers(gate)))
-    return (*held, *_decisions(topology))
+    return (*held, *writer_routers(topology), *_decisions(topology))
+
+
+def writer_routers(topology: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
+    """The Router that writes the root Fusion, or none."""
+
+    writer = topology.synthesizer if topology.kind == "fusion" else None
+    return () if writer is None or writer.kind != "router" else (writer,)
 
 
 def chained_gates(topology: _RecipeTopology) -> Iterator[_RecipeTopology]:
@@ -104,4 +111,5 @@ __all__ = [
     "routers_with_position",
     "scoped_routers",
     "tier_routers",
+    "writer_routers",
 ]

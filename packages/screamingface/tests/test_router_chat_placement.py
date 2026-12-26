@@ -459,9 +459,31 @@ def test_the_metadata_reader_accepts_a_router_that_is_a_branch_of_the_root_gate(
     assert getattr(topology, _ACCEPTED_BRANCH[name]).kind == "router"
 
 
+# The input whose Router node writes the root Fusion and shares its binding (C15 rule 2f).
+_ACCEPTED_WRITER = {"fusion-synthesizer"}
+
+
+@pytest.mark.parametrize("name", sorted(_ACCEPTED_WRITER))
+def test_the_metadata_reader_accepts_a_router_that_writes_the_root_fusion(name: str) -> None:
+    from screamingface._evaluation.topology import _topology_from_expression
+
+    topology = _topology_from_expression(_top(METADATA[name]()))
+
+    assert topology.kind == "fusion"
+    assert topology.synthesizer is not None
+    assert topology.synthesizer.kind == "router"
+    assert topology.synthesizer.binding == topology.binding
+
+
 @pytest.mark.parametrize(
     "name",
-    sorted(METADATA.keys() - _ACCEPTED_MEMBER - _ACCEPTED_LAST - _ACCEPTED_BRANCH.keys()),
+    sorted(
+        METADATA.keys()
+        - _ACCEPTED_MEMBER
+        - _ACCEPTED_LAST
+        - _ACCEPTED_BRANCH.keys()
+        - _ACCEPTED_WRITER
+    ),
 )
 def test_the_binding_check_says_a_complete_router_node_was_refused(name: str) -> None:
     from screamingface._evaluation.topology import (
