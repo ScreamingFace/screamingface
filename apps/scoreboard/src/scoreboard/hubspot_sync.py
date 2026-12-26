@@ -390,6 +390,7 @@ async def _queue(
             "url4_expression",
             "regraded_from_id",
             "benchmark__visibility",
+            "withdrawn_at",
         )
     )
     records: list[HubSpotSyncRecord] = []
@@ -403,6 +404,9 @@ async def _queue(
         # it must not move a card, its link or the person's activity date.
         if reason is None and score["regraded_from_id"] is not None:
             reason = "regrade"
+        # FEATURE: OME-1728 — a withdrawn score has left the board and never reaches HubSpot.
+        if reason is None and score["withdrawn_at"] is not None:
+            reason = "withdrawn"
         if reason is not None:
             records.append(
                 HubSpotSyncRecord(score_id=score["id"], status=STATUS_SKIPPED, reason=reason)
@@ -430,14 +434,23 @@ _ON_PUBLIC_BOARD = Q(score__benchmark__visibility="public") | Q(
 
 
 async def _revalidate(connection: BaseDBAsyncClient | None, email: str) -> int:
-    """Skip this person's due rows whose board has gone private since they were queued.
+    """Skip this person's due rows withdrawn, or whose board has gone private, since queueing.
 
-    INVARIANT: visibility is checked again right before any HubSpot write, not only when a score
-    is queued; a result its board has since hidden never leaves the scoreboard.
+    INVARIANT: visibility and withdrawal (OME-1728) are checked again right before any HubSpot
+    write, not only when a score is queued; a result hidden since never leaves the scoreboard.
     """
+    skipped = await _skip_due(
+        connection, email, Q(score__withdrawn_at__isnull=False), reason="withdrawn"
+    )
+    return skipped + await _skip_due(connection, email, ~_ON_PUBLIC_BOARD, reason="private_board")
+
+
+async def _skip_due(
+    connection: BaseDBAsyncClient | None, email: str, condition: Q, *, reason: str
+) -> int:
     hidden = await (
         HubSpotSyncRecord.filter(status__in=DUE_STATUSES, score__submitted_by__iexact=email)
-        .filter(~_ON_PUBLIC_BOARD)
+        .filter(condition)
         .using_db(connection)
         .values("id")
     )
@@ -445,7 +458,7 @@ async def _revalidate(connection: BaseDBAsyncClient | None, email: str) -> int:
         await (
             HubSpotSyncRecord.filter(id__in=[row["id"] for row in hidden])
             .using_db(connection)
-            .update(status=STATUS_SKIPPED, reason="private_board", next_attempt_at=None)
+            .update(status=STATUS_SKIPPED, reason=reason, next_attempt_at=None)
         )
     return len(hidden)
 
@@ -461,12 +474,16 @@ async def _due_rows(connection: BaseDBAsyncClient | None, email: str) -> dict[in
 
 
 async def _submissions(connection: BaseDBAsyncClient | None, email: str) -> list[Submission]:
-    # INVARIANT: only scores on boards that are public NOW count, and never a re-grade; a sent
-    # row on a board that later went private drops out of the count.
+    # INVARIANT: only scores on boards that are public NOW count, never a re-grade and never a
+    # withdrawn score (OME-1728); a sent row hidden or withdrawn later drops out of the count.
     rows = await (
         HubSpotSyncRecord.filter(score__submitted_by__iexact=email)
         .exclude(status=STATUS_SKIPPED)
-        .filter(_ON_PUBLIC_BOARD, score__regraded_from_id__isnull=True)
+        .filter(
+            _ON_PUBLIC_BOARD,
+            score__regraded_from_id__isnull=True,
+            score__withdrawn_at__isnull=True,
+        )
         .using_db(connection)
         .values("score__benchmark_id", "score__spec_id", "score__submitted_at", "sota_qualified")
     )
@@ -694,7 +711,8 @@ async def _process(
 
 async def _waiting(now: datetime) -> int:
     unseen = await Score.filter(
-        ~Q(id__in=Subquery(HubSpotSyncRecord.all().values("score_id")))
+        ~Q(id__in=Subquery(HubSpotSyncRecord.all().values("score_id"))),
+        withdrawn_at__isnull=True,
     ).count()
     due = (
         await HubSpotSyncRecord.filter(status__in=DUE_STATUSES)

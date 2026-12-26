@@ -1,4 +1,4 @@
-"""Refuse a rollback that would publish a private board (OME-894).
+"""Report stored data requiring compatible rollback readers and writers (OME-894, OME-1728).
 
 FEATURE: OME-894 — a private board hides participants' submissions from each other. That privacy
 lives in CODE that reads ``Benchmark.visibility``; the database only stores the column. Roll the
@@ -23,14 +23,19 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 
+from tortoise.expressions import Q
+
 from .config import Settings
 from .db import close_db, init_db
-from .scores.models import Benchmark, Score
+from .scores.models import Benchmark, Score, ScoreMetadataEvent
 
+# INVARIANT: the same name migration 0030's reverse reads (test_migration_0030_reverse.py).
+NOTES_OVERRIDE = "SCOREBOARD_0030_DROP_VARIANT_NOTES"
 DEPLOYMENT_DOC = 'apps/scoreboard/DEPLOYMENT.md ("Private boards and rollback")'
 
 
@@ -67,34 +72,60 @@ async def private_boards() -> list[PrivateBoard]:
     ]
 
 
-def format_verdict(boards: Sequence[PrivateBoard], *, running_version: str) -> str:
-    if not boards:
-        return (
-            "SAFE: no benchmark is private, so a rollback cannot publish anything that is not "
-            "already public."
-        )
+def _dropped_notes_line(count: int) -> str:
+    return f"{count} stored variant note(s) will be dropped: {NOTES_OVERRIDE}=1 is set."
 
-    noun = "benchmark" if len(boards) == 1 else "benchmarks"
-    lines = [
-        f"REFUSED: {len(boards)} private {noun} would be published by a rollback to "
-        "privacy-blind code.",
-        "",
-    ]
-    width = max(len(board.benchmark_id) for board in boards)
-    for board in boards:
+
+def format_verdict(
+    boards: Sequence[PrivateBoard],
+    *,
+    running_version: str,
+    withdrawn: int = 0,
+    notes: int = 0,
+    notes_dropped: int = 0,
+) -> str:
+    if not (boards or withdrawn or notes):
+        safe = "SAFE: no private boards, withdrawn submissions or stored variant notes were found."
+        if notes_dropped:
+            # WHY: the operator set the override, so name what the downgrade drops (OME-1728).
+            safe = "SAFE: no private boards or withdrawn submissions were found.\n" + (
+                _dropped_notes_line(notes_dropped)
+            )
+        return safe
+
+    lines: list[str] = []
+    if boards:
+        noun = "benchmark" if len(boards) == 1 else "benchmarks"
         lines.append(
-            f"  {board.benchmark_id.ljust(width)}  {board.submissions} submissions"
-            f"  ({board.display_name})"
+            f"REFUSED: {len(boards)} private {noun} would be published by a rollback to "
+            "privacy-blind code."
         )
+        width = max(len(board.benchmark_id) for board in boards)
+        for board in boards:
+            lines.append(
+                f"  {board.benchmark_id.ljust(width)}  {board.submissions} submissions"
+                f"  ({board.display_name})"
+            )
+        lines.append("The target must enforce Benchmark.visibility on private boards.")
+    if withdrawn:
+        lines.append(
+            f"REFUSED: {withdrawn} withdrawn submission(s) require withdrawal-aware readers and "
+            "writers. Allow score ingestion only with cloudflare_headers and a verified identity "
+            "gateway on every writer, or keep ingestion closed and drained."
+        )
+    if notes:
+        lines.append(
+            f"REFUSED: {notes} stored variant note(s) would be lost by a schema downgrade below "
+            f"migration 0030, which refuses while any exist. Keep that schema, or set "
+            f"{NOTES_OVERRIDE}=1 here and on the migration run to drop them."
+        )
+    if notes_dropped:
+        lines.append(_dropped_notes_line(notes_dropped))
     lines += [
         "",
         f"Package version: {running_version} (diagnostic only; not a rollback floor).",
-        "This code reads `Benchmark.visibility`, but package semver does not identify the release "
-        "that introduced that behavior. A rollback leaves `visibility=private` in the database "
-        "and may restore code that serves every row unscoped.",
-        "",
-        "Record and compare the Helm revision and immutable image digest before rollback.",
-        "",
+        "Verify each required capability against the target Helm revision and immutable image "
+        "digest, and check its effective writer configuration.",
         f"Run the fail-closed procedure in {DEPLOYMENT_DOC} first.",
     ]
     return "\n".join(lines)
@@ -103,9 +134,50 @@ def format_verdict(boards: Sequence[PrivateBoard], *, running_version: str) -> s
 def _build_parser() -> argparse.ArgumentParser:
     return argparse.ArgumentParser(
         description=(
-            "Refuse a rollback that would publish a private board. Exits non-zero while any "
-            "benchmark is private."
+            "Count private boards, withdrawn submissions and stored variant notes. Exit 0 when "
+            "all three counts are zero, 1 when any exists. Verify target image capabilities and "
+            "writer authentication separately. Before measuring, close and drain note writes, "
+            "and any board changes or withdrawals unsupported by the target. Keep incompatible "
+            "write paths closed while it serves. See " + DEPLOYMENT_DOC + "."
         ),
+    )
+
+
+@dataclass(frozen=True)
+class StoredConditions:
+    """What the preflight counts. The verdict is built from these alone, never from row text."""
+
+    boards: list[PrivateBoard]
+    withdrawn: int
+    notes: int
+    # Notes the operator agreed to drop with the override; they no longer refuse the rollback.
+    notes_dropped: int = 0
+
+    @property
+    def refused(self) -> bool:
+        return bool(self.boards or self.withdrawn or self.notes)
+
+
+async def stored_conditions() -> StoredConditions:
+    """Count every stored condition that makes a rollback unsafe, on the open connection."""
+    # The edit history keeps a cleared note's text, so a run with a note in it counts too. Each
+    # event copies the run's note, so count runs, not event rows.
+    noted = set(await Score.filter(variant_note__isnull=False).values_list("id", flat=True))
+    noted |= set(
+        await ScoreMetadataEvent.filter(
+            Q(old_variant_note__isnull=False) | Q(new_variant_note__isnull=False)
+        ).values_list("score_id", flat=True)
+    )
+    notes = len(noted)
+    dropped = 0
+    if os.environ.get(NOTES_OVERRIDE) == "1":
+        # The operator agreed to drop the notes, the same rule as migration 0030's reverse.
+        notes, dropped = 0, notes
+    return StoredConditions(
+        boards=await private_boards(),
+        withdrawn=await Score.filter(withdrawn_at__isnull=False).count(),
+        notes=notes,
+        notes_dropped=dropped,
     )
 
 
@@ -113,10 +185,17 @@ async def _run() -> tuple[str, int]:
     settings = Settings()
     await init_db(settings.database_url)
     try:
-        boards = await private_boards()
+        found = await stored_conditions()
     finally:
         await close_db()
-    return format_verdict(boards, running_version=running_version()), 0 if not boards else 1
+    verdict = format_verdict(
+        found.boards,
+        running_version=running_version(),
+        withdrawn=found.withdrawn,
+        notes=found.notes,
+        notes_dropped=found.notes_dropped,
+    )
+    return verdict, int(found.refused)
 
 
 def main(argv: Sequence[str] | None = None) -> None:

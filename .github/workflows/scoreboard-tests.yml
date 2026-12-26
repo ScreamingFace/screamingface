@@ -135,7 +135,7 @@ jobs:
       # results.xml/coverage.xml unwritten, so the two `if: always()` reporter steps
       # failed on missing paths and buried the real cause under three red steps.
       - name: Run portal JS tests
-        run: node --test tests/portal/leaderboard-logic.test.js tests/portal/featured-benchmarks.test.js tests/portal/pareto-chart.test.js tests/portal/pareto-chart-review.test.js tests/portal/pareto-chart-interaction.test.js tests/portal/pareto-origin.test.js tests/portal/index-cards.test.js tests/portal/analytics.test.js tests/portal/analytics-return.test.js tests/portal/subscribe.test.js tests/portal/board-url.test.js tests/portal/paper-link.test.js tests/portal/reproduce-button.test.js tests/portal/spec-meta-lines.test.js tests/portal/pareto-chart-launch-copy.test.js tests/portal/benchmark-chart-isolation.test.js tests/portal/copy-feedback.test.js tests/portal/benchmark-picker-search.test.js tests/portal/external-results.test.js tests/portal/external-result-history.test.js tests/portal/candidate-kind.test.js tests/portal/revision-selector.test.js tests/portal/revision-selector-review.test.js tests/portal/revision-selector-scope.test.js tests/portal/revision-selector-reviewers.test.js tests/portal/benchmark-revision-switch.test.js tests/portal/benchmark-description.test.js tests/portal/benchmark-overview.test.js tests/portal/graded-note.test.js tests/portal/format-authors.test.js
+        run: node --test tests/portal/leaderboard-logic.test.js tests/portal/featured-benchmarks.test.js tests/portal/pareto-chart.test.js tests/portal/pareto-chart-review.test.js tests/portal/pareto-chart-interaction.test.js tests/portal/pareto-origin.test.js tests/portal/index-cards.test.js tests/portal/analytics.test.js tests/portal/analytics-return.test.js tests/portal/subscribe.test.js tests/portal/board-url.test.js tests/portal/paper-link.test.js tests/portal/reproduce-button.test.js tests/portal/spec-meta-lines.test.js tests/portal/edit-snippet.test.js tests/portal/pareto-chart-launch-copy.test.js tests/portal/benchmark-chart-isolation.test.js tests/portal/copy-feedback.test.js tests/portal/benchmark-picker-search.test.js tests/portal/external-results.test.js tests/portal/external-result-history.test.js tests/portal/candidate-kind.test.js tests/portal/revision-selector.test.js tests/portal/revision-selector-review.test.js tests/portal/revision-selector-scope.test.js tests/portal/revision-selector-reviewers.test.js tests/portal/benchmark-revision-switch.test.js tests/portal/benchmark-description.test.js tests/portal/benchmark-overview.test.js tests/portal/graded-note.test.js tests/portal/format-authors.test.js
 
       - name: Test report
         uses: dorny/test-reporter@v3
@@ -224,6 +224,18 @@ jobs:
             tests/unit/test_submission_metadata_review.py \
             tests/unit/scores/test_read_snapshot_postgres.py \
             tests/unit/test_unreadable_served_costs.py \
+            tests/unit/test_submission_retry_key_winner.py \
+            tests/unit/test_withdrawal_schema_downgrade.py \
+            tests/unit/test_owner_management_review.py \
+            tests/unit/test_withdrawal_legacy_identity.py \
+            tests/unit/test_withdrawal_retries.py \
+            tests/unit/test_withdrawal_identity_edges.py \
+            tests/unit/test_withdrawal_released_identity.py \
+            tests/unit/test_retry_key_ownership.py \
+            tests/unit/test_migration_0030_reverse.py \
+            tests/unit/test_owner_rollback_preflight.py \
+            tests/unit/scores/test_withdrawal_family_races.py \
+            tests/unit/scores/test_withdrawal_board_inputs.py \
             tests/unit/test_delete_scores_postgres.py \
             tests/unit/test_readyz_pool_postgres.py \
             tests/unit/test_score_text_validation.py \

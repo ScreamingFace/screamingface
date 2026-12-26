@@ -81,6 +81,11 @@ Quote indexed `--set` keys in shells such as zsh. If you override a list item, s
 
 ## Production Install
 
+Before attaching replicas to an existing database, apply the
+[rollback compatibility checks](#private-boards-and-rollback--run-the-preflight-first) if it already
+uses private boards, withdrawals or variant notes. Keep ingestion closed on a database with
+withdrawals until the target configuration and identity gateway have been verified on every writer.
+
 For production, use managed Postgres and a Secret with a `database-url` key:
 
 ```bash
@@ -110,7 +115,7 @@ helm upgrade scoreboard oci://ghcr.io/screamingface/screamingface/charts/scorebo
   --wait
 ```
 
-Leaving `config.authMode` at its default (`disabled`) keeps today's behavior — the write path stays open, `submitted_by` is whatever the client sends. This is the current setting for `values-prod.yaml`'s Traefik-fronted, directly internet-exposed deployment: that ingress path does not run behind the Cloudflare Access + Envoy mesh, so `cloudflare_headers` mode would make `X-User-Email` trivially forgeable there — only enable it for a deployment actually sitting behind that mesh.
+An open endpoint using `config.authMode: disabled` trusts the client's `submitted_by`. Keep ingestion closed if its database contains withdrawals. Disabled mode is the current setting for `values-prod.yaml`'s Traefik-fronted, directly internet-exposed deployment: that ingress path does not run behind the Cloudflare Access + Envoy mesh, so `cloudflare_headers` mode would make `X-User-Email` trivially forgeable there — only enable it for a deployment actually sitting behind that mesh.
 
 **`FORWARDED_ALLOW_IPS` must be *disjoint* from `allowedNetworks` — not merely non-`"*"`.** `values.yaml`'s default `config.forwardedAllowIps: "*"` (see above, needed for Traefik's HTTPS-redirect scheme) tells uvicorn's `ProxyHeadersMiddleware` to trust a client-supplied `X-Forwarded-For` from *any* peer, overwriting `request.client.host` — the same value `peer_in_networks()` reads to decide whether to trust `X-User-Email`. An earlier version of this doc recommended "fixing" that by scoping `forwardedAllowIps` to the real reverse proxy's address — **don't do that.** `ProxyHeadersMiddleware` overwrites `request.client.host` from `X-Forwarded-For` whenever the real peer falls inside `forwardedAllowIps`, *even a single narrow address*, not just `"*"`. If that address also falls inside `allowedNetworks`, the exact peers the check exists to authenticate are the ones it can no longer see correctly — the same bypass, just scoped smaller instead of eliminated. The mesh-fronted deployment has no Traefik-style hop that needs `ProxyHeadersMiddleware`'s trust at all, so the correct value here is uvicorn's own plain loopback default (`127.0.0.1`, as in the example above), not something scoped to the mesh's CIDR. `create_app` now refuses to start whenever `SCOREBOARD_AUTH_MODE=cloudflare_headers` and `FORWARDED_ALLOW_IPS` overlaps `SCOREBOARD_ALLOWED_NETWORKS` at all — not just the literal `"*"` case — so a misconfiguration here fails loudly at startup rather than silently reopening the bypass.
 
@@ -156,8 +161,10 @@ Disable seeding with `--set seedBenchmarks.enabled=false`.
 
 ### Deleting scores from a public board
 
-There is no delete route. To remove named scores, run the operator module inside the scoreboard
-pod. It changes nothing without `--yes`, nothing unless the selection matches exactly `--expect`,
+Owner withdrawal keeps the row. For permanent removal of named scores, run the operator module inside the scoreboard
+pod. Deleting a run's original score detaches its re-grades: each becomes its own run, so a later
+owner withdrawal of one re-grade leaves the others public. Select the original together with its
+re-grades when the whole run should go. It changes nothing without `--yes`, nothing unless the selection matches exactly `--expect`,
 and nothing unless the selection still hashes to the backup you reviewed.
 
 The **dry run** writes the backup of the selected scores (the `export_private_submissions` JSONL)
@@ -240,7 +247,7 @@ This runs in a Helm hook Job before app Deployment rollout. Do not run `Tortoise
 
 ## Upgrade And Rollback
 
-Upgrade:
+Before upgrading a deployment that uses owner management, apply the [owner rollout procedure](#owner-management-and-rollout).
 
 ```bash
 helm upgrade scoreboard apps/scoreboard/charts/scoreboard \
@@ -250,18 +257,17 @@ helm upgrade scoreboard apps/scoreboard/charts/scoreboard \
   --wait
 ```
 
-Rollback:
+Before rolling back, follow [Private boards and rollback](#private-boards-and-rollback--run-the-preflight-first).
+The procedure checks the target image, writer configuration and stored data before any older
+replica accepts traffic.
 
-```bash
-helm history scoreboard --namespace scoreboard
-helm rollback scoreboard <revision> --namespace scoreboard --wait
-```
-
-> **Run `python -m scoreboard.check_rollback_safety` first.** Rolling back below the release that
-> introduced private boards publishes every private submission — see
-> [Private boards and rollback](#private-boards-and-rollback--run-the-preflight-first).
-
-Helm rollback does not roll back database schema migrations. Keep migrations forward-compatible where possible.
+Helm rollback does not roll back database schema migrations. For a separate Tortoise schema
+downgrade below migration 0030, stop and drain all withdrawal and note writers before migrating.
+Migration 0030 refuses reversal when any withdrawn score remains. Keep that schema or select a
+compatible target so the withdrawal timestamp survives. It also refuses while any variant note,
+including one kept only in the edit history, remains, unless `SCOREBOARD_0030_DROP_VARIANT_NOTES=1` is set for the migration run, which drops
+the notes. On PostgreSQL an allowed downgrade drops the new columns. On SQLite it keeps them,
+because dropping a column there rebuilds `scores` and deletes the rows of its child tables. Keep writers closed until their schema is available again. Keep migrations forward-compatible where possible.
 
 ### Breaking migrations and multi-replica rollouts
 
@@ -288,6 +294,31 @@ the time. Re-check that assumption before releasing it.
 
 `0006_benchmark_native_scores` (OME-866, renaming `accuracy` to `score` and making
 `correct_questions` nullable) is the second. Same reasoning, same rollout options as above.
+
+### Owner management and rollout
+
+Migration 0030 retains withdrawn scores and stores a run's variant note. Before the first
+deployment, close `DELETE /v1/scores/{id}` and any `PATCH /v1/scores/{id}` that can write
+`variant_note`. Close all score PATCH requests if an ingress cannot reliably distinguish bodies.
+Cover public and internal ingress, alternate gateways, direct service or pod access, and any
+other clients writing to the same database. Keep the controls in force during pod replacement.
+
+Enable note writes only after old writers are out of traffic. Drain their in-flight score
+submissions, including replays, through transaction completion. Replays never write a note, so no
+writer needs a note-specific capability.
+
+Before enabling withdrawal, verify every serving reader and writer handles withdrawn scores.
+Check that every writer accepting score ingestion uses `SCOREBOARD_AUTH_MODE=cloudflare_headers`
+behind the trusted identity gateway described under Production Install. Drain requests admitted
+under the old configuration. Route both owner API methods through that same gateway.
+
+**Keep score ingestion verified for as long as any withdrawal exists.** An unverified submitter
+can recreate a withdrawn run stored under an older hash or board visibility. Before changing
+writer authentication, gateway routing, or the set of writers, close and drain score ingestion on
+**all** paths unless every writer throughout the transition is known to verify identity. This
+includes `POST /v1/scores`, replays, internal ingestion and jobs or direct writers sharing the
+database. Resume only after verifying the effective configuration of every writer. A deployment
+using `disabled` can serve with ingestion closed.
 
 ### Private boards and rollback — run the preflight first
 
@@ -326,26 +357,64 @@ kubectl -n "$NAMESPACE" get pods -l "$SELECTOR" \
   -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.containerStatuses[?(@.name=="scoreboard")].imageID}{"\n"}{end}'
 ```
 
-Every serving pod must report the same immutable digest. Record it while the known-safe release is
-live; a mutable image tag in old Helm values cannot reconstruct this evidence later. Before **any**
-rollback, compare the requested target revision and image with that deployment record, then run the
-database preflight in a pod on the current release:
+Every serving pod must report the recorded immutable digest. Record two capabilities separately
+for each target Helm revision and digest:
+
+- Readers enforce private-board visibility.
+- Readers hide withdrawals and writers refuse withdrawal retries, including legacy rows.
+
+Before **any** rollback, compare the rendered target manifest and immutable image with those
+records. Check the target's effective writer settings separately, including ConfigMap references,
+environment overrides, trusted peer networks and the gateway that supplies verified identities.
+A known image digest can be deployed with `SCOREBOARD_AUTH_MODE=disabled`.
+
+1. Close note-bearing PATCH on every path (or close all score PATCH) and drain in-flight note
+   writes through transaction completion **before measuring**, so the note count stays true
+   until any schema downgrade runs.
+2. If withdrawal support or verified ingestion is unproven, close DELETE on every write path
+   and drain in-flight withdrawals before measuring. Keep DELETE closed while that condition
+   holds. Close and drain all score ingestion before admitting unverified writers to a database
+   with withdrawals. If the contents are unknown, keep ingestion closed until the preflight
+   completes. Controls must cover direct and internal writers and survive Helm restoring the
+   target's ingress and configuration.
+3. If private-board support is unproven, suspend changes that can set a benchmark to private,
+   including seed jobs, and drain pending changes before measuring. Keep those changes suspended
+   while that target serves.
+
+Run the preflight from a release that checks all three conditions, against the serving database:
 
 ```bash
 TARGET_REVISION=<revision-from-helm-history>
 helm get manifest "$RELEASE" --namespace "$NAMESPACE" --revision "$TARGET_REVISION" \
-  | grep 'image:'
+  | grep -E 'image:|SCOREBOARD_AUTH_MODE:|SCOREBOARD_ALLOWED_NETWORKS:|FORWARDED_ALLOW_IPS:'
 kubectl -n "$NAMESPACE" exec "deploy/$DEPLOYMENT" -- \
   python -m scoreboard.check_rollback_safety
 ```
 
-It exits `0` when no benchmark is private, and non-zero — listing each private board and its
-submission count — when one is. It is read-only and has no override flag: clearing the refusal by
-flipping a board to public *is* the leak, performed deliberately.
+A completed check exits `0` when all three counts are zero and `1` when any condition exists.
+If the check fails to read the database, stop. Apply every reported condition:
 
-If the target has recorded evidence that it is privacy-aware, a refusal is expected and the normal
-rollback is safe. If that evidence is absent, treat the target as privacy-blind. Postpone the
-rollback, or use this destructive fallback for **each** board listed by the preflight.
+| Database condition | Requirement before the target serves |
+| --- | --- |
+| Any withdrawn score | Require withdrawal-aware readers and writers. Retain the records and select a compatible image. Require verified identity for ingestion on every writer, or keep **all** ingestion closed and drained. |
+| Any stored variant note, on a score or in its edit history | A schema downgrade below 0030 would lose the notes, so migration 0030 refuses it. Keep the 0030 schema, or set `SCOREBOARD_0030_DROP_VARIANT_NOTES=1` for both the preflight and the migration run to drop them on purpose. Replays never write a note, so no writer capability is needed. |
+| Any private board | Require private-board support, postpone rollback, or use the existing staff export and purge procedure below for each private board eligible for removal. Making a board public would expose its submissions. |
+
+Proceed only when all three conditions and their write gates are satisfied. For a compatible
+target, run `helm rollback "$RELEASE" "$TARGET_REVISION" --namespace "$NAMESPACE" --wait` with
+the gates in place. Before reopening any route, verify each live writer's digest, effective auth
+mode and trusted gateway, including writers outside this Deployment. In this chart, auth mode
+comes from a ConfigMap at pod start. A ConfigMap update alone leaves existing processes on
+their previous settings. Read the setting in every serving pod:
+
+```bash
+for pod in $(kubectl -n "$NAMESPACE" get pods -l "$SELECTOR" -o name); do
+  kubectl -n "$NAMESPACE" exec "$pod" -c scoreboard -- \
+    python -c 'from scoreboard.config import Settings; print(Settings().auth_mode)'
+done
+```
+
+The following export and purge procedure addresses the private-board condition only.
 
 First, export through the still-privacy-aware pod to a staff-only file on the operator's machine.
 The local shell performs the redirection; the file is not left in the pod:
@@ -378,14 +447,19 @@ kubectl -n "$NAMESPACE" exec "deploy/$DEPLOYMENT" -- \
     --yes
 ```
 
-The purge locks that exact benchmark, re-reads every submission, and deletes its scores,
+Staff JSONL includes `withdrawn_at` on retained withdrawals, with the original confirmation time.
+A withdrawal after export changes the digest. Export and review the current records before
+confirming a purge. Active rows keep their existing export format.
+
+The purge locks that exact benchmark and its score rows, re-reads every submission, and deletes its scores,
 idempotency mappings, and benchmark in one transaction. A new submission changes the digest and
 refuses the purge without deleting anything. It also refuses an unknown/public board or one with a
 baseline. Preserve the export; it contains participant identities and there is no automatic
 re-import.
 
-Repeat export and purge for every private board, then require the preflight to say `SAFE`. Only now
-remove all serving endpoints and start the rollback:
+After the approved exports and purges, repeat the preflight with the gates still in force.
+Confirm it reports no private boards and apply both the withdrawal and stored-note requirements
+to the target and its configuration. Then remove serving endpoints and start the rollback:
 
 ```bash
 kubectl -n "$NAMESPACE" exec "deploy/$DEPLOYMENT" -- \
@@ -405,10 +479,10 @@ kubectl -n "$NAMESPACE" scale deploy "$DEPLOYMENT" --replicas="$REPLICAS"
 kubectl -n "$NAMESPACE" rollout status deploy "$DEPLOYMENT" --timeout=5m
 ```
 
-Do not continue unless the preflight exits `0`, the pod wait succeeds, and the endpoint assertion
-is empty. `helm rollback` applies the target's stored replica count, so its pods can begin starting
-during that command; the private rows must already be gone before it runs. The explicit final scale
-restores the replica count recorded from the current release.
+Require a completed preflight satisfying all three conditions above, a successful pod wait and an
+empty endpoint assertion. Helm can start target replicas during rollback. Keep the external write
+gates active through that transition and verify the live settings before reopening any supported
+path. The final scale restores the replica count recorded from the current release.
 
 Re-importing after rolling forward again is manual; there is no tooling for it. That asymmetry is
 deliberate — it should be easier to postpone a rollback than to destroy a challenge in progress.

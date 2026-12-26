@@ -698,3 +698,93 @@ async def test_public_score_detail_returns_metadata_updated_at_to_an_anonymous_c
     assert fetched.status_code == 200, fetched.text
     assert fetched.json()["metadata_updated_at"]
     assert fetched.json()["metadata_updated_at"] == patched.json()["metadata_updated_at"]
+
+
+async def test_owner_api_edits_only_display_metadata(
+    client: AsyncClient,
+) -> None:
+    score_id = await _submit(client, authors=[ALICE, BOB], metadata={"candidate_kind": "fusion"})
+    prefix = f"/v1/scores/{score_id}"
+    before = await Score.get(id=score_id)
+    assert (await client.patch(prefix, json={"variant_note": "v2"})).status_code == 401
+    forbidden = await client.patch(prefix, headers=_as(BOB), json={"variant_note": "v2"})
+    assert forbidden.status_code == 403
+    immutable = await client.patch(prefix, headers=_as(ALICE), json={"score": 1})
+    assert immutable.status_code == 422
+    saved = await client.patch(
+        prefix,
+        headers=_as(ALICE),
+        json={"variant_note": "Majority vote", "paper_url": PAPER},
+    )
+    assert saved.status_code == 200
+    row = await Score.get(id=score_id)
+    assert (row.score, row.metadata, row.content_hash, row.url4_expression) == (
+        before.score,
+        before.metadata,
+        before.content_hash,
+        before.url4_expression,
+    )
+    assert (await _events(score_id))[0].new_variant_note == "Majority vote"
+    board = await client.get("/v1/leaderboard/hle")
+    assert board.json()["entries"][0]["variant_note"] == "Majority vote"
+    public = (await client.get(f"/v1/public/scores/{score_id}")).json()
+    assert public["paper_url"] == PAPER
+    assert public["authors"] == ["alice", "bob"]
+
+
+async def test_confirmed_withdrawal_keeps_record_and_promotes_next_run(client: AsyncClient) -> None:
+    score_id = await _submit(client)
+    other = await _submit(client, owner=BOB, score=0.5, correct_questions=2)
+    url = f"/v1/scores/{score_id}"
+    for who, payload, expected in [
+        (ALICE, {"confirmed": False}, 422),
+        (ALICE, {"confirmed": 1}, 422),
+        (BOB, {"confirmed": True}, 403),
+    ]:
+        response = await client.request("DELETE", url, headers=_as(who), json=payload)
+        assert response.status_code == expected
+    assert (await Score.get(id=score_id)).withdrawn_at is None
+    response = await client.request("DELETE", url, headers=_as(ALICE), json={"confirmed": True})
+    assert response.status_code == 204
+    stamp = (await Score.get(id=score_id)).withdrawn_at
+    assert stamp is not None
+    repeat = await client.request("DELETE", url, headers=_as(ALICE), json={"confirmed": True})
+    assert repeat.status_code == 204
+    assert (await Score.get(id=score_id)).withdrawn_at == stamp
+    assert (await client.get(f"/v1/public/scores/{score_id}")).status_code == 404
+    assert (
+        await client.patch(url, headers=_as(ALICE), json={"paper_url": PAPER})
+    ).status_code == 404
+    assert (await client.get("/v1/leaderboard/hle")).json()["entries"][0]["score"] == 0.5
+    history = await client.get("/v1/leaderboard/hle/history", params={"spec_id": "spec-1"})
+    assert [row["id"] for row in history.json()["submissions"]] == [other]
+    replay = await client.post("/v1/scores", json=_payload(), headers=_as(ALICE))
+    assert replay.status_code == 410
+    assert await Score.all().count() == 2
+    homepage = (await client.get("/v1/homepage")).json()
+    assert homepage["totals"]["submissions"] == 1
+    assert homepage["best_holders"]["hle"]["score"] == 0.5
+
+
+async def test_note_requires_declared_fusion_and_verified_management(client: AsyncClient) -> None:
+    score_id = await _submit(client, metadata={"candidate_kind": "model"})
+    url = f"/v1/scores/{score_id}"
+    note = await client.patch(url, headers=_as(ALICE), json={"variant_note": "v2"})
+    # Any run may carry a note, solo or fusion (owner decision, 2026-12-24; E30 §9.2).
+    assert note.status_code == 200 and note.json()["variant_note"] == "v2"
+    await Benchmark.filter(id="hle").update(visibility="private")
+    assert (await client.patch(url, headers=_as(BOB), json={"paper_url": PAPER})).status_code == 404
+    assert (
+        await client.request("DELETE", url, headers=_as(BOB), json={"confirmed": True})
+    ).status_code == 404
+
+
+async def test_management_disabled_without_verified_identity(disabled_client: AsyncClient) -> None:
+    score_id = await _submit(disabled_client, submitted_by=ALICE)
+    url = f"/v1/scores/{score_id}"
+    for action, data in [
+        ("PATCH", {"variant_note": "v2"}),
+        ("DELETE", {"confirmed": True}),
+    ]:
+        response = await disabled_client.request(action, url, headers=_as(ALICE), json=data)
+        assert response.status_code == 403

@@ -1324,6 +1324,7 @@ class ScoreSchema(BaseModel):
     spec_id: str
     url4_expression: str
     submitted_by: SubmittedBy
+    variant_note: str | None = Field(default=None, exclude_if=lambda value: value is None)
     authors: Authors = None
     # FEATURE: OME-1307 — the paper link and the time `authors` or `paper_url` last changed.
     #
@@ -1522,6 +1523,12 @@ class ScoreSchema(BaseModel):
         return _publish_authors_metadata(value, credit_line)
 
 
+class StaffScoreExport(ScoreSchema):
+    """Database-only JSONL record. Preserve the certified bytes of every active score."""
+
+    withdrawn_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class ScoreMetadataPatch(BaseModel):
     """Body of `PATCH /v1/scores/{id}`: the two fields a submitter may edit after the fact.
 
@@ -1532,6 +1539,15 @@ class ScoreMetadataPatch(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
+
+    variant_note: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+
+    @field_validator("variant_note")
+    @classmethod
+    def validate_note(cls, value: str | None) -> str | None:
+        if value is not None and (not value.strip() or not value.isprintable()):
+            raise ValueError("use a single line of plain text")
+        return value.strip() if value is not None else None
 
     authors: Annotated[list[AuthorEmail], Field(min_length=1)] | None = None
     paper_url: PaperUrl | None = None
@@ -1568,7 +1584,8 @@ class ScoreMetadataPatch(BaseModel):
     def validate_one_known_key(self) -> ScoreMetadataPatch:
         if not self.model_fields_set:
             raise ValueError(
-                "send at least one of: authors, paper_url, authors_metadata, paper_metadata"
+                "send at least one of: authors, paper_url, authors_metadata, paper_metadata, "
+                "variant_note"
             )
         return self
 
@@ -1598,6 +1615,8 @@ class ScoreMetadataEventSchema(BaseModel):
     source: Literal["patch", "resubmit"]
     old_authors: list[str] | None
     new_authors: list[str] | None
+    old_variant_note: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    new_variant_note: str | None = Field(default=None, exclude_if=lambda value: value is None)
     old_paper_url: str | None
     new_paper_url: str | None
     # FEATURE: OME-1596 — the metadata objects before and after, as stored (full email keys; no
@@ -1661,6 +1680,7 @@ class SpecHistoryRow(BaseModel):
     correct_questions: int | None
     submitted_at: datetime
     submitted_by: SubmittedBy
+    variant_note: str | None = Field(default=None, exclude_if=lambda value: value is None)
     authors: Authors = None
     # FEATURE: OME-2015 — same field and masking as `LeaderboardEntry.authors_metadata`.
     authors_metadata: dict[str, dict[str, Any]] | None = Field(
@@ -1758,6 +1778,7 @@ class LeaderboardEntry(BaseModel):
     ran_with_providers: list[str]
     submitted_at: datetime
     submitted_by: SubmittedBy
+    variant_note: str | None = Field(default=None, exclude_if=lambda value: value is None)
     authors: Authors = None
     # FEATURE: OME-2015 — published the same way `ScoreSchema.authors_metadata` is: EXCLUDED WHEN
     # ABSENT (a legacy/never-edited row serves exactly the payload it always served), and masked by

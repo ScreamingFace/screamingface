@@ -79,6 +79,8 @@ _STATUS_CODES: dict[str, dict[int, str]] = {
         401: "scoreboard_authentication_required",
         403: "score_submission_forbidden",
         409: "score_submission_conflict",
+        # OME-1728: the verified owner withdrew this submission; retrying cannot succeed.
+        410: "score_withdrawn",
         422: "invalid_score_submission",
     },
     _EDIT_OPERATION: {
@@ -309,8 +311,7 @@ class Leaderboards:
                 "POST",
                 f"{_SCORES_PATH}/{selected}/regrades",
                 json={**_submission(candidate_result), "spec_id": source.spec_id},
-                # WHY safe to re-send: the board allows one re-grade per source, so a repeated POST
-                # is answered 409 `already_regraded` naming the first, never a second entry.
+                # The board allows one re-grade per source and revision, including withdrawn ones.
                 replay_safe=True,
                 missing=_unknown_regrade_source(selected),
                 operation=_REGRADE_OPERATION,
@@ -634,8 +635,8 @@ def _regrade_refusal(response: httpx.Response, scoreboard_url: str) -> Leaderboa
     """The board's refusal of a re-grade, under the board's own code when it names one (OME-1909).
 
     WHY its own path: one status carries several refusals here (403 `regrade_unavailable` or
-    `not_allowed`; 409 `not_current_revision`, `already_regraded` or `already_on_board`), and a
-    batch of re-grades must tell them apart by code, never by message text. A refusal with no code
+    `not_allowed`; 409 `not_current_revision`, `already_regraded`, `already_on_board` or
+    `regrade_blocked_by_withdrawal`). A batch distinguishes these by code. A refusal with no code
     (a string `detail`: an untrusted peer, a visibility change) keeps its status's name.
     INVARIANT: a refusal about THIS entry is permanent (`already_regraded` too: it names the
     re-grade that won). A refusal about the environment is retryable, because it clears without

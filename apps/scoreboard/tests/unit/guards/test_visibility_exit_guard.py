@@ -82,6 +82,9 @@ EXPECTED_UNGUARDED: dict[tuple[str, str], int] = {
     ("store.py::register_benchmark", "Raise"): 1,
     ("store.py::set_visibility", "Return"): 1,
     ("store.py::_resolve_owned", "Return"): 3,
+    # OME-1728: returns the retry key to use, or None to ignore it; never score data. submit()
+    # revalidates before every exit, as for `_resolve_owned`.
+    ("store.py::_caller_key", "Return"): 3,
     ("store.py::_readable_by", "Return"): 3,
     ("store.py::_links_to_a_private_board", "Return"): 1,
     # OME-1596: initial private/unknown refusal, or a candidate passed to the route whose

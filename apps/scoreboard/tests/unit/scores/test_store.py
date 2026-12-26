@@ -1903,8 +1903,9 @@ async def test_the_reclaim_leaves_a_mapping_a_concurrent_writer_just_bound(
 
     ScoreStore._resolve_existing = _blind_precheck  # type: ignore[method-assign]
     try:
+        # The same submitter: a key leading to another submitter's score is ignored (OME-1728).
         loser, loser_created = await store.submit(
-            _owned_submission(submitted_by=BOB, spec_id="b"), idempotency_key="race"
+            _owned_submission(submitted_by=ALICE, spec_id="b"), idempotency_key="race"
         )
     finally:
         ScoreStore._resolve_existing = real_resolve  # type: ignore[method-assign]
@@ -2305,16 +2306,18 @@ async def test_a_replay_rechecks_the_board_that_owns_the_returned_row(tortoise_d
 
     ScoreStore._revalidate_visibility = _flip_b_then_revalidate  # type: ignore[method-assign]
     try:
-        with pytest.raises(BenchmarkVisibilityChanged):
-            await store.submit(
-                _owned_submission(submitted_by=BOB, spec_id="other").model_copy(
-                    update={"benchmark_id": "board-a"}
-                ),
-                idempotency_key="k",
-            )
+        # A key leading to another submitter's score on another board is ignored (OME-1728), so
+        # the victim's row is never chosen and Bob's result is stored as his own.
+        stored, created = await store.submit(
+            _owned_submission(submitted_by=BOB, spec_id="other").model_copy(
+                update={"benchmark_id": "board-a"}
+            ),
+            idempotency_key="k",
+        )
     finally:
         ScoreStore._revalidate_visibility = real  # type: ignore[method-assign]
 
+    assert created and stored.id != victim.id and stored.submitted_by == BOB
     assert (await Score.get(id=victim.id)).metadata == {"secret": "victim-only"}
 
 

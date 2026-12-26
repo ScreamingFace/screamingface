@@ -61,6 +61,7 @@ async def history_rows() -> list[dict[str, Any]]:
     )
     query = (
         Query.from_(scores)
+        .where(scores.withdrawn_at.isnull())
         .join(boards)
         .on(scores.benchmark_id == boards.id)
         .left_join(revisions)
@@ -122,6 +123,7 @@ async def recent_fusions(history: list[HistoryRow]) -> dict[str, dict[str, Any]]
         ids = [Score._meta.fields_map["id"].to_db_value(row.id, Score) for row in batch]
         query = (
             Query.from_(scores)
+            .where(scores.withdrawn_at.isnull())
             .select(
                 scores.id,
                 scores.spec_id,

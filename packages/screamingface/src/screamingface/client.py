@@ -660,12 +660,11 @@ class Client:
         6. If any Case missed the copy, on a Candidate or a judge call, nothing is submitted
            (`ExecutionError`, `code="regrade_incomplete"`, `details["missed_cases"]`).
         7. The result is posted to the score's re-grade route. The new entry is credited to the
-           score's submitter and authors and links back to the score; the score is unchanged. A
-           second re-grade of one score at the same revision is
-           `LeaderboardError(code="already_regraded")` with
-           `existing_score_id` naming the first, so a batch can count it as done. The board's own
-           refusals (`not_allowed`, `already_regraded`, `not_current_revision`) arrive only here,
-           after the replay has run.
+           score's submitter and authors and links back to the score. If the source already has
+           an active re-grade at this revision, `LeaderboardError(code="already_regraded")`
+           names it in `existing_score_id`, so a batch can count it as done. If a withdrawal
+           blocks this re-grade, the board returns a permanent `regrade_blocked_by_withdrawal`
+           refusal. The board's refusals arrive here, after the replay has run.
 
         Worked example: score `af95…` scored 0.5 on DRACO's revision `old-revision` with a fanout
         of two members and a final synthesis step, captured with answer seed 7 in copy `0b1f…`.

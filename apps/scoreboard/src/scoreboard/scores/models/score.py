@@ -47,6 +47,9 @@ class BaseScore(BaseScoreboardModel):
     # trend at `submitted_at`. Deliberately not backfilled: no earlier enrichment time survives.
     # Only `_apply_replay_updates` writes it; authors and metadata do not move it.
     enriched_at = fields.DatetimeField(null=True)
+    # FEATURE: OME-1728 — owner withdrawal and the run's variant note.
+    withdrawn_at = fields.DatetimeField(null=True)
+    variant_note = fields.CharField(max_length=160, null=True)
     # FEATURE: OME-1307 — a link to the paper behind this result, stored exactly as sent.
     #
     # INVARIANT: display-only, like `authors`. It is not in `_content_hash` and not in
@@ -208,6 +211,10 @@ class BaseScore(BaseScoreboardModel):
     # multiple NULLs don't violate a unique constraint, and every row created from
     # here on always gets one (the store always computes it on submit).
     content_hash = fields.CharField(max_length=64, unique=True, null=True)
+    # FEATURE: OME-1728 — a withdrawal moves `content_hash` here, so the recipe identity is free
+    # for another submitter while the owner's retry can still be refused. Set only on withdrawn
+    # rows. WHY not recompute it: the hash reads the wire providers, the row stores derived ones.
+    released_content_hash = fields.CharField(max_length=64, null=True, db_index=True)
     # FEATURE: OME-323 — manual open/closed correction, operator-only (never set via
     # the public submission API). `null` defers to the classification registry
     # (scoreboard.classification.openness); an explicit "open"/"closed" wins outright

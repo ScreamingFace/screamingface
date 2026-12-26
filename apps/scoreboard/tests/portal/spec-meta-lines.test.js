@@ -121,7 +121,7 @@ async function renderSpecPage(score, specId = "spec-1") {
     fetch: async (url) => {
       requests.push(new URL(url, PAGE));
       const key = url.replace("https://board.test", "");
-      if (!(key in bodies)) return { ok: false, status: 404, text: async () => "" };
+      if (!(key in bodies) || bodies[key] === null) return { ok: false, status: 404, text: async () => "" };
       return { ok: true, status: 200, text: async () => JSON.stringify(bodies[key]) };
     },
     location: {
@@ -203,7 +203,7 @@ for (const capture of ["complete", "partial", null]) {
     const frozenCopy = "123e4567-e89b-12d3-a456-426614174000";
     const { ids, requests, writes } = await renderSpecPage({
       id: SCORE_ID, spec_id: "spec-1", url4_expression: expression,
-      capture_status: capture, frozen_copy_id: frozenCopy,
+      capture_status: capture, frozen_copy_id: frozenCopy, paper_url: PAPER, authors: null,
     });
     const region = ids["run-region"];
     assert.equal(region.hidden, false);
@@ -218,7 +218,7 @@ for (const capture of ["complete", "partial", null]) {
     await Promise.resolve();
     assert.deepEqual(writes, [require("../../portal/leaderboard-logic.js").runModelSnippet(expression)]);
     assert.equal(model.textContent, "Copied");
-    assert.equal(nodes.filter(n => n.tag === "details").length, capture === "complete" ? 3 : 2);
+    assert.equal(nodes.filter(n => n.tag === "details").length, capture === "complete" ? 4 : 3);
     assert.equal(requests.filter(u => u.pathname === "/v1/public/scores/" + SCORE_ID).length, 1);
     assert.equal(requests.filter(u => u.pathname === "/v1/leaderboard/hle").length, 0);
     if (capture === "complete") {
@@ -226,6 +226,23 @@ for (const capture of ["complete", "partial", null]) {
       await Promise.resolve();
       assert.equal(writes[1], require("../../portal/leaderboard-logic.js").reproduceSnippet(frozenCopy));
     }
+    const edit = byLabel("Copy edit code for submission " + SCORE_ID);
+    edit.fire("click");
+    await Promise.resolve();
+    const preview = byLabel("Full Python for Edit submission").textContent;
+    assert.equal(writes.at(-1), preview);
+    assert.equal(preview, [
+      "from screamingface import leaderboards",
+      "",
+      "# Uncomment and fill in the fields you want to change.",
+      "leaderboards.edit(",
+      '    "' + SCORE_ID + '",',
+      '    # Public credits: "alice"',
+      "    # Replace each ... with that author's full email in quotes.",
+      "    # authors=[...],",
+      "    # paper_url=" + JSON.stringify(PAPER) + ",",
+      ")",
+    ].join("\n"));
   });
 }
 
@@ -234,4 +251,28 @@ test("complete capture without a frozen copy keeps replay unavailable", async ()
   const replay = descendants(ids["run-region"]).find(n => n.attrs?.["aria-label"] === "Copy replay code for spec-1");
   assert.ok(replay);
   assert.equal(replay.disabled, true);
+});
+
+
+test("unreadable public detail leaves an explicit paper URL prompt in the edit preview", async () => {
+  const { ids, requests, writes } = await renderSpecPage(null);
+  const nodes = descendants(ids["run-region"]);
+  const preview = nodes.find(n => n.attrs?.["aria-label"] === "Full Python for Edit submission").textContent;
+  assert.equal(preview, [
+    "from screamingface import leaderboards",
+    "",
+    "# Uncomment and fill in the fields you want to change.",
+    "leaderboards.edit(",
+    '    "' + SCORE_ID + '",',
+    '    # Public credits: "alice"',
+    "    # Replace each ... with that author's full email in quotes.",
+    "    # authors=[...],",
+    "    # Saved paper URL unavailable.",
+    '    # paper_url=input("New paper URL: "),',
+    ")",
+  ].join("\n"));
+  nodes.find(n => n.attrs?.["aria-label"] === "Copy edit code for submission " + SCORE_ID).fire("click");
+  await Promise.resolve();
+  assert.equal(writes.at(-1), preview);
+  assert.equal(requests.filter(u => u.pathname.startsWith("/v1/scores/")).length, 0);
 });
