@@ -72,3 +72,17 @@ async def test_a_withdrawn_score_leaves_the_count_and_the_last_active_date(
     assert last_active[2] == date(2026, 11, 3)
     [card] = [write for write in sink.writes if write[0] == "create_card"]
     assert card[2][PROP_COUNT] == "1"
+
+
+async def test_without_a_sink_a_withdrawn_score_is_not_counted_as_waiting(
+    tortoise_db: None,
+) -> None:
+    """With no HubSpot token nothing is queued, so the waiting count reads unseen scores."""
+    await _board()
+    await _score("ana@uni.edu")
+    withdrawn = await _score("bo@uni.edu")
+    await Score.filter(id=withdrawn.id).update(withdrawn_at=WITHDRAWN_AT)
+
+    summary = await run_sync(None, CONFIG, now=NOW)
+
+    assert summary.waiting == 1

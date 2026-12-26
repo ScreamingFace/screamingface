@@ -204,8 +204,9 @@ OWNER_ONLY_RESPONSES: dict[int | str, dict[str, Any]] = {
         "model": MessageErrorResponse | CodedErrorResponse,
         "description": (
             "Two shapes. An untrusted peer network (cloudflare_headers mode) is a string `detail` "
-            "(`MessageErrorResponse`). A visible score that is not the caller's is "
-            "`{code: not_score_owner, message}` (`CodedErrorResponse`)."
+            "(`MessageErrorResponse`), and so is a withdrawal or a `variant_note` edit when "
+            "SCOREBOARD_AUTH_MODE is `disabled` (these require verified sign-in). A visible score "
+            "that is not the caller's is `{code: not_score_owner, message}` (`CodedErrorResponse`)."
         ),
     },
     status.HTTP_404_NOT_FOUND: {
@@ -691,13 +692,14 @@ async def patch_score(
 
     An absent key leaves the field unchanged; `paper_url: null` clears the link. A sent
     `authors_metadata` or `paper_metadata` replaces the whole object and `null` clears it
-    (`paper_metadata: null` also clears the link). Every change is logged
+    (`paper_metadata: null` also clears the link). `variant_note` sets or clears (`null`) the
+    run's note; it requires verified sign-in. Every change is logged
     (`GET /v1/scores/{id}/metadata-events`); a request that changes nothing is a no-op.
     """
     if "variant_note" in patch.model_fields_set and not identity_is_verified(
         request.app.state.settings.auth_mode
     ):
-        raise HTTPException(403, VariantNoteRequiresIdentity.detail)
+        raise HTTPException(403, VariantNoteRequiresIdentity.detail, headers=PRIVATE_CACHE_HEADERS)
     score, private = await _load_owned_score(request, score_id, identity)
     if private:
         # Identity-scoped, so it must not be shared-cacheable (as `get_score` does for the board).

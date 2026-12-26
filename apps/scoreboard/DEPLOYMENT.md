@@ -162,7 +162,9 @@ Disable seeding with `--set seedBenchmarks.enabled=false`.
 ### Deleting scores from a public board
 
 Owner withdrawal keeps the row. For permanent removal of named scores, run the operator module inside the scoreboard
-pod. It changes nothing without `--yes`, nothing unless the selection matches exactly `--expect`,
+pod. Deleting a run's original score detaches its re-grades: each becomes its own run, so a later
+owner withdrawal of one re-grade leaves the others public. Select the original together with its
+re-grades when the whole run should go. It changes nothing without `--yes`, nothing unless the selection matches exactly `--expect`,
 and nothing unless the selection still hashes to the backup you reviewed.
 
 The **dry run** writes the backup of the selected scores (the `export_private_submissions` JSONL)

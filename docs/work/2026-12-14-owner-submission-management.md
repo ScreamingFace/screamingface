@@ -60,3 +60,7 @@ Three self-reviews of PR #2381 (repo lanes; privacy and authorization; concurren
   - **The Pareto-input and history-input withdrawn filters had no test.** `test_withdrawal_board_inputs.py` now pins both, as well as the count; removing either filter fails it.
   - **Two tests matched a regex against the purge refusal.** They now compare the whole message.
   - **Not changed:** the owner's changed replay racing their own withdrawal gets a retryable 409, and the retry gets 410. Nothing is published.
+- Self-review round 8 (2026-12-26): clean, no important findings. Nits fixed:
+  - **API text:** the DELETE text now says the whole run is withdrawn. The shared 403 text names the `disabled`-mode sign-in refusal. The PATCH text covers `variant_note`, and its 403 carries the private cache headers.
+  - **Runbook:** DEPLOYMENT.md says that deleting a run's original detaches its re-grades.
+  - **Test:** the HubSpot waiting count's withdrawn filter is now pinned (`test_hubspot_sync_withdrawn.py`).

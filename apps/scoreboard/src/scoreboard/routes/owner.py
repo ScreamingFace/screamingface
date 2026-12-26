@@ -56,7 +56,11 @@ WITHDRAW_RESPONSES = {
 async def withdraw_submission(
     score_id: UUID, confirmation: Withdrawal, request: Request, identity: OwnerIdentity
 ) -> Response:
-    """Withdraw this submission from public views and retain its internal record."""
+    """Withdraw this run from public views and rankings, keeping its internal records.
+
+    The run is the named score, the score it was re-graded from and every re-grade of that
+    original: all of them are withdrawn together. A repeat answers 204 again.
+    """
     # The run's whole family is withdrawn; a repeat keeps the first confirmation time.
     try:
         if not await withdraw_run(score_id, identity):
