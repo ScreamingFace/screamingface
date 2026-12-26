@@ -215,7 +215,9 @@ replay.candidates.only.reproduction  # None: no published score to compare`
           <td>
             Publishes one evaluated <code>CandidateResult</code>. The Client derives the benchmark
             id, spec id, url4, the benchmark-native score, the providers, and the idempotency key from
-            that result. An optional author list supplies the exact credit line. An optional
+            that result. If you supply an author list, the Client sends it in order, including
+            duplicates. The board credits each distinct email address once, ignoring case, in the
+            order it first appears. An optional
             <code>paper_url</code> links the paper, and the metadata objects add details about the
             authors and the paper. A result from a <code>cases=</code> run raises
             <code>ValueError</code>, because a leaderboard takes full runs only.
