@@ -26,7 +26,7 @@ gate compiles to the gated branch shape (``_evaluation/branch.py``).
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal, TypeGuard, cast
 
 from screamingface._surface.budget import BudgetCondition, Estimate
@@ -119,6 +119,9 @@ class Gate(Step, Recipe):
     abstain_if: GateBand | None
     # E4c budget (BU-3): the author's sf.Estimate of each branch, unwrapped from then=/otherwise=.
     estimates: tuple[Estimate | None, Estimate | None]
+    # C18: whether a sf.Cascade line made this Gate (``line_gate``). No value shows it, because the
+    # Gate equals the one an author writes; only the block rule of a Router tier reads it.
+    _line: bool = field(compare=False)
 
     def __init__(
         self,
@@ -141,6 +144,7 @@ class Gate(Step, Recipe):
         )
         object.__setattr__(self, "estimates", (then_estimate, otherwise_estimate))
         object.__setattr__(self, "abstain_if", _band(abstain_if, when))
+        object.__setattr__(self, "_line", False)
         if panel:
             _check_panel(self)
             _check_by_lowering(self)
@@ -220,6 +224,25 @@ class Gate(Step, Recipe):
         return tuple(held)
 
     __hash__: ClassVar[Any] = None
+
+
+def line_gate(*, when: Condition, then: Step, otherwise: Branch) -> Gate:
+    """The Gate of one ``sf.Cascade`` line; ``otherwise`` is the last tier or the later tiers.
+
+    WHY a factory and not an argument of ``sf.Gate``: an author's Gate refuses a branch that holds
+    a sf.Router, and the later tiers of a sf.Cascade are such a branch. The sf.Cascade has checked
+    each of its tiers, the last one included.
+    """
+
+    # WHY lazy: as in _recipe_branch.
+    from screamingface._surface.router_positions import holds_router
+
+    routed = holds_router(otherwise)
+    gate = Gate(when=when, then=then, otherwise=None if routed else otherwise)
+    if routed:
+        object.__setattr__(gate, "otherwise", otherwise)
+    object.__setattr__(gate, "_line", True)
+    return gate
 
 
 def is_skip_member(value: object) -> TypeGuard[Gate]:

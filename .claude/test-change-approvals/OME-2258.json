@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2258",
+  "branch": "OME-2258-sdk-router-cascade-tier",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-26",
+  "reason": "Update test_router_member_surface.py for lifted bare inline sf.Router support as a sf.Cascade tier and final tier: accept sf.Router in the Cascade tier table and last tier position while keeping composite Router holders and fusion refused.",
+  "files": {
+    "packages/screamingface/tests/test_router_member_surface.py": {
+      "base_blob": "27e61cadff0d2616f07c67f5f35d81cf9484a992",
+      "approved_blob": "e3f6539484c6e2fd2554438cf6e1ce0fea3c6faa"
+    }
+  }
+}

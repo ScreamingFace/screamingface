@@ -144,6 +144,13 @@ def _member_panel(candidate: Expression) -> Expression:
     return panels[0] if len(panels) == 1 else Expression(sources=())
 
 
+def tier_slot(scope: Expression) -> Expression:
+    """The slot of the one member of a Router tier (C15 "A Router tier"): ``member_1`` of the one
+    panel of ``scope`` with a Router block in a slot; an empty one when there is none."""
+
+    return _slot(_member_panel(scope), 1)
+
+
 def _expressions(panel: Expression) -> list[Expression]:
     return [
         item.value
@@ -223,4 +230,5 @@ __all__ = [
     "member_envelopes",
     "router_selectors",
     "slot_dependencies",
+    "tier_slot",
 ]

@@ -1,8 +1,9 @@
 """Check a sf.Router below the root of a Candidate, and read its block (C15 rules 4b and 4d to 4g).
 
-FEATURE: Router placement, a stage of a Pipeline and a branch of a Gate. Each Router that is not
-the root or a member has a scope of its own (``router_scopes``) and is a *decision* in the names
-here. These readers answer three questions for every consumer:
+FEATURE: Router placement, a stage of a Pipeline, a branch of a Gate and a tier of a Cascade. Each
+Router that is not the root or a member of the root Fusion has a scope of its own
+(``router_scopes``) and is a *decision* in the names here. These readers answer three questions for
+every consumer:
 
 - which ``sf.Router`` or ADMIT envelope each decision has (``checked_decisions``,
   ``checked_decision_routers``, ``decision_envelopes``);
@@ -34,7 +35,11 @@ from screamingface._evaluation.router_scopes import (
     router_scopes,
 )
 from screamingface._evaluation.router_stored import rows_name_references
-from screamingface._evaluation.router_topology import check_router_admit, checked_router
+from screamingface._evaluation.router_topology import (
+    _DEFINITION,
+    check_router_admit,
+    checked_router,
+)
 from screamingface._evaluation.topology import _BranchWord, _RecipeTopology
 from screamingface._operation_bindings import GATE_BLOCK, REFERENCE_END, block_join
 
@@ -57,7 +62,7 @@ def rows_name_routers(
 ) -> bool:
     """Rules 4b and 4g: each prepared ADMIT of the whole Candidate is the only one of its binding
     and is the ADMIT of a placed Router, and the stored rows name exactly those ADMITs. A root Gate
-    takes no row, whichever branch holds the Router.
+    takes no row, whichever branch or tier holds the Router.
 
     WHY no row can pass here: a Router whose prepared ADMIT has no row is refused as a bare url4
     is, by the inline check of that ADMIT.
@@ -103,6 +108,9 @@ def checked_decisions(
         )
         for scope, node in router_scopes(candidate, topology, routes)
     }
+    # INVARIANT (C18): the Router of a Cascade tier, the only marked node, selects one candidate.
+    if any(node.optional and router.select != "one" for router, node in checked.values()):
+        raise ValueError(_DEFINITION)
     nodes = {binding: node for binding, (_, node) in checked.items()}
     routers = {binding: router for binding, (router, _) in checked.items()}
     return routers, _with_decisions(topology, nodes)

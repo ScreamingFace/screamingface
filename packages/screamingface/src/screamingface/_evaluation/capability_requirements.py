@@ -41,7 +41,7 @@ ROUTER = "router-v1"
 CLASSIFY_FROZEN_COPY = "classify-frozen-copy-v1"
 ROUTER_INPUT_REF = "router-input-ref-v1"
 # C12: a Router that is not the root: a direct member of the root Fusion, a Gate's decision, the
-# last stage of a Pipeline, or a whole branch of a Gate.
+# last stage of a Pipeline, a whole branch of a Gate, or a tier of a Cascade.
 ROUTER_PLACEMENT = "router-placement-v1"
 # FEATURE (SyftHub route, PD42): a plan that reads a SyftHub source needs the Engine to run the
 # route for a benchmark Candidate (spec D16.6).

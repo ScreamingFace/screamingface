@@ -2,7 +2,8 @@
 
 FEATURE: Router placement. The one list of the positions, for every reader that walks a topology:
 the root, a direct member of the root Fusion, the decision of a generated Gate, the end of a
-Pipeline or of the ``then`` of such a Gate, and a whole branch of a chained Gate.
+Pipeline or of the ``then`` of such a Gate, and, of a chained Gate, a whole branch or the one
+member of its panel.
 INVARIANT: this module reads the topology alone. Which url4 source list holds the block of a Router
 is ``router_scopes``.
 """
@@ -35,8 +36,9 @@ def routers_with_position(topology: _RecipeTopology) -> tuple[_RecipeTopology, .
 def scoped_routers(topology: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
     """The Routers with a scope of their own: each one that is not the root or a member."""
 
-    branches = (router for gate in chained_gates(topology) for router in branch_routers(gate))
-    return (*branches, *_decisions(topology))
+    gates = chained_gates(topology)
+    held = (router for gate in gates for router in (*tier_routers(gate), *branch_routers(gate)))
+    return (*held, *_decisions(topology))
 
 
 def chained_gates(topology: _RecipeTopology) -> Iterator[_RecipeTopology]:
@@ -47,6 +49,13 @@ def chained_gates(topology: _RecipeTopology) -> Iterator[_RecipeTopology]:
     while isinstance(gate, _RecipeTopology) and gate.kind == "gate" and gate.decision is None:
         yield gate
         gate = gate.otherwise_branch
+
+
+def tier_routers(gate: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
+    """The Router that is the one member of this Gate's panel, a tier of a sf.Cascade; or none."""
+
+    members = () if gate.panel is None else gate.panel.members
+    return tuple(member for member in members if member.kind == "router")
 
 
 def branch_routers(gate: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
@@ -94,4 +103,5 @@ __all__ = [
     "places_router",
     "routers_with_position",
     "scoped_routers",
+    "tier_routers",
 ]

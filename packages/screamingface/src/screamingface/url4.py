@@ -1149,7 +1149,9 @@ def _branch_from_topology(
     panel = None
     if value.panel is not None:
         lazy = _lazy_decision(value, calls)
-        panel = _fusion_from_topology(value.panel, calls, editable=editable, synthesizer=lazy)
+        panel = _fusion_from_topology(
+            value.panel, calls, editable=editable, synthesizer=lazy, routers=routers
+        )
     decision = None if not isinstance(panel, FusionNode) else panel.synthesizer
 
     def body(branch: object, kind: str) -> object:  # noqa: PLR0911
