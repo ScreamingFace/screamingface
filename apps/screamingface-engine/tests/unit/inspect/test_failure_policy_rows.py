@@ -123,6 +123,11 @@ _WITHHOLD: frozenset[str] = frozenset(
         # mean of per-Case values, so a failed Case has a value there, 0, and the row says so
         # (whole_run_failed_case_zero).
         "healthbench-professional",
+        # PrivateBench News, a per-Case mean over the judge's verdict, like frames_oracle. WHY not
+        # group E although declining is right on 14 of its 69 Cases: the rewarded reply SAYS
+        # the information is not available; a textless provider refusal says nothing, so it
+        # counts 0 like any other failed Case.
+        "privatebench_news",
     }
 )
 
@@ -176,10 +181,10 @@ def test_failure_policy_is_a_required_row_field_after_difficulty() -> None:
 
 
 def test_every_row_declares_the_policy_of_the_table() -> None:
-    # INVARIANT: 103 imported rows, each with exactly the policy the table names. A new row or a
+    # INVARIANT: 104 imported rows, each with exactly the policy the table names. A new row or a
     # changed policy trips here, deliberately.
-    assert len(BENCHMARKS) == 103
-    assert len(_WITHHOLD) == 81
+    assert len(BENCHMARKS) == 104
+    assert len(_WITHHOLD) == 82
     assert len(_COVERAGE_DECLARE) == 22
     actual = {spec.key: spec.failure_policy for spec in BENCHMARKS}
     assert actual == _EXPECTED

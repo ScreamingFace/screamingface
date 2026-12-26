@@ -2548,6 +2548,9 @@ inspect_evals boards alongside ours, and opens JupyterLab against it.
   exact-match rules), with the study's 100 questions as a `cases=` rerun.
 - [`examples/26_bright_rerank.ipynb`](examples/26_bright_rerank.ipynb): BRIGHT reranking, where
   the model reorders BM25's 100 candidate documents per question and is scored by nDCG@10.
+- [`examples/27_privatebench_news.ipynb`](examples/27_privatebench_news.ipynb): PrivateBench News, 69
+  questions about articles the model is not shown, where declining and correcting a false claim
+  are sometimes the right reply.
 
 All notebooks are deterministic outputs of `scripts/build_notebooks.py`.
 

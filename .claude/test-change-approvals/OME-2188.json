@@ -1,0 +1,34 @@
+{
+  "issue": "OME-2188",
+  "branch": "OME-2188-ladiaria-news-task",
+  "approver": "Shubham Gupta (requester), in session, 2026-12-14 for the added rows, 2026-12-15 for the re-pinned literal and 2026-12-16 for the literal re-pinned with web search on, and 2026-12-21 for the key renamed to privatebench_news with its re-pinned literal; a maintainer reviews them again on the PR",
+  "date": "2026-12-21",
+  "scope": "Prior-test edits for the one new Benchmark, privatebench_news (key ladiaria_news until 2026-12-21), and nothing else: one row each in replayed_cases_helpers.py (STAND_IN_METADATA), test_benchmark_declaration.py (withhold, single_shot, hard), test_inspect_imported_benchmarks.py (family judged), test_failure_policy_rows.py (the withhold table, and the row counts 103->104 and 81->82 its invariant asserts), test_published_revisions.py and test_benchmark_fingerprints.py (its first revision and fingerprint literal, e2428a9494a5f27d; ae6845c86ed37ac4 under the old key). No existing row changes and no other assertion changes.",
+  "reason": "Each table lists every Benchmark by design, so a new Benchmark adds a row in the same diff (as bright_rerank did under OME-2012); the rows are the review act for its declaration, family, policy, revision and fingerprint.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/inspect/replayed_cases_helpers.py": {
+      "base_blob": "a7bcfa83fde3d308b659723f913468a7cb94c8ac",
+      "approved_blob": "cce0fc419db528ec9221fffd524d5d80df62e6c3"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_benchmark_declaration.py": {
+      "base_blob": "3361d599060ffd3d49f627a01d021bac14246b3a",
+      "approved_blob": "7193906a76d97cc2b5be3eba41a73ac513d8ded8"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_benchmark_fingerprints.py": {
+      "base_blob": "1defbe1a309b8790af3b89a778219f442b535b22",
+      "approved_blob": "7829357277a78ab994290b2d9eec151a44bc84ed"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_failure_policy_rows.py": {
+      "base_blob": "ca88ac0f74a95f8dd17874e516ab5cf2346ee2be",
+      "approved_blob": "415d9b07ab0546011fb958a788c5df7afe1143f7"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_inspect_imported_benchmarks.py": {
+      "base_blob": "2a140376518086439ed01034554633853464f95c",
+      "approved_blob": "69105efff04f2fc3d8bf5a2d6d1745537bdf4667"
+    },
+    "apps/screamingface-engine/tests/unit/inspect/test_published_revisions.py": {
+      "base_blob": "7ff59b4c4b011ad0bd6c85c9f8c543e2298f57ff",
+      "approved_blob": "5f9f0c277bbbcbdd6d14b6107c71d61c4bb9cabb"
+    }
+  }
+}
