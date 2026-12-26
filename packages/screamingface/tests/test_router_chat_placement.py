@@ -6,8 +6,8 @@ until then the SDK refuses it before submission, with zero requests. A chat mode
 two rules recognize such a Router there:
 
 - the metadata rule: the Recipe metadata holds a complete Router node below the root. The closed
-  topology reader accepts it as a direct member of the root Fusion, and refuses it anywhere else in
-  its binding check, a refusal that says it was a Router;
+  topology reader accepts it in the places of C15 rule 2, and refuses it anywhere else in its
+  binding check, a refusal that says it was a Router;
 - the executable rule: the expression calls a Router route outside the root Router block, with
   its metadata stripped or forged.
 
@@ -445,7 +445,24 @@ def test_the_metadata_reader_accepts_a_router_that_ends_the_root_pipeline(name: 
     assert topology.stages[-1].binding == topology.binding
 
 
-@pytest.mark.parametrize("name", sorted(METADATA.keys() - _ACCEPTED_MEMBER - _ACCEPTED_LAST))
+# The two inputs whose Router node is a whole branch of the root Gate (C15 rule 2).
+_ACCEPTED_BRANCH = {"gate-then": "then_branch", "gate-otherwise": "otherwise_branch"}
+
+
+@pytest.mark.parametrize("name", sorted(_ACCEPTED_BRANCH))
+def test_the_metadata_reader_accepts_a_router_that_is_a_branch_of_the_root_gate(name: str) -> None:
+    from screamingface._evaluation.topology import _topology_from_expression
+
+    topology = _topology_from_expression(_top(METADATA[name]()))
+
+    assert topology.kind == "gate"
+    assert getattr(topology, _ACCEPTED_BRANCH[name]).kind == "router"
+
+
+@pytest.mark.parametrize(
+    "name",
+    sorted(METADATA.keys() - _ACCEPTED_MEMBER - _ACCEPTED_LAST - _ACCEPTED_BRANCH.keys()),
+)
 def test_the_binding_check_says_a_complete_router_node_was_refused(name: str) -> None:
     from screamingface._evaluation.topology import (
         _RouterBelowRootError,

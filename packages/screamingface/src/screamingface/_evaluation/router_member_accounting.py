@@ -1,9 +1,8 @@
 """The accounting plan of a Candidate: which calls a retained Router record proves never opened.
 
 FEATURE: Router placement. A root Router has one plan (``router_accounting_plan``). Any other root
-has one for each placed Router (a member of the root Fusion, the decision of a generated Gate),
-built from that Router's own ADMIT and its own operations, so one Router's record proves nothing of
-another call.
+has one for each placed Router (each place ``router_places`` names), built from that Router's own
+ADMIT and its own operations, so one Router's record proves nothing of another call.
 """
 
 from __future__ import annotations
@@ -17,12 +16,9 @@ from screamingface._evaluation.router_accounting import (
     _RouterAccountingPlan,
     router_accounting_plan,
 )
-from screamingface._evaluation.router_decision import (
-    decision_envelopes,
-    has_placed_router,
-    routers_with_position,
-)
+from screamingface._evaluation.router_decision import decision_envelopes
 from screamingface._evaluation.router_member import has_router_member, member_envelopes
+from screamingface._evaluation.router_places import has_placed_router, routers_with_position
 from screamingface._evaluation.topology import _topology_bindings
 from screamingface._operation_bindings import block_join
 from screamingface.errors import ExecutionError
@@ -50,32 +46,32 @@ def candidate_router_plan(
     """Never raises for a Candidate it cannot check: with no plan, every call keeps its row."""
 
     if kind != "router":
-        return CandidateRouterPlan(_placed_plans(url4, operations))
+        return CandidateRouterPlan(_placed_plans(kind, url4, operations))
     plan = router_accounting_plan(kind, url4, operations)
     return CandidateRouterPlan(() if plan is None else (plan,))
 
 
 def _placed_plans(
-    url4: str, operations: Sequence[OperationInfo]
+    kind: str, url4: str, operations: Sequence[OperationInfo]
 ) -> tuple[_RouterAccountingPlan, ...]:
     # WHY first: an ordinary Recipe has no Router JOIN, and its report never pays for a decode.
     if not any(operation.kind == "router" for operation in operations):
         return ()
     try:
-        return _checked_plans(url4, operations)
+        return _checked_plans(kind, url4, operations)
     except (ExecutionError, TypeError, ValueError):
         return ()
 
 
 def _checked_plans(
-    url4: str, operations: Sequence[OperationInfo]
+    kind: str, url4: str, operations: Sequence[OperationInfo]
 ) -> tuple[_RouterAccountingPlan, ...]:
     from screamingface.url4 import _decode_candidate
 
     decoded = _decode_candidate(url4)
     topology = decoded.topology
-    # WHY: a root Router under another Candidate kind contradicts the kind, so it proves nothing.
-    if not has_placed_router(topology):
+    # INVARIANT: a root of another kind contradicts the Candidate kind, so it proves nothing.
+    if topology.kind != kind or not has_placed_router(topology):
         return ()
     routes = {name: value.model for name, value in decoded.calls.items()}
     envelopes = decision_envelopes(decoded.candidate, topology, routes)

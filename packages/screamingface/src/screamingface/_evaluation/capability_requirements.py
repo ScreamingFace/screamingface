@@ -25,8 +25,8 @@ from url4 import (
 )
 
 from screamingface._evaluation.branch import _eager_references
-from screamingface._evaluation.router_decision import has_placed_router
 from screamingface._evaluation.router_ir import PREFIX
+from screamingface._evaluation.router_places import has_placed_router
 from screamingface._evaluation.router_topology import _block
 from screamingface._evaluation.topology import (
     _has_source,
@@ -40,8 +40,8 @@ from screamingface.errors import PlanningError
 ROUTER = "router-v1"
 CLASSIFY_FROZEN_COPY = "classify-frozen-copy-v1"
 ROUTER_INPUT_REF = "router-input-ref-v1"
-# C12: a Router that is not the root: a direct member of the root Fusion, a Gate's decision, or the
-# last stage of a Pipeline.
+# C12: a Router that is not the root: a direct member of the root Fusion, a Gate's decision, the
+# last stage of a Pipeline, or a whole branch of a Gate.
 ROUTER_PLACEMENT = "router-placement-v1"
 # FEATURE (SyftHub route, PD42): a plan that reads a SyftHub source needs the Engine to run the
 # route for a benchmark Candidate (spec D16.6).
@@ -59,7 +59,7 @@ def capabilities_for(
 ) -> frozenset[str]:
     """The IDs a plan of these root Candidate kinds needs; ``frozen_copy`` for capture or replay,
     ``prepared`` when a Router input is stored on the Engine or sent by reference (C14), and
-    ``placed`` when a Router is below the root (``router_decision``).
+    ``placed`` when a Router is below the root (``router_places``).
 
     INVARIANT (C12): only a Router and a SyftHub source need an ID today; every other plan is empty
     and asks the Engine nothing. ``classify-frozen-copy-v1``, ``router-input-ref-v1`` and

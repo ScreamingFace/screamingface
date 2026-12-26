@@ -146,7 +146,7 @@ class _RecipeTopology:
     then_branch: _RecipeTopology | _BranchWord | None = None
     otherwise_branch: _RecipeTopology | _BranchWord | None = None
     selectors: tuple[_RecipeTopology, ...] = ()
-    # C15 Router (kind "router"; the positions are in ``router_decision``): its call bindings.
+    # C15 Router (kind "router"; the positions are in ``router_places``): its call bindings.
     router: _RouterCalls | None = None
     # PD38 source (kind "source"): its full id (PD50), its query and its limit. The query is a
     # text, the request mark sf.REQUEST (None: the call reads '$input', PD51), or the model node of
@@ -546,9 +546,9 @@ def _topology_from_expression(value: Expression) -> _RecipeTopology:
     recipe = payload["recipe"]
     if isinstance(recipe, dict) and recipe.get("kind") == "router":
         # C15 rule 2: a root Router node has its own closed reader; below the root only a direct
-        # member of the root Fusion (rule 2a), the decision of a generated Gate (rule 2d) and the
-        # end of a Pipeline or of such a Gate's `then` (rule 2f) do, and _decode_node refuses
-        # every other one.
+        # member of the root Fusion (rule 2a), the decision of a generated Gate (rule 2d), the end
+        # of a Pipeline or of such a Gate's `then` (rule 2f) and a branch of a chained Gate do, and
+        # _decode_node refuses every other one.
         from screamingface._evaluation.router_topology import read_router_node
 
         return read_router_node(recipe)
@@ -729,10 +729,13 @@ def _router_calls(value: _RecipeTopology) -> dict[str, object]:
     return value.router.payload()
 
 
-def _decode_node(value: object, *, root: bool = False, then: bool = False) -> _RecipeTopology:
+def _decode_node(
+    value: object, *, root: bool = False, then: bool = False, chained: bool = False
+) -> _RecipeTopology:
     """One node; ``root`` says it is the whole Recipe, so a Fusion's direct member can be a Router
     and a Pipeline can end in a generated Gate or a Router; ``then`` says it is the ``then`` of such
     a Gate, where an unnamed Pipeline can end in one of them too (C15 rules 2a, 2d and 2f).
+    ``chained`` says it is the ``otherwise`` of a chained Gate; a Gate there or at the root is one.
 
     WHY passed, not inferred in the decoders: a Gate panel and a Fusion under a Pipeline are
     Fusion nodes too, and neither takes a Router."""
@@ -741,14 +744,18 @@ def _decode_node(value: object, *, root: bool = False, then: bool = False) -> _R
         raise ValueError("URL4 Candidate has invalid Recipe topology metadata")
     # WHY lazy: the generated Gate's reader imports this module.
     from screamingface._evaluation.router_gate_metadata import (
+        decode_chained_gate,
         decode_routed_pipeline,
         ends_in_router,
+        is_chained_gate,
         is_generated_gate,
         misplaced_gate,
     )
 
     if is_generated_gate(value):
         raise misplaced_gate(value)
+    if (root or chained) and is_chained_gate(value):
+        return decode_chained_gate(value)
     optional = value.get("optional", False)
     if not isinstance(optional, bool):
         raise ValueError("URL4 Candidate has invalid optional policy metadata")
@@ -1175,8 +1182,16 @@ def _decode_self_corrective(
 _GATE_INVALID = "URL4 Candidate has invalid Gate topology metadata"
 
 
-def _decode_gate(value: dict[object, object], name: str, binding: str) -> _RecipeTopology:
-    """A Gate node (E4c): both branches, an optional panel block, optional selector calls."""
+def _decode_gate(
+    value: dict[object, object],
+    name: str,
+    binding: str,
+    *,
+    read_then: Callable[[object], _RecipeTopology | _BranchWord] | None = None,
+    read_otherwise: Callable[[object], _RecipeTopology | _BranchWord] | None = None,
+) -> _RecipeTopology:
+    """A Gate node (E4c): both branches, an optional panel block, optional selector calls. The
+    readers are the ones of a chained Gate, where a branch can be a Router."""
 
     required = {"binding", "kind", "name", "otherwise", "then"}
     if not required <= set(value) <= required | {"panel", "selectors"}:
@@ -1188,8 +1203,8 @@ def _decode_gate(value: dict[object, object], name: str, binding: str) -> _Recip
         panel = _decode_node(value["panel"])
         if panel.kind != "fusion":
             raise ValueError(_GATE_INVALID)
-    then = _decode_branch(value["then"])
-    otherwise = _decode_branch(value["otherwise"])
+    then = (read_then or _decode_branch)(value["then"])
+    otherwise = (read_otherwise or _decode_branch)(value["otherwise"])
     if then == "skip" or (panel is None and "step" in (then, otherwise)):
         raise ValueError(_GATE_INVALID)
     return _RecipeTopology(
