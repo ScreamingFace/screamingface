@@ -437,6 +437,8 @@ def test_a_router_is_a_direct_fanout_member() -> None:
     assert sf.Fanout([router, "provider/other"]).members[0] is router
 
 
-def test_a_router_pipeline_stage_is_refused_when_authored() -> None:
-    with pytest.raises(TypeError):
-        sf.Pipeline([_router()])
+def test_a_chain_of_one_router_is_accepted_when_authored() -> None:
+    # C18: the chain ends in the Router, and its last stage takes one.
+    router = _router()
+
+    assert sf.Pipeline([router])._stage_values() == (router,)

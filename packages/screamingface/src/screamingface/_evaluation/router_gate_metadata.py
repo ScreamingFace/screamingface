@@ -1,13 +1,15 @@
-"""Read the generated Gate of a sf.Router stage from the Recipe metadata (C15 rules 2d and 2e, C18).
+"""Read a sf.Router stage from the Recipe metadata (C15 rules 2d, 2e and 2f, C18).
 
-FEATURE: Router placement, the stages after a Router. ``router >> stages`` is one Gate node whose
+FEATURE: Router placement, a stage of a Pipeline. ``router >> stages`` is one Gate node whose
 ``decision`` is the Router's node and whose ``then`` holds the stages::
 
     {"binding": "gate_G_block", "decision": RouterNode, "kind": "gate", "name": "gate",
      "otherwise": "abstain", "then": Node}
 
 with ``selectors``, a non-empty list, as the one further key. It stands only as the last stage of
-the root Pipeline, or of the unnamed Pipeline that is the ``then`` of another one.
+the root Pipeline, or of the unnamed Pipeline that is the ``then`` of another one. A Router with no
+stage after it is its own closed node, as the last stage of such a Pipeline or as the whole
+``then``.
 INVARIANT: the raw node is what is closed, with any ``optional`` key still in it. A Gate node with
 no ``decision`` keeps its own reader (``topology._decode_gate``), which refuses that key.
 """
@@ -48,12 +50,39 @@ def misplaced_gate(value: Mapping[object, object]) -> ValueError:
     return (_RouterBelowRootError if _decides_on_router(value) else ValueError)(_GATE_INVALID)
 
 
+def ends_in_router(value: Mapping[object, object]) -> bool:
+    """Whether a raw Pipeline node has the binding of the complete Router node that ends it.
+
+    WHY the binding too: a node that names another block keeps the refusal of the binding check.
+    """
+
+    stages = value.get("stages") if value.get("kind") == "pipeline" else None
+    if not isinstance(stages, list) or not stages:
+        return False
+    end = cast("list[object]", stages)[-1]
+    return _is_router(end) and cast("_GateNode", end)["binding"] == value.get("binding")
+
+
+def _is_router(value: object) -> bool:
+    return isinstance(value, dict) and complete_router(cast("_GateNode", value))
+
+
 def decode_routed_pipeline(value: dict[object, object], name: str, binding: str) -> _RecipeTopology:
-    """A Pipeline node whose last stage can be a generated Gate."""
+    """A Pipeline node whose last stage can be a generated Gate or a Router.
+
+    INVARIANT (rule 2f): such a Router gives the node its ``router_N_block`` binding, which the
+    shared pattern does not name; ``_decode_pipeline`` holds the two to be equal.
+    """
 
     with _RouterSeen() as router:
+        # WHY before the first stage: the binding check, which this node skips, saw the Router
+        # there too, so a refusal of any earlier part still says where the Router is.
+        router.seen = ends_in_router(value)
 
         def last(stage: object) -> _RecipeTopology:
+            if _is_router(stage):
+                router.seen = True
+                return read_router_node(cast("_GateNode", stage))
             if not is_generated_gate(stage):
                 return _decode_node(stage)
             gate = cast("_GateNode", stage)
@@ -64,8 +93,7 @@ def decode_routed_pipeline(value: dict[object, object], name: str, binding: str)
 
 
 def _decides_on_router(gate: Mapping[object, object] | _GateNode) -> bool:
-    decision = cast("_GateNode", gate).get("decision")
-    return isinstance(decision, dict) and complete_router(decision)
+    return _is_router(cast("_GateNode", gate).get("decision"))
 
 
 def _generated_gate(gate: _GateNode) -> _RecipeTopology:
@@ -86,10 +114,14 @@ def _generated_gate(gate: _GateNode) -> _RecipeTopology:
         name="gate",
         binding=binding,
         decision=read_router_node(cast("_GateNode", gate["decision"])),
-        then_branch=_decode_node(then, then=True),
+        then_branch=(
+            read_router_node(cast("_GateNode", then))
+            if _is_router(then)
+            else _decode_node(then, then=True)
+        ),
         otherwise_branch="abstain",
         selectors=_decode_selectors(gate.get("selectors", [])),
     )
 
 
-__all__ = ["decode_routed_pipeline", "is_generated_gate", "misplaced_gate"]
+__all__ = ["decode_routed_pipeline", "ends_in_router", "is_generated_gate", "misplaced_gate"]

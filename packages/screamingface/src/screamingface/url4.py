@@ -78,6 +78,7 @@ from screamingface._operation_bindings import (
     OPERATION_BINDING,
     OPERATION_BINDING_PARAM,
     REFERENCE_END,
+    ROUTER_BLOCK,
     SOURCE_BINDING,
     SOURCE_BINDING_NAME,
     block_join,
@@ -204,10 +205,11 @@ def _decode_candidate(
     candidate, linked = _candidate_expression(root)
     calls = _calls(candidate)
     topology = _topology_from_expression(candidate)
-    # C15 rule 3: a Router's result is its block, which FINAL_BINDING does not name.
+    # C15 rules 3 and 3f: the result of a Router, or of a Pipeline that ends in one, is the Router's
+    # block, which FINAL_BINDING does not name.
     final = (
         router_final_binding(candidate, topology, calls)
-        if topology.kind == "router"
+        if ROUTER_BLOCK.fullmatch(topology.binding)
         else _final_binding(candidate, calls, topology)
     )
     topology = _validate_topology(
@@ -407,7 +409,7 @@ def _validate_topology(
     joins = {
         node.router.synthesizer: block_join(node.binding)
         for node in routers_with_position(value)
-        if node.router is not None
+        if node.router is not None and node.router.synthesizer is not None
     }
     for name, binding in bindings.items():
         if calls[name].dependencies != binding.context_dependencies:

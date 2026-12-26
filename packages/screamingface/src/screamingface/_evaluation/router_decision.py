@@ -1,8 +1,9 @@
-"""Read a sf.Router that is the decision of a generated Gate (C15 rules 4d to 4g, C18).
+"""Read a sf.Router that is a stage of a Pipeline (C15 rules 3f and 4d to 4g, C18).
 
-FEATURE: Router placement, the stages after a Router. ``router >> stages`` compiles to the Router
-block and one generated Gate, whose ``then`` holds the stages. These readers answer four questions
-for every consumer:
+FEATURE: Router placement, a stage of a Pipeline. ``router >> stages`` compiles to the Router
+block and one generated Gate, whose ``then`` holds the stages; a Router with no stage after it is
+its block alone, the result of its source list. Both are a *decision* in the names here. These
+readers answer four questions for every consumer:
 
 - where a Router can be in a checked Candidate (``routers_with_position``, ``has_placed_router``,
   ``places_router``);
@@ -37,6 +38,7 @@ from screamingface._evaluation.router_topology import (
     _block,
     check_router_admit,
     checked_router,
+    router_final_binding,
 )
 from screamingface._evaluation.topology import (
     _has_router,
@@ -68,7 +70,8 @@ _BLOCK_NAME = r"router_[1-9][0-9]*_block"
 
 def routers_with_position(topology: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
     """The Router nodes in the places a Router can have: the root, a direct member of the root
-    Fusion, and the decision of a Gate; a node outside them is none of these."""
+    Fusion, the decision of a Gate, the whole ``then`` of such a Gate and the last stage of a
+    Pipeline; a node outside them is none of these."""
 
     if topology.kind == "router":
         return (topology,)
@@ -80,6 +83,10 @@ def routers_with_position(topology: _RecipeTopology) -> tuple[_RecipeTopology, .
 def _decisions(node: _RecipeTopology) -> Iterator[_RecipeTopology]:
     if node.decision is not None:
         yield node.decision
+    then = () if node.decision is None else (node.then_branch,)
+    for last in (*node.stages[-1:], *then):
+        if isinstance(last, _RecipeTopology) and last.kind == "router":
+            yield last
     for child in _topology_children(node):
         yield from _decisions(child)
 
@@ -127,7 +134,7 @@ def rows_name_routers(
 def checked_decision_routers(
     candidate: Expression, topology: _RecipeTopology, routes: Mapping[str, str]
 ) -> dict[str, Router]:
-    """Rules 4d and 4e, then rule 4: the ``sf.Router`` of each decision, by its block binding."""
+    """Rules 3f, 4d, 4e, then rule 4: the ``sf.Router`` of each decision, by its block binding."""
 
     return checked_decisions(candidate, topology, routes)[0]
 
@@ -153,7 +160,7 @@ def checked_decisions(
                 row for row in rows if row.get("binding") == block_join(node.binding)
             ],
         )
-        for scope, node in _decision_scopes(candidate, topology)
+        for scope, node in _decision_scopes(candidate, topology, routes)
     }
     nodes = {binding: node for binding, (_, node) in checked.items()}
     routers = {binding: router for binding, (router, _) in checked.items()}
@@ -163,16 +170,22 @@ def checked_decisions(
 def _with_decisions(
     node: _RecipeTopology, decisions: Mapping[str, _RecipeTopology]
 ) -> _RecipeTopology:
-    gate = _generated_gate(node)
-    if gate is None or gate.decision is None:
+    if node.kind == "router":
+        return decisions[node.binding]
+    end = _ending(node)
+    if end is None:
         return node
-    then = gate.then_branch
-    selected = replace(
-        gate,
-        decision=decisions[gate.decision.binding],
-        then_branch=_with_decisions(then, decisions) if isinstance(then, _RecipeTopology) else then,
-    )
-    return replace(node, stages=(*node.stages[:-1], selected))
+    if end.decision is None:
+        end = decisions[end.binding]
+    else:
+        then = end.then_branch
+        inner = isinstance(then, _RecipeTopology)
+        end = replace(
+            end,
+            decision=decisions[end.decision.binding],
+            then_branch=_with_decisions(then, decisions) if inner else then,
+        )
+    return replace(node, stages=(*node.stages[:-1], end))
 
 
 def decision_envelopes(
@@ -182,44 +195,58 @@ def decision_envelopes(
 
     return {
         node.binding: check_router_admit(scope, node, routes)
-        for scope, node in _decision_scopes(candidate, topology)
+        for scope, node in _decision_scopes(candidate, topology, routes)
     }
 
 
 def _decision_scopes(
-    candidate: Expression, topology: _RecipeTopology
+    candidate: Expression, topology: _RecipeTopology, routes: Mapping[str, str]
 ) -> list[tuple[Expression, _RecipeTopology]]:
-    """Each decision node with the one source list that holds its Gate (rule 4d), linked (4e).
+    """Each stage Router with its scope: a decision with the one source list that holds its Gate
+    (rule 4d), linked (4e), and the Router that ends the stages with the source list whose result
+    it is (3f).
 
-    INVARIANT: every decision of the topology is found on the one path of generated Gates, once;
-    a decision anywhere else has no scope and is refused, never skipped.
+    INVARIANT: every stage Router of the topology is found on the one path of generated Gates,
+    once; one anywhere else has no scope and is refused, never skipped.
     """
 
     found: list[tuple[Expression, _RecipeTopology]] = []
     scope: Expression | None = candidate
-    gate = _generated_gate(topology)
-    while gate is not None and gate.decision is not None:
-        if scope is None or _linked_router(scope, gate.binding) != gate.decision.binding:
+    end = _ending(topology)
+    while end is not None:
+        if scope is None:
             raise ValueError(_DEFINITION)
-        found.append((scope, gate.decision))
-        opened = _then_body(_block(scope, gate.binding), gate.binding)
+        if end.decision is None:
+            router_final_binding(scope, end, routes)
+            found.append((scope, end))
+            break
+        if _linked_router(scope, end.binding) != end.decision.binding:
+            raise ValueError(_DEFINITION)
+        found.append((scope, end.decision))
+        opened = _then_body(_block(scope, end.binding), end.binding)
         scope = None if opened is None else opened[1]
-        then = gate.then_branch
-        inner = isinstance(then, _RecipeTopology) and not then.named
-        gate = _generated_gate(then) if inner else None
+        end = _then_ending(end.then_branch)
     bindings = [node.binding for _, node in found]
     if len(set(bindings)) != len(bindings) or len(bindings) != len(list(_decisions(topology))):
         raise ValueError(_DEFINITION)
     return found
 
 
-def _generated_gate(node: object) -> _RecipeTopology | None:
-    """The generated Gate a pipeline ends in, or None."""
+def _ending(node: _RecipeTopology) -> _RecipeTopology | None:
+    """The generated Gate or the Router a pipeline ends in, or None."""
 
-    if not isinstance(node, _RecipeTopology) or node.kind != "pipeline" or node.optional:
+    if node.kind != "pipeline" or node.optional or not node.stages:
         return None
-    last = node.stages[-1] if node.stages else None
-    return last if last is not None and last.decision is not None else None
+    last = node.stages[-1]
+    return last if last.kind == "router" or last.decision is not None else None
+
+
+def _then_ending(then: object) -> _RecipeTopology | None:
+    """``_ending`` for the ``then`` of a generated Gate, which can be the Router itself."""
+
+    if not isinstance(then, _RecipeTopology) or then.named:
+        return None
+    return then if then.kind == "router" else _ending(then)
 
 
 def _linked_router(scope: Expression, gate_block: str) -> str | None:

@@ -430,7 +430,22 @@ def test_the_metadata_reader_accepts_a_direct_root_fusion_member(name: str) -> N
     assert [member.kind for member in topology.members].count("router") == 1
 
 
-@pytest.mark.parametrize("name", sorted(METADATA.keys() - _ACCEPTED_MEMBER))
+# The two inputs whose Router node ends the root Pipeline and shares its binding (C15 rule 2f).
+_ACCEPTED_LAST = {"N20-pipeline-sole-stage", "pipeline-last-stage"}
+
+
+@pytest.mark.parametrize("name", sorted(_ACCEPTED_LAST))
+def test_the_metadata_reader_accepts_a_router_that_ends_the_root_pipeline(name: str) -> None:
+    from screamingface._evaluation.topology import _topology_from_expression
+
+    topology = _topology_from_expression(_top(METADATA[name]()))
+
+    assert topology.kind == "pipeline"
+    assert topology.stages[-1].kind == "router"
+    assert topology.stages[-1].binding == topology.binding
+
+
+@pytest.mark.parametrize("name", sorted(METADATA.keys() - _ACCEPTED_MEMBER - _ACCEPTED_LAST))
 def test_the_binding_check_says_a_complete_router_node_was_refused(name: str) -> None:
     from screamingface._evaluation.topology import (
         _RouterBelowRootError,

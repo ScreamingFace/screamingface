@@ -60,7 +60,7 @@ from url4 import ref as url4_ref
 from screamingface._evaluation.combine_spec import canonical_json
 from screamingface._evaluation.model import _compiled_operation
 from screamingface._evaluation.topology import _BranchWord, _RecipeTopology
-from screamingface._operation_bindings import SOURCE_BINDING, block_join, gate_join
+from screamingface._operation_bindings import SOURCE_BINDING, block_join
 from screamingface._surface.selectors import LLMClassifier, RegexClassifier, Selector
 from screamingface.branch import (
     GATE_IN_LOOP,
@@ -1018,9 +1018,10 @@ def _branch_topology(body: _Body) -> _RecipeTopology | _BranchWord:
 
 
 def _terminal(reference: str) -> str:
-    """The binding whose recorded result JOIN copies: an inner Gate block names its JOIN."""
+    """The binding whose recorded result JOIN copies: an inner Gate or Router block names its
+    JOIN."""
 
-    return gate_join(reference.removeprefix("$"))
+    return block_join(reference.removeprefix("$"))
 
 
 def _calls_range(nodes: Sequence[Node], ranges: dict[str, _Range]) -> _Range:

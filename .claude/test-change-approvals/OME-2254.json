@@ -1,0 +1,33 @@
+{
+  "issue": "OME-2254",
+  "branch": "OME-2254-sdk-router-pipeline-last-stage",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-26",
+  "reason": "Update six existing test files for lifted trailing-Pipeline sf.Router support: accept Pipeline stage with a Router holder in test_router_member_surface.py, accept a single-Router Pipeline in test_router_surface.py, move N20 from the binding check to rule 6 in test_router_recipe_metadata.py, update topology reader expectations for N20-pipeline-sole-stage and pipeline-last-stage in test_router_chat_placement.py while preserving chat refusals, move four trailing-Router cases from refused to accepted in test_router_stage_surface.py while keeping the remaining nine refused, and assert that both decoders accept a single-stage Pipeline wrapping a Vote Router in test_router_subset_vote_metadata.py while chat still refuses it.",
+  "files": {
+    "packages/screamingface/tests/test_router_chat_placement.py": {
+      "base_blob": "b5aad5dc07628835a48c9c7c6da4403165cc1aba",
+      "approved_blob": "535010513da6f8db68c3a02c56980f5b50642f94"
+    },
+    "packages/screamingface/tests/test_router_member_surface.py": {
+      "base_blob": "f20152e513bfc5cf770bd474c8cffbf8069debad",
+      "approved_blob": "38c7978f47049826a8106d824bff40cba22c0fc6"
+    },
+    "packages/screamingface/tests/test_router_recipe_metadata.py": {
+      "base_blob": "023b51e5fb3ab15212255576dd94aabf4e9c3213",
+      "approved_blob": "112226498ad0e4fb8b5de8e53a1151b5f5f7fe72"
+    },
+    "packages/screamingface/tests/test_router_stage_surface.py": {
+      "base_blob": "d4addf478d119b31a40f0d1bb42da312fb2c641f",
+      "approved_blob": "e6e97ea59cb446977e048ee69bd021979d45b33a"
+    },
+    "packages/screamingface/tests/test_router_subset_vote_metadata.py": {
+      "base_blob": "eedd89b7419c0270acde03d15570cc4f2e37b4ea",
+      "approved_blob": "7d3ad6e9d3e0c43080528f1ffa1b6b4f972a2a20"
+    },
+    "packages/screamingface/tests/test_router_surface.py": {
+      "base_blob": "048938ba3df0e3356d353ce87eb24123ccd0c8a0",
+      "approved_blob": "cea441cc164d926a4ee0939b9baf58287a04e751"
+    }
+  }
+}
