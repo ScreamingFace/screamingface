@@ -55,3 +55,8 @@ Three self-reviews of PR #2381 (repo lanes; privacy and authorization; concurren
     - The preflight counts runs with a note once, not once per edit-history row.
     - The dropped-notes line also appears when something else refuses the rollback.
   - **Not changed:** staff delete or purge racing a withdrawal in one re-grade family can deadlock. PostgreSQL aborts one side (a retryable 503, or a staff error with nothing deleted), and no data is lost.
+- Self-review round 7 (2026-12-26): one important finding. The clean-round count went back to 0.
+  - **A withdrawal racing a staff delete of the run's original answered 204 and withdrew nothing (reproduced on PostgreSQL).** `withdraw_run` now takes the original from the named row after locking it.
+  - **The Pareto-input and history-input withdrawn filters had no test.** `test_withdrawal_board_inputs.py` now pins both, as well as the count; removing either filter fails it.
+  - **Two tests matched a regex against the purge refusal.** They now compare the whole message.
+  - **Not changed:** the owner's changed replay racing their own withdrawal gets a retryable 409, and the retry gets 410. Nothing is published.

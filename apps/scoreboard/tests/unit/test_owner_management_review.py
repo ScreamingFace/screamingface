@@ -26,6 +26,14 @@ cloudflare_app = test_score_metadata_patch.cloudflare_app
 pytestmark = pytest.mark.asyncio
 
 
+def _digest_mismatch(actual: str, expected: str) -> str:
+    """The whole refusal `purge_private_benchmark` raises when the reviewed digest is stale."""
+    return (
+        f"database sha256 {actual} does not match saved export sha256 {expected}; "
+        "nothing was purged"
+    )
+
+
 async def test_unverified_replay_cannot_clear_a_verified_fusion_note(
     client: AsyncClient, cloudflare_app: FastAPI
 ) -> None:
@@ -101,8 +109,9 @@ async def test_withdrawal_changes_staff_backup_and_invalidates_reviewed_digest(
     )
     assert public_backup.backup() == format_jsonl_bytes(current)
     await Benchmark.filter(id="hle").update(visibility="private")
-    with pytest.raises(PurgeRefused, match="does not match"):
+    with pytest.raises(PurgeRefused) as refused:
         await purge_private_benchmark("hle", export_sha256(original), confirmed=True)
+    assert str(refused.value) == _digest_mismatch(export_sha256(current), export_sha256(original))
     assert await Score.exists(id=score_id)
     await purge_private_benchmark("hle", export_sha256(current), confirmed=True)
     assert not await Benchmark.exists(id="hle")
@@ -167,6 +176,8 @@ async def test_staff_purge_waits_for_inflight_withdrawal_before_certifying_diges
     async with asyncio.TaskGroup() as group:
         group.create_task(hold_withdrawal_until_purge_waits())
         await withdrawing.wait()
-        with pytest.raises(PurgeRefused, match="does not match"):
+        with pytest.raises(PurgeRefused) as refused:
             await purge_private_benchmark("hle", digest, confirmed=True)
+    actual = export_sha256(await collect_submissions("hle"))
+    assert str(refused.value) == _digest_mismatch(actual, digest)
     assert (await Score.get(id=score_id)).withdrawn_at is not None

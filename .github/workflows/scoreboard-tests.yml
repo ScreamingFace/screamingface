@@ -234,6 +234,8 @@ jobs:
             tests/unit/test_retry_key_ownership.py \
             tests/unit/test_migration_0030_reverse.py \
             tests/unit/test_owner_rollback_preflight.py \
+            tests/unit/scores/test_withdrawal_family_races.py \
+            tests/unit/scores/test_withdrawal_board_inputs.py \
             tests/unit/test_delete_scores_postgres.py \
             tests/unit/test_readyz_pool_postgres.py \
             tests/unit/test_score_text_validation.py \

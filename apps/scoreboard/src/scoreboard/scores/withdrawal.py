@@ -35,16 +35,17 @@ async def withdraw_run(score_id: UUID, owner: str) -> bool:
         target = await owned.first()
         if target is None:
             return False
-        # WHY getattr: Tortoise adds the `_id` attribute of a foreign key at runtime (as in
-        # `store._score_to_schema`). `regraded_from` never changes, so an unlocked read is safe.
-        source_id = cast("UUID | None", getattr(target, "regraded_from_id"))
-        original_id = source_id or target.id
+        original_id = _original_id(target)
         # INVARIANT: the original is always locked first, then the named score, so two
         # withdrawals in one family queue on the original instead of deadlocking. Both locks use a
         # model projection: `values()` drops the lock silently (`ScoreStore.metadata_row_query`).
         await Score.filter(id=original_id).using_db(connection).select_for_update().first()
-        if await owned.select_for_update().first() is None:
+        locked = await owned.select_for_update().first()
+        if locked is None:
             return False
+        # WHY re-read: deleting the original (staff `delete_scores`) sets `regraded_from` to NULL
+        # while this waited. The named row is then its own original, and it is already locked.
+        original_id = _original_id(locked)
         family = Score.filter(
             Q(id=original_id) | Q(regraded_from_id=original_id),
             submitted_by=owner,
@@ -58,3 +59,10 @@ async def withdraw_run(score_id: UUID, owner: str) -> bool:
             content_hash=None,
         )
     return True
+
+
+def _original_id(score: Score) -> UUID:
+    # WHY getattr: Tortoise adds the `_id` attribute of a foreign key at runtime (as in
+    # `store._score_to_schema`).
+    source_id = cast("UUID | None", getattr(score, "regraded_from_id"))
+    return source_id or cast(UUID, score.id)
