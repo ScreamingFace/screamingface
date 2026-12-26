@@ -132,6 +132,8 @@ _ASSET_BUNDLE = {
     "healthbench-worst30": "healthbench-worst30",
     "healthbench-professional": "healthbench-professional",
     "gdpval-text": "gdpval-text",
+    "inspect-paws": "inspect-paws",
+    "inspect-commonsense_qa": "inspect-commonsense_qa",
 }
 
 _ASSETS_ENV = "SCREAMINGFACE_E2E_ASSETS"
