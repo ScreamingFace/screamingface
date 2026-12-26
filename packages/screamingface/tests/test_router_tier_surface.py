@@ -325,7 +325,6 @@ ELSEWHERE: dict[str, tuple[Callable[[sf.Recipe], object], str]] = {
         lambda value: sf.Fanout(["a/b", "a/c"]) >> sf.Synthesize(value),
         "sf.Synthesize model",
     ),
-    "budget": (lambda value: sf.WithBudget(value, max_tokens=10), "sf.WithBudget recipe"),
     "loop-member": (
         lambda value: sf.CorrectiveLoop([value, "a/b"], judge="a/j"),
         "CorrectiveLoop member",

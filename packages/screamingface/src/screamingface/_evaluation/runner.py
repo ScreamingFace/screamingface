@@ -25,7 +25,7 @@ from screamingface._core.ports import (
 from screamingface._environment import SDK_PACKAGE_ROOT
 from screamingface._evaluation.benchmark import _BenchmarkResource
 from screamingface._evaluation.candidate import recipes_need_operators
-from screamingface._evaluation.capability_requirements import capabilities_for
+from screamingface._evaluation.capability_requirements import capabilities_for, needs_placement
 from screamingface._evaluation.case_selection import selected_cases
 from screamingface._evaluation.classifier_preflight import (
     _AsyncClassifierReading,
@@ -56,7 +56,6 @@ from screamingface._evaluation.outcome import (
     settle,
 )
 from screamingface._evaluation.router_member import router_selectors
-from screamingface._evaluation.router_places import places_router
 from screamingface._evaluation.router_prepare import recipes_bind_definitions, recipes_pin_catalog
 from screamingface._evaluation.router_site_limit import check_evaluation_routers
 from screamingface._evaluation.source_run import sent_source_auth
@@ -529,7 +528,7 @@ def _plan_capabilities(
         frozen_copy=capture,
         source=source,
         prepared=prepared,
-        placed=any(places_router(candidate) for candidate in candidates),
+        placed=any(needs_placement(candidate) for candidate in candidates),
     )
 
 

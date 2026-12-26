@@ -77,7 +77,14 @@ class WithBudget(Recipe):
             raise ValueError(_BU11)
         # WHY allow_source: spec D16.3 does not refuse a budget. It wraps the whole candidate, and
         # the compile checks of the candidate still apply.
-        recipe_value = _recipe(recipe, "sf.WithBudget recipe", allow_source=True)
+        # WHY every recipe that holds a sf.Router (C18): for the same reason. The pieces of the
+        # recipe have checked each place of a Router already, so the budget has no rule of its own.
+        # WHY lazy: router_positions.py builds on the recipes that import this module.
+        from screamingface._surface.router_positions import holds_router
+
+        recipe_value = _recipe(
+            recipe, "sf.WithBudget recipe", allow_source=True, allow_router=holds_router(recipe)
+        )
         object.__setattr__(self, "recipe", recipe_value)
         usd_cap = _cap(budget_usd, "usd", "sf.WithBudget", CAP_KEYWORDS["usd"])
         tokens_cap = _cap(max_tokens, "tokens", "sf.WithBudget", CAP_KEYWORDS["tokens"])

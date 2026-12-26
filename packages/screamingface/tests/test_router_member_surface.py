@@ -79,7 +79,6 @@ _HOLDERS: dict[str, Callable[[], sf.Recipe]] = {"router": llm_router, "fusion": 
 _POSITIONS: dict[str, Callable[[sf.Recipe], object]] = {
     "Pipeline stage": lambda value: sf.Pipeline(["a/b", value]),
     "sf.Synthesize model": sf.Synthesize,
-    "sf.WithBudget recipe": lambda value: sf.WithBudget(value, max_tokens=10),
     "CorrectiveLoop member": lambda value: sf.CorrectiveLoop([value, "a/b"], judge="a/j"),
     "CorrectiveLoop judge": lambda value: sf.CorrectiveLoop(["a/b", "a/c"], judge=value),
     "SelfCorrective model": sf.SelfCorrective,
@@ -105,6 +104,11 @@ def test_a_last_stage_a_writer_a_gate_branch_and_a_cascade_tier_take_a_router(
     position: str,
 ) -> None:
     assert isinstance(_POSITIONS[position](_HOLDERS["router"]()), _TAKES_A_ROUTER[position])
+
+
+@pytest.mark.parametrize("holder", sorted(_HOLDERS))
+def test_a_budget_takes_a_router_and_a_recipe_that_holds_one(holder: str) -> None:
+    assert isinstance(sf.WithBudget(_HOLDERS[holder](), max_tokens=10), sf.WithBudget)
 
 
 @pytest.mark.parametrize(

@@ -67,7 +67,7 @@ def test_an_estimate_stands_on_a_router_branch() -> None:
     assert isinstance(lowered, BranchNode)
     assert lowered.then == llm_router()
     assert lowered.estimates == ({"usd": 0.01, "tokens": 100}, None)
-    # An estimate needs a budget, and sf.WithBudget takes no Router yet: the compile says so.
+    # An estimate needs a budget, and this Gate has none: the compile says so.
     with pytest.raises(ValueError, match="sf.Estimate needs sf.WithBudget"):
         compile_stage(gate)
 
@@ -135,7 +135,6 @@ PLACES: dict[str, tuple[Callable[[sf.Recipe], object], str]] = {
     ),
     "tier": (lambda gate: sf.Cascade(gate, _LINE, OTHER), "sf.Cascade tier"),
     "last-tier": (lambda gate: sf.Cascade(OTHER, _LINE, gate), "sf.Cascade tier"),
-    "budget": (lambda gate: sf.WithBudget(gate, max_tokens=10), "sf.WithBudget recipe"),
     "loop-member": (
         lambda gate: sf.CorrectiveLoop([gate, "a/b"], judge="a/j"),
         "CorrectiveLoop member",

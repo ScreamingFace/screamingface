@@ -135,7 +135,6 @@ POSITIONS: dict[str, Callable[[sf.Recipe], object]] = {
         when=sf.label(sf.RegexClassifier([("x", "x")])) == "x", then=value, otherwise=SIBLING
     ),
     "sf.Cascade tier": lambda value: sf.Cascade(value, sf.escalate_if(sf.unanswered()), SIBLING),
-    "sf.WithBudget recipe": lambda value: sf.WithBudget(value, max_tokens=10),
 }
 
 

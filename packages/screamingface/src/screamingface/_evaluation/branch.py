@@ -59,6 +59,7 @@ from url4 import ref as url4_ref
 
 from screamingface._evaluation.combine_spec import canonical_json
 from screamingface._evaluation.model import _compiled_operation
+from screamingface._evaluation.router_ir import classify_fingerprint
 from screamingface._evaluation.topology import _BranchWord, _RecipeTopology
 from screamingface._operation_bindings import SOURCE_BINDING, block_join
 from screamingface._surface.selectors import LLMClassifier, RegexClassifier, Selector
@@ -826,23 +827,21 @@ class _Gate:
         }
 
     @functools.cached_property
-    def _ancestor_calls(self) -> list[tuple[str, list[RelExpr]]]:
-        """D7 with D10: under a Budget, the named sources in the enclosing scopes that hold a model
-        call, each with its model calls. AFTER references each one, so every call whose charge
-        DECIDE folds is upstream of DECIDE, and the spend it sees is the same on every run and on
-        replay (BU-8).
+    def _ancestor_calls(self) -> list[tuple[str, list[list[object]]]]:
+        """D7 with D10: under a Budget, the named sources in the enclosing scopes that hold a
+        charged call, each with its charged calls (``_charged``). AFTER references each one, so
+        every call whose charge DECIDE folds is upstream of DECIDE, and the spend it sees is the
+        same on every run and on replay (BU-8).
 
         WHY cached: the spec and AFTER both read it, and nothing is appended between the two."""
 
         if self._compiler._budget is None:
             return []
-        found: list[tuple[str, list[RelExpr]]] = []
+        found: list[tuple[str, list[list[object]]]] = []
         for node in self._compiler._sources:
             if not isinstance(node, Source) or node.name is None:
                 continue
-            calls = [
-                child for child in _deep(node) if isinstance(child, RelExpr) and _model_call(child)
-            ]
+            calls = list(_charged(node))
             if calls:
                 found.append((node.name, calls))
         return found
@@ -850,14 +849,7 @@ class _Gate:
     def _ancestors(self) -> list[object]:
         """D7: the fingerprints of the calls upstream of DECIDE whose charges the fold counts."""
 
-        found: list[object] = []
-        for _, calls in self._ancestor_calls:
-            for child in calls:
-                params = sorted(
-                    (key, value) for key, value in child.params if isinstance(value, str)
-                )
-                found.append([child.path, [list(pair) for pair in params]])
-        return found
+        return [call for _, calls in self._ancestor_calls for call in calls]
 
     def _spec(self, bodies: dict[str, _Body]) -> str:
         then, otherwise = bodies["then"], bodies["otherwise"]
@@ -1069,6 +1061,19 @@ def _parsed(text: str) -> Node:
 
 def _model_call(node: object) -> bool:
     return isinstance(node, RelExpr) and not node.path.startswith(_ENSEMBLE)
+
+
+def _charged(source: Source) -> Iterator[list[object]]:
+    """The ``[path, params]`` fingerprint of each call in ``source`` that the Engine records a
+    charge for: the model calls, and the classify call of a scoring sf.Router (C18), which is no
+    model call."""
+
+    for child in _deep(source):
+        if isinstance(child, RelExpr) and _model_call(child):
+            params = sorted((key, value) for key, value in child.params if isinstance(value, str))
+            yield [child.path, [list(pair) for pair in params]]
+        elif isinstance(child, Source) and (classify := classify_fingerprint(child)):
+            yield classify
 
 
 def _defined_names(nodes: Sequence[Node]) -> set[str]:

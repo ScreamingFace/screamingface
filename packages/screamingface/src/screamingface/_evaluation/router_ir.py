@@ -14,7 +14,10 @@ import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from url4 import RelExpr, Source
+
 from screamingface._evaluation.policy import _scalar, resolved_params
+from screamingface._operation_bindings import OPERATION_BINDING_PARAM
 from screamingface.model import Model
 
 if TYPE_CHECKING:
@@ -45,6 +48,27 @@ CALLS_KEYS = ("candidates", "classifier", "default", "synthesizer")
 # args). The compiler (``supports_vote``) and rule 4 (``_check_vote``) both read it.
 VOTE_RULES = (("extract", "last_line"), ("normalize", "text"))
 _BOOLEANS = {"true": True, "false": False}
+_SCORES = "_scores"
+
+
+def scores_name(join: str) -> str:
+    """The name of the source that holds the classify call of the Router ``join``."""
+
+    return f"{join}{_SCORES}"
+
+
+def classify_fingerprint(source: Source) -> list[object] | None:
+    """The ``[path, params]`` the Engine records for the classify call in ``source``, or None when
+    ``source`` holds no classify call (C18 Budget).
+
+    INVARIANT: the Engine adds the ``binding`` of the Router to the record; the call in the url4 has
+    no param, so the name of its source is what tells the Router.
+    """
+
+    call = source.value
+    if source.name is None or not isinstance(call, RelExpr) or call.path != CLASSIFY_ROUTE:
+        return None
+    return [CLASSIFY_ROUTE, [[OPERATION_BINDING_PARAM, source.name.removesuffix(_SCORES)]]]
 
 
 def model_ref(model: Model) -> dict[str, Any]:

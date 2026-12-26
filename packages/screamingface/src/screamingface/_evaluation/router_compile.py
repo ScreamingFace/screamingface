@@ -62,6 +62,7 @@ from screamingface._evaluation.router_ir import (
     MEMBER_ROUTE,
     OPEN_ROUTE,
     definition,
+    scores_name,
 )
 from screamingface._evaluation.router_names import ROOT, RouterNames, allocate, model_calls_range
 from screamingface._evaluation.router_vote_compile import supports_vote, vote_synthesis
@@ -355,10 +356,9 @@ def _evidence(
         # WHY: the scoring classifier makes no call of its own, so its route meets the Model
         # route rule here, as a selector's or a candidate's route does in its call.
         _model_route(_canonical_model(classifier.classifier))
-        sources.append(
-            _helper(names, f"{names.join}_scores", CLASSIFY_ROUTE, f"${names.admit}", "")
-        )
-        return f"{names.join}_scores"
+        scores = scores_name(names.join)
+        sources.append(_helper(names, scores, CLASSIFY_ROUTE, f"${names.admit}", ""))
+        return scores
     if isinstance(classifier, LLMClassifier):
         body, call = _selector(compiler, names, router, classifier)
         calls.append(call)
