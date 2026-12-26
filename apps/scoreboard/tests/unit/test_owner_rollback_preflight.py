@@ -56,3 +56,23 @@ async def test_a_cleared_note_in_the_edit_history_is_still_counted(
     assert (len(found.boards), found.withdrawn, found.notes) == (0, 0, 1)
     _, code = await _run_against_the_test_database(monkeypatch)
     assert code == 1
+
+
+async def test_the_override_reports_the_notes_it_will_drop(
+    tortoise_db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An allowed downgrade names the notes it drops instead of saying none were found."""
+    store = ScoreStore()
+    await _register(store, "board", "public")
+    result = await store.submit(_submission("board", "spec"), identity_verified=True)
+    await Score.filter(id=result.score.id).update(variant_note="Vote")
+    monkeypatch.setenv(check_rollback_safety.NOTES_OVERRIDE, "1")
+
+    found = await check_rollback_safety.stored_conditions()
+    verdict, code = await _run_against_the_test_database(monkeypatch)
+
+    assert (found.notes, found.notes_dropped, code) == (0, 1, 0)
+    assert verdict.splitlines() == [
+        "SAFE: no private boards or withdrawn submissions were found.",
+        "1 stored variant note(s) will be dropped: SCOREBOARD_0030_DROP_VARIANT_NOTES=1 is set.",
+    ]

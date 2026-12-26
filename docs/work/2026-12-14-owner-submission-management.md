@@ -47,3 +47,6 @@ Three self-reviews of PR #2381 (repo lanes; privacy and authorization; concurren
   - **`DELETE /v1/scores/{id}` documented only 204 and 422.** It now documents 401, 403, 404 and 503 too.
   - **The owner's own new run with the same result is refused with 410.** This was decided on 2026-12-24; the spec and README now say it in words.
   - **Not changed:** the note length limit applies before trimming, matching the documented `maxLength`.
+- Self-review round 5 (2026-12-26): clean, no important findings.
+  - **Nit fixed:** with the notes override set, the preflight said no notes were found. It now names the notes it will drop (`StoredConditions.notes_dropped`).
+  - **Not changed (from main):** a HubSpot card already sent keeps a withdrawn score's counts until the person has a new due row. Scores on a board that later turns private behave the same way.

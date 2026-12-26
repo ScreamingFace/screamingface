@@ -73,10 +73,23 @@ async def private_boards() -> list[PrivateBoard]:
 
 
 def format_verdict(
-    boards: Sequence[PrivateBoard], *, running_version: str, withdrawn: int = 0, notes: int = 0
+    boards: Sequence[PrivateBoard],
+    *,
+    running_version: str,
+    withdrawn: int = 0,
+    notes: int = 0,
+    notes_dropped: int = 0,
 ) -> str:
     if not (boards or withdrawn or notes):
-        return "SAFE: no private boards, withdrawn submissions or stored variant notes were found."
+        safe = "SAFE: no private boards, withdrawn submissions or stored variant notes were found."
+        if notes_dropped:
+            # WHY: the operator set the override, so name what the downgrade drops (OME-1728).
+            safe = (
+                "SAFE: no private boards or withdrawn submissions were found.\n"
+                f"{notes_dropped} stored variant note(s) will be dropped: "
+                f"{NOTES_OVERRIDE}=1 is set."
+            )
+        return safe
 
     lines: list[str] = []
     if boards:
@@ -133,6 +146,8 @@ class StoredConditions:
     boards: list[PrivateBoard]
     withdrawn: int
     notes: int
+    # Notes the operator agreed to drop with the override; they no longer refuse the rollback.
+    notes_dropped: int = 0
 
     @property
     def refused(self) -> bool:
@@ -146,13 +161,15 @@ async def stored_conditions() -> StoredConditions:
     notes += await ScoreMetadataEvent.filter(
         Q(old_variant_note__isnull=False) | Q(new_variant_note__isnull=False)
     ).count()
+    dropped = 0
     if os.environ.get(NOTES_OVERRIDE) == "1":
         # The operator agreed to drop the notes, the same rule as migration 0030's reverse.
-        notes = 0
+        notes, dropped = 0, notes
     return StoredConditions(
         boards=await private_boards(),
         withdrawn=await Score.filter(withdrawn_at__isnull=False).count(),
         notes=notes,
+        notes_dropped=dropped,
     )
 
 
@@ -168,6 +185,7 @@ async def _run() -> tuple[str, int]:
         running_version=running_version(),
         withdrawn=found.withdrawn,
         notes=found.notes,
+        notes_dropped=found.notes_dropped,
     )
     return verdict, int(found.refused)
 
