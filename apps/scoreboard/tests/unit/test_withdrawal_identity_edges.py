@@ -119,3 +119,31 @@ async def test_another_submitter_racing_the_withdrawal_publishes(
 
     assert bob.status_code == 201, bob.text
     assert (await Score.get(id=bob.json()["id"])).submitted_by == BOB
+
+
+async def test_a_repost_of_the_withdrawn_runs_own_copy_is_refused(client: AsyncClient) -> None:
+    """The frozen copy stays with the withdrawn run as its evidence (owner decision, 2026-12-26).
+
+    Another submitter's own re-run carries its own copy and is accepted; reposting the withdrawn
+    run's copy is not.
+    """
+    captured = _sdk_payload(
+        capture_status="complete",
+        frozen_copy_id="0192a1b2-c3d4-4e5f-8a9b-0c1d2e3f4a5b",
+        answer_seed=42,
+        case_digest="a" * 64,
+    )
+    first = await client.post("/v1/scores", json=captured, headers=_as(ALICE))
+    assert first.status_code == 201, first.text
+    await _withdraw(client, first.json()["id"])
+
+    repost = await client.post("/v1/scores", json=captured, headers=_as(BOB))
+    rerun = await client.post(
+        "/v1/scores",
+        json={**captured, "frozen_copy_id": "0192a1b2-c3d4-4e5f-8a9b-0c1d2e3f4a5c"},
+        headers=_as(BOB),
+    )
+
+    assert (repost.status_code, repost.json()["detail"]["code"]) == (422, "frozen_copy_claimed")
+    assert rerun.status_code == 201, rerun.text
+    assert (await Score.get(id=rerun.json()["id"])).submitted_by == BOB
