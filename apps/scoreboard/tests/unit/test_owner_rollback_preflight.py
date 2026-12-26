@@ -76,3 +76,41 @@ async def test_the_override_reports_the_notes_it_will_drop(
         "SAFE: no private boards or withdrawn submissions were found.",
         "1 stored variant note(s) will be dropped: SCOREBOARD_0030_DROP_VARIANT_NOTES=1 is set.",
     ]
+
+
+async def test_notes_are_counted_once_per_run(
+    tortoise_db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A noted run with several edits is one run with a note, not one note per edit."""
+    store = ScoreStore()
+    await _register(store, "board", "public")
+    result = await store.submit(_submission("board", "spec"), identity_verified=True)
+    await Score.filter(id=result.score.id).update(variant_note="Vote")
+    for _ in range(3):
+        await ScoreMetadataEvent.create(
+            score_id=result.score.id,
+            edited_by="alice",
+            source="patch",
+            old_variant_note="Vote",
+            new_variant_note="Vote",
+        )
+
+    assert (await check_rollback_safety.stored_conditions()).notes == 1
+
+
+async def test_a_refused_verdict_still_names_the_notes_it_will_drop(
+    tortoise_db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ScoreStore()
+    await _register(store, "board", "private")
+    result = await store.submit(_submission("board", "spec"), identity_verified=True)
+    await Score.filter(id=result.score.id).update(variant_note="Vote")
+    monkeypatch.setenv(check_rollback_safety.NOTES_OVERRIDE, "1")
+
+    verdict, code = await _run_against_the_test_database(monkeypatch)
+
+    assert code == 1
+    assert (
+        "1 stored variant note(s) will be dropped: SCOREBOARD_0030_DROP_VARIANT_NOTES=1 is set."
+        in verdict.splitlines()
+    )

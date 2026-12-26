@@ -72,6 +72,10 @@ async def private_boards() -> list[PrivateBoard]:
     ]
 
 
+def _dropped_notes_line(count: int) -> str:
+    return f"{count} stored variant note(s) will be dropped: {NOTES_OVERRIDE}=1 is set."
+
+
 def format_verdict(
     boards: Sequence[PrivateBoard],
     *,
@@ -84,10 +88,8 @@ def format_verdict(
         safe = "SAFE: no private boards, withdrawn submissions or stored variant notes were found."
         if notes_dropped:
             # WHY: the operator set the override, so name what the downgrade drops (OME-1728).
-            safe = (
-                "SAFE: no private boards or withdrawn submissions were found.\n"
-                f"{notes_dropped} stored variant note(s) will be dropped: "
-                f"{NOTES_OVERRIDE}=1 is set."
+            safe = "SAFE: no private boards or withdrawn submissions were found.\n" + (
+                _dropped_notes_line(notes_dropped)
             )
         return safe
 
@@ -117,6 +119,8 @@ def format_verdict(
             f"migration 0030, which refuses while any exist. Keep that schema, or set "
             f"{NOTES_OVERRIDE}=1 here and on the migration run to drop them."
         )
+    if notes_dropped:
+        lines.append(_dropped_notes_line(notes_dropped))
     lines += [
         "",
         f"Package version: {running_version} (diagnostic only; not a rollback floor).",
@@ -156,11 +160,15 @@ class StoredConditions:
 
 async def stored_conditions() -> StoredConditions:
     """Count every stored condition that makes a rollback unsafe, on the open connection."""
-    # The edit history keeps a cleared note's text, so its entries count as stored notes too.
-    notes = await Score.filter(variant_note__isnull=False).count()
-    notes += await ScoreMetadataEvent.filter(
-        Q(old_variant_note__isnull=False) | Q(new_variant_note__isnull=False)
-    ).count()
+    # The edit history keeps a cleared note's text, so a run with a note in it counts too. Each
+    # event copies the run's note, so count runs, not event rows.
+    noted = set(await Score.filter(variant_note__isnull=False).values_list("id", flat=True))
+    noted |= set(
+        await ScoreMetadataEvent.filter(
+            Q(old_variant_note__isnull=False) | Q(new_variant_note__isnull=False)
+        ).values_list("score_id", flat=True)
+    )
+    notes = len(noted)
     dropped = 0
     if os.environ.get(NOTES_OVERRIDE) == "1":
         # The operator agreed to drop the notes, the same rule as migration 0030's reverse.

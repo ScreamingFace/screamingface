@@ -50,3 +50,8 @@ Three self-reviews of PR #2381 (repo lanes; privacy and authorization; concurren
 - Self-review round 5 (2026-12-26): clean, no important findings.
   - **Nit fixed:** with the notes override set, the preflight said no notes were found. It now names the notes it will drop (`StoredConditions.notes_dropped`).
   - **Not changed (from main):** a HubSpot card already sent keeps a withdrawn score's counts until the person has a new due row. Scores on a board that later turns private behave the same way.
+- Self-review round 6 (2026-12-26): clean, no important findings.
+  - **Nits fixed:**
+    - The preflight counts runs with a note once, not once per edit-history row.
+    - The dropped-notes line also appears when something else refuses the rollback.
+  - **Not changed:** staff delete or purge racing a withdrawal in one re-grade family can deadlock. PostgreSQL aborts one side (a retryable 503, or a staff error with nothing deleted), and no data is lost.
