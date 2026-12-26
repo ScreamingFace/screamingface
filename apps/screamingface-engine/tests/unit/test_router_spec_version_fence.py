@@ -302,8 +302,12 @@ async def test_a_router_sent_to_the_app_is_refused_by_an_older_worker() -> None:
     """The whole path of a raw ``GET /?q=``: the App admits and queues it, the worker refuses it."""
     harness = _Harness()
     url4 = block(fixed_definition())
+    app = harness.app()
+    app.state.settings = app.state.settings.model_copy(
+        update={"advertised_capabilities": ["router-v1", "router-placement-v1"]}
+    )
 
-    await _start(harness.app(), url4, TOPIC)
+    await _start(app, url4, TOPIC)
 
     (message,) = harness.queue.published
     assert json.loads(message)[job_env.EXPRESSION] == url4

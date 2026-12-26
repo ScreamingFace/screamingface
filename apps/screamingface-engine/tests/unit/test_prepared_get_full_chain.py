@@ -208,7 +208,7 @@ class _Chain:
         self._app_frames, self._worker_frames = JetStreamPublisher(NATS_URL), None
         settings = Settings(
             jwt_secret=SECRET, iat_window_s=WINDOW_S, prepared_input_grant_key=SecretStr(GRANT)
-        )
+        ).model_copy(update={"advertised_capabilities": ["router-v1", "router-placement-v1"]})
         queue, now = _Queue(), datetime.now(UTC)
         runner = QueueJobRunner(
             queue=queue,

@@ -91,6 +91,7 @@ from screamingface_engine.world.routing_config import RoutingBranch, RoutingProf
 from url4.core.errors import ErrorCode, ResolutionError, Url4Error
 from url4.core.nodes import Expression, Node, RelExpr, Source, Text, VarRef
 from url4.core.parser import build
+from url4.dag.compiler import LoweringRegistry
 from url4.dag.execution_carriers import (
     DynamicCall,
     ExecutionCarrierReport,
@@ -117,12 +118,15 @@ _DECLARATION_EVALUATORS = {
 }
 
 
-def _carriers(expression: str, *, chat: bool) -> ExecutionCarrierReport:
+def _carriers(
+    expression: str, *, chat: bool, registry: LoweringRegistry | None = None
+) -> ExecutionCarrierReport:
     # WHY authored sites: url4 states a call's dispatch kind only with its authored site.
     return inspect_execution_carriers(
         expression,
         evaluator_routes=_DECLARATION_EVALUATORS,
         dynamic_env=("input",) if chat else (),
+        registry=registry,
         include_authored_sites=True,
     )
 
@@ -174,7 +178,12 @@ def is_router_root(root: Expression, binding: str) -> bool:
     recipe can omit or fake it.
     """
 
-    block = _only_source(root, f"{binding}_block")
+    return is_router_block(_only_source(root, f"{binding}_block"), binding)
+
+
+def is_router_block(block: Node | None, binding: str) -> bool:
+    """Whether ``block`` is Router ``binding``'s own block, as `is_router_root` states it."""
+
     if not isinstance(block, Expression) or not _refers_to(block.intent, binding):
         return False
     params = (("binding", binding),)
@@ -214,23 +223,30 @@ def run_declarations(url4: object, shape: str) -> DefinitionSet | None:
         raise ResolutionError(str(exc), code=exc.code, permanent=exc.permanent) from None
 
 
-def prepared_get_sources(q: str, *, question: bool = True) -> tuple[SourceBinding, ...]:
+def prepared_get_sources(
+    q: str, *, question: bool = True, report: ExecutionCarrierReport | None = None
+) -> tuple[SourceBinding, ...]:
     """The inputs a marked root ``q`` holds: its question, then each definition by binding (C14).
 
     INVARIANT: no downgrade: a ``q`` refused here is never admitted as an ordinary run either.
-    ``question=False`` reads a Run's Candidate start, which holds no prepared question.
+    ``question=False`` reads a Run's Candidate start, which holds no prepared question; ``report``
+    is ``q``'s carrier report, when the caller already built it.
 
     Raises:
+        RouterLimitError: ``router_definition_invalid``, permanent: ``q`` declares one binding
+            twice or too many Routers (C16).
         RunnerRequestError: ``invalid_request``, permanent: the run would refuse ``q``, url4
             cannot read it within its depth, or it names no prepared input.
     """
-    sources = prepared_root_sources(q, question=question)
+    sources = prepared_root_sources(q, question=question, report=report)
     if sources is None:
         raise _unreadable()
     return sources
 
 
-def prepared_root_sources(q: str, *, question: bool = True) -> tuple[SourceBinding, ...] | None:
+def prepared_root_sources(
+    q: str, *, question: bool = True, report: ExecutionCarrierReport | None = None
+) -> tuple[SourceBinding, ...] | None:
     """The inputs root ``q`` holds, as `prepared_get_sources` reads them; None when the scan
     reads all of ``q`` and finds no site: no question call and no prepared definition claim.
 
@@ -246,7 +262,7 @@ def prepared_root_sources(q: str, *, question: bool = True) -> tuple[SourceBindi
             cannot read it whole, or an ADMIT claims a definition no declaration holds.
     """
     try:
-        report = _carriers(q, chat=False)
+        report = _carriers(q, chat=False) if report is None else report
         declarations = inspect_router_declarations(q, chat=False, report=report)
         plan = _question_plan(q, "expression", report, declarations, served=question)
         references = prepared_references(declarations)
@@ -598,6 +614,7 @@ __all__ = [
     "inspect_router_declarations",
     "install_gateway_endpoints",
     "install_router_runtime",
+    "is_router_block",
     "is_router_root",
     "prepared_get_sources",
     "prepared_question_plan",

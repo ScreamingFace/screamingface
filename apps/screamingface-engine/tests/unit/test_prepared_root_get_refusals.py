@@ -83,6 +83,7 @@ def _app(
             jwt_secret=SECRET,
             iat_window_s=WINDOW_S,
             prepared_input_grant_key=None if grant is None else SecretStr(grant),
+            advertised_capabilities=["router-v1", "router-placement-v1"],
         ),
         stream=InMemoryEventStream(),
         job_runner=runner or _Admitting(),

@@ -83,7 +83,10 @@ class _Node:
         state.prepared_inputs = None if dormant else self.store
         state.run_drivers = self.drivers
         state.settings = state.settings.model_copy(
-            update={"prepared_input_grant_key": SecretStr(GRANT)}
+            update={
+                "prepared_input_grant_key": SecretStr(GRANT),
+                "advertised_capabilities": ["router-v1", "router-placement-v1"],
+            }
         )
         monkeypatch.setattr(prepared_runs, "register_admitted", self._admit)
 
