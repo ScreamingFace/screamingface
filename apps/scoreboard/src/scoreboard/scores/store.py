@@ -1637,13 +1637,15 @@ class ScoreStore:
         # freed it for other submitters. Both identities are checked, so a board flip since the
         # withdrawal cannot hide it.
         # A board flip changes recipe identity. Inspect only the credited submitter's rows.
-        # INVARIANT: lock even an active match on the other board's hash. A withdrawal in flight
+        # INVARIANT: lock even an active match, on either board's hash. A withdrawal in flight
         # moves that hash to `released_content_hash` in the same statement, and PostgreSQL
         # re-checks this whole condition after the lock wait, so the moved row still matches.
+        # The current hash matters too: a duplicate retry whose lookup ran before the first
+        # submission committed reaches this point while the owner withdraws that row.
+        hashes = (content_hash, previous_hash)
         matches = await (
             Score.filter(
-                Q(content_hash=previous_hash)
-                | Q(released_content_hash__in=(content_hash, previous_hash)),
+                Q(content_hash__in=hashes) | Q(released_content_hash__in=hashes),
                 submitted_by=submission.submitted_by,
             )
             .using_db(connection)

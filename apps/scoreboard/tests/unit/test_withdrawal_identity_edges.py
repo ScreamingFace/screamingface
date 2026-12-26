@@ -18,6 +18,7 @@ from httpx import AsyncClient
 from tortoise.transactions import in_transaction
 
 from scoreboard.scores.models import Benchmark, Score
+from scoreboard.scores.store import ScoreStore
 from tests.unit import test_score_metadata_patch
 from tests.unit.test_owner_management_review import _wait_for_waiter
 from tests.unit.test_score_metadata_patch import ALICE, BOB, _as, _payload
@@ -155,3 +156,39 @@ async def test_the_withdrawal_route_documents_its_refusals(client: AsyncClient) 
     operation = spec["paths"]["/v1/scores/{score_id}"]["delete"]
 
     assert set(operation["responses"]) == {"204", "401", "403", "404", "422", "503"}
+
+
+async def test_a_duplicate_retry_racing_the_withdrawal_is_gone(
+    client: AsyncClient, tortoise_database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A retry whose first lookup missed the run (it had not committed yet) still answers 410."""
+    if not tortoise_database_url.startswith("postgres"):
+        pytest.skip("requires PostgreSQL row locks")
+    created = await client.post("/v1/scores", json=_payload(), headers=_as(ALICE))
+    assert created.status_code == 201, created.text
+    resolve = ScoreStore._resolve_owned
+    missed: list[bool] = []
+
+    async def miss_the_run_once(self: ScoreStore, *args: Any, **kwargs: Any) -> Any:
+        # Emulates the retry's lookup running before the first submission committed.
+        if not missed:
+            missed.append(True)
+            return None, None
+        return await resolve(self, *args, **kwargs)
+
+    monkeypatch.setattr(ScoreStore, "_resolve_owned", miss_the_run_once)
+    withdrawing = asyncio.Event()
+
+    async def hold_withdrawal_until_retry_waits() -> None:
+        async with in_transaction() as connection:
+            await _withdraw(client, created.json()["id"])
+            withdrawing.set()
+            await _wait_for_waiter(connection)
+
+    async with asyncio.TaskGroup() as group:
+        group.create_task(hold_withdrawal_until_retry_waits())
+        await withdrawing.wait()
+        retry = await client.post("/v1/scores", json=_payload(), headers=_as(ALICE))
+
+    assert retry.status_code == 410, retry.text
+    assert await Score.filter(withdrawn_at__isnull=True).count() == 0

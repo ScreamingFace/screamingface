@@ -64,3 +64,5 @@ Three self-reviews of PR #2381 (repo lanes; privacy and authorization; concurren
   - **API text:** the DELETE text now says the whole run is withdrawn. The shared 403 text names the `disabled`-mode sign-in refusal. The PATCH text covers `variant_note`, and its 403 carries the private cache headers.
   - **Runbook:** DEPLOYMENT.md says that deleting a run's original detaches its re-grades.
   - **Test:** the HubSpot waiting count's withdrawn filter is now pinned (`test_hubspot_sync_withdrawn.py`).
+- Self-review round 9 (2026-12-26): one important finding. The clean-round count went back to 0.
+  - **A duplicate retry racing the owner's withdrawal could republish the run on PostgreSQL.** This happened when the retry's lookup ran before the first submission committed. `_check_historical_withdrawals` now locks the owner's rows under both the current and the other board's hash. The test is in `test_withdrawal_identity_edges.py`, which CI's PostgreSQL job already runs.
