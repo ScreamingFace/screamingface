@@ -580,21 +580,8 @@ class _CandidateCompiler:
                 input_context=input_context,
                 input_dependencies=input_dependencies,
             )
-        # WHY lazy: the Router compiler imports this module's helpers at load.
-        from screamingface._evaluation.router_compile import compile_router_member
-        from screamingface._surface.router import Router
-
-        captured = tuple(
-            compile_router_member(self, member)
-            if isinstance(member, Router)
-            else self._capture_recipe(
-                member,
-                input_context=input_context,
-                input_dependencies=input_dependencies,
-                synthesis=False,
-                member_params=member_params,
-            )
-            for member in fusion.members
+        captured = self._captured_members(
+            fusion, input_context, input_dependencies, member_params=member_params
         )
         members = tuple(member for member, _ in captured)
         _reject_selection_members(members)
@@ -605,7 +592,7 @@ class _CandidateCompiler:
                 expr(*sources, intent=Text(member.reference)),
                 name=f"member_{index}",
                 weight=1.0,
-                required=not fusion.members[index - 1].optional,
+                required=not (fusion.members[index - 1].optional or member.topology.optional),
                 # C18: a Router that abstained gives an empty list, so its slot adds nothing.
                 expand=member.kind == "router",
                 at_most_one=member.kind == "router",
@@ -644,6 +631,36 @@ class _CandidateCompiler:
                 context=context,
             )
         return replace(resolved, panel=f"${panel}")
+
+    def _captured_members(
+        self,
+        fusion: FusionNode,
+        input_context: str,
+        input_dependencies: tuple[str, ...],
+        *,
+        member_params: Mapping[str, bool | int] | None,
+    ) -> tuple[tuple[_ResolvedRecipe, tuple[Node, ...]], ...]:
+        """Each member of a slotted panel with the sources of its slot."""
+
+        # WHY lazy: the Router compiler imports this module's helpers at load.
+        from screamingface._evaluation.router_compile import compile_router_member
+        from screamingface._surface.router import Router
+        from screamingface._surface.router_positions import is_router_tier
+
+        # C18: a sf.Router has no optional mark of its own; the one member of a tier takes it here.
+        tier = is_router_tier(fusion)
+        return tuple(
+            compile_router_member(self, member, optional=tier)
+            if isinstance(member, Router)
+            else self._capture_recipe(
+                member,
+                input_context=input_context,
+                input_dependencies=input_dependencies,
+                synthesis=False,
+                member_params=member_params,
+            )
+            for member in fusion.members
+        )
 
     def _model(
         self,

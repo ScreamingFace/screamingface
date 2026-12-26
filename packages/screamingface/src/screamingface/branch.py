@@ -73,7 +73,8 @@ class BranchNode(Recipe):
 
     ``decision`` is the sf.Router of a generated Gate (C18): the stages after a Router are its
     ``then``, which runs when the Router answered. INVARIANT: it excludes ``panel`` and takes one
-    form only (``_check_router_decision``), so a reader never meets a second one.
+    form only (``_check_router_decision``), so a reader never meets a second one. A ``panel`` with
+    a sf.Router member has one form too, the tier of a sf.Cascade (``_check_router_panel``).
     """
 
     __slots__ = (
@@ -113,6 +114,8 @@ class BranchNode(Recipe):
             raise ValueError("a panel condition reads a sf.Fanout block, an input condition none")
         if then is None:
             raise ValueError("a gate takes a then= branch")
+        if panel is not None:
+            _check_router_panel(panel, condition, then, otherwise, estimates)
         object.__setattr__(self, "condition", condition)
         object.__setattr__(self, "decision", decision)
         object.__setattr__(self, "then", then)
@@ -167,14 +170,46 @@ def _check_router_decision(
 
     if not isinstance(decision, Router) or panel is not None:
         raise ValueError("a gate decision is one sf.Router, with no panel block beside it")
-    answered = condition.observe == "answered" and condition.cmp == "eq"
-    # WHY `is True`: 1 == True, but the Gate spec writes the value, and 1 is another spec.
-    if not answered or condition.value is not True or condition.selector is not None:
+    if not _reads_an_answer(condition):
         raise ValueError("a gate with a sf.Router decision takes the condition answered == True")
     if not isinstance(then, Recipe) or otherwise != "abstain" or estimates != (None, None):
         raise ValueError(
             "a gate with a sf.Router decision takes a then= recipe, otherwise='abstain' and no "
             "estimates"
+        )
+
+
+def _reads_an_answer(condition: BranchCondition) -> bool:
+    answered = condition.observe == "answered" and condition.cmp == "eq"
+    # WHY `is True`: 1 == True, but the Gate spec writes the value, and 1 is another spec.
+    return answered and condition.value is True and condition.selector is None
+
+
+def _check_router_panel(
+    panel: FusionNode,
+    condition: BranchCondition,
+    then: Body,
+    otherwise: Body,
+    estimates: tuple[object, object],
+) -> None:
+    """The one form of a Gate whose panel has a sf.Router member: the tier of a sf.Cascade with a
+    ``sf.unanswered()`` line (C18)."""
+
+    # WHY lazy: the surface builds on screamingface.recipe, as this module does.
+    from screamingface._surface.router_positions import is_router, is_router_tier
+
+    if not any(is_router(member) for member in panel.members):
+        return
+    if (
+        not is_router_tier(panel)
+        or not _reads_an_answer(condition)
+        or then is not panel.synthesizer
+        or not (isinstance(otherwise, Recipe) or otherwise in WORDS)
+        or estimates != (None, None)
+    ):
+        raise ValueError(
+            "a gate over a sf.Router tier takes the condition answered == True, the vote of the "
+            "tier as then=, an otherwise= recipe or word, and no estimates"
         )
 
 

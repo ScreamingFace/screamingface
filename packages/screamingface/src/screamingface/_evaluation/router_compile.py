@@ -6,10 +6,10 @@ classifier evidence, DECIDE, one opened iterate per candidate (and the default),
 ``router_1``, the block's result. A candidate call runs only when DECIDE opens it, so it carries
 its binding param first, like a call in a Gate body.
 
-A direct member of the root Fusion compiles to the same block, beside the member read its slot
-answers with, and so do the decision of a generated Gate and the last stage of a Pipeline, whose
-ADMIT reads the stage before it, and a branch of a Gate, in its own body (C18). The names below are
-the first Router's; ``router_names`` allocates each.
+A direct member of the root Fusion, or the member of a Cascade tier, compiles to the same block,
+beside the member read its slot answers with, and so do the decision of a generated Gate and the
+last stage of a Pipeline, whose ADMIT reads the stage before it, and a branch of a Gate, in its own
+body (C18). The names below are the first Router's; ``router_names`` allocates each.
 
     router_1_admit  = /ensemble/router/v1/admit({input})?binding=router_1   ! envelope
     router_1_scores = /ensemble/router/v1/classify($router_1_admit)          (scoring)
@@ -140,9 +140,10 @@ def compile_router(
 
 
 def compile_router_member(
-    compiler: _CandidateCompiler, router: Router
+    compiler: _CandidateCompiler, router: Router, *, optional: bool = False
 ) -> tuple[_ResolvedRecipe, tuple[Node, ...]]:
-    """A direct member of the root Fusion: the Router and the two sources of its slot (C18).
+    """A direct member of the root Fusion, or the one member of a Cascade tier: the Router and the
+    two sources of its slot (C18). ``optional`` marks the node of a tier, as its slot is marked.
 
     WHY the read: its list has no element when the Router abstained, so the slot adds no answer
     and no failure; the block's own text cannot tell an abstention from an empty answer.
@@ -150,7 +151,8 @@ def compile_router_member(
 
     names, resolved, block = _router_block(compiler, router)
     read = _helper(names, names.member, MEMBER_ROUTE, f"${names.block}", "", bound=True)
-    return replace(resolved, reference=f"${names.member}"), (block, read)
+    topology = replace(resolved.topology, optional=optional)
+    return replace(resolved, reference=f"${names.member}", topology=topology), (block, read)
 
 
 def _router_block(

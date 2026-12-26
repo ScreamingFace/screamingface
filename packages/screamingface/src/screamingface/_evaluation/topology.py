@@ -1187,11 +1187,12 @@ def _decode_gate(
     name: str,
     binding: str,
     *,
+    read_panel: Callable[[object], _RecipeTopology] | None = None,
     read_then: Callable[[object], _RecipeTopology | _BranchWord] | None = None,
     read_otherwise: Callable[[object], _RecipeTopology | _BranchWord] | None = None,
 ) -> _RecipeTopology:
     """A Gate node (E4c): both branches, an optional panel block, optional selector calls. The
-    readers are the ones of a chained Gate, where a branch can be a Router."""
+    readers are the ones of a chained Gate, where a branch or the panel's member can be a Router."""
 
     required = {"binding", "kind", "name", "otherwise", "then"}
     if not required <= set(value) <= required | {"panel", "selectors"}:
@@ -1200,7 +1201,7 @@ def _decode_gate(
         raise ValueError(_GATE_INVALID)
     panel = None
     if "panel" in value:
-        panel = _decode_node(value["panel"])
+        panel = (read_panel or _decode_node)(value["panel"])
         if panel.kind != "fusion":
             raise ValueError(_GATE_INVALID)
     then = (read_then or _decode_branch)(value["then"])

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from screamingface._environment import SDK_PACKAGE_ROOT
 from screamingface._surface.chain import Pipeline, Step, _Block
 from screamingface._surface.fanout import Fanout
-from screamingface._surface.gate import Gate, word_shaped
+from screamingface._surface.gate import Gate, line_gate, word_shaped
 from screamingface._surface.outcomes import Outcome
 from screamingface._surface.refs import (
     AnsweredCondition,
@@ -32,7 +32,7 @@ from screamingface._surface.refs import (
     answered,
     refuse_bare_signal,
 )
-from screamingface._surface.router_positions import holds_router, router_refused
+from screamingface._surface.router_positions import accepts_router, is_inline_router, is_router
 from screamingface._surface.source_positions import holds_source, source_refused
 from screamingface._surface.steps import Vote
 from screamingface.combine_evidence import GateCmp
@@ -101,6 +101,7 @@ _TIER_SHAPE = (
     "a cascade tier before a sf.escalate_if line must end in a reducer step such as "
     "sf.Vote(): write sf.Fanout([m], signals=...) >> sf.Vote()"
 )
+_POSITION = "sf.Cascade tier"
 
 
 def Cascade(*parts: Tier | EscalateIf | Outcome) -> Recipe:  # noqa: N802 - like sf.Fusion
@@ -115,7 +116,8 @@ def Cascade(*parts: Tier | EscalateIf | Outcome) -> Recipe:  # noqa: N802 - like
     as its ``sf.Fanout`` quorum says), a tier whose number is missing fails it with
     ``signal_missing``, and a tier that abstains makes the Case abstain.
     ``sf.escalate_if(sf.unanswered())`` escalates when the tier failed or abstained (first
-    success); its tier may be a model route or a ``sf.Model``, and its members become optional.
+    success); its tier may be a model route, a ``sf.Model`` or a ``sf.Router`` that selects one
+    candidate, and its members become optional. The last tier may be any inline ``sf.Router``.
 
     The last part may be ``sf.abstain()`` (the Case abstains with ``gate_not_met``: a scored
     decline, the human last tier) or ``sf.fail()`` (the Case fails with ``fail_closed``) after a
@@ -131,6 +133,9 @@ def Cascade(*parts: Tier | EscalateIf | Outcome) -> Recipe:  # noqa: N802 - like
         # PD36 (spec D16.3): a tier cannot hold a source in v1; this refusal comes first.
         if holds_source(tier):
             raise ValueError(source_refused(f"sf.Cascade tier {number}"))
+    if outcome is None:
+        # C18: the last tier is a whole branch of its Gate, so its Router is an inline one.
+        accepts_router(tiers[-1], _POSITION, allowed=is_inline_router(tiers[-1]))
     blocks = [_tier(tiers[index], lines[index].condition) for index in range(len(lines))]
     _warn_repeated_seeds([_members(tier) for tier in tiers])
     rest: Tier | Outcome = outcome if outcome is not None else tiers[-1]
@@ -196,8 +201,7 @@ def _checked_tier(part: object) -> Tier:
         raise TypeError(_TIER_SHAPE)  # CA-13: an open Fanout has no reducer step
     if not isinstance(part, str | Recipe):
         raise TypeError(_FORM)
-    if holds_router(part):
-        raise TypeError(router_refused("sf.Cascade tier"))
+    accepts_router(part, _POSITION, allowed=is_router(part))
     return part
 
 
@@ -208,10 +212,12 @@ def _tier(value: Tier, condition: Escalation) -> tuple[Fanout, Step | None, Step
     ``sf.unanswered()`` line makes its members optional with quorum 0, so a failure escalates.
     """
 
-    if isinstance(value, str | Model):
+    if isinstance(value, str | Model) or is_router(value):
         if not isinstance(condition, Unanswered):
             raise TypeError(_TIER_SHAPE)
-        value = Fanout([value]) >> Vote()  # CA-10: a first-success tier answers verbatim
+        # CA-10: a first-success tier answers verbatim. WHY no chain: an author's sf.Vote never
+        # closes a block with a sf.Router member; only the Gate of the line closes this one (C18).
+        return _optional_fanout(Fanout([value])), None, Vote()
     block = _single_block(value)
     fanout = block.fanout
     if isinstance(condition, Unanswered):
@@ -250,9 +256,12 @@ def _single_block(value: object) -> _Block:
 
 
 def _optional(member: Recipe) -> Recipe:
-    """A member marked optional (CA-6); a member already optional stays as it is (CA-24)."""
+    """A member marked optional (CA-6); a member already optional stays as it is (CA-24).
 
-    if member.optional:
+    WHY a sf.Router keeps no mark: it has no ``optional``; the compiler marks the slot of its tier.
+    """
+
+    if member.optional or is_router(member):
         return member
     if isinstance(member, Model):
         return member._with(optional=True)
@@ -280,7 +289,7 @@ def _gated(
     rest: Tier | Outcome,
 ) -> Recipe:
     try:
-        gate = Gate(when=_keep(condition), then=step, otherwise=rest)
+        gate = line_gate(when=_keep(condition), then=step, otherwise=rest)
     except ValueError as exc:
         # CA-15: the refusal names the escalate form the author wrote.
         raise ValueError(

@@ -2,7 +2,8 @@
 
 FEATURE: Router placement. ``router >> stages`` compiles to the Router block and one generated Gate,
 whose ``then`` holds the stages; a Router with no stage after it is its block alone, the result of
-its source list; a Router that is a branch of a chained Gate is the same in the body of that branch.
+its source list; a Router that is a branch of a chained Gate is the same in the body of that branch;
+a Router that is a Cascade tier is in the one slot of a panel beside its Gate.
 INVARIANT: a scope is one source list, walked from the Candidate into each ``gate_G_then`` and
 ``gate_G_else`` body. A search of the whole Candidate would accept a block moved to another scope.
 """
@@ -16,7 +17,13 @@ from url4 import Expression, Iteration, RelExpr, Source, Text, Url4Error, build
 
 from screamingface._evaluation.branch import AFTER_ROUTE, DECIDE_ROUTE, JOIN_ROUTE
 from screamingface._evaluation.router_fields import strict_json
-from screamingface._evaluation.router_places import branch_routers, chained_gates, scoped_routers
+from screamingface._evaluation.router_member import tier_slot
+from screamingface._evaluation.router_places import (
+    branch_routers,
+    chained_gates,
+    scoped_routers,
+    tier_routers,
+)
 from screamingface._evaluation.router_topology import _DEFINITION, _block, router_final_binding
 from screamingface._evaluation.topology import _has_router, _RecipeTopology
 from screamingface._operation_bindings import ROUTER_BLOCK, gate_join
@@ -49,12 +56,15 @@ def router_scopes(
 def _branch_scopes(
     candidate: Expression, topology: _RecipeTopology, routes: Mapping[str, str]
 ) -> Iterator[_Scoped]:
-    """Each Router branch of the chained Gates with the body whose result it is (rule 3f)."""
+    """Each Router tier of the chained Gates with its slot in the source list of its Gate, and each
+    Router branch with the body whose result it is (rule 3f)."""
 
     scope = candidate
     for gate in chained_gates(topology):
         if not _has_router(gate):
             return  # WHY: the rest of the chain has no Router, so no body of it is parsed.
+        for router in tier_routers(gate):
+            yield tier_slot(scope), router
         block = _block(scope, gate.binding)
         for router in branch_routers(gate):
             side: _Body = "then" if router is gate.then_branch else "else"

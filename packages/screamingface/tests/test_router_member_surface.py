@@ -90,16 +90,17 @@ _POSITIONS: dict[str, Callable[[sf.Recipe], object]] = {
 
 
 # The positions below that take a Router itself, with what each one builds: the last stage of a
-# Pipeline and the two branches of a Gate.
+# Pipeline, the two branches of a Gate and a tier of a Cascade.
 _TAKES_A_ROUTER: dict[str, type[sf.Recipe]] = {
     "Pipeline stage": sf.Pipeline,
+    "sf.Cascade tier": sf.Pipeline,
     "sf.Gate then=": sf.Gate,
     "sf.Gate otherwise=": sf.Gate,
 }
 
 
 @pytest.mark.parametrize("position", sorted(_TAKES_A_ROUTER))
-def test_the_last_stage_of_a_pipeline_and_a_gate_branch_take_a_router(position: str) -> None:
+def test_a_last_stage_a_gate_branch_and_a_cascade_tier_take_a_router(position: str) -> None:
     assert isinstance(_POSITIONS[position](_HOLDERS["router"]()), _TAKES_A_ROUTER[position])
 
 
@@ -134,12 +135,13 @@ def test_a_member_that_holds_a_router_is_refused_but_a_router_is_not() -> None:
     assert sf.Fanout([SIBLING, llm_router()])
 
 
-def test_a_later_cascade_tier_refuses_a_router() -> None:
+def test_the_last_cascade_tier_takes_a_router_but_no_recipe_that_holds_one() -> None:
     tier = sf.Fanout(["a/b", "a/c", "a/d"]) >> sf.Vote()
     line = sf.escalate_if(sf.agreement() < 0.5)
 
+    assert isinstance(sf.Cascade(tier, line, llm_router()), sf.Pipeline)
     _refused(
-        lambda: sf.Cascade(tier, line, llm_router()),
+        lambda: sf.Cascade(tier, line, router_first()),
         TypeError,
         f"sf.Cascade tier cannot hold a sf.Router: {_RULE}",
     )

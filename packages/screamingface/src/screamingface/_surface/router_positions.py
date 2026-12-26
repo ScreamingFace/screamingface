@@ -2,7 +2,8 @@
 
 FEATURE: Router placement. A sf.Router runs at the root, as a direct member of the one sf.Fanout
 block that is the whole recipe and that sf.Synthesize closes, as a stage of the root sf.Pipeline,
-or as a whole branch of the root sf.Gate.
+as a whole branch of the root sf.Gate, or as a tier of the root sf.Cascade: the last one, or one
+with a sf.escalate_if(sf.unanswered()) line after it.
 Every other place refuses it while the recipe is written, with a message that names the position.
 INVARIANT: an existing refusal of the same value comes first; these rows follow the contract's
 table order.
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
 
     from screamingface._surface.chain import Pipeline, Step
     from screamingface._surface.fanout import Fanout
+    from screamingface.fusion import FusionNode
     from screamingface.recipe import Recipe
 
 _UNSUPPORTED = "this placement is not supported in this version"
@@ -129,10 +131,52 @@ def check_router_members(members: Sequence[Recipe]) -> None:
         )
 
 
+def _is_tier_block(fanout: Fanout, terminal: Step) -> bool:
+    """Whether a sf.Cascade made this block of a Router and its ``sf.unanswered()`` line.
+
+    WHY the mark of the Gate: an author can write an equal block, and that one is refused.
+    """
+
+    # WHY lazy: gate.py and steps.py build on this module's callers.
+    from screamingface._surface.gate import Gate
+    from screamingface._surface.refs import AnsweredCondition
+    from screamingface._surface.steps import Vote
+
+    return (
+        isinstance(terminal, Gate)
+        and terminal._line
+        and isinstance(terminal.when, AnsweredCondition)
+        and terminal.then == Vote()
+        and len(fanout.members) == 1
+        and fanout.quorum == 0
+    )
+
+
+def is_router_tier(fusion: FusionNode) -> bool:
+    """Whether a lowered block is the one form of a Router tier: the Router is its only member,
+    its ``quorum`` is 0 and it ends in a plain ``sf.Vote``.
+
+    INVARIANT: this is the one block whose Router slot is optional. The compiler and the Gate node
+    both ask here. The operator names of the vote can carry a version, as a rebuilt vote has.
+    """
+
+    # WHY lazy: fusion.py builds on screamingface.recipe, as recipe.py does.
+    from screamingface.fusion import FusionNode
+    from screamingface.reducer import VoteNode, _op_name
+
+    members, vote = fusion.members, fusion.synthesizer
+    if len(members) != 1 or not is_router(members[0]) or not isinstance(vote, VoteNode):
+        return False
+    plain = VoteNode(extract=vote.extract, normalize=vote.normalize)
+    reads_text = (_op_name(vote.extract), _op_name(vote.normalize)) == ("last_line", "text")
+    return reads_text and fusion == FusionNode(members, synthesizer=plain, quorum=0)
+
+
 def check_router_block(
     fanout: Fanout, judge: Step | None, narrow: tuple[Step, ...], terminal: Step
 ) -> None:
-    """A block with a Router member is closed by one sf.Synthesize and nothing else."""
+    """A block with a Router member is closed by one sf.Synthesize and nothing else, but for the
+    block that a sf.Cascade makes of a Router tier."""
 
     # WHY lazy: synthesize.py builds on chain.py, which calls this.
     from screamingface._surface.synthesize import Synthesize
@@ -141,6 +185,8 @@ def check_router_block(
     if position is None:
         return
     steps = (judge, *narrow, terminal)
+    if steps == (None, terminal) and _is_tier_block(fanout, terminal):
+        return
     step = next(
         (item for item in steps if item is not None and not isinstance(item, Synthesize)), None
     )
@@ -202,6 +248,7 @@ __all__ = [
     "holds_router",
     "is_inline_router",
     "is_router",
+    "is_router_tier",
     "router_refused",
     "takes_stage",
 ]
