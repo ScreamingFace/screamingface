@@ -30,3 +30,9 @@ Three self-reviews of PR #2381 (repo lanes; privacy and authorization; concurren
   - **Possible deadlock between two withdrawals in one family.** `withdraw_run` now locks the original first, then the named score.
   - **Stale text.** README, DEPLOYMENT.md and the OpenAPI text still described the note-clearing replay 403 and the old withdrawal reservations. Also moved the misplaced `withdrawn_at`/`variant_note` field comment.
   - **Left as is:** splitting `store.py`, and the portal regexes (decided earlier).
+- Self-review round 2 (2026-12-26), fixed:
+  - **Another submitter's identical result racing the owner's withdrawal got 410 (reproduced on PostgreSQL).** `_replayed_row_survives` now treats a row someone else withdrew as gone, so the caller stores its own score. Only the owner's retry answers 410.
+  - **The SDK mapped the new submit 410 to `scoreboard_contract_error`.** It now maps it to `score_withdrawn` (permanent).
+  - **The 0030 reverse and the preflight ignored a cleared note kept in the edit history.** Both now count `score_metadata_events` note columns.
+  - **Left for E30 U5, as planned:** SDK decoding of `variant_note` and SDK withdraw or note methods.
+  - **Left as decided earlier:** the portal regexes.

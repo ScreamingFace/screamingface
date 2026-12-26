@@ -28,9 +28,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 
+from tortoise.expressions import Q
+
 from .config import Settings
 from .db import close_db, init_db
-from .scores.models import Benchmark, Score
+from .scores.models import Benchmark, Score, ScoreMetadataEvent
 
 # INVARIANT: the same name migration 0030's reverse reads (test_migration_0030_reverse.py).
 NOTES_OVERRIDE = "SCOREBOARD_0030_DROP_VARIANT_NOTES"
@@ -139,7 +141,11 @@ class StoredConditions:
 
 async def stored_conditions() -> StoredConditions:
     """Count every stored condition that makes a rollback unsafe, on the open connection."""
+    # The edit history keeps a cleared note's text, so its entries count as stored notes too.
     notes = await Score.filter(variant_note__isnull=False).count()
+    notes += await ScoreMetadataEvent.filter(
+        Q(old_variant_note__isnull=False) | Q(new_variant_note__isnull=False)
+    ).count()
     if os.environ.get(NOTES_OVERRIDE) == "1":
         # The operator agreed to drop the notes, the same rule as migration 0030's reverse.
         notes = 0

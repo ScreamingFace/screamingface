@@ -1907,7 +1907,7 @@ class ScoreStore:
             # submitter "already stored" while `delete_scores` was committing that row's removal
             # (reproduced on PostgreSQL). If the row is gone once the wait ends, `submit` stores
             # the submission as new instead, so what the submitter is told is true.
-            if not await self._replayed_row_survives(existing.id):
+            if not await self._replayed_row_survives(existing.id, submission.submitted_by):
                 return None
             # INVARIANT (review of PR #1079, round 4): the wait can be long, and it locks only
             # the Score row, so the board may turn private while it waits. The decision that
@@ -1951,7 +1951,7 @@ class ScoreStore:
             setattr(readable, name, value)
         return readable
 
-    async def _replayed_row_survives(self, score_id: Any) -> bool:
+    async def _replayed_row_survives(self, score_id: Any, caller: str | None) -> bool:
         """Wait out any in-flight delete of ``score_id``, then say whether the row still exists.
 
         A short transaction takes `FOR NO KEY UPDATE` on the row: it conflicts with the
@@ -1961,15 +1961,20 @@ class ScoreStore:
         INVARIANT: a MODEL projection (`.only("id").first()`), never `exists()` or `values()`,
         which build a fresh query and silently drop the lock (the trap the benchmark-lock query's
         docstring records).
+
+        INVARIANT (OME-1728): a row someone else withdrew while this request waited is gone for
+        the caller, who then stores its own score. Only the owner's own retry answers 410.
         """
         async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
             row = await (
                 Score.filter(id=score_id)
                 .using_db(connection)
                 .select_for_update(no_key=True)
-                .only("id", "withdrawn_at")
+                .only("id", "withdrawn_at", "submitted_by")
                 .first()
             )
+        if row is not None and row.withdrawn_at is not None and row.submitted_by != caller:
+            return False
         _require_active_score(row)
         return row is not None
 

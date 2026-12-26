@@ -79,6 +79,8 @@ _STATUS_CODES: dict[str, dict[int, str]] = {
         401: "scoreboard_authentication_required",
         403: "score_submission_forbidden",
         409: "score_submission_conflict",
+        # OME-1728: the verified owner withdrew this submission; retrying cannot succeed.
+        410: "score_withdrawn",
         422: "invalid_score_submission",
     },
     _EDIT_OPERATION: {

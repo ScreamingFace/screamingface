@@ -20,7 +20,7 @@ from tortoise.transactions import in_transaction
 from scoreboard.scores.models import Benchmark, Score
 from tests.unit import test_score_metadata_patch
 from tests.unit.test_owner_management_review import _wait_for_waiter
-from tests.unit.test_score_metadata_patch import ALICE, _as, _payload
+from tests.unit.test_score_metadata_patch import ALICE, BOB, _as, _payload
 
 client = test_score_metadata_patch.client
 cloudflare_app = test_score_metadata_patch.cloudflare_app
@@ -94,3 +94,28 @@ async def test_a_retry_racing_the_withdrawal_after_a_board_flip_is_gone(
 
     assert retry.status_code == 410, retry.text
     assert await Score.all().count() == 1
+
+
+async def test_another_submitter_racing_the_withdrawal_publishes(
+    client: AsyncClient, tortoise_database_url: str
+) -> None:
+    """Someone else's identical result is never answered 410 for a withdrawal they did not make."""
+    if not tortoise_database_url.startswith("postgres"):
+        pytest.skip("requires PostgreSQL row locks")
+    created = await client.post("/v1/scores", json=_payload(), headers=_as(ALICE))
+    assert created.status_code == 201, created.text
+    withdrawing = asyncio.Event()
+
+    async def hold_withdrawal_until_bob_waits() -> None:
+        async with in_transaction() as connection:
+            await _withdraw(client, created.json()["id"])
+            withdrawing.set()
+            await _wait_for_waiter(connection)
+
+    async with asyncio.TaskGroup() as group:
+        group.create_task(hold_withdrawal_until_bob_waits())
+        await withdrawing.wait()
+        bob = await client.post("/v1/scores", json=_payload(), headers=_as(BOB))
+
+    assert bob.status_code == 201, bob.text
+    assert (await Score.get(id=bob.json()["id"])).submitted_by == BOB

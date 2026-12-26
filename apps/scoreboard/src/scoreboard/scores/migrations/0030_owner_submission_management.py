@@ -60,8 +60,11 @@ async def refuse_loss_of_owner_data(apps: Any, schema_editor: Any) -> None:
         'SELECT 1 FROM "scores" WHERE "withdrawn_at" IS NOT NULL LIMIT 1'
     ):
         raise MigrationRefused("Cannot reverse migration 0030 while withdrawn scores exist.")
+    # The edit history keeps a cleared note's text, so it counts as a stored note too.
     if not await db.execute_query_dict(
-        'SELECT 1 FROM "scores" WHERE "variant_note" IS NOT NULL LIMIT 1'
+        'SELECT 1 FROM "scores" WHERE "variant_note" IS NOT NULL '
+        'UNION ALL SELECT 1 FROM "score_metadata_events" '
+        'WHERE "old_variant_note" IS NOT NULL OR "new_variant_note" IS NOT NULL LIMIT 1'
     ):
         return
     if os.environ.get(NOTES_OVERRIDE) != "1":

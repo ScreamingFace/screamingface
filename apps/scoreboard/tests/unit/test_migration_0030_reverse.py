@@ -160,3 +160,30 @@ async def test_the_override_clears_a_preflight_refused_only_by_notes(
     _, allowed = await _run_against_the_test_database(monkeypatch)
 
     assert (refused, allowed) == (1, 0)
+
+
+async def _record_a_cleared_note(url: str) -> None:
+    """The owner set a note, then cleared it: only the edit history still holds the text."""
+    async with TortoiseContext() as ctx:
+        await ctx.init(config=build_tortoise_config(url))
+        await ScoreMetadataEvent.all().update(old_variant_note="Vote", new_variant_note=None)
+
+
+def test_the_reverse_is_refused_while_only_the_note_history_exists(url: str) -> None:
+    asyncio.run(_migrate(url, OWNER))
+    asyncio.run(_seed(url))
+    asyncio.run(_record_a_cleared_note(url))
+
+    with pytest.raises(MIGRATION.MigrationRefused):
+        asyncio.run(_migrate(url, BEFORE))
+
+
+def test_the_override_drops_the_note_history(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    asyncio.run(_migrate(url, OWNER))
+    asyncio.run(_seed(url))
+    asyncio.run(_record_a_cleared_note(url))
+    monkeypatch.setenv(MIGRATION.NOTES_OVERRIDE, "1")
+
+    asyncio.run(_migrate(url, BEFORE))
+
+    assert asyncio.run(_child_counts(url)) == dict.fromkeys(CHILD_TABLES, 1)

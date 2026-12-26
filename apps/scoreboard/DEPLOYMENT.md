@@ -262,8 +262,8 @@ replica accepts traffic.
 Helm rollback does not roll back database schema migrations. For a separate Tortoise schema
 downgrade below migration 0030, stop and drain all withdrawal and note writers before migrating.
 Migration 0030 refuses reversal when any withdrawn score remains. Keep that schema or select a
-compatible target so the withdrawal timestamp survives. It also refuses while any variant note
-remains, unless `SCOREBOARD_0030_DROP_VARIANT_NOTES=1` is set for the migration run, which drops
+compatible target so the withdrawal timestamp survives. It also refuses while any variant note,
+including one kept only in the edit history, remains, unless `SCOREBOARD_0030_DROP_VARIANT_NOTES=1` is set for the migration run, which drops
 the notes. On PostgreSQL an allowed downgrade drops the new columns. On SQLite it keeps them,
 because dropping a column there rebuilds `scores` and deletes the rows of its child tables. Keep writers closed until their schema is available again. Keep migrations forward-compatible where possible.
 
@@ -395,7 +395,7 @@ If the check fails to read the database, stop. Apply every reported condition:
 | Database condition | Requirement before the target serves |
 | --- | --- |
 | Any withdrawn score | Require withdrawal-aware readers and writers. Retain the records and select a compatible image. Require verified identity for ingestion on every writer, or keep **all** ingestion closed and drained. |
-| Any stored variant note | A schema downgrade below 0030 would lose the notes, so migration 0030 refuses it. Keep the 0030 schema, or set `SCOREBOARD_0030_DROP_VARIANT_NOTES=1` for both the preflight and the migration run to drop them on purpose. Replays never write a note, so no writer capability is needed. |
+| Any stored variant note, on a score or in its edit history | A schema downgrade below 0030 would lose the notes, so migration 0030 refuses it. Keep the 0030 schema, or set `SCOREBOARD_0030_DROP_VARIANT_NOTES=1` for both the preflight and the migration run to drop them on purpose. Replays never write a note, so no writer capability is needed. |
 | Any private board | Require private-board support, postpone rollback, or use the existing staff export and purge procedure below for each private board eligible for removal. Making a board public would expose its submissions. |
 
 Proceed only when all three conditions and their write gates are satisfied. For a compatible
