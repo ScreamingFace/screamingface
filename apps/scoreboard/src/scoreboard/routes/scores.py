@@ -145,10 +145,7 @@ SUBMIT_SCORE_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
     status.HTTP_403_FORBIDDEN: {
         "model": MessageErrorResponse,
-        "description": (
-            "Untrusted identity header, unverified private submission, or unverified replay "
-            "that would clear the owner's variant note."
-        ),
+        "description": ("Untrusted identity header or unverified private submission."),
     },
     status.HTTP_404_NOT_FOUND: {
         "model": FieldErrorResponse,
@@ -1056,8 +1053,8 @@ async def regrade_score(
     `unknown_score`), another benchmark (422 `different_benchmark`), another Case count (422
     `different_case_count`), not the registered revision or the source's own (409
     `not_current_revision`), then a second re-grade of one source at the same revision (409
-    `already_regraded` naming the active `existing_score_id`). A withdrawn row reserving the
-    source and revision or the exact result returns 409 `regrade_blocked_by_withdrawal`.
+    `already_regraded` naming the active `existing_score_id`). A result the credited submitter
+    withdrew under the same recipe identity returns 409 `regrade_blocked_by_withdrawal`.
     A later revision may re-grade the same source again. The first three run before body validation.
     """
     # INVARIANT: identity-scoped on every answer: each refusal depends on who asked.

@@ -301,10 +301,9 @@ deployment, close `DELETE /v1/scores/{id}` and any `PATCH /v1/scores/{id}` that 
 Cover public and internal ingress, alternate gateways, direct service or pod access, and any
 other clients writing to the same database. Keep the controls in force during pod replacement.
 
-Enable note writes only after every score writer clears a stored note when a replay changes a
-fusion to another candidate kind. Remove old writers from traffic and drain their in-flight
-score submissions, including replays, through transaction completion. An old writer can otherwise
-leave a fusion's note on a model even after the upgrade completes.
+Enable note writes only after old writers are out of traffic. Drain their in-flight score
+submissions, including replays, through transaction completion. Replays never write a note, so no
+writer needs a note-specific capability.
 
 Before enabling withdrawal, verify every serving reader and writer handles withdrawn scores.
 Check that every writer accepting score ingestion uses `SCOREBOARD_AUTH_MODE=cloudflare_headers`

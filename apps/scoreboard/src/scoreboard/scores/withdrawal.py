@@ -31,18 +31,20 @@ async def withdraw_run(score_id: UUID, owner: str) -> bool:
     A score already withdrawn returns True and keeps its first timestamp.
     """
     async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
-        # WHY a model projection with the lock applied last: `values()` drops the lock silently
-        # (`ScoreStore.metadata_row_query`).
-        target = await (
-            Score.filter(id=score_id, submitted_by=owner).using_db(connection).select_for_update()
-        ).first()
+        owned = Score.filter(id=score_id, submitted_by=owner).using_db(connection)
+        target = await owned.first()
         if target is None:
             return False
         # WHY getattr: Tortoise adds the `_id` attribute of a foreign key at runtime (as in
-        # `store._score_to_schema`).
+        # `store._score_to_schema`). `regraded_from` never changes, so an unlocked read is safe.
         source_id = cast("UUID | None", getattr(target, "regraded_from_id"))
         original_id = source_id or target.id
+        # INVARIANT: the original is always locked first, then the named score, so two
+        # withdrawals in one family queue on the original instead of deadlocking. Both locks use a
+        # model projection: `values()` drops the lock silently (`ScoreStore.metadata_row_query`).
         await Score.filter(id=original_id).using_db(connection).select_for_update().first()
+        if await owned.select_for_update().first() is None:
+            return False
         family = Score.filter(
             Q(id=original_id) | Q(regraded_from_id=original_id),
             submitted_by=owner,

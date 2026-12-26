@@ -47,13 +47,14 @@ class BaseScore(BaseScoreboardModel):
     # trend at `submitted_at`. Deliberately not backfilled: no earlier enrichment time survives.
     # Only `_apply_replay_updates` writes it; authors and metadata do not move it.
     enriched_at = fields.DatetimeField(null=True)
+    # FEATURE: OME-1728 — owner withdrawal and the run's variant note.
+    withdrawn_at = fields.DatetimeField(null=True)
+    variant_note = fields.CharField(max_length=160, null=True)
     # FEATURE: OME-1307 — a link to the paper behind this result, stored exactly as sent.
     #
     # INVARIANT: display-only, like `authors`. It is not in `_content_hash` and not in
     # `_ENRICHING_FIELDS`, so a change never splits dedup and never dates the frontier.
     # NULL means "no paper". The scoreboard does not check that the link is real.
-    withdrawn_at = fields.DatetimeField(null=True)
-    variant_note = fields.CharField(max_length=160, null=True)
     paper_url = fields.TextField(null=True)
     # FEATURE: OME-1596 — open metadata about the authors and the paper, edited like `authors`.
     # `authors_metadata` is keyed by an author's email as it appears in `authors`:

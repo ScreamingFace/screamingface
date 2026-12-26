@@ -772,6 +772,10 @@ def _has_legacy_digest(row: Score, submission: ScoreSubmission, revision: str | 
     digest = row.content_hash if row.content_hash is not None else row.released_content_hash
     if digest is None:
         return True
+    if row.correct_questions is None:
+        # WHY: a hashed row without a correct count (the SDK never sends one) has no binary-era
+        # digest to recompute; its own hash is checked by `_check_historical_withdrawals`.
+        return False
 
     # Binary-era writers hashed the canonical ratio even when they stored a rounded accuracy.
     # The correct count belonged to the old row and is optional on today's retry.
@@ -1631,23 +1635,23 @@ class ScoreStore:
     ) -> None:
         # FEATURE: OME-1728 — a withdrawal moved the run's hash to `released_content_hash`, which
         # freed it for other submitters. Both identities are checked, so a board flip since the
-        # withdrawal cannot hide it. The withdrawal has committed, so there is nothing to wait on.
-        released = Score.filter(
-            released_content_hash__in=(content_hash, previous_hash),
-            submitted_by=submission.submitted_by,
-        )
-        if await released.using_db(connection).exists():
-            raise ScoreWithdrawn
-        # A board flip changes recipe identity. Inspect only the credited submitter's row.
-        # Lock even an active match so that a withdrawal already in flight is observed.
-        previous = await (
-            Score.filter(content_hash=previous_hash, submitted_by=submission.submitted_by)
+        # withdrawal cannot hide it.
+        # A board flip changes recipe identity. Inspect only the credited submitter's rows.
+        # INVARIANT: lock even an active match on the other board's hash. A withdrawal in flight
+        # moves that hash to `released_content_hash` in the same statement, and PostgreSQL
+        # re-checks this whole condition after the lock wait, so the moved row still matches.
+        matches = await (
+            Score.filter(
+                Q(content_hash=previous_hash)
+                | Q(released_content_hash__in=(content_hash, previous_hash)),
+                submitted_by=submission.submitted_by,
+            )
             .using_db(connection)
             .select_for_update(no_key=True)
             .only("withdrawn_at")
-            .first()
         )
-        _require_active_score(previous)
+        for match in matches:
+            _require_active_score(match)
         await self._check_legacy_withdrawals(connection, submission)
 
     async def _check_legacy_withdrawals(self, connection: Any, submission: ScoreSubmission) -> None:
@@ -2344,6 +2348,8 @@ class ScoreStore:
             "authors_metadata": source.authors_metadata,
             "paper_url": source.paper_url,
             "paper_metadata": source.paper_metadata,
+            # The note describes the run, and a re-grade is the same run (OME-1728).
+            "variant_note": source.variant_note,
             "verified_by_screamingface": source.verified_by_screamingface,
             "run_cost_usd": source.run_cost_usd,
             "run_cost_status": source.run_cost_status,
