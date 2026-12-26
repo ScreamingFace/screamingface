@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.1.0](https://github.com/ScreamingFace/screamingface/compare/url4-v2.0.0...url4-v2.1.0) (2026-12-26)
+
+
+### Features
+
+* **engine,sdk,url4:** query a SyftHub source from a url4 expression and from sf recipes (OME-2135) ([#2375](https://github.com/ScreamingFace/screamingface/issues/2375)) ([6975044](https://github.com/ScreamingFace/screamingface/commit/6975044b27a3f3139308f1856b96e69310dbd76b))
+* **url4:** expose authored carrier sites ([#2154](https://github.com/ScreamingFace/screamingface/issues/2154)) ([376f7e1](https://github.com/ScreamingFace/screamingface/commit/376f7e156040961487a79dc5aba60a514246514d))
+* **url4:** inspect executable carriers ([#2131](https://github.com/ScreamingFace/screamingface/issues/2131)) ([b30bf30](https://github.com/ScreamingFace/screamingface/commit/b30bf3056832124108810958659439444c09cbee))
+
+
+### Performance
+
+* **url4:** eliminate quadratic unterminated-quote rescanning ([#2435](https://github.com/ScreamingFace/screamingface/issues/2435)) ([01201f5](https://github.com/ScreamingFace/screamingface/commit/01201f50db6cbedee586a4024aa69f698b94faa7))
+
 ## [2.0.0](https://github.com/ScreamingFace/screamingface/compare/url4-v1.5.1...url4-v2.0.0) (2026-11-27)
 
 
