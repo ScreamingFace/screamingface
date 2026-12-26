@@ -5,6 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from html import escape
 
+from screamingface._ui.candidate_figures import full_cost_usd
 from screamingface._ui.evaluation_state import _CandidateProgress, _EvaluationProgress
 from screamingface._ui.style import FUSION_GRADIENT, STYLE
 
@@ -30,12 +31,13 @@ _STYLE = (
 .sf-eval__table{width:100%;min-width:820px;table-layout:fixed;border-collapse:collapse;
   font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px;
   font-variant-numeric:tabular-nums}
-.sf-eval__col--candidate{width:22%}
-.sf-eval__col--status{width:22%}
-.sf-eval__col--cases{width:10%}
-.sf-eval__col--score{width:17%}
-.sf-eval__col--cost{width:14%}
-.sf-eval__col--cache{width:15%}
+.sf-eval__col--candidate{width:18%}
+.sf-eval__col--status{width:24%}
+.sf-eval__col--cases{width:9%}
+.sf-eval__col--score{width:13%}
+.sf-eval__col--cost{width:11%}
+.sf-eval__col--full-cost{width:12%}
+.sf-eval__col--cache{width:13%}
 .sf-eval__table caption{position:absolute;width:1px;height:1px;padding:0;margin:-1px;
   overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .sf-eval__table th,.sf-eval__table td{padding:12px 16px;text-align:left;
@@ -220,6 +222,7 @@ def _table_html(body: str) -> str:
         ("Cases", True),
         ("Score", True),
         ("Cost", True),
+        ("Full cost", True),
         ("Cache hit", True),
     )
     head = "".join(
@@ -228,7 +231,7 @@ def _table_html(body: str) -> str:
     )
     columns = "".join(
         f"<col class='sf-eval__col--{name}'>"
-        for name in ("candidate", "status", "cases", "score", "cost", "cache")
+        for name in ("candidate", "status", "cases", "score", "cost", "full-cost", "cache")
     )
     return (
         "<div class='sf-eval__table-wrap'>"
@@ -274,6 +277,8 @@ def _candidate_row_html(row: _CandidateProgress, elapsed: float | None) -> str:
         else f"<span class='sf-eval__score-detail'>{escape(row.qualifier)}</span>"
     )
     cost = "Not reported" if row.cost_usd is None else _money(row.cost_usd)
+    full = full_cost_usd(row.cost_usd, row.cache_saved_cost_usd)
+    full_cost = "Not reported" if full is None else _money(full)
     cache = _cache_value(row)
     progress_html = _case_progress_html(row)
     return (
@@ -286,6 +291,7 @@ def _candidate_row_html(row: _CandidateProgress, elapsed: float | None) -> str:
         f"<td class='sf-eval__num'>{progress_html}</td>"
         f"<td class='sf-eval__unavailable sf-eval__num'>{escape(score)}{score_detail}</td>"
         f"<td class='sf-eval__unavailable sf-eval__num'>{escape(cost)}</td>"
+        f"<td class='sf-eval__unavailable sf-eval__num'>{escape(full_cost)}</td>"
         f"<td class='sf-eval__unavailable sf-eval__num'>{escape(cache)}</td></tr>"
     )
 

@@ -1,13 +1,13 @@
 ---
 id: OME-2164
 linear_url: https://linear.app/openmined/issue/OME-2164/add-the-openai-provider-logo-to-the-connection-panel
-status: In Progress
+status: Done
 type: task
 priority: high
 labels: [client-sf, agentic, autonomous]
 parent: OME-2163
 created: 2026-12-09
-closed:
+closed: 2026-12-14
 ---
 
 # Add the OpenAI provider logo to the connection panel
