@@ -68,3 +68,7 @@ Three self-reviews of PR #2381 (repo lanes; privacy and authorization; concurren
   - **A duplicate retry racing the owner's withdrawal could republish the run on PostgreSQL.** This happened when the retry's lookup ran before the first submission committed. `_check_historical_withdrawals` now locks the owner's rows under both the current and the other board's hash. The test is in `test_withdrawal_identity_edges.py`, which CI's PostgreSQL job already runs.
 - Self-review round 10 (2026-12-26): clean, no important findings.
   - **Not changed:** a re-grade copies credit and note from the route's unlocked read of the source, so a PATCH committing in between leaves the re-grade with the older values. Authors and paper have had the same window since OME-1909.
+- Self-review round 11 (2026-12-26): clean, no important findings.
+  - **Fixed:** migration 0030 now creates the `released_content_hash` index (`idx_scores_released_content_hash`). Tortoise's `AddField` ignores `db_index=True`, so a migrated database had no index for the lookup that runs on every verified insert. `test_migration_0030_reverse.py` pins it on both databases.
+  - **Fixed:** a comment in `_check_legacy_withdrawals` described the wrong SQLite index.
+  - **Not changed:** the DELETE route's 422 uses FastAPI's default schema in OpenAPI.

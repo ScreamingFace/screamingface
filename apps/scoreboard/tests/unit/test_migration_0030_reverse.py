@@ -187,3 +187,21 @@ def test_the_override_drops_the_note_history(url: str, monkeypatch: pytest.Monke
     asyncio.run(_migrate(url, BEFORE))
 
     assert asyncio.run(_child_counts(url)) == dict.fromkeys(CHILD_TABLES, 1)
+
+
+async def _has_released_hash_index(url: str) -> bool:
+    async with TortoiseContext() as ctx:
+        await ctx.init(config=build_tortoise_config(url))
+        db = Tortoise.get_connection("default")
+        if url.startswith("postgres"):
+            query = "SELECT 1 FROM pg_indexes WHERE tablename = 'scores' AND indexname = $1"
+        else:
+            query = "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?"
+        return bool(await db.execute_query_dict(query, [MIGRATION.RELEASED_HASH_INDEX]))
+
+
+def test_the_migrated_schema_indexes_the_released_hash(url: str) -> None:
+    """The withdrawn-identity lookup runs on every verified insert; `AddField` adds no index."""
+    asyncio.run(_migrate(url, OWNER))
+
+    assert asyncio.run(_has_released_hash_index(url))

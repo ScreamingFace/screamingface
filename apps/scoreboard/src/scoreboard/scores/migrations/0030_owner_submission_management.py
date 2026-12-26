@@ -14,6 +14,11 @@ from tortoise.migrations import operations as ops
 NOTES_OVERRIDE = "SCOREBOARD_0030_DROP_VARIANT_NOTES"
 
 
+# WHY explicit: `AddField` does not create the index `db_index=True` declares, so a migrated
+# database would scan `scores` on every verified insert (`_check_historical_withdrawals`).
+RELEASED_HASH_INDEX = "idx_scores_released_content_hash"
+
+
 class MigrationRefused(RuntimeError):
     """Reversing 0030 would lose data the operator has not agreed to lose."""
 
@@ -97,6 +102,11 @@ class Migration(migrations.Migration):
             model_name="Score",
             name="released_content_hash",
             field=fields.CharField(max_length=64, null=True, db_index=True),
+        ),
+        ops.RunSQL(
+            f'CREATE INDEX IF NOT EXISTS "{RELEASED_HASH_INDEX}" '
+            'ON "scores" ("released_content_hash")',
+            reverse_sql=f'DROP INDEX IF EXISTS "{RELEASED_HASH_INDEX}"',
         ),
         AddNullableField(
             model_name="ScoreMetadataEvent",

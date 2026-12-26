@@ -1658,8 +1658,9 @@ class ScoreStore:
 
     async def _check_legacy_withdrawals(self, connection: Any, submission: ScoreSubmission) -> None:
         revision = _resolve_benchmark_revision(submission)
-        # Both supported databases index (benchmark_id, spec_id). The other recipe fields
-        # narrow the candidates before any row lock. NULL revision may carry legacy metadata.
+        # PostgreSQL indexes (benchmark_id, spec_id, submitted_at) and SQLite (benchmark_id,
+        # score). The other recipe fields narrow the candidates before any row lock. NULL
+        # revision may carry legacy metadata.
         candidates = await (
             Score.filter(
                 Q(content_hash__isnull=True) | Q(correct_questions__not_isnull=True),
