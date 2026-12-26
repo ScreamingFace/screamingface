@@ -7,6 +7,7 @@ those rows. The live defect this replaces counted 10 rows while the table ranked
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -14,10 +15,11 @@ from decimal import Decimal
 import httpx
 import pytest
 import pytest_asyncio
+from tortoise import Tortoise
 
 from scoreboard.config import Settings
 from scoreboard.main import create_app
-from scoreboard.scores.models import Benchmark, Score
+from scoreboard.scores.models import Benchmark, FrontierState, Score
 from scoreboard.scores.schemas import ScoreSubmission, Visibility
 from scoreboard.scores.store import ScoreStore
 
@@ -221,3 +223,64 @@ async def test_a_flip_during_any_frontier_read_withholds_the_aggregate(
     response = await client.get(f"/v1/leaderboard/{BOARD}/frontier")
 
     assert response.status_code == 404
+
+
+sqlite_corruption = pytest.mark.skipif(
+    bool(os.getenv("SCOREBOARD_TEST_DATABASE_URL")),
+    reason="These raw writes exercise SQLite's permissive storage types.",
+)
+
+
+@sqlite_corruption
+@pytest.mark.parametrize("bad_cost", ["unreadable", "NaN", b"bad", "-1"])
+async def test_unreadable_snapshot_preserves_other_frontier_history(
+    client: httpx.AsyncClient, bad_cost: str | bytes
+) -> None:
+    await _board()
+    await _score("closed", 0.5, "2", CLOSED)
+    score_id = await _score("open", 0.9, "1", OPEN, day=1)
+    await Score.filter(id=score_id).update(enriched_at=T0 + timedelta(days=2))
+    await FrontierState.create(
+        score_id=score_id, valid_from=T0 + timedelta(days=1), cost=Decimal("1"), had_models=True
+    )
+    await Tortoise.get_connection("default").execute_query(
+        "UPDATE frontier_states SET cost = ? WHERE score_id = ?", [bad_cost, score_id]
+    )
+
+    response = await client.get(f"/v1/leaderboard/{BOARD}/frontier")
+
+    assert response.status_code == 200
+    assert [(p["at"], p["open_share"]) for p in response.json()["trend"]] == [
+        (T0.isoformat().replace("+00:00", "Z"), 0.0),
+        ((T0 + timedelta(days=2)).isoformat().replace("+00:00", "Z"), 1.0),
+    ]
+
+
+@sqlite_corruption
+@pytest.mark.parametrize("bad_since", ["bad-value", b"bad", 2**63 - 1])
+async def test_bad_snapshot_date_preserves_other_versions(
+    client: httpx.AsyncClient, bad_since: str | bytes | int, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _board()
+    await _score("closed", 0.5, "2", CLOSED)
+    score_id = await _score("open", 0.9, "1", OPEN, day=1)
+    await Score.filter(id=score_id).update(enriched_at=T0 + timedelta(days=3))
+    await FrontierState.create(
+        score_id=score_id, valid_from=T0 + timedelta(days=2), cost=Decimal("2"), had_models=True
+    )
+    await Tortoise.get_connection("default").execute_query(
+        "UPDATE frontier_states SET valid_from = ? WHERE score_id = ?",
+        [bad_since, score_id],
+    )
+    await FrontierState.create(
+        score_id=score_id, valid_from=T0 + timedelta(days=1), cost=Decimal("3"), had_models=True
+    )
+
+    response = await client.get(f"/v1/leaderboard/{BOARD}/frontier")
+
+    assert response.status_code == 200
+    assert "Unreadable frontier_states.valid_from" in caplog.text
+    assert [(p["at"], p["open_share"]) for p in response.json()["trend"]] == [
+        ((T0 + timedelta(days=day)).isoformat().replace("+00:00", "Z"), share)
+        for day, share in [(0, 0.0), (1, 0.5), (3, 1.0)]
+    ]

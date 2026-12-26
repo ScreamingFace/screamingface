@@ -5,6 +5,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, NamedTuple, cast
@@ -34,7 +35,14 @@ from .credit_metadata import (
     unmatched_author_keys,
 )
 from .frontier import FrontierMember, HistoryRow
-from .models import Benchmark, IdempotencyKey, Score, ScoreMetadataEvent, ScoreReproduction
+from .models import (
+    Benchmark,
+    FrontierState,
+    IdempotencyKey,
+    Score,
+    ScoreMetadataEvent,
+    ScoreReproduction,
+)
 from .pareto import ParetoEntry
 from .reproduction_cost import reproduction_cost
 from .revisions import record_revision
@@ -67,6 +75,7 @@ _RAW_ROW_FIELDS = (
     "run_cost_usd",
     "cache_saved_cost_usd",
     "cache_saved_cost_archive_usd",
+    "prior_cost",
 )
 # Columns whose DTO type admits None, so an unreadable value can degrade in place.
 # Anything not listed here forces the row to be dropped instead — see _to_python_rows.
@@ -77,6 +86,7 @@ _NULLABLE_RAW_FIELDS = frozenset(
         "run_cost_usd",
         "cache_saved_cost_usd",
         "cache_saved_cost_archive_usd",
+        "prior_cost",
     }
 )
 # The two savings `reproduction_cost` adds to a `complete` spend (OME-1382, D7).
@@ -302,20 +312,12 @@ _REPLAY_FIELDS: tuple[str, ...] = (
     "case_digest",
 )
 
-# INVARIANT (OME-1145, review round 3): filling any of these changes what the frontier reads, so
-# it stamps `enriched_at`. Authors, paper link and metadata are display-only and never move a row
-# in time, and neither does the frozen copy (OME-1307): the frontier reads none of its fields.
-_ENRICHING_FIELDS: frozenset[str] = frozenset(_REPLAY_FIELDS) - {
-    "authors",
-    "paper_url",
-    "authors_metadata",
-    "paper_metadata",
-    "metadata",
-    "frozen_copy_id",
-    "capture_status",
-    "answer_seed",
-    "case_digest",
-}
+_COST_FIELDS = (
+    "run_cost_usd",
+    "run_cost_status",
+    "cache_saved_cost_usd",
+    "cache_saved_cost_archive_usd",
+)
 
 
 # FEATURE: OME-1307 — the two display-only fields a submitter may correct after the fact, and the
@@ -440,6 +442,27 @@ def _metadata_changes(locked: Score, proposed: Mapping[str, object]) -> dict[str
         for field in _METADATA_FIELDS
         if field in proposed and not _metadata_equal(proposed[field], getattr(locked, field))
     }
+
+
+async def _record_prior_frontier_state(
+    connection: BaseDBAsyncClient, locked: Score, updates: Mapping[str, object]
+) -> bool:
+    """Save the previous state in the replay transaction only when a frontier input changes."""
+    if "models" not in updates and not updates.keys() & _COST_FIELDS:
+        return False
+    before = {field: getattr(locked, field) for field in _COST_FIELDS}
+    after = {field: updates.get(field, value) for field, value in before.items()}
+    cost = _serve_reproduction_cost(before)
+    if "models" not in updates and _serve_reproduction_cost(after) == cost:
+        return False
+    await FrontierState.create(
+        using_db=connection,
+        score_id=locked.id,
+        valid_from=max(locked.submitted_at, locked.enriched_at or locked.submitted_at),
+        cost=cost,
+        had_models=bool(locked.models),
+    )
+    return True
 
 
 async def _log_metadata_event(
@@ -750,9 +773,18 @@ def _decode_raw_column(name: str, raw: object) -> object:
     ranking it raises. A non-finite amount is unreadable money, so it raises here and takes the
     same degrade path in `_to_python_rows` as a value that failed to decode.
     """
-    value = Score._meta.fields_map[name].to_python_value(raw)
+    if name == "prior_cost" and isinstance(raw, (bytes, bytearray, memoryview)):
+        raise ValueError("stored snapshot cost is binary")
+    field = (
+        FrontierState._meta.fields_map["cost"]
+        if name == "prior_cost"
+        else Score._meta.fields_map[name]
+    )
+    value = field.to_python_value(raw)
     if isinstance(value, Decimal) and not value.is_finite():
         raise InvalidOperation(f"non-finite stored amount {value}")
+    if name == "prior_cost" and value is not None and value < 0:
+        raise ValueError("stored snapshot cost is negative")
     return value
 
 
@@ -1214,9 +1246,15 @@ def _build_history_inputs_query(
     rows go through `_to_python_rows`, which degrades one bad row instead, like the other reads.
     """
     scores = Score.get_table()
+    states = FrontierState.get_table()
     query = (
         Query.from_(scores)
+        .left_join(states)
+        .on(states.score_id == scores.id)
         .select(
+            states.valid_from.as_("prior_since"),
+            states.cost.as_("prior_cost"),
+            states.had_models.as_("prior_had_models"),
             scores.id,
             scores.spec_id,
             scores.score,
@@ -1232,7 +1270,7 @@ def _build_history_inputs_query(
     )
     if registered_case_count is not None:
         query = query.where(scores.total_questions >= registered_case_count)
-    return query.orderby(scores.submitted_at).orderby(scores.id)
+    return query.orderby(scores.submitted_at).orderby(scores.id).orderby(states.id)
 
 
 def _patch_proposal(changes: Mapping[str, object]) -> dict[str, object]:
@@ -1774,13 +1812,8 @@ class ScoreStore:
         metadata_changes = _metadata_changes(locked, updates)
         stamp: dict[str, datetime] = {}
         if updates:
-            # WHY compare values, not keys: the cost branch of `_replay_updates` writes all three
-            # cost fields together, so an unpriced replay of an unpriced row returns them as
-            # None over None. Nothing the frontier reads changed, so nothing is dated.
-            touched = _ENRICHING_FIELDS & updates.keys()
-            enriched = any(updates[field] != getattr(locked, field) for field in touched)
             now = datetime.now(UTC)
-            if enriched:
+            if await _record_prior_frontier_state(connection, locked, updates):
                 stamp["enriched_at"] = now
             if metadata_changes:
                 stamp["metadata_updated_at"] = now
@@ -2688,21 +2721,42 @@ class ScoreStore:
             using_db=conn,
         )
         datetimes = Score._meta.fields_map
+        current: dict[str, HistoryRow] = {}
+        previous: dict[str, list[HistoryRow]] = {}
+        for row in _to_python_rows(result.rows):
+            source_id = str(row["id"])
+            if source_id not in current:
+                current[source_id] = HistoryRow(
+                    source_id=source_id,
+                    spec_id=row["spec_id"],
+                    score=row["score"],
+                    run_cost_usd=_serve_reproduction_cost(row),
+                    submitted_at=datetimes["submitted_at"].to_python_value(row["submitted_at"]),
+                    enriched_at=datetimes["enriched_at"].to_python_value(row["enriched_at"]),
+                )
+            if row["prior_since"] is not None:
+                try:
+                    valid_from = FrontierState._meta.fields_map["valid_from"].to_python_value(
+                        row["prior_since"]
+                    )
+                except (ValueError, TypeError, OverflowError, OSError) as exc:
+                    logger.warning(
+                        "Unreadable frontier_states.valid_from on score_id=%s; skipping snapshot.",
+                        source_id,
+                        exc_info=exc,
+                    )
+                    continue
+                previous.setdefault(source_id, []).append(
+                    replace(
+                        current[source_id],
+                        enriched_at=valid_from,
+                        run_cost_usd=row["prior_cost"],
+                        use_current_models=bool(row["prior_had_models"]),
+                    )
+                )
         return [
-            HistoryRow(
-                source_id=str(row["id"]),
-                spec_id=cast(str, row["spec_id"]),
-                score=cast(float, row["score"]),
-                # INVARIANT (OME-1487): the same served cost as the table and the Pareto input.
-                run_cost_usd=_serve_reproduction_cost(row),
-                submitted_at=cast(
-                    datetime, datetimes["submitted_at"].to_python_value(row["submitted_at"])
-                ),
-                enriched_at=cast(
-                    "datetime | None", datetimes["enriched_at"].to_python_value(row["enriched_at"])
-                ),
-            )
-            for row in _to_python_rows(result.rows)
+            replace(row, prior_states=tuple(previous[key])) if key in previous else row
+            for key, row in current.items()
         ]
 
     async def mark_verified(self, score_id: UUID | str) -> None:
