@@ -1,9 +1,8 @@
 """The classifier catalogue preflight of an evaluation, before its Run is registered (C17).
 
-FEATURE: the evaluation preflight of a scoring sf.Router, at the root, as a direct member of the
-root Fusion or as the decision of a generated Gate. STORY: as a researcher, an evaluation whose
-classifier my Engine cannot run is refused before a Run exists, so no Case and no sibling Model
-spends anything.
+FEATURE: the evaluation preflight of a scoring sf.Router, at the root or in any place that
+``router_places`` names. STORY: as a researcher, an evaluation whose classifier my Engine cannot
+run is refused before a Run exists, so no Case and no sibling Model spends anything.
 
 The runners call it last, after the capability check and every other preflight. It reads
 ``GET /v1/classifiers`` once for the whole plan, and only for a plan with a scoring classifier.
@@ -19,8 +18,9 @@ from typing import TYPE_CHECKING, NoReturn
 
 from screamingface._evaluation.candidate import _children
 from screamingface._evaluation.inline_router_checks import _CATALOG_PATH, _fits
-from screamingface._evaluation.router_decision import checked_decision_routers, places_router
+from screamingface._evaluation.router_decision import checked_decision_routers
 from screamingface._evaluation.router_member import checked_member_routers
+from screamingface._evaluation.router_places import places_router
 from screamingface._evaluation.router_topology import checked_router
 from screamingface._surface.router import Router, ScoringClassifier
 from screamingface.errors import PlanningError

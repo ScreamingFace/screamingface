@@ -55,8 +55,8 @@ from screamingface._evaluation.outcome import (
     raise_candidates_failed,
     settle,
 )
-from screamingface._evaluation.router_decision import places_router
 from screamingface._evaluation.router_member import router_selectors
+from screamingface._evaluation.router_places import places_router
 from screamingface._evaluation.router_prepare import recipes_bind_definitions, recipes_pin_catalog
 from screamingface._evaluation.router_site_limit import check_evaluation_routers
 from screamingface._evaluation.source_run import sent_source_auth

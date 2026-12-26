@@ -1,8 +1,8 @@
 """The positions of a sf.Router: where a recipe can hold one, and the refusals (C18).
 
 FEATURE: Router placement. A sf.Router runs at the root, as a direct member of the one sf.Fanout
-block that is the whole recipe and that sf.Synthesize closes, or as a stage of the root
-sf.Pipeline.
+block that is the whole recipe and that sf.Synthesize closes, as a stage of the root sf.Pipeline,
+or as a whole branch of the root sf.Gate.
 Every other place refuses it while the recipe is written, with a message that names the position.
 INVARIANT: an existing refusal of the same value comes first; these rows follow the contract's
 table order.
@@ -49,19 +49,23 @@ def holds_router(value: object) -> bool:
     return False
 
 
-def takes_stage(value: object) -> bool:
-    """Whether ``value`` is a stage that brings a Router into a chain: a sf.Router with an inline
-    definition, or the Gate that the lowering made of one.
+def is_inline_router(value: object) -> bool:
+    """Whether ``value`` is itself a sf.Router with an inline definition.
 
-    A Router with a prepared definition runs only at the root, so it is no stage.
+    A Router with a prepared definition runs only at the root, so it is no stage and no branch.
     """
 
     # WHY lazy: router.py builds on screamingface.recipe, as recipe.py does.
     from screamingface._surface.router import Router
 
-    if isinstance(value, Router):
-        return value._prepared is None
-    return _is_generated_gate(value)
+    return isinstance(value, Router) and value._prepared is None
+
+
+def takes_stage(value: object) -> bool:
+    """Whether ``value`` is a stage that brings a Router into a chain: a sf.Router with an inline
+    definition, or the Gate that the lowering made of one."""
+
+    return is_inline_router(value) or _is_generated_gate(value)
 
 
 def _is_generated_gate(value: object) -> bool:
@@ -75,7 +79,8 @@ def accepts_router(value: object, position: str, *, allowed: bool) -> bool:
     """Whether ``value`` holds a Router that ``position`` takes; False for a value with no Router.
 
     ``allowed`` is the position's own answer for this value: ``is_router`` for a sf.Fanout member,
-    ``takes_stage`` for a sf.Pipeline stage, False for each other position.
+    ``takes_stage`` for a sf.Pipeline stage, ``is_inline_router`` for a sf.Gate branch, False for
+    each other position.
 
     Raises:
         TypeError: ``value`` is or holds a Router that ``position`` does not take.
@@ -195,6 +200,7 @@ __all__ = [
     "check_router_chain",
     "check_router_members",
     "holds_router",
+    "is_inline_router",
     "is_router",
     "router_refused",
     "takes_stage",

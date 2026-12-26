@@ -211,8 +211,8 @@ def _needs_operators(value: Recipe | Reducer) -> bool:
 
     if isinstance(value, Router):
         # WHY a direct branch, not _children: a Vote is a surface step, which the other
-        # _children callers do not handle. The walk reaches a Router at the root, as a member or as
-        # the decision of a Gate, and its candidates are plain models, so nothing recurses.
+        # _children callers do not handle. The walk reaches a Router in every place that takes one,
+        # and its candidates are plain models, so nothing recurses.
         # INVARIANT (G2): only a shape the compiler admits asks for the catalog, so a held
         # shape keeps its requests and its refusal exactly.
         return isinstance(value.synthesizer, Vote) and supports_router(value)
@@ -534,8 +534,8 @@ class _CandidateCompiler:
     def _router(
         self, recipe: Recipe, input_context: str, input_dependencies: tuple[str, ...]
     ) -> _ResolvedRecipe:
-        """A sf.Router that is the whole Recipe, the last stage of a Pipeline or the whole ``then``
-        of a generated Gate (C15, C18); the authoring checks refuse every other place."""
+        """A sf.Router that is the whole Recipe, the last stage of a Pipeline or a whole branch of a
+        Gate (C15, C18); the authoring checks refuse every other place."""
 
         # WHY lazy: the Router compiler imports this module's helpers at load.
         from screamingface._evaluation.router_compile import compile_router

@@ -9,8 +9,9 @@ FEATURE: ``Gate(*, when, then, otherwise=None, abstain_if=None)`` is the one bra
   ``sf.labels(sel).has("x")``); it is a recipe: the candidate, a Pipeline stage or a branch.
 
 ``then=`` and ``otherwise=`` each take a reducer step (panel gates), a recipe (a model route, a
-``sf.Model``, a chain, another input ``sf.Gate``) or an outcome: ``sf.abstain()`` or ``sf.fail()``
-(the word ``"abstain"`` is the E4b spelling of ``sf.abstain()`` and still works).
+``sf.Model``, a chain, another input ``sf.Gate``, a ``sf.Router`` when the Gate is the whole
+candidate or closes its one block) or an outcome: ``sf.abstain()`` or ``sf.fail()`` (the word
+``"abstain"`` is the E4b spelling of ``sf.abstain()`` and still works).
 A branch that is not taken makes zero model calls, and the report says why. An N-way choice is
 nested Gates. ``otherwise`` left out means ``sf.abstain()`` (and "skip" for a Fanout member Gate).
 A Gate takes a recipe ``otherwise`` only when its comparison is false: when the panel gave no
@@ -296,17 +297,17 @@ def _recipe_branch(value: Recipe, name: str) -> Recipe:
     # WHY lazy: corrective imports the recipe machinery this module builds on, and so does the
     # Router; importing them here keeps this module free of a load-order dependency on either.
     from screamingface._surface.budget import WithBudget
-    from screamingface._surface.router_positions import holds_router, router_refused
+    from screamingface._surface.router_positions import accepts_router, is_inline_router
     from screamingface.corrective import CorrectiveLoop, SelfCorrective
 
     if isinstance(value, WithBudget):
         raise ValueError(_BU11)  # BU-11
     if isinstance(value, CorrectiveLoop | SelfCorrective):
         raise ValueError(GATE_IN_LOOP)  # GT-27 (ans:Q26)
-    if holds_router(value):
-        # INVARIANT (C18): a branch neither is nor holds a sf.Router. Every other recipe keeps its
-        # current checks and timing.
-        raise TypeError(router_refused(f"sf.Gate {name}="))
+    # INVARIANT (C18): a branch can be a sf.Router with an inline definition, never a recipe that
+    # holds one. The place that takes this Gate refuses it anywhere but at the root.
+    if accepts_router(value, f"sf.Gate {name}=", allowed=is_inline_router(value)):
+        return value
     # WHY lazy: as above. PD36 (spec D16.3): a Gate branch cannot hold a source in v1.
     from screamingface._surface.source_positions import holds_source, source_refused
 

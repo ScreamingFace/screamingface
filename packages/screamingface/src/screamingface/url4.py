@@ -43,7 +43,6 @@ from screamingface._evaluation.reducer_signals import _ProjectionReducer
 from screamingface._evaluation.router_decision import (
     call_dependencies,
     checked_decisions,
-    routers_with_position,
     rows_name_routers,
     scoped_nodes,
 )
@@ -52,6 +51,7 @@ from screamingface._evaluation.router_member import (
     checked_member_routers,
     slot_dependencies,
 )
+from screamingface._evaluation.router_places import routers_with_position
 from screamingface._evaluation.router_stored import with_reference_carriers
 from screamingface._evaluation.router_topology import (
     _DEFINITION as _ROUTER_DEFINITION,
@@ -1013,8 +1013,8 @@ def _recipe_from_topology(
     ``editable=True`` (the new-surface rebuild, ``S/_surface/rebuild.py``) gives a model call whose
     prompt is the default of its topology role no prompt, as ``to_python`` writes it; the url4
     recompile check reads the default form (False), which compiles to the same bytes.
-    ``routers`` holds the checked Router of each Router position, by its block binding (C15); only
-    the root Recipe and the stages after a Router can hold one.
+    ``routers`` holds the checked Router of each Router position, by its block binding (C15); a
+    part that is given none can hold no Router.
     """
 
     from screamingface.corrective import CorrectiveLoop, SelfCorrective
@@ -1157,7 +1157,7 @@ def _branch_from_topology(
             # A step body with its own combine call (a lazy fallback's call #2) is its reducer.
             if kind == "step" and branch.kind == "fusion" and branch.synthesizer is not None:
                 return _reducer_from_topology(branch.synthesizer, calls)
-            return _recipe_from_topology(branch, calls, editable=editable)
+            return _recipe_from_topology(branch, calls, editable=editable, routers=routers)
         if branch == "step":
             return decision
         return None if branch == "skip" else branch

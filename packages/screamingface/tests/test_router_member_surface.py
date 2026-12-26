@@ -89,14 +89,18 @@ _POSITIONS: dict[str, Callable[[sf.Recipe], object]] = {
 }
 
 
-# The one position below that takes a Router itself: the last stage of a Pipeline.
-_TAKES_A_ROUTER = ("Pipeline stage", "router")
+# The positions below that take a Router itself, with what each one builds: the last stage of a
+# Pipeline and the two branches of a Gate.
+_TAKES_A_ROUTER: dict[str, type[sf.Recipe]] = {
+    "Pipeline stage": sf.Pipeline,
+    "sf.Gate then=": sf.Gate,
+    "sf.Gate otherwise=": sf.Gate,
+}
 
 
-def test_the_last_stage_of_a_pipeline_takes_a_router() -> None:
-    position, holder = _TAKES_A_ROUTER
-
-    assert isinstance(_POSITIONS[position](_HOLDERS[holder]()), sf.Pipeline)
+@pytest.mark.parametrize("position", sorted(_TAKES_A_ROUTER))
+def test_the_last_stage_of_a_pipeline_and_a_gate_branch_take_a_router(position: str) -> None:
+    assert isinstance(_POSITIONS[position](_HOLDERS["router"]()), _TAKES_A_ROUTER[position])
 
 
 @pytest.mark.parametrize(
@@ -105,7 +109,7 @@ def test_the_last_stage_of_a_pipeline_takes_a_router() -> None:
         (position, holder)
         for position in sorted(_POSITIONS)
         for holder in sorted(_HOLDERS)
-        if (position, holder) != _TAKES_A_ROUTER
+        if holder != "router" or position not in _TAKES_A_ROUTER
     ],
 )
 def test_every_other_position_refuses_a_router_and_a_recipe_that_holds_one(

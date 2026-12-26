@@ -33,9 +33,9 @@ from screamingface._evaluation.model import (
 from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.outcome import with_run_id
 from screamingface._evaluation.results import report_from_url4_outcome
-from screamingface._evaluation.router_decision import places_router, routers_with_position
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
 from screamingface._evaluation.router_member import router_selectors
+from screamingface._evaluation.router_places import places_router, routers_with_position
 from screamingface._evaluation.router_site_limit import check_evaluation_routers
 from screamingface._evaluation.router_topology import router_final_binding
 from screamingface._evaluation.source_run import sent_source_auth
