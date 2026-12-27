@@ -86,7 +86,15 @@ def route_inline(
     recorded = capture or pinned_cache is not None
     # WHY: a stored definition or question is read by reference only on an Engine that has both.
     by_reference = router._prepared is not None or not isinstance(question, str)
-    engine.require(capabilities_for(("router",), frozen_copy=recorded, prepared=by_reference))
+    engine.require(
+        capabilities_for(
+            ("router",),
+            frozen_copy=recorded,
+            prepared=by_reference,
+            # WHY (C19): a `select="all"` block carries a mark that `router-placement-v1` covers.
+            placed=router.select == "all",
+        )
+    )
     if pinned_cache is None:
         # WHY not for a replay: it reads the classifier's sealed answer, never the classifier,
         # and the Engine checks the copy against the Router itself.
