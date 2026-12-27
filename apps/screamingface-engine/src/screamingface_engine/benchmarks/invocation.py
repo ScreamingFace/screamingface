@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import functools
 import logging
+import math
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
+from decimal import Decimal
 from typing import cast, get_args
 
 from pydantic import ValidationError
@@ -27,6 +29,7 @@ from screamingface_engine.benchmarks.operation_outputs import (
     parsed_iterate_body,
 )
 from screamingface_engine.budget import Budget, BudgetUnit, case_budgets
+from screamingface_engine.combine.whole_tokens import token_number
 from screamingface_engine.model_outcomes import (
     ModelOutcome,
     capture_model_outcomes,
@@ -205,12 +208,20 @@ def _budget(key: str, value: object) -> Budget:
         cap = float(str(value))
     except ValueError as exc:
         raise benchmark_definition_error(f"the candidate budget {key} is not a number") from exc
+    invalid = f"the candidate budget {key} is not a valid cap"
+    # WHY after float(): only a finite cap above zero is read digit by digit, so a text such as
+    # 1e999999999 is never written out.
+    if key == "tokens" and 0 < cap < math.inf:
+        exact = Decimal(str(value))
+        if exact != exact.to_integral_value():
+            raise benchmark_definition_error(invalid)
+        cap = token_number(exact)
     try:
         # Budget owns the cap rule: finite, above zero, a whole number for tokens.
         return Budget(unit=cast("BudgetUnit", key), cap=cap)
     except ValidationError:
         # WHY from None: the validation error repeats the value; the definition error names the key.
-        raise benchmark_definition_error(f"the candidate budget {key} is not a valid cap") from None
+        raise benchmark_definition_error(invalid) from None
 
 
 def _encode(

@@ -580,7 +580,7 @@ class _BudgetLedger:
                     for call in calls
                 ]
                 spent[budget.unit], left[budget.unit], unpriced[budget.unit] = fold(
-                    budget.cap, amounts
+                    budget.cap, amounts, unit=budget.unit
                 )
         return cls(budgets, spent, left, unpriced)
 
