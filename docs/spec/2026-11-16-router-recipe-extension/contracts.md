@@ -894,6 +894,26 @@ C18 wires each of these positions.
   an auth or transport failure is not replaced with a cached positive or silently retried as a
   legacy plan. Preserve its existing diagnostic category. The string-profile helper and non-Router
   evaluation incur no capability request. ADMIT independently validates the occurrence.
+- `POST /v1/chat/completions` checks a URL4 `model` against the advertised IDs before C9 governs a
+  run (`_check_routers`, `rest/chat_model.py`). Each refusal below is a 400 before any input write,
+  run or provider call. Chat runs a Router only as the whole root: it needs `router-v1`, and
+  `router-placement-v1` too when it holds a C19 mark. A recipe that states a Router with a valid
+  definition anywhere else is `recipe_not_supported`, whatever is advertised. A Router step or a C19
+  mark with no Router needs both IDs. The check also comes first for these recipes, which state no
+  Router and which C9 alone would let run:
+  - a. A call of the node's own address (`/v1`) that does not state its whole recipe in that address.
+    It needs both IDs; without them it is `recipe_not_supported`, as `POST /runs` and the root
+    `GET /?q=` refuse it with `engine_capability_missing`.
+  - b. A recipe that only the run knows, such as a Candidate that a Model writes. It has the rule of a.
+    A Candidate that a chat message writes needs both IDs too, in chat alone: only chat binds the
+    messages to `$input`.
+  - c. A nested part that url4 cannot read: an iteration body, a group, a reducer, the context of a
+    call or a Candidate. It is `recipe_invalid`, whatever is advertised, even where the run would
+    never reach it. The other two entries refuse the same recipe with `invalid_request`.
+
+  C9 itself does not change. A recipe that passes this check runs under C9: Router-free work in a
+  runtime-produced carrier runs as before, and a Router that runtime text produces still has to match
+  a frozen declaration at ADMIT.
 - An ID states what the whole fleet can run. The App advertises it only when every worker that can
   take a current or queued run, and the Gateway, have its readers. App metadata alone is not
   evidence (`engine/router-execution.md:147-154`).
