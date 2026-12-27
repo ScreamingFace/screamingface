@@ -36,7 +36,16 @@ export const sfClientNavigation: NavEntry[] = [
           { title: 'Fanout fusion', path: '/sf-client/guides/fusions' },
           { title: 'Pipelines', path: '/sf-client/guides/pipelines' },
           { title: 'Cascades & gates', path: '/sf-client/guides/cascades-gates' },
+          { title: 'Routing', path: '/sf-client/guides/routing' },
           { title: 'Budget capped recipe', path: '/sf-client/guides/budget-capped-recipe' },
+        ],
+      },
+      {
+        title: 'Bring your own model',
+        children: [
+          { title: 'Use a model you run', path: '/sf-client/guides/byom-local' },
+          { title: 'Use your own classifier', path: '/sf-client/guides/classify' },
+          { title: 'Use it on the hosted engine', path: '/sf-client/guides/byom-hosted' },
         ],
       },
       {
@@ -80,8 +89,8 @@ export const sfClientReferenceNavigation: NavEntry[] = [
           { title: 'Fusion', path: '/sf-client/api/fusions' },
           { title: 'Reducers', path: '/sf-client/api/reducers' },
           { title: 'Cascades & gates', path: '/sf-client/api/cascades-gates' },
-          // Routers page exists at /sf-client/api/routers but is hidden from the menu
-          // until routing ships. Re-add this entry to publish it.
+          { title: 'Routers', path: '/sf-client/api/routers' },
+          { title: 'Classifiers', path: '/sf-client/api/classifiers' },
           { title: 'Budgeted runs', path: '/sf-client/api/budgeted-runs' },
           { title: 'Pipeline', path: '/sf-client/api/pipelines' },
           { title: 'Url4', path: '/sf-client/api/url4' },
@@ -102,6 +111,14 @@ export const sfClientReferenceNavigation: NavEntry[] = [
       { title: 'Leaderboard', path: '/sf-client/api/leaderboards' },
       { title: 'Run events', path: '/sf-client/api/events' },
       { title: 'Errors & warnings', path: '/sf-client/api/errors' },
+    ],
+  },
+  {
+    title: 'Platform',
+    children: [
+      { title: 'Endpoint file', path: '/sf-client/api/byom-config' },
+      { title: 'Engine capabilities', path: '/sf-client/api/capabilities' },
+      { title: 'Submission eligibility', path: '/sf-client/api/submission-eligibility' },
     ],
   },
   {

@@ -15,6 +15,7 @@ export const learnNavigation: NavEntry[] = [
       { title: 'ScreamingFace Engine', path: '/learn/engine' },
       { title: 'Caching and compute', path: '/learn/caching' },
       { title: 'AI gateway', path: '/learn/ai-gateway' },
+      { title: 'How classifiers work', path: '/learn/classifiers' },
       { title: 'Leaderboard', path: '/learn/leaderboard' },
     ],
   },

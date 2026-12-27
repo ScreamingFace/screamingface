@@ -5,6 +5,7 @@ import 'prismjs/components/prism-javascript'
 import 'prismjs/components/prism-typescript'
 import 'prismjs/components/prism-json'
 import 'prismjs/components/prism-yaml'
+import 'prismjs/components/prism-toml'
 import '@/assets/prism-theme.css'
 
 // Central Prism setup. To support another language, add its

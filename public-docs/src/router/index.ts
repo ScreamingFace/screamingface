@@ -109,6 +109,26 @@ const router = createRouter({
       component: () => import('@/pages/sf-client/guides/OpenAiApiPage.vue'),
     },
     {
+      path: '/sf-client/guides/routing',
+      name: 'sf-client-guides-routing',
+      component: () => import('@/pages/sf-client/guides/RoutingPage.vue'),
+    },
+    {
+      path: '/sf-client/guides/classify',
+      name: 'sf-client-guides-classify',
+      component: () => import('@/pages/sf-client/guides/ClassifyPage.vue'),
+    },
+    {
+      path: '/sf-client/guides/byom-local',
+      name: 'sf-client-guides-byom-local',
+      component: () => import('@/pages/sf-client/guides/ByomLocalPage.vue'),
+    },
+    {
+      path: '/sf-client/guides/byom-hosted',
+      name: 'sf-client-guides-byom-hosted',
+      component: () => import('@/pages/sf-client/guides/ByomHostedPage.vue'),
+    },
+    {
       path: '/sf-client/api/recipes',
       name: 'sf-client-api-recipes',
       component: () => import('@/pages/sf-client/api/RecipesPage.vue'),
@@ -172,6 +192,26 @@ const router = createRouter({
       path: '/sf-client/api/routers',
       name: 'sf-client-api-routers',
       component: () => import('@/pages/sf-client/api/RoutersPage.vue'),
+    },
+    {
+      path: '/sf-client/api/classifiers',
+      name: 'sf-client-api-classifiers',
+      component: () => import('@/pages/sf-client/api/ClassifiersPage.vue'),
+    },
+    {
+      path: '/sf-client/api/byom-config',
+      name: 'sf-client-api-byom-config',
+      component: () => import('@/pages/sf-client/api/ByomConfigPage.vue'),
+    },
+    {
+      path: '/sf-client/api/capabilities',
+      name: 'sf-client-api-capabilities',
+      component: () => import('@/pages/sf-client/api/CapabilitiesPage.vue'),
+    },
+    {
+      path: '/sf-client/api/submission-eligibility',
+      name: 'sf-client-api-submission-eligibility',
+      component: () => import('@/pages/sf-client/api/SubmissionEligibilityPage.vue'),
     },
     {
       path: '/sf-client/api/budgeted-runs',
@@ -277,6 +317,11 @@ const router = createRouter({
       path: '/learn/leaderboard',
       name: 'learn-leaderboard',
       component: () => import('@/pages/learn/LeaderboardPage.vue'),
+    },
+    {
+      path: '/learn/classifiers',
+      name: 'learn-classifiers',
+      component: () => import('@/pages/learn/ClassifiersPage.vue'),
     },
     {
       path: '/:pathMatch(.*)*',

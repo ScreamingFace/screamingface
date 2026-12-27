@@ -89,9 +89,10 @@ adaptive = sf.Cascade(
     <Note>
       Whichever branch a gate skips makes zero model calls and costs nothing; the report shows it as
       not selected. Branching needs an engine that serves it, or the run raises
-      <code>sf.EngineCapabilityError</code> before anything is spent. Deciding from the
-      <em>question itself</em>, before any model answers (routing), is coming soon. To cap what a case
-      may spend, see <RouterLink to="/sf-client/api/budgeted-runs">budgeted runs</RouterLink>.
+      <code>sf.EngineCapabilityError</code> before anything is spent. To decide from the
+      <em>question itself</em>, before any model answers, use a
+      <RouterLink to="/sf-client/api/routers">router</RouterLink>. To cap what a case may spend, see
+      <RouterLink to="/sf-client/api/budgeted-runs">budgeted runs</RouterLink>.
     </Note>
 
     <h2>Cascades</h2>

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 56 1060 310" width="1060" height="310" font-family="Helvetica Neue, Arial, sans-serif">
+<title>What each classifier returns and what it needs to run</title>
+<defs>
+<marker id="ck-mid" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5a6069"/></marker>
+</defs>
+<text x="40" y="82" font-size="13" fill="#5a6069" font-weight="600">What you write</text>
+<text x="560" y="82" font-size="13" fill="#5a6069" font-weight="600">What it runs on</text>
+<rect x="40" y="96" width="420" height="74" rx="11" fill="#f4f5f7" stroke="#cdd0d6" stroke-width="1.6"/>
+<text x="250" y="128" font-size="15" fill="#2c2f36" text-anchor="middle" font-weight="600">sf.RegexClassifier</text>
+<text x="250" y="151" font-size="13" fill="#5a6069" text-anchor="middle">returns the first label whose pattern matches</text>
+<path d="M460 133 L556 133" fill="none" stroke="#5a6069" stroke-width="1.8" marker-end="url(#ck-mid)"/>
+<rect x="560" y="96" width="460" height="74" rx="11" fill="#f4f5f7" stroke="#cdd0d6" stroke-width="1.6"/>
+<text x="790" y="128" font-size="15" fill="#2c2f36" text-anchor="middle" font-weight="600">No model</text>
+<text x="790" y="151" font-size="13" fill="#5a6069" text-anchor="middle">free, and the same question always gets the same label</text>
+<rect x="40" y="186" width="420" height="74" rx="11" fill="#f4f5f7" stroke="#cdd0d6" stroke-width="1.6"/>
+<text x="250" y="218" font-size="15" fill="#2c2f36" text-anchor="middle" font-weight="600">sf.LLMClassifier</text>
+<text x="250" y="241" font-size="13" fill="#5a6069" text-anchor="middle">returns one of the labels you list</text>
+<path d="M460 223 L556 223" fill="none" stroke="#5a6069" stroke-width="1.8" marker-end="url(#ck-mid)"/>
+<rect x="560" y="186" width="460" height="74" rx="11" fill="#f1f9f3" stroke="#58b36e" stroke-width="1.6"/>
+<text x="790" y="218" font-size="15" fill="#2c2f36" text-anchor="middle" font-weight="600">Any chat model</text>
+<text x="790" y="241" font-size="13" fill="#5a6069" text-anchor="middle">from a provider, or on your own machine</text>
+<rect x="40" y="276" width="420" height="74" rx="11" fill="#f4f5f7" stroke="#cdd0d6" stroke-width="1.6"/>
+<text x="250" y="308" font-size="15" fill="#2c2f36" text-anchor="middle" font-weight="600">sf.ScoringClassifier, sf.classify</text>
+<text x="250" y="331" font-size="13" fill="#5a6069" text-anchor="middle">returns a score from 0 to 1 for every label</text>
+<path d="M460 313 L556 313" fill="none" stroke="#5a6069" stroke-width="1.8" marker-end="url(#ck-mid)"/>
+<rect x="560" y="276" width="460" height="74" rx="11" fill="#fdf7ec" stroke="#c9821f" stroke-width="1.6"/>
+<text x="790" y="308" font-size="15" fill="#2c2f36" text-anchor="middle" font-weight="600">A trained classifier on your own endpoint</text>
+<text x="790" y="331" font-size="13" fill="#5a6069" text-anchor="middle">a Hugging Face text classifier, Laya or Jev</text>
+</svg>

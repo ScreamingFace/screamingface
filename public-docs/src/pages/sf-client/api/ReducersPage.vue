@@ -596,8 +596,9 @@ const abstainOut = `(True, '', 0.0)`
       A gate chained after a cheaper tier is a cascade. See
       <RouterLink to="/sf-client/api/cascades-gates">Cascades &amp; gates</RouterLink>. Wrapping a
       candidate in a per-case spend cap is a
-      <RouterLink to="/sf-client/api/budgeted-runs">budgeted run</RouterLink>. Deciding on the input
-      before any member answers (routing) is coming soon.
+      <RouterLink to="/sf-client/api/budgeted-runs">budgeted run</RouterLink>. To decide from the
+      question before any model answers, use a
+      <RouterLink to="/sf-client/api/routers">router</RouterLink>.
     </p>
 
     <h2>Declared signals</h2>

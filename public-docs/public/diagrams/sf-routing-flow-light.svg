@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 56 1060 210" width="1060" height="210" font-family="Helvetica Neue, Arial, sans-serif">
+<title>A gate sends an easy question to one model and skips the fusion</title>
+<defs>
+<marker id="rf-mid" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5a6069"/></marker>
+<marker id="rf-ok" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#58b36e"/></marker>
+<marker id="rf-mute" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b7bcc4"/></marker>
+</defs>
+<path d="M230 161 L286 161" fill="none" stroke="#5a6069" stroke-width="1.8" marker-end="url(#rf-mid)"/>
+<path d="M500 161 L556 161" fill="none" stroke="#5a6069" stroke-width="1.8" marker-end="url(#rf-mid)"/>
+<path d="M740 161 L768 161 L768 108 L796 108" fill="none" stroke="#58b36e" stroke-width="1.8" marker-end="url(#rf-ok)"/>
+<path d="M740 161 L768 161 L768 214 L796 214" fill="none" stroke="#b7bcc4" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#rf-mute)"/>
+<rect x="30" y="115" width="200" height="92" rx="11" fill="#f4f5f7" stroke="#cdd0d6" stroke-width="1.6"/>
+<text x="130" y="152" font-size="15" fill="#2c2f36" text-anchor="middle" font-weight="600">Question</text>
+<text x="130" y="178" font-size="13" fill="#5a6069" text-anchor="middle">What is 2 + 2?</text>
+<rect x="290" y="115" width="210" height="92" rx="11" fill="#f4f5f7" stroke="#cdd0d6" stroke-width="1.6"/>
+<text x="395" y="152" font-size="15" fill="#2c2f36" text-anchor="middle" font-weight="600">Classifier</text>
+<text x="395" y="178" font-size="13" fill="#5a6069" text-anchor="middle">label: easy</text>
+<rect x="560" y="115" width="180" height="92" rx="11" fill="#f4f5f7" stroke="#cdd0d6" stroke-width="1.6"/>
+<text x="650" y="152" font-size="15" fill="#2c2f36" text-anchor="middle" font-weight="600">sf.Gate</text>
+<text x="650" y="178" font-size="13" fill="#5a6069" text-anchor="middle">is it easy?</text>
+<rect x="800" y="70" width="240" height="76" rx="11" fill="#f1f9f3" stroke="#58b36e" stroke-width="1.6"/>
+<text x="920" y="102" font-size="15" fill="#2c2f36" text-anchor="middle" font-weight="600">One small model</text>
+<text x="920" y="124" font-size="13" fill="#5a6069" text-anchor="middle">answers the question</text>
+<rect x="800" y="176" width="240" height="76" rx="11" fill="#f7f8f9" stroke="#d7dade" stroke-width="1.6"/>
+<text x="920" y="208" font-size="15" fill="#7d838c" text-anchor="middle" font-weight="600">Your fusion</text>
+<text x="920" y="230" font-size="13" fill="#7d838c" text-anchor="middle">skipped, costs nothing</text>
+</svg>
