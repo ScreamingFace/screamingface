@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 from _inline_router_fixtures import MINT, QUESTION, ROOT, Root, ask
-from _router_capability_fixtures import CAPABILITIES
+from _router_capability_fixtures import CAPABILITIES, ROUTER_ID, document
 from _router_envelopes import envelope, failure
 from test_router_subset_default_metadata import GD, _gd
 from test_router_subset_inline import _inline_block, _sent
@@ -33,7 +33,8 @@ def _engine(row: str) -> Root:
             None,
             fail=failure(record["failure"]["phase"], error["code"], billed=True),
         )
-    return Root((), httpx.Response(200, text=body))
+    ready = document(ROUTER_ID, "router-placement-v1")
+    return Root((), httpx.Response(200, text=body), capabilities=(ready,))
 
 
 @pytest.mark.parametrize("row", sorted(GD["inline"]))

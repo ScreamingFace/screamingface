@@ -18,13 +18,14 @@ from url4 import (
     RelExpr,
     RelUrl,
     Source,
+    StructObject,
     Text,
     Url4Error,
+    VarRef,
     build,
     walk,
 )
 
-from screamingface._evaluation.branch import _eager_references
 from screamingface._evaluation.router_ir import PREFIX
 from screamingface._evaluation.router_places import has_placed_router, places_router
 from screamingface._evaluation.router_topology import _block
@@ -44,13 +45,15 @@ ROUTER = "router-v1"
 CLASSIFY_FROZEN_COPY = "classify-frozen-copy-v1"
 ROUTER_INPUT_REF = "router-input-ref-v1"
 # C12: a Router that is not the root: a direct member of the root Fusion, a Gate's decision, the
-# last stage of a Pipeline, a whole branch of a Gate, or a tier of a Cascade. A root Router under a
-# sf.WithBudget needs it too (`_has_budget`).
+# last stage of a Pipeline, a whole branch of a Gate, or a tier of a Cascade. A root
+# ``select="all"`` Router (`_is_subset`) and one under a sf.WithBudget (`_has_budget`) need it too.
 ROUTER_PLACEMENT = "router-placement-v1"
 # FEATURE (SyftHub route, PD42): a plan that reads a SyftHub source needs the Engine to run the
 # route for a benchmark Candidate (spec D16.6).
 SYFTHUB_SOURCE = "syfthub-source-v1"
 _ROUTER_ROUTE = PREFIX + "/"
+# The values that make no call: a text, a reference to another source and a structure of them.
+_IDLE = (Text, VarRef, StructObject)
 
 
 def capabilities_for(
@@ -63,7 +66,8 @@ def capabilities_for(
 ) -> frozenset[str]:
     """The IDs a plan of these root Candidate kinds needs; ``frozen_copy`` for capture or replay,
     ``prepared`` when a Router input is stored on the Engine or sent by reference (C14), and
-    ``placed`` when a Router is below the root (``router_places``) or under a sf.WithBudget.
+    ``placed`` when a Router is below the root (``router_places``), is a root ``select="all"``
+    Router or is under a sf.WithBudget.
 
     INVARIANT (C12): only a Router and a SyftHub source need an ID today; every other plan is empty
     and asks the Engine nothing. ``classify-frozen-copy-v1``, ``router-input-ref-v1`` and
@@ -107,20 +111,33 @@ def chat_capabilities(text: str) -> frozenset[str]:
         frozen_copy=False,
         source=_has_source(topology),
         prepared=_by_reference(root),
-        placed=has_placed_router(topology) or (topology.kind == "router" and _has_budget(root)),
+        placed=has_placed_router(topology)
+        or (topology.kind == "router" and (_is_subset(topology) or _has_budget(root))),
     )
 
 
 def needs_placement(candidate: Candidate) -> bool:
     """Whether a compiled or decoded Candidate needs ``router-placement-v1``: a Router below its
-    root, or a root Router under a sf.WithBudget."""
+    root, a root ``select="all"`` Router, or a root Router under a sf.WithBudget."""
 
     if candidate.kind != "router":
         return places_router(candidate)
     # WHY lazy: `screamingface.url4` imports the evaluation readers, which import this module.
     from screamingface.url4 import _candidate_expression
 
-    return _has_budget(_candidate_expression(build(candidate.url4))[0])
+    root = _candidate_expression(build(candidate.url4))[0]
+    return _has_budget(root) or _is_subset(_topology_from_expression(root))
+
+
+def _is_subset(topology: _RecipeTopology | None) -> bool:
+    """Whether the root is a ``select="all"`` Router: only that one has a synthesizer.
+
+    INVARIANT (C12, C19): its block marks each panel slot ``expand.at_most_one=true``, and
+    ``router-placement-v1`` covers the url4 reader of that mark.
+    """
+
+    router = None if topology is None else topology.router
+    return router is not None and router.synthesizer is not None
 
 
 def _has_budget(root: Expression) -> bool:
@@ -226,16 +243,34 @@ def _root_router_calls(root: Expression) -> frozenset[int]:
         return frozenset()
     binding = intent.value[1:]
     block = _block(root, binding) if ROUTER_BLOCK.fullmatch(binding) else None
-    # INVARIANT: a Router that ends a Pipeline is named by the result too, but its block reads the
-    # stage before it, another source of the Candidate; a root Router reads only the Case input.
-    if block is None or not _source_names(root).isdisjoint(_eager_references(block)):
+    # INVARIANT: a Router that ends a Pipeline is named by the result too, but the stage before it
+    # stands beside its block; beside a root Router only values stand.
+    if block is None or not _is_whole_root(root, binding):
         return frozenset()
     return frozenset(id(node.value) for node in block.sources if isinstance(node, Source))
 
 
-def _source_names(root: Expression) -> frozenset[str]:
-    return frozenset(
-        node.name for node in root.sources if isinstance(node, Source) and node.name is not None
+def _is_whole_root(root: Expression, name: str) -> bool:
+    """Whether the Router block ``name`` runs, and nothing beside it does.
+
+    INVARIANT: a list of what may stand beside the block, never of what may not: a source that only
+    gives a value a name and a weight. The Engine's chat reader holds a root Router to the same
+    list. What the block runs inside is for the Engine to check.
+    WHY no name of the Router's own steps: a step that the block lacks would be read from it.
+    """
+
+    own = f"{name.removesuffix('_block')}_"
+    return not (root.params or root.broadcast) and all(
+        isinstance(source, Source)
+        and (
+            source == Source(source.value, name, 0.0)
+            or (
+                isinstance(source.value, _IDLE)
+                and source == Source(source.value, source.name, source.weight)
+                and not f"{source.name}_".startswith(own)
+            )
+        )
+        for source in root.sources
     )
 
 

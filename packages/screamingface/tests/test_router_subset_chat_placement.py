@@ -176,7 +176,7 @@ def test_each_subset_panel_holds_its_own_open_per_slot_and_one_floor(name: str) 
 def test_a_root_router_subset_reads_once_and_is_sent(
     asynchronous: bool, mode: str, name: str
 ) -> None:
-    engine = _Engine(document(ROUTER_ID))
+    engine = _Engine(document(ROUTER_ID, "router-placement-v1"))
 
     (sent,) = _outcomes(engine, [_SUBSET[name]["candidate"]], mode, asynchronous=asynchronous)
 
