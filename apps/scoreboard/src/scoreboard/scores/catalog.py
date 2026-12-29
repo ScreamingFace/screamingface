@@ -8,6 +8,7 @@ from pydantic import BaseModel, FiniteFloat, field_validator
 from pypika_tortoise.analytics import RowNumber
 from pypika_tortoise.enums import Order
 from pypika_tortoise.queries import Query, QueryBuilder
+from pypika_tortoise.terms import Case, Field, Function
 from tortoise import Tortoise
 from tortoise.exceptions import FieldError
 from tortoise.expressions import Q
@@ -273,11 +274,27 @@ def _best_by_kind(
     return best_by_kind
 
 
+def _sqlite_count(field: Field) -> Case:
+    # SQLite can store invalid UTF-8 TEXT even in an integer column. Keep it out
+    # of the result before the driver decodes it, without coercing it to a count.
+    return Case(alias=field.name).when(Function("typeof", field) == "integer", field)
+
+
 async def catalog_rows(
     *, include_imported: bool = False
 ) -> tuple[list[dict[str, Any]], dict[str, float]]:
     """One compact ranked projection, shared by catalogue and homepage reads."""
     benchmarks, candidates = Benchmark.get_table(), _ranked_candidates()
+    connection = Tortoise.get_connection("default")
+    case_count = benchmarks.case_count
+    total_questions = candidates.total_questions
+    revision = benchmarks.revision
+    if connection.capabilities.dialect == "sqlite":
+        case_count = _sqlite_count(case_count)
+        total_questions = _sqlite_count(total_questions)
+        # A registered board's ranked candidates already match its revision.
+        # Reuse that text to avoid decoding a potentially unreadable registration.
+        revision = Case().when(benchmarks.revision.notnull(), candidates.benchmark_revision)
     # WHY no `board_rank == 1` filter here (unlike before OME-1916): best_score still wants
     # only the single top-ranked candidate, but fusion_leads needs EVERY in-scope candidate
     # on the board to compare the fusion group's max against the model group's max. Reading
@@ -294,15 +311,15 @@ async def catalog_rows(
             benchmarks.display_name,
             benchmarks.description,
             benchmarks.focus,
-            benchmarks.case_count,
-            benchmarks.revision.as_("registered_revision"),
+            case_count,
+            revision.as_("registered_revision"),
             candidates.board_rank,
             candidates.source_id,
             candidates.submitted_by,
             candidates.submitted_at,
             candidates.spec_id,
             candidates.score,
-            candidates.total_questions,
+            total_questions,
             candidates.ran_with_providers,
             candidates.metadata,
             candidates.benchmark_revision,
@@ -312,7 +329,7 @@ async def catalog_rows(
     )
     # Scope and score selection share a statement snapshot. One unreadable candidate
     # cannot fail the whole catalog.
-    result = await execute_pypika(query, using_db=Tortoise.get_connection("default"))
+    result = await execute_pypika(query, using_db=connection)
     imported = (
         await BaselineStore().best_ranked_scores(
             list(dict.fromkeys(row["id"] for row in result.rows))

@@ -230,6 +230,8 @@ def test_initial_homepage_and_noscript_continuation_include_facts(
         (1.01, "current", 10, "not_assessed"),
         (0.98, None, 10, "not_assessed"),
         (0.98, "", 10, "not_assessed"),
+        (0.98, " \t\u2003", 10, "not_assessed"),
+        (0.98, " révision ", 10, "near_ceiling"),
         (0.98, "current", None, "not_assessed"),
         (None, "current", 10, "not_assessed"),
     ],
@@ -325,6 +327,54 @@ def test_invalid_run_total_prevents_assessment_without_changing_ranking(
         board = catalog_client.get(endpoint).json()["benchmarks"][0]
         assert board["best_score"] == 0.98
         assert board["score_status"] == "not_assessed"
+
+
+@pytest.mark.parametrize("catalog_client", ["sqlite"], indirect=True)
+@pytest.mark.parametrize(
+    ("update", "count", "best"),
+    [
+        # A run can still rank without a registration, but cannot supply one.
+        ("UPDATE benchmarks SET revision = NULL WHERE id = 'full'", 1319, 0.5),
+        ("UPDATE benchmarks SET case_count = CAST(x'ff' AS TEXT) WHERE id = 'full'", None, None),
+        ("UPDATE benchmarks SET revision = CAST(x'ff' AS TEXT) WHERE id = 'full'", 1319, None),
+        (
+            "UPDATE scores SET total_questions = CAST(x'ff' AS TEXT) WHERE benchmark_id = 'full'",
+            1319,
+            0.5,
+        ),
+    ],
+)
+def test_missing_or_invalid_utf8_catalogue_facts_do_not_hide_other_boards(
+    catalog_client: TestClient, update: str, count: int | None, best: float | None
+) -> None:
+    async def seed() -> None:
+        await seed_details()
+        await Score.create(
+            benchmark_id="count-only",
+            spec_id="model",
+            benchmark_revision="current",
+            total_questions=1,
+            score=0.98,
+            ran_with_providers=[],
+            url4_expression="url4://test",
+        )
+        await Tortoise.get_connection("default").execute_query(update)
+
+    assert catalog_client.portal is not None
+    catalog_client.portal.call(seed)
+    response = catalog_client.get("/v1/benchmarks/summary")
+    assert response.status_code == 200
+    boards = {b["id"]: b for b in response.json()["benchmarks"]}
+    assert "private" not in boards
+    assert boards["full"]["case_count"] == count
+    assert boards["full"]["best_score"] == best
+    assert boards["full"]["score_status"] == "not_assessed"
+    assert boards["count-only"]["best_score"] == 0.98
+    assert boards["count-only"]["score_status"] == "near_ceiling"
+    sitemap = catalog_client.get("/sitemap.xml")
+    assert sitemap.status_code == 200
+    assert "/benchmarks/count-only/" in sitemap.text
+    assert catalog_client.get("/benchmarks/count-only/").status_code == 200
 
 
 def test_imported_score_cannot_determine_reproducible_indicator(catalog_client: TestClient) -> None:
