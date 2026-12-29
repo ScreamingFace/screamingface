@@ -81,3 +81,28 @@ SDK versions before 0.1.2 could label cached spend complete without counting cac
   restore command. A corrupt claim leaves the regrade partial with no retained amounts.
 - Focused tests including regrade routes passed 73 on SQLite and 70 on PostgreSQL. Only
   backend-specific cases skipped. The PostgreSQL lock test, Ruff and Pyright passed.
+
+## Third review correction — 2026-12-29
+
+- Reproduced a private purge accepting an outdated export and deleting a restored cost on
+  PostgreSQL. Confirmed restores now lock the benchmark before scores. The waiting purge
+  rejects the stale export and preserves the restored spend and savings. Dry runs are unchanged.
+- Focused tests passed 56 on PostgreSQL and 58 on SQLite, with only backend-specific skips.
+  Ruff and Pyright passed for both changed Python files.
+
+## Fourth review correction — 2026-12-29
+
+- Confirmed restores lock the benchmark row by ID without reading visibility. Public and
+  private restores still work, and the visibility guard passes unchanged.
+- Reproduced three stale regrades on PostgreSQL. Regrades now read spend, savings, raw claims
+  and enrichment time together after locking the benchmark. Tests cover a correction, a
+  restoration, a newly retained claim and a deleted source.
+- Focused tests including regrade routes passed 91 on PostgreSQL and 89 on SQLite. Only
+  backend-specific cases skipped. Ruff and Pyright passed for the changed Python files.
+
+## Preview lock order — 2026-12-29
+
+- Restore previews now lock the benchmark before scores to prevent deadlocks with deletion
+  previews. The PostgreSQL regression failed before the fix and now verifies the lock order
+  and unchanged score. Focused PostgreSQL tests passed 112 with four SQLite-only skips.
+  Ruff and Pyright passed for both changed Python files.

@@ -28,6 +28,7 @@ from scoreboard.db import DEFAULT_CONNECTION
 
 from .cost_claims import (
     CLAIM_FIELDS,
+    claim_rows,
     regrade_cost,
     replay_cost,
     stored_client_version,
@@ -1966,7 +1967,7 @@ class ScoreStore:
         )
         return ReproductionSchema.model_validate(row, from_attributes=True), created
 
-    async def _insert_regrade(self, benchmark_id: str, kwargs: dict[str, object]) -> Score:
+    async def _insert_regrade(self, benchmark_id: str, kwargs: dict[str, object]) -> Score | None:
         """The insert of `regrade`, with the board re-checked public first, under its lock.
 
         WHY a method of its own: the same reason `_insert_reproduction` records — the re-check must
@@ -1975,7 +1976,17 @@ class ScoreStore:
         """
         async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
             await self._revalidate_visibility(benchmark_id, False, connection=connection, lock=True)
-            row = await Score.create(using_db=connection, **kwargs)
+            # WHY: a replay or restore may have changed the source while we waited for the
+            # benchmark lock. Read the cost, unrounded claim and enrichment date together now.
+            source = (
+                await claim_rows()
+                .filter(id=kwargs["regraded_from_id"], benchmark_id=benchmark_id)
+                .using_db(connection)
+                .first()
+            )
+            if source is None:
+                return None
+            row = await Score.create(using_db=connection, **(kwargs | regrade_cost(source)))
         return row
 
     async def regrade(
@@ -2000,14 +2011,15 @@ class ScoreStore:
            resolved the way a submission's is, so one named only in `metadata` counts.
         1. Build the row from the replay with the normal submission mapping, then overwrite the
            credit with the source's (`submitted_by`, `authors`, their metadata, the paper link),
-           `verified_by_screamingface` with the source's flag, the four cost fields and
-           `submitted_at` with the source's (owner, 2026-11-20). WHY the time: tied specs rank by
-           the earlier claim, and the frontier trend is built by date, so a row dated the re-grade
-           day would rank 130 old entries in batch order and put them all on one day. Within one
-           spec the newest submission still wins, so a fresh run at the new revision replaces it.
+           `verified_by_screamingface` with the source's flag and `submitted_at` with the source's
+           (owner, 2026-11-20). WHY the time: tied specs rank by the earlier claim, and the
+           frontier trend is built by date. Dating rows at re-grade time would rank 130 old
+           entries in batch order and put them all on one day. Within one spec the newest
+           submission still wins, so a fresh run at the new revision replaces it.
         2. Clear the frozen copy, its capture status and its case digest. The copy belongs to the
            source (one copy, one score, OME-1596), and the digest is only ever set with a status.
-        3. Insert under the board's lock, re-checked public (`_insert_regrade`).
+        3. Under the board's lock, re-check it is public, copy the source's current cost and
+           insert (`_insert_regrade`). A missing source returns None (a 404).
         4. On a unique clash, ask the database what lost: this source's re-grade at this revision
            (`SourceAlreadyRegraded`, naming the re-grade that exists), the same result already on
            the board (`RegradeResultOnBoard`), or a source deleted mid-request (None, a 404).
@@ -2015,7 +2027,7 @@ class ScoreStore:
         The CALLER has checked who asks, that the source is on a public board, and that the replay
         names the source's benchmark.
 
-        INVARIANT: insert first and map the clash, never a pre-read. A pre-read loses a race to a
+        INVARIANT: let the insert decide uniqueness. Checking for a prior re-grade can race a
         second re-grade of the same source; the unique index on (`regraded_from_id`,
         `benchmark_revision`) cannot. A later revision may re-grade the same root again.
         """
@@ -2035,7 +2047,6 @@ class ScoreStore:
             "paper_url": source.paper_url,
             "paper_metadata": source.paper_metadata,
             "verified_by_screamingface": source.verified_by_screamingface,
-            **await regrade_cost(source),
             "submitted_at": source.submitted_at,
             # Stage 2 — the source's frozen copy stays the source's.
             "frozen_copy_id": None,
@@ -2046,7 +2057,9 @@ class ScoreStore:
         }
         # Stage 3 and 4.
         try:
-            row: Score = await self._insert_regrade(submission.benchmark_id, kwargs)
+            row = await self._insert_regrade(submission.benchmark_id, kwargs)
+            if row is None:
+                return None
         except IntegrityError:
             # Fresh reads outside the failed transaction, which PostgreSQL has already aborted.
             existing: Score | None = (

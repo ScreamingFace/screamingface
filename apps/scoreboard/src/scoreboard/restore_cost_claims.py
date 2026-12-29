@@ -20,7 +20,7 @@ from tortoise.transactions import in_transaction
 from .config import Settings
 from .db import DEFAULT_CONNECTION, close_db, init_db
 from .scores.cost_claims import CLAIM_FIELDS, RestorationRefused, claim_rows, read_claim
-from .scores.models import Score
+from .scores.models import Benchmark, Score
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,17 @@ async def restore_cost_claims(
     if expected < 1 or len(score_ids) != expected or len(set(score_ids)) != expected:
         raise RestorationRefused("provide distinct score IDs matching a positive --expect count")
     async with in_transaction(DEFAULT_CONNECTION) as connection:
+        # WHY: even previews must take the benchmark lock first. delete_scores locks scores
+        # in a different order, and a private purge checks its export under this same lock.
+        benchmark = (
+            await Benchmark.filter(id=benchmark_id)
+            .using_db(connection)
+            .select_for_update()
+            .only("id")
+            .first()
+        )
+        if benchmark is None:
+            raise RestorationRefused(f"unknown benchmark_id: {benchmark_id!r}")
         # INVARIANT: same row lock as replay enrichment. A concurrent corrected resubmission
         # either wins first and makes us refuse, or sees the complete cost and preserves it.
         rows = (

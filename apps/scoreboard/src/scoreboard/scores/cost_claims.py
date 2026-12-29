@@ -98,19 +98,14 @@ def read_claim(row: Score) -> dict[str, Decimal | None]:
     return values
 
 
-async def regrade_cost(source: Score) -> dict[str, object]:
-    """Copy the source snapshot, discarding a claim that could not be restored as-is."""
+def regrade_cost(source: Score) -> dict[str, object]:
+    """Copy a claim_rows() snapshot, discarding a claim that cannot be restored as-is."""
     claim = None
-    if source.claimed_run_cost_usd is not None:
-        # Re-read public amounts and the timestamp together with the unrounded claim
-        # in case a restore or a corrected submission already replaced it.
-        current = await claim_rows().filter(id=source.pk).first()
-        if current is not None:
-            source = current
-            try:
-                claim = read_claim(source)
-            except RestorationRefused:
-                claim = None
+    if getattr(source, "raw_claimed_run_cost_usd") is not None:
+        try:
+            claim = read_claim(source)
+        except RestorationRefused:
+            claim = None
     return {
         "run_cost_status": source.run_cost_status,
         "enriched_at": source.enriched_at,
