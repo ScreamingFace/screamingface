@@ -568,6 +568,14 @@ window.ScorePortal = (function () {
     return facts;
   }
 
+  // Match the server card when six significant digits would cross a score label boundary.
+  function cardScore(value) {
+    var formatted = formatScore(value);
+    if (value < 0.9 && formatted === "0.9") return "<0.9";
+    if (value > 1 && formatted === "1") return ">1";
+    return formatted;
+  }
+
   // One catalogue card. The whole card is the link to the board: title + focus + up to 100
   // characters of description + best reproducible. Every value is written via textContent (el),
   // never innerHTML — display_name / focus / description are community-submitted (see file header).
@@ -597,7 +605,7 @@ window.ScorePortal = (function () {
     var best = board && typeof board.best === "number" ? board.best : null;
     var bestRow = el("div", "card-best");
     bestRow.appendChild(el("span", "card-best-label", "Best reproducible"));
-    bestRow.appendChild(el("span", "card-best-val mono", best === null ? EM_DASH : formatScore(best)));
+    bestRow.appendChild(el("span", "card-best-val mono", cardScore(best)));
     card.appendChild(bestRow);
     // Attribute only the exact score this card shows, never a stale holder.
     var holder = board && board.holder;

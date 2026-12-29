@@ -56,7 +56,9 @@ class BenchmarkSummary(BaseModel):
         )
 
 
-def score_status(score: float | None, revision: Any, case_count: Any) -> ScoreStatus:
+def score_status(
+    score: float | None, revision: Any, case_count: Any, total_questions: Any
+) -> ScoreStatus:
     # WHY: revision + count are Engine-owned seed fields. Its CandidateResult contract
     # caps headline scores at 1; legacy boards lack that scope/scale guarantee. Do not
     # infer compatibility merely because a custom score happens to lie between 0 and 1.
@@ -65,6 +67,10 @@ def score_status(score: float | None, revision: Any, case_count: Any) -> ScoreSt
         not isinstance(revision, str)
         or not revision.strip()
         or BenchmarkSummary.usable_case_count(case_count) is None
+        # SQLite can rank text or fractional totals above the registered count.
+        # Require a complete integer count for the label without changing ranking.
+        or type(total_questions) is not int
+        or total_questions < case_count
         or score is None
         or not math.isfinite(score)
         or score > 1
@@ -102,6 +108,7 @@ def _ranked_candidates() -> QueryBuilder:
             scores.submitted_by,
             scores.spec_id,
             scores.score,
+            scores.total_questions,
             scores.ran_with_providers,
             scores.submitted_at,
             scores.metadata,
@@ -127,6 +134,7 @@ def _ranked_candidates() -> QueryBuilder:
             ranked.submitted_at,
             ranked.spec_id,
             ranked.score,
+            ranked.total_questions,
             ranked.ran_with_providers,
             ranked.metadata,
             ranked.benchmark_revision,
@@ -294,6 +302,7 @@ async def catalog_rows(
             candidates.submitted_at,
             candidates.spec_id,
             candidates.score,
+            candidates.total_questions,
             candidates.ran_with_providers,
             candidates.metadata,
             candidates.benchmark_revision,
@@ -340,6 +349,7 @@ def summaries_from_rows(
                     _candidate_score(top_candidate[board_id]),
                     top_candidate[board_id].get("registered_revision"),
                     top_candidate[board_id].get("case_count"),
+                    top_candidate[board_id].get("total_questions"),
                 ),
                 "fusion_leads": _fusion_leads_verdict(best_by_kind.get(board_id, {})),
             }

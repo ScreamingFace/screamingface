@@ -12,13 +12,13 @@ function element(tag) {
     setAttribute(k, v) { this.attrs[k] = String(v); },
   };
 }
-function card(fields, holder) {
+function card(fields, holder, best = 0.5) {
   const context = { window: { location: { href: "http://test/" } }, URL,
     SFLeaderboardLogic: logic, document: { createElement: element } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../portal/main.js"), "utf8"), context);
   return context.window.ScorePortal.benchmarkCard(
     { id: "b", display_name: "Board", description: "Description", ...fields },
-    { best: 0.5, holder });
+    { best, holder });
 }
 function facts(node) { return node.children.filter(n => n.className === "card-facts"); }
 
@@ -31,6 +31,18 @@ test("card adds compact score indicator before existing score and holder", () =>
     [["card-case-count", "1,319 cases"], ["card-score-status", "Near ceiling"]]);
   assert.equal(result.children.at(-1).children[0].textContent, "Fusion");
   assert.equal(new URL(result.attrs.href, "http://test").searchParams.get("id"), "b");
+});
+test("card rounding preserves score boundaries and the raw score for holder attribution", () => {
+  for (const [best, status, display] of [
+    [0.8999999, "below_90", "<0.9"], [0.9, "near_ceiling", "0.9"],
+    [1, "near_ceiling", "1"], [1.0000001, "not_assessed", ">1"],
+    [0.87654321, "below_90", "0.876543"], [null, "not_assessed", "—"],
+  ]) {
+    const result = card({ score_status: status }, { score: best, spec_id: "Fusion" }, best);
+    const footer = result.children.find(n => n.className === "card-best");
+    assert.equal(footer.children[1].textContent, display);
+    assert.equal(result.children.some(n => n.className === "card-holder"), best !== null);
+  }
 });
 test("all score states appear with an explanatory tooltip", () => {
   for (const [status, label] of [["near_ceiling", "Near ceiling"],

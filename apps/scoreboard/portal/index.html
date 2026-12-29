@@ -133,7 +133,15 @@
             </div>
           </div>
         </div>
-        <p id="benchmark-count" class="catalog-count" role="status" aria-live="polite" aria-atomic="true"></p>
+        <div class="catalog-meta">
+          <p id="benchmark-count" class="catalog-count" role="status" aria-live="polite" aria-atomic="true"></p>
+          <details id="score-guide">
+            <summary>Score labels explained</summary>
+            <p>Labels use the best reproducible score for the current revision on a metric with a maximum of 1.
+              <strong>Near ceiling</strong> means 0.9 or higher (at least 90%). <strong>Below 90%</strong> means less than 0.9.
+              <strong>Not assessed</strong> means there’s no eligible full run or we can’t confirm the revision, case count or score scale.</p>
+          </details>
+        </div>
         <div id="benchmark-status" class="state" role="status" aria-live="polite">Loading…</div>
 
         <div id="benchmark-cards" class="cards" aria-label="Benchmarks" hidden></div>

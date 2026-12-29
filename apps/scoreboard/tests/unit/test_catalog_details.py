@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from tortoise import Tortoise
 
 from scoreboard.home_pages import _card
 from scoreboard.scores.catalog import BenchmarkSummary
@@ -83,14 +84,14 @@ def test_catalogue_facts_use_current_registration_and_remain_optional(
     assert "count-only" not in refreshed
 
 
-def summary(**fields: Any) -> BenchmarkSummary:
+def summary(*, best_score: float | None = 0.5, **fields: Any) -> BenchmarkSummary:
     return BenchmarkSummary.model_validate(
         dict(
             id="b",
             display_name="Board",
             description=None,
             focus=None,
-            best_score=0.5,
+            best_score=best_score,
             fusion_leads=False,
             **fields,
         )
@@ -154,6 +155,43 @@ def test_server_card_omits_empty_facts(fields: dict, expected: list) -> None:
     assert parsed.values == expected
 
 
+@pytest.mark.parametrize(
+    ("value", "status", "display"),
+    [
+        (0.8999999, "below_90", "&lt;0.9"),
+        (0.9, "near_ceiling", "0.9"),
+        (1.0, "near_ceiling", "1"),
+        (1.0000001, "not_assessed", "&gt;1"),
+        (0.87654321, "below_90", "0.876543"),
+        (None, "not_assessed", "—"),
+    ],
+)
+def test_server_card_rounding_preserves_score_boundaries(
+    value: float | None, status: str, display: str
+) -> None:
+    markup = _card(summary(best_score=value, score_status=status))
+    assert f'<span class="card-best-val mono">{display}</span>' in markup
+
+
+def test_score_guide_is_available_outside_hidden_controls_and_cards(
+    catalog_client: TestClient,
+) -> None:
+    assert catalog_client.portal is not None
+    catalog_client.portal.call(seed_details)
+    page = Page(catalog_client.get("/").text)
+    guide = page.elements["score-guide"]
+    assert ("details", guide) in page.tags and "hidden" not in guide
+    assert page.tags[page.tags.index(("details", guide)) + 1][0] == "summary"
+    explanation = page.text["score-guide"]
+    assert explanation.strip().startswith("Score labels explained")
+    for phrase in ("Near ceiling", "Below 90%", "Not assessed", "current revision", "maximum of 1"):
+        assert phrase in explanation
+    assert "at least 90%" in explanation
+    assert explanation in page.text["benchmarks"]
+    assert explanation not in page.text["benchmark-controls"]
+    assert explanation not in page.text["benchmark-cards"]
+
+
 def test_initial_homepage_and_noscript_continuation_include_facts(
     catalog_client: TestClient,
 ) -> None:
@@ -182,9 +220,11 @@ def test_initial_homepage_and_noscript_continuation_include_facts(
     ("score", "revision", "count", "expected"),
     [
         (0.9, "current", 10, "near_ceiling"),
+        (0.8999999, "current", 10, "below_90"),
         (0.8999, "current", 10, "below_90"),
         (0.98, "current", 10, "near_ceiling"),
         (1.0, "current", 10, "near_ceiling"),
+        (1.0000001, "current", 10, "not_assessed"),
         (0.0, "current", 10, "below_90"),
         (-0.5, "current", 10, "below_90"),
         (1.01, "current", 10, "not_assessed"),
@@ -254,7 +294,37 @@ def test_old_revision_and_partial_runs_do_not_assess_current_board(
 def test_nonfinite_score_cannot_be_assessed(score: float) -> None:
     from scoreboard.scores.catalog import score_status
 
-    assert score_status(score, "current", 10) == "not_assessed"
+    assert score_status(score, "current", 10, 10) == "not_assessed"
+
+
+@pytest.mark.parametrize("catalog_client", ["sqlite"], indirect=True)
+@pytest.mark.parametrize("total", ["bad", 11.5])
+def test_invalid_run_total_prevents_assessment_without_changing_ranking(
+    catalog_client: TestClient, total: str | float
+) -> None:
+    async def seed() -> None:
+        await Benchmark.create(id="b", display_name="B", revision="current", case_count=10)
+        for spec, score in [("top", 0.98), ("runner-up", 0.7)]:
+            await Score.create(
+                benchmark_id="b",
+                spec_id=spec,
+                score=score,
+                benchmark_revision="current",
+                total_questions=10,
+                ran_with_providers=[],
+                url4_expression="url4://test",
+            )
+        # Bypass the ORM to exercise SQLite's permissive integer column.
+        await Tortoise.get_connection("default").execute_query(
+            "UPDATE scores SET total_questions = ? WHERE spec_id = 'top'", [total]
+        )
+
+    assert catalog_client.portal is not None
+    catalog_client.portal.call(seed)
+    for endpoint in ["/v1/benchmarks/summary", "/v1/homepage"]:
+        board = catalog_client.get(endpoint).json()["benchmarks"][0]
+        assert board["best_score"] == 0.98
+        assert board["score_status"] == "not_assessed"
 
 
 def test_imported_score_cannot_determine_reproducible_indicator(catalog_client: TestClient) -> None:
