@@ -60,3 +60,24 @@ SDK versions before 0.1.2 could label cached spend complete without counting cac
   explicit, validates the whole selection and does not overwrite published costs.
 - No remaining verified in-scope findings. No UI change or production data write.
 - Linear remains In Progress while the draft PR awaits review and merge.
+
+## Review corrections — 2026-12-29
+
+- Reproduced 11 failing cases in a new regression file before changing the implementation.
+- Regrades now carry the source enrichment date into frontier history and retain the original
+  submission date for ties. Confirmed restoration requires the full `--yes` flag.
+- The locked restore query reads retained amounts as text so validation can refuse malformed
+  or sub-microdollar values before SQLite decimal rounding. Added the PostgreSQL lock test to CI.
+- Complete screamingface costs use the full SDK version for comparison. Unparseable versions
+  demote the cost, and only versions that cannot fit or round-trip through storage are omitted.
+- Focused SQLite run passed 45 tests with the PostgreSQL lock test skipped. The PostgreSQL run
+  passed 43 tests including the lock test, with three SQLite-only cases skipped. Scoreboard
+  Ruff checks, formatting and Pyright passed.
+
+## Second review correction — 2026-12-29
+
+- Reproduced a SQLite regrade turning a rejected `0.0000001` claim into a restorable zero.
+  Regrades of claimed scores now read the original amounts with the same validation as the
+  restore command. A corrupt claim leaves the regrade partial with no retained amounts.
+- Focused tests including regrade routes passed 73 on SQLite and 70 on PostgreSQL. Only
+  backend-specific cases skipped. The PostgreSQL lock test, Ruff and Pyright passed.

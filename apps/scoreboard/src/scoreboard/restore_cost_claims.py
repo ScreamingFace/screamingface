@@ -19,33 +19,14 @@ from tortoise.transactions import in_transaction
 
 from .config import Settings
 from .db import DEFAULT_CONNECTION, close_db, init_db
-from .scores.cost_claims import CLAIM_FIELDS, MONEY_FIELDS, has_unpublished_claim
+from .scores.cost_claims import CLAIM_FIELDS, RestorationRefused, claim_rows, read_claim
 from .scores.models import Score
-from .scores.schemas import COST_CEILING, COST_QUANTUM
-
-
-class RestorationRefused(ValueError):
-    """The selection cannot be safely restored; no rows changed."""
 
 
 @dataclass(frozen=True)
 class Restoration:
     rows: tuple[dict[str, str | None], ...]
     restored: bool
-
-
-def _claim(row: Score) -> dict[str, Decimal | None]:
-    if not has_unpublished_claim(row):
-        raise RestorationRefused(f"{row.id}: no unpublished demoted cost claim")
-    values = {field: getattr(row, f"claimed_{field}") for field in MONEY_FIELDS}
-    for value in values.values():
-        if value is not None and (
-            not value.is_finite()
-            or not 0 <= value <= COST_CEILING
-            or value != value.quantize(COST_QUANTUM)
-        ):
-            raise RestorationRefused(f"{row.id}: invalid cost claim")
-    return values
 
 
 def _preview(row: Score, claim: dict[str, Decimal | None]) -> dict[str, str | None]:
@@ -70,14 +51,15 @@ async def restore_cost_claims(
         # INVARIANT: same row lock as replay enrichment. A concurrent corrected resubmission
         # either wins first and makes us refuse, or sees the complete cost and preserves it.
         rows = (
-            await Score.filter(benchmark_id=benchmark_id, id__in=score_ids)
+            await claim_rows()
+            .filter(benchmark_id=benchmark_id, id__in=score_ids)
             .using_db(connection)
             .order_by("id")
             .select_for_update()
         )
         if len(rows) != expected:
             raise RestorationRefused("selection does not match the benchmark and expected count")
-        claims = [_claim(row) for row in rows]
+        claims = [read_claim(row) for row in rows]
         preview = tuple(_preview(row, claim) for row, claim in zip(rows, claims, strict=True))
         if confirmed:
             for row, claim in zip(rows, claims, strict=True):
@@ -97,7 +79,7 @@ async def restore_cost_claims(
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--benchmark", required=True)
     parser.add_argument("--id", dest="score_ids", action="append", type=UUID, required=True)
     parser.add_argument("--expect", type=int, required=True)

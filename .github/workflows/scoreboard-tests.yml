@@ -225,6 +225,7 @@ jobs:
             tests/unit/scores/test_read_snapshot_postgres.py \
             tests/unit/test_unreadable_served_costs.py \
             tests/unit/test_delete_scores_postgres.py \
+            tests/unit/test_restore_cost_claims_postgres.py \
             tests/unit/test_readyz_pool_postgres.py \
             tests/unit/test_score_text_validation.py \
             tests/unit/scores/test_baseline_history.py \

@@ -26,7 +26,13 @@ from scoreboard.classification.candidate_kind import CandidateKindVerdict, class
 from scoreboard.classification.openness import Openness
 from scoreboard.db import DEFAULT_CONNECTION
 
-from .cost_claims import CLAIM_FIELDS, replay_cost, submission_cost
+from .cost_claims import (
+    CLAIM_FIELDS,
+    regrade_cost,
+    replay_cost,
+    stored_client_version,
+    submission_cost,
+)
 from .credit_metadata import (
     MetadataProblem,
     keep_matching_authors,
@@ -620,7 +626,7 @@ def _submission_to_kwargs(submission: ScoreSubmission, content_hash: str) -> dic
         "ran_with_providers": _derived_providers(submission),
         "ran_at_local": submission.ran_at_local,
         "client_name": submission.client.name if submission.client else None,
-        "client_version": submission.client.version if submission.client else None,
+        "client_version": stored_client_version(submission),
         "client_platform": submission.client.platform if submission.client else None,
         "metadata": submission.metadata,
         # Cost is execution metadata, not recipe identity. Old-SDK complete claims are
@@ -2029,12 +2035,7 @@ class ScoreStore:
             "paper_url": source.paper_url,
             "paper_metadata": source.paper_metadata,
             "verified_by_screamingface": source.verified_by_screamingface,
-            "run_cost_usd": source.run_cost_usd,
-            "run_cost_status": source.run_cost_status,
-            "cache_saved_cost_usd": source.cache_saved_cost_usd,
-            "cache_saved_cost_archive_usd": source.cache_saved_cost_archive_usd,
-            # OME-1442: the claim describes the source execution too, never the regrader's.
-            **{field: getattr(source, field) for field in CLAIM_FIELDS},
+            **await regrade_cost(source),
             "submitted_at": source.submitted_at,
             # Stage 2 — the source's frozen copy stays the source's.
             "frozen_copy_id": None,
