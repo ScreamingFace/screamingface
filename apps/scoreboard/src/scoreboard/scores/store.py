@@ -26,6 +26,14 @@ from scoreboard.classification.candidate_kind import CandidateKindVerdict, class
 from scoreboard.classification.openness import Openness
 from scoreboard.db import DEFAULT_CONNECTION
 
+from .cost_claims import (
+    CLAIM_FIELDS,
+    claim_rows,
+    regrade_cost,
+    replay_cost,
+    stored_client_version,
+    submission_cost,
+)
 from .credit_metadata import (
     MetadataProblem,
     keep_matching_authors,
@@ -222,10 +230,11 @@ def _score_to_schema(model: Score) -> ScoreSchema:
         # Same CharField narrowing as `openness_override` above. Null means the row predates
         # OME-822, which is a different fact from the stored value "unavailable".
         run_cost_status=cast("RunCostStatus | None", model.run_cost_status),
-        # INVARIANT (OME-1325): every stored cost field is projected. This is the ONLY path
+        # INVARIANT (OME-1325): every public cost field is projected. This is the ONLY path
         # from a row to a receipt, a list, or the private export — the first version omitted
         # this field, so it was stored and never left the database, and a purge-certifying
         # export would have omitted data the purge deletes (review of PR #1055, P1).
+        # OME-1442: private claim columns are intentionally excluded, including from exports.
         cache_saved_cost_usd=model.cache_saved_cost_usd,
         cache_saved_cost_archive_usd=model.cache_saved_cost_archive_usd,
         # FEATURE: OME-1307 — same CharField narrowing as `run_cost_status`. Null `capture_status`
@@ -285,6 +294,7 @@ def _derived_providers(submission: ScoreSubmission) -> list[str]:
 # reads these off the locked row to report what the row HOLDS after a replay, so a field that can
 # be written but is missing here would be answered from a pre-lock read instead.
 _REPLAY_FIELDS: tuple[str, ...] = (
+    *CLAIM_FIELDS,
     "authors",
     "paper_url",
     "authors_metadata",
@@ -306,6 +316,7 @@ _REPLAY_FIELDS: tuple[str, ...] = (
 # it stamps `enriched_at`. Authors, paper link and metadata are display-only and never move a row
 # in time, and neither does the frozen copy (OME-1307): the frontier reads none of its fields.
 _ENRICHING_FIELDS: frozenset[str] = frozenset(_REPLAY_FIELDS) - {
+    *CLAIM_FIELDS,
     "authors",
     "paper_url",
     "authors_metadata",
@@ -564,48 +575,9 @@ def _replay_updates(submission: ScoreSubmission, existing: Score) -> dict[str, o
         # The stored providers are derived from the routes (`_derived_providers`), so a replay
         # that fills one must fill the other or the two drift apart on this path alone.
         updates["ran_with_providers"] = _derived_providers(submission)
-    # FEATURE: OME-822 — how a row stored before this field ever gains a cost status.
-    #
-    # INVARIANT: the amount and the status move TOGETHER or not at all. Filling one alone can
-    # leave a row `complete` with a null amount, or an amount whose status says it is
-    # unknowable — the exact incoherence the request validator refuses, reached through the
-    # back door. `_content_hash` excludes both, so a replay carrying a cost dedups to the
-    # stored row and would otherwise discard it silently (OME-770 D8).
-    #
-    # INVARIANT: FILL ONLY, never replace, for the reason `models` records above. A published
-    # cost is a frontier position; a replay must not be able to move one.
-    # INVARIANT: a null STATUS is not proof the amount is unfilled. Migration `0014` leaves the
-    # status null on EVERY pre-existing row, including rows carrying a real published
-    # `run_cost_usd`. Gating on the status alone therefore treats a migrated priced row as empty
-    # and lets the first same-owner replay overwrite both — an `unavailable` replay erasing a
-    # published amount, a `complete` one moving a frontier position. Reproduced in review of PR
-    # #841 against a row holding `9.000000` with a null status.
-    #
-    # This is the same class of bug `OME-1181` Q3 fixed for `models`, reintroduced by choosing
-    # the wrong sentinel. The AMOUNT is the sentinel; the status is a label on it.
-    # INVARIANT (OME-1325): spend, status and saving describe ONE execution and move as one
-    # snapshot — filled together from a single submission, or not at all. Review of PR #1055
-    # (P1) reproduced the alternative: an original that spent $2 with no saving, replayed by a
-    # fully cached run that spent $0 and saved $2, kept the old spend and gained the new saving —
-    # a $4 reproduction cost neither run produced. The accepted consequence is that a row
-    # already holding a spend never gains a saving by replay; the saving arrives on FIRST
-    # submission, from clients that send all three together.
-    if (
-        existing.run_cost_usd is None
-        and existing.run_cost_status is None
-        and existing.cache_saved_cost_usd is None
-        and existing.cache_saved_cost_archive_usd is None
-    ):
-        updates["run_cost_status"] = submission.run_cost_status
-        updates["run_cost_usd"] = submission.run_cost_usd
-        updates["cache_saved_cost_usd"] = submission.cache_saved_cost_usd
-        # OME-1251 D7: the archive saving belongs to the same execution, so it joins the snapshot.
-        updates["cache_saved_cost_archive_usd"] = submission.cache_saved_cost_archive_usd
-    elif existing.run_cost_status is None and existing.run_cost_usd is not None:
-        # A migrated priced row. The money is published and stays untouched; the missing label is
-        # recoverable without asking the client, because an amount IS the claim `complete` makes.
-        # Healing it here means the population `OME-1258` inherits is already correct.
-        updates["run_cost_status"] = "complete"
+    # INVARIANT: costs move as one snapshot; only an unpublished old-SDK claim may be
+    # replaced by a corrected complete cost. Published amounts remain fill-only (OME-1442).
+    updates.update(replay_cost(submission, existing))
     # FEATURE: OME-1307 — the frozen copy of the run, fill-only (see the helper's invariants).
     updates.update(_frozen_copy_fills(submission, existing))
     return updates
@@ -655,25 +627,12 @@ def _submission_to_kwargs(submission: ScoreSubmission, content_hash: str) -> dic
         "ran_with_providers": _derived_providers(submission),
         "ran_at_local": submission.ran_at_local,
         "client_name": submission.client.name if submission.client else None,
-        "client_version": submission.client.version if submission.client else None,
+        "client_version": stored_client_version(submission),
         "client_platform": submission.client.platform if submission.client else None,
         "metadata": submission.metadata,
-        # Deliberately absent from _content_hash: cost is a property of one
-        # execution, not of the recipe. Two runs of the same recipe can cost
-        # different amounts and must still dedup to a single row (OME-391).
-        "run_cost_usd": submission.run_cost_usd,
-        # INVARIANT (OME-1251 D1): the amount and its status are stored as a pair. The request
-        # validator already refuses `complete` without an amount and an amount without
-        # `complete`, so storing both verbatim keeps the column consistent with the wire.
-        # Deliberately absent from _content_hash for the same reason as the amount.
-        "run_cost_status": submission.run_cost_status,
-        # FEATURE (OME-1325 / OME-1251 D5): stored beside the spend, never folded into it. The
-        # reproduction cost is derived at the point of use; pre-summing here would destroy the
-        # submitter's real bill and leave a figure nothing could recompute.
-        # Deliberately absent from _content_hash for the same reason as the amount.
-        "cache_saved_cost_usd": submission.cache_saved_cost_usd,
-        # OME-1251 D7: stored apart from the reported saving; summed only at the point of use.
-        "cache_saved_cost_archive_usd": submission.cache_saved_cost_archive_usd,
+        # Cost is execution metadata, not recipe identity. Old-SDK complete claims are
+        # stored privately while the public snapshot becomes partial (OME-1442).
+        **submission_cost(submission),
         # FEATURE: OME-1307 — the frozen copy of the run. Deliberately absent from _content_hash:
         # it describes one execution of a recipe, like the cost fields above.
         "frozen_copy_id": submission.frozen_copy_id,
@@ -2008,7 +1967,7 @@ class ScoreStore:
         )
         return ReproductionSchema.model_validate(row, from_attributes=True), created
 
-    async def _insert_regrade(self, benchmark_id: str, kwargs: dict[str, object]) -> Score:
+    async def _insert_regrade(self, benchmark_id: str, kwargs: dict[str, object]) -> Score | None:
         """The insert of `regrade`, with the board re-checked public first, under its lock.
 
         WHY a method of its own: the same reason `_insert_reproduction` records — the re-check must
@@ -2017,7 +1976,17 @@ class ScoreStore:
         """
         async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
             await self._revalidate_visibility(benchmark_id, False, connection=connection, lock=True)
-            row = await Score.create(using_db=connection, **kwargs)
+            # WHY: a replay or restore may have changed the source while we waited for the
+            # benchmark lock. Read the cost, unrounded claim and enrichment date together now.
+            source = (
+                await claim_rows()
+                .filter(id=kwargs["regraded_from_id"], benchmark_id=benchmark_id)
+                .using_db(connection)
+                .first()
+            )
+            if source is None:
+                return None
+            row = await Score.create(using_db=connection, **(kwargs | regrade_cost(source)))
         return row
 
     async def regrade(
@@ -2042,14 +2011,15 @@ class ScoreStore:
            resolved the way a submission's is, so one named only in `metadata` counts.
         1. Build the row from the replay with the normal submission mapping, then overwrite the
            credit with the source's (`submitted_by`, `authors`, their metadata, the paper link),
-           `verified_by_screamingface` with the source's flag, the four cost fields and
-           `submitted_at` with the source's (owner, 2026-11-20). WHY the time: tied specs rank by
-           the earlier claim, and the frontier trend is built by date, so a row dated the re-grade
-           day would rank 130 old entries in batch order and put them all on one day. Within one
-           spec the newest submission still wins, so a fresh run at the new revision replaces it.
+           `verified_by_screamingface` with the source's flag and `submitted_at` with the source's
+           (owner, 2026-11-20). WHY the time: tied specs rank by the earlier claim, and the
+           frontier trend is built by date. Dating rows at re-grade time would rank 130 old
+           entries in batch order and put them all on one day. Within one spec the newest
+           submission still wins, so a fresh run at the new revision replaces it.
         2. Clear the frozen copy, its capture status and its case digest. The copy belongs to the
            source (one copy, one score, OME-1596), and the digest is only ever set with a status.
-        3. Insert under the board's lock, re-checked public (`_insert_regrade`).
+        3. Under the board's lock, re-check it is public, copy the source's current cost and
+           insert (`_insert_regrade`). A missing source returns None (a 404).
         4. On a unique clash, ask the database what lost: this source's re-grade at this revision
            (`SourceAlreadyRegraded`, naming the re-grade that exists), the same result already on
            the board (`RegradeResultOnBoard`), or a source deleted mid-request (None, a 404).
@@ -2057,7 +2027,7 @@ class ScoreStore:
         The CALLER has checked who asks, that the source is on a public board, and that the replay
         names the source's benchmark.
 
-        INVARIANT: insert first and map the clash, never a pre-read. A pre-read loses a race to a
+        INVARIANT: let the insert decide uniqueness. Checking for a prior re-grade can race a
         second re-grade of the same source; the unique index on (`regraded_from_id`,
         `benchmark_revision`) cannot. A later revision may re-grade the same root again.
         """
@@ -2077,10 +2047,6 @@ class ScoreStore:
             "paper_url": source.paper_url,
             "paper_metadata": source.paper_metadata,
             "verified_by_screamingface": source.verified_by_screamingface,
-            "run_cost_usd": source.run_cost_usd,
-            "run_cost_status": source.run_cost_status,
-            "cache_saved_cost_usd": source.cache_saved_cost_usd,
-            "cache_saved_cost_archive_usd": source.cache_saved_cost_archive_usd,
             "submitted_at": source.submitted_at,
             # Stage 2 — the source's frozen copy stays the source's.
             "frozen_copy_id": None,
@@ -2091,7 +2057,9 @@ class ScoreStore:
         }
         # Stage 3 and 4.
         try:
-            row: Score = await self._insert_regrade(submission.benchmark_id, kwargs)
+            row = await self._insert_regrade(submission.benchmark_id, kwargs)
+            if row is None:
+                return None
         except IntegrityError:
             # Fresh reads outside the failed transaction, which PostgreSQL has already aborted.
             existing: Score | None = (
