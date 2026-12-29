@@ -2447,10 +2447,11 @@ best-per-spec entries and imported single-Model baselines. `submit(candidate_res
 already-evaluated result — the Benchmark-native score exactly as the Engine graded it, fractional
 or negative included — without asking the caller to repeat its Benchmark, URL4,
 models, or run identity; `get_score(id)` retrieves the resulting immutable
-`LeaderboardScore`. Omit `authors` to credit the authenticated submitter by default. When supplied,
-the list is the exact credit line—the submitter is not added automatically—and the public
-`LeaderboardScore.authors` and `LeaderboardEntry.authors` values contain the Scoreboard's
-privacy-trimmed author identifiers. A score's `.url4` property is a string-compatible `Url4` value:
+`LeaderboardScore`. Omit `authors` to credit the authenticated submitter by default. If you supply
+a list, the Client sends only the addresses you give, in their original order, including duplicates.
+The public `LeaderboardScore.authors` and `LeaderboardEntry.authors` fields show one identifier per
+distinct email address, ignoring case, in first-seen order. The Scoreboard hides the domain unless
+two distinct addresses share the same local part. A score's `.url4` property is a string-compatible `Url4` value:
 `.to_python()` produces an editable fork, while passing the value to `sf.evaluate(...)` replays it
 through the configured Engine. Submitting a limited or incompletely graded Candidate surfaces a
 `Partial submission` advisory because its score is not directly comparable with a full run. In a

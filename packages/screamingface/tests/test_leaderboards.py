@@ -1447,7 +1447,7 @@ def test_submission_accepts_the_author_count_and_length_boundaries() -> None:
         ("alice@example.com", TypeError),
         (("alice@example.com", 7), TypeError),
         ((), ValueError),
-        (("alice@example.com",) * 11, ValueError),
+        (tuple(f"person{i}@example.com" for i in range(11)), ValueError),
         (("not-an-email",), ValueError),
         (("alice@localhost",), ValueError),
         ((" alice@example.com",), ValueError),
@@ -1926,3 +1926,26 @@ def test_a_candidate_inside_every_cap_submits_exactly_as_before() -> None:
 
     assert payload["models"] == ["openrouter/model-a", "gemini-cli/model-b"]
     assert payload["ran_with_providers"] == ["openrouter", "gemini-cli"]
+
+
+def test_submission_counts_distinct_people_and_preserves_every_author() -> None:
+    authors = [
+        "Straße@Example.org",
+        *(f"p{i}@example.org" for i in range(9)),
+        "STRASSE@EXAMPLE.ORG",
+    ]
+    assert _submission(_candidate_result(), authors=authors)["authors"] == authors
+
+    with pytest.raises(ValueError, match="at most 10 distinct people"):
+        _submission(_candidate_result(), authors=[*authors, "strasse@other.org"])
+
+
+def test_submission_author_limit_uses_compact_utf8_json_bytes() -> None:
+    local = "é" * 122
+    repeated = f"{local}aa@x.test"
+    boundary = [repeated] * 15 + [f"{local}a@x.test"]
+    assert len(json.dumps(boundary, ensure_ascii=False, separators=(",", ":")).encode()) == 4096
+    assert _submission(_candidate_result(), authors=boundary)["authors"] == boundary
+
+    with pytest.raises(ValueError, match="at most 4096 bytes"):
+        _submission(_candidate_result(), authors=[repeated] * 16)

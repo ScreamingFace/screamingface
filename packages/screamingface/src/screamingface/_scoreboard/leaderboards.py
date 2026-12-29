@@ -50,7 +50,8 @@ _BENCHMARKS_PATH = "/v1/benchmarks"
 _LEADERBOARD_PATH = "/v1/leaderboard"
 _SCORES_PATH = "/v1/scores"
 _AUTHOR_EMAIL = re.compile(r"^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$")
-_MAX_AUTHORS = 10
+_MAX_DISTINCT_AUTHORS = 10
+_MAX_AUTHORS_BYTES = 4096
 _MAX_AUTHOR_LENGTH = 255
 # INVARIANT (OME-1247): these mirror the Scoreboard's `validate_bounded_models` and `ModelRoute`
 # exactly — 32 routes, 255 characters each, 4096 bytes serialized. The board already refuses a
@@ -1073,6 +1074,13 @@ def _capture_fields(candidate_result: CandidateResult) -> dict[str, object]:
     return fields
 
 
+def _validate_json_list_size(field: str, values: Sequence[str], limit: int) -> None:
+    """Measure compact UTF-8 JSON, matching the Scoreboard's wire-field limit."""
+    size = len(_json_dumps(values, ensure_ascii=False, separators=(",", ":")).encode())
+    if size > limit:
+        raise ValueError(f"{field} must serialize to at most {limit} bytes, not {size}")
+
+
 def _submission_models(models: Sequence[str]) -> list[str]:
     """The declared routes, refused here rather than by the board's 422.
 
@@ -1096,14 +1104,7 @@ def _submission_models(models: Sequence[str]) -> list[str]:
             raise ValueError(
                 f"each model route must be at most {_MAX_MODEL_LENGTH} characters, not {len(route)}"
             )
-    # INVARIANT: measured the way the board measures it — compact separators, `ensure_ascii=False`,
-    # then encoded. Any other spelling makes the two ends disagree about what a byte is, and the
-    # disagreement only appears on a payload near the limit.
-    encoded = len(_json_dumps(selected, ensure_ascii=False, separators=(",", ":")).encode())
-    if encoded > _MAX_MODELS_BYTES:
-        raise ValueError(
-            f"models must serialize to at most {_MAX_MODELS_BYTES} bytes, not {encoded}"
-        )
+    _validate_json_list_size("models", selected, _MAX_MODELS_BYTES)
     return selected
 
 
@@ -1115,13 +1116,14 @@ def _submission_authors(authors: Sequence[str] | None) -> tuple[str, ...] | None
     selected = tuple(authors)
     if not selected:
         raise ValueError("authors must contain at least one email address")
-    if len(selected) > _MAX_AUTHORS:
-        raise ValueError(f"authors must contain at most {_MAX_AUTHORS} email addresses")
     for author in selected:
         if not isinstance(author, str):
             raise TypeError("each author must be an email address string")
         if len(author) > _MAX_AUTHOR_LENGTH or _AUTHOR_EMAIL.fullmatch(author) is None:
             raise ValueError("each author must be a valid email address of at most 255 characters")
+    if len({author.casefold() for author in selected}) > _MAX_DISTINCT_AUTHORS:
+        raise ValueError(f"authors must credit at most {_MAX_DISTINCT_AUTHORS} distinct people")
+    _validate_json_list_size("authors", selected, _MAX_AUTHORS_BYTES)
     return selected
 
 
