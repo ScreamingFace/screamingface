@@ -27,9 +27,8 @@ _GRANT_HREF = "https://openmined.org/research/grants/"
 _FIRST_FUSION = "https://docs.screamingface.ai/sf-client/first-fusion"
 _URL4_DOCS = "https://docs.screamingface.ai/learn/url4"
 _NOTE_COPY = (
-    "The leaderboard's top row is the current state of the art. Every submission carries its "
-    "url4 expression, a complete recipe for the run. Open Run to copy the recipe or replay "
-    "a captured evaluation."
+    "Every submission carries its url4 expression, a complete recipe for the run. "
+    "Open Run to copy the recipe or replay a captured evaluation."
 )
 
 
@@ -315,10 +314,33 @@ def test_about_contribute_sentence_has_no_dash() -> None:
     )
 
 
-def test_board_legend_frontier_item_uses_a_colon() -> None:
+def test_board_legend_explains_the_pareto_frontier() -> None:
     item = _page("benchmark.html").one(id="legend-pareto")
 
     assert item.text() == (
-        "on the Pareto frontier: no submission has an equal-or-higher score at an "
-        "equal-or-lower cost, with one strict improvement"
+        "Pareto frontier — No other submission scores higher for the same cost or less, "
+        "or matches this score for less."
     )
+
+
+def test_homepage_defines_a_fusion_under_the_headline() -> None:
+    hero = _page("index.html").one("header", "hero")
+    lead = hero.one("p", "hero-lead")
+
+    assert hero.one("h1").order < lead.order
+    assert lead.text() == (
+        "A fusion combines several AI responses into one answer. "
+        "See how well it scores and what it costs."
+    )
+
+
+def test_board_explains_rank_separately_from_the_two_marks() -> None:
+    legend = _page("benchmark.html").one(id="leaderboard-legend")
+    rank = legend.one("span", "rank-note")
+    diamond = legend.one(id="legend-pareto")
+    gold = legend.one(id="legend-highest")
+
+    assert rank.order < diamond.order < gold.order
+    assert rank.text() == "The highest score ranks first. Cost doesn’t affect rank."
+    assert gold.text() == "Gold marks the highest score."
+    assert diamond.one("span", "pareto-mark").attrs["aria-hidden"] == "true"

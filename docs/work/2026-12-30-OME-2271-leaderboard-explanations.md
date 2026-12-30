@@ -1,0 +1,38 @@
+---
+ticket: OME-2271
+stack: scoreboard
+status: done
+started: 2026-12-30
+finished: 2026-12-30
+---
+
+# OME-2271 — Explain fusions, ranking and the Pareto frontier
+
+## Intent
+
+Help readers understand what a fusion does and why a lower-cost submission can have a lower rank. Explain the diamond separately from the top score.
+
+## Planned changes
+
+- Update the scoreboard portal index, benchmark HTML, benchmark script and portal styles.
+- Update the two existing unit test files for launch and static copy with owner approval, record the test approval and exercise rendered rows with Node.
+- Record the contract and plan in docs/spec and docs/plan.
+
+## Test plan
+
+- Check the homepage definition and the board note, rank explanation, symbol key and accessible row text before editing the portal.
+- Exercise boards with and without marked rows, empty boards, cost sorting and mobile and desktop themes.
+- Run the scoreboard and repository gates.
+
+## Acceptance
+
+- Readers can see how ranking works on populated tables. Explanations for the diamond and gold highlight only appear when the table includes those marks.
+- Ranking, costs, frontier membership and sorting stay unchanged.
+
+## Outcome
+
+- **Actual files:** Planned portal files, two unit test files, test approval, task mirror, ledger, spec and plan.
+- **Commits:** `fix(scoreboard): explain fusions, ranks and the Pareto frontier`
+- **Gates:** Scoreboard and repo gates green against 1fafb641a. Both approved test transitions matched. All 58 focused Python checks passed. Five local Node checks passed, including marked row accessibility and legend visibility.
+- **Browser checks:** At 390 and 1280 pixels in light and dark modes, all 39 IFEval submissions kept their ranks after sorting by cost. All nine marked rows had the visible Pareto definition as their accessible text. Unpriced, imported-only, mixed, empty and failed responses showed only applicable explanations.
+- **Deviations:** The two additional Node checks ran in a local harness. The repository keeps its existing JavaScript tests unchanged. The owner approved the four existing copy checks on 2026-12-30.

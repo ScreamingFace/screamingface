@@ -80,7 +80,7 @@
     <section class="board-overview" id="benchmark-citation" aria-label="Benchmark sources" hidden></section>
 
     <div class="note" data-section="note">
-      <span class="kicker">about</span> The leaderboard's top row is the current state of the art. Every submission carries its <a href="https://docs.screamingface.ai/learn/url4" target="_blank" rel="noopener">url4</a> expression, a complete recipe for the run. Open Run to copy the recipe or replay a captured evaluation.</div>
+      <span class="kicker">about</span> Every submission carries its <a href="https://docs.screamingface.ai/learn/url4" target="_blank" rel="noopener">url4</a> expression, a complete recipe for the run. Open Run to copy the recipe or replay a captured evaluation.</div>
 
     <div id="leaderboard-summary" class="stats stats--two" aria-label="Leaderboard summary" hidden>
       <div class="s"><span class="k">Best score</span><div class="v gain" id="summary-best">—</div></div>
@@ -134,11 +134,12 @@
          so the visible legend names each mark. WHY above the table: a reader meets the key before
          the marks it explains (marketing review). -->
     <p id="leaderboard-legend" class="meta legend" hidden>
+      <span class="rank-note"><strong>The highest score ranks first.</strong> Cost doesn’t affect rank.</span>
       <span id="legend-pareto" class="legend-item" hidden>
         <span class="pareto-mark" aria-hidden="true"></span>
-        <span>on the Pareto frontier: no submission has an equal-or-higher score at an equal-or-lower cost, with one strict improvement</span>
+        <span><strong>Pareto frontier</strong> — No other submission scores higher for the same cost or less, or matches this score for less.</span>
       </span>
-      <span id="legend-highest" class="legend-item">gold row = highest score</span>
+      <span id="legend-highest" class="legend-item">Gold marks the highest score.</span>
     </p>
 
     <!-- The Cost column pushes this table's min-content past the container at intermediate
