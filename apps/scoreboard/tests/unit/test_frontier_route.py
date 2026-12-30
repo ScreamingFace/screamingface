@@ -284,3 +284,40 @@ async def test_bad_snapshot_date_preserves_other_versions(
         ((T0 + timedelta(days=day)).isoformat().replace("+00:00", "Z"), share)
         for day, share in [(0, 0.0), (1, 0.5), (3, 1.0)]
     ]
+
+
+@sqlite_corruption
+@pytest.mark.parametrize(
+    ("cost", "had_models", "expected"),
+    [
+        ("-0.0000001", 1, [(0, 0.0), (2, 1.0)]),
+        ("0.0000001", 1, [(0, 0.0), (2, 1.0)]),
+        ("10000000", 1, [(0, 0.0), (2, 1.0)]),
+        ("0", 1, [(0, 0.0), (1, 1.0)]),
+        ("2999999.999997", 1, [(0, 0.0), (1, 0.5), (2, 1.0)]),
+        ("1", "false", [(0, 0.0), (1, None), (2, 1.0)]),
+        ("1", 2, [(0, 0.0), (1, None), (2, 1.0)]),
+    ],
+)
+async def test_snapshot_must_have_exact_cost_and_known_model_flag(
+    client: httpx.AsyncClient, cost, had_models, expected
+) -> None:
+    await _board()
+    await _score("closed", 0.5, "2", CLOSED)
+    score_id = await _score("open", 0.9, "1", OPEN, day=1)
+    await Score.filter(id=score_id).update(enriched_at=T0 + timedelta(days=2))
+    await FrontierState.create(
+        score_id=score_id, valid_from=T0 + timedelta(days=1), cost=Decimal("1"), had_models=True
+    )
+    await Tortoise.get_connection("default").execute_query(
+        "UPDATE frontier_states SET cost = ?, had_models = ? WHERE score_id = ?",
+        [cost, had_models, score_id],
+    )
+
+    response = await client.get(f"/v1/leaderboard/{BOARD}/frontier")
+
+    assert response.status_code == 200
+    assert [(p["at"], p["open_share"]) for p in response.json()["trend"]] == [
+        ((T0 + timedelta(days=day)).isoformat().replace("+00:00", "Z"), share)
+        for day, share in expected
+    ]

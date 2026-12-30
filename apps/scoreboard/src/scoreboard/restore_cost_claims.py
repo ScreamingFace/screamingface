@@ -76,13 +76,12 @@ async def restore_cost_claims(
         if confirmed:
             for row, claim in zip(rows, claims, strict=True):
                 restored: dict[str, object] = {**claim, "run_cost_status": "complete"}
-                await record_prior_frontier_state(connection, row, restored)
+                await record_prior_frontier_state(connection, row, restored, now=datetime.now(UTC))
                 updated = (
                     await Score.filter(id=row.id)
                     .using_db(connection)
                     .update(
                         **restored,
-                        enriched_at=datetime.now(UTC),
                         **dict.fromkeys(CLAIM_FIELDS),
                     )
                 )
