@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, NamedTuple, cast
@@ -2710,7 +2710,7 @@ class ScoreStore:
                     )
                     continue
                 previous.setdefault(source_id, []).append(
-                    replace(
+                    dataclasses.replace(
                         current[source_id],
                         enriched_at=valid_from,
                         run_cost_usd=row["prior_cost"],
@@ -2718,7 +2718,7 @@ class ScoreStore:
                     )
                 )
         return [
-            replace(row, prior_states=tuple(previous[key])) if key in previous else row
+            dataclasses.replace(row, prior_states=tuple(previous[key])) if key in previous else row
             for key, row in current.items()
         ]
 
