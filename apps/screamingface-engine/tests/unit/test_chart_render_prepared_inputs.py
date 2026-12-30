@@ -42,6 +42,8 @@ _APP_ONLY = (_CAPS_VAR, _FLEET_VAR, _KEY_VAR, _SECRET_SUFFIX)
 
 _DEV_ROUTER = ["router-v1", "router-placement-v1", "classify-frozen-copy-v1"]
 _DEPENDENT = sorted(config._CAPABILITY_DEPENDENCIES)
+# WHY `--set-json`: `--set key={}` renders a list holding one empty string, not an empty list.
+_OPT_OUT = ("--set-json", "config.advertisedCapabilities=[]")
 
 needs_helm = pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
 
@@ -57,8 +59,8 @@ def _helm(*settings: str, flags: tuple[str, ...] = ()) -> subprocess.CompletedPr
     return subprocess.run(args, capture_output=True, text=True, check=False)
 
 
-def _render(*settings: str) -> list[dict[str, Any]]:
-    result = _helm(*settings)
+def _render(*settings: str, flags: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    result = _helm(*settings, flags=flags)
     assert result.returncode == 0, result.stderr
     return [doc for doc in yaml.safe_load_all(result.stdout) if doc]
 
@@ -138,6 +140,7 @@ def test_the_template_guard_holds_the_live_ids_and_dependencies() -> None:
 def test_the_default_values_are_dormant_in_the_live_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Dormant means prepared inputs: the Router IDs that need no other setting are advertised."""
     values = yaml.safe_load((_CHART / "values.yaml").read_text(encoding="utf-8"))
     prepared = values["preparedInputs"]
     settings = _live_settings(
@@ -148,7 +151,9 @@ def test_the_default_values_are_dormant_in_the_live_settings(
         },
     )
 
-    assert settings.advertised_capabilities == []
+    assert settings.advertised_capabilities == _DEV_ROUTER
+    assert "router-input-ref-v1" not in settings.advertised_capabilities
+    assert "syfthub-source-v1" not in settings.advertised_capabilities
     assert settings.prepared_input_fleet_enabled is False
     assert prepared["grantKey"] == {"existingSecret": "", "existingSecretKey": _KEY_VAR}
 
@@ -163,12 +168,42 @@ def test_32_random_bytes_in_base64_are_a_usable_grant_key() -> None:
 
 @needs_helm
 def test_the_default_render_is_dormant(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dormant means prepared inputs: the Router IDs are on, the fleet switch and key are not."""
     docs = _render()
+    settings = _live_settings(monkeypatch, _app_config(docs))
+
+    assert settings.advertised_capabilities == _DEV_ROUTER
+    assert settings.prepared_input_fleet_enabled is False
+    check_fleet_switch(settings, hosted=True)
+    assert _KEY_VAR not in _app_env(docs)
+    assert _generated_secrets(docs) == []
+
+
+@needs_helm
+def test_an_empty_advertisement_opts_out_of_the_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    docs = _render(flags=_OPT_OUT)
     settings = _live_settings(monkeypatch, _app_config(docs))
 
     assert settings.advertised_capabilities == []
     assert settings.prepared_input_fleet_enabled is False
     check_fleet_switch(settings, hosted=True)
+    assert _KEY_VAR not in _app_env(docs)
+    assert _generated_secrets(docs) == []
+
+
+@needs_helm
+def test_the_cloud_values_keep_the_default_advertisement(monkeypatch: pytest.MonkeyPatch) -> None:
+    docs = _render(
+        "gateway.parentRef.name=ci-gateway",
+        "gateway.cloudflareAccess.teamDomain=ci.cloudflareaccess.com",
+        "gateway.cloudflareAccess.audience=ci-aud",
+        "config.aigatewayBaseUrl=http://aigateway.example:9105",
+        flags=("-f", str(_CHART / "values-cloud.yaml")),
+    )
+    settings = _live_settings(monkeypatch, _app_config(docs))
+
+    assert settings.advertised_capabilities == _DEV_ROUTER
+    assert settings.prepared_input_fleet_enabled is False
     assert _KEY_VAR not in _app_env(docs)
     assert _generated_secrets(docs) == []
 
@@ -208,7 +243,8 @@ def test_the_fleet_switch_goes_on_before_anything_is_advertised(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The rollout order (`Settings.prepared_input_fleet_enabled`): the switch, then the ID."""
-    settings = _live_settings(monkeypatch, _app_config(_render(_RUNS_ON, _FLEET_ON)))
+    docs = _render(_RUNS_ON, _FLEET_ON, flags=_OPT_OUT)
+    settings = _live_settings(monkeypatch, _app_config(docs))
 
     assert settings.prepared_input_fleet_enabled is True
     assert settings.advertised_capabilities == []
