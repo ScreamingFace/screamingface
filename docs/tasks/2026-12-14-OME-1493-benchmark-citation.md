@@ -35,5 +35,22 @@ Plan: docs/plan/2026-12-22-OME-1493-conditional-benchmark-details.md
 
 Ledger: docs/work/2026-12-22-OME-1493-conditional-benchmark-details.md
 
-Full scoreboard gates and local desktop/mobile light/dark checks passed. Draft
-review and merge pending; the broader ticket remains In Progress.
+Merged in #2469 on 24 December as `a3cde3cb07b5cd9357f28620f52fa0d57246329d`.
+Full scoreboard gates, local desktop/mobile light/dark checks and applicable CI passed.
+
+## Catalogue facts — 24 December
+
+The remaining catalogue slice adds current case count and a current-score indicator
+to the compact summary, initial HTML and interactive cards. Owner-approved update:
+Near ceiling (>=90%), Below 90%, or explicit Not assessed for absent/unsupported
+current scores. Historical reference scores no longer determine catalogue badges.
+Missing case counts stay hidden. No extra queries, per-board requests or caching.
+
+Spec: docs/spec/2026-12-24-OME-1493-catalog-details.md
+
+Plan: docs/plan/2026-12-24-OME-1493-catalog-details.md
+
+Ledger: docs/work/2026-12-24-OME-1493-catalog-details.md
+
+Local gates, PostgreSQL checks and desktop/mobile light/dark preview checks passed.
+Draft PR review, CI and merge remain pending; the issue remains In Progress.

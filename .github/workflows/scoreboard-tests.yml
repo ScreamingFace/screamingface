@@ -109,6 +109,8 @@ jobs:
         run: node --test tests/portal/revision-note.test.js
       - name: Catalog summary UI regressions
         run: node --test tests/portal/catalog.test.js tests/portal/catalog-search-toggle.test.js tests/portal/catalog-fusion-order.test.js
+      - name: Conditional catalogue facts
+        run: node --test tests/portal/catalog-details.test.js
       - name: Portal theme initialization regressions
         run: node --test tests/portal/theme-init.test.js tests/portal/catalog-accessibility.test.js
       - name: Homepage activity regressions
@@ -218,6 +220,7 @@ jobs:
             tests/unit/test_homepage_activity.py \
             tests/unit/test_homepage_complete_submissions.py \
             tests/unit/test_catalog_summary.py \
+            tests/unit/test_catalog_details.py \
             tests/unit/test_catalog_fusion_leads.py \
             tests/unit/scores/test_idempotency_postgres.py \
             tests/unit/scores/test_idempotency_postgres_safety.py \
