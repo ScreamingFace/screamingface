@@ -72,6 +72,8 @@ runtime = [
     # WHY: pip resolves this extra, not the bundled Engine/Gateway tracing requirements.
     "opentelemetry-exporter-otlp-proto-http>=1.30.0",
     "opentelemetry-sdk>=1.30.0",
+    # The bundled scoreboard checks SDK versions before publishing cost claims.
+    "packaging>=25",
     # WHY pinned exactly, like `datasets`: these flatten GDPval's reference PDFs and Word
     # documents to text at BUILD time, and that text is baked into the answer key. A version
     # whose extraction differs would silently change what every candidate is asked, without
