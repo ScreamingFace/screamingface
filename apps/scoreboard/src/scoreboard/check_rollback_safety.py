@@ -34,8 +34,8 @@ from .config import Settings
 from .db import close_db, init_db
 from .scores.models import Benchmark, Score, ScoreMetadataEvent
 
-# INVARIANT: the same name migration 0030's reverse reads (test_migration_0030_reverse.py).
-NOTES_OVERRIDE = "SCOREBOARD_0030_DROP_VARIANT_NOTES"
+# INVARIANT: the same name migration 0031's reverse reads (test_migration_0031_reverse.py).
+NOTES_OVERRIDE = "SCOREBOARD_0031_DROP_VARIANT_NOTES"
 DEPLOYMENT_DOC = 'apps/scoreboard/DEPLOYMENT.md ("Private boards and rollback")'
 
 
@@ -116,7 +116,7 @@ def format_verdict(
     if notes:
         lines.append(
             f"REFUSED: {notes} stored variant note(s) would be lost by a schema downgrade below "
-            f"migration 0030, which refuses while any exist. Keep that schema, or set "
+            f"migration 0031, which refuses while any exist. Keep that schema, or set "
             f"{NOTES_OVERRIDE}=1 here and on the migration run to drop them."
         )
     if notes_dropped:
@@ -171,7 +171,7 @@ async def stored_conditions() -> StoredConditions:
     notes = len(noted)
     dropped = 0
     if os.environ.get(NOTES_OVERRIDE) == "1":
-        # The operator agreed to drop the notes, the same rule as migration 0030's reverse.
+        # The operator agreed to drop the notes, the same rule as migration 0031's reverse.
         notes, dropped = 0, notes
     return StoredConditions(
         boards=await private_boards(),

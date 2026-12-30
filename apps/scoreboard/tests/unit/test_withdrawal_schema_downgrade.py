@@ -15,8 +15,8 @@ from tortoise.context import TortoiseContext
 from scoreboard.db import build_tortoise_config
 from scoreboard.scores.models import Benchmark, Score
 
-BEFORE = "0029_benchmark_overview"
-OWNER = "0030_owner_submission_management"
+BEFORE = "0030_score_cost_claims"
+OWNER = "0031_owner_submission_management"
 
 
 def _migrate(url: str, target: str) -> subprocess.CompletedProcess[str]:
@@ -72,7 +72,7 @@ async def _columns_and_record(url: str) -> tuple[set[str], bool]:
             "WHERE table_schema=current_schema() AND table_name='scores'"
         )
         applied = await db.execute_query_dict(
-            "SELECT name FROM tortoise_migrations WHERE name='0030_owner_submission_management'"
+            "SELECT name FROM tortoise_migrations WHERE name='0031_owner_submission_management'"
         )
         return {r["name"] for r in columns}, bool(applied)
 
@@ -93,7 +93,7 @@ def test_schema_downgrade_respects_retained_scores(
     reversal = _migrate(url, BEFORE)
     columns, applied = asyncio.run(_columns_and_record(url))
     if kind == "withdrawn":
-        # The refusal's exception type is checked in process, in test_migration_0030_reverse.py.
+        # The refusal's exception type is checked in process, in test_migration_0031_reverse.py.
         assert reversal.returncode != 0
         assert {"withdrawn_at", "variant_note"} <= columns and applied
     else:

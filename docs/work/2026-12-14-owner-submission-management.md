@@ -77,3 +77,12 @@ Three self-reviews of PR #2381 (repo lanes; privacy and authorization; concurren
     - Two PostgreSQL probes in `test_withdrawal_family_races.py` cover the locks that keep a concurrent re-grade from republishing a withdrawn run. Removing either lock fails its probe.
     - `test_variant_note_any_run.py` checks that spec history returns the note.
   - **Still untested:** the note on the server-rendered board and in the two portal renderers.
+
+### Integration with cost claims
+
+The owner migration is now `0031_owner_submission_management` and follows
+`0030_score_cost_claims`. That is the rollback target for owner management alone.
+The note override is now `SCOREBOARD_0031_DROP_VARIANT_NOTES`. Regrading reads
+the active source and its raw cost claim under the score lock. Restoring a cost
+claim also excludes withdrawn runs. SQLite and PostgreSQL rollback and regrade
+checks passed, including retention of child records.

@@ -114,3 +114,28 @@ async def test_a_repeated_withdrawal_keeps_the_first_timestamp(client: AsyncClie
     await _withdraw_score(client, copy_id, SUBMITTER)
 
     assert await _withdrawn_at(source_id, copy_id) == first
+
+
+async def test_withdrawn_source_keeps_its_private_cost_claim(tortoise_db: None) -> None:
+    from scoreboard.restore_cost_claims import RestorationRefused, restore_cost_claims
+    from scoreboard.scores.store import ScoreStore
+    from scoreboard.scores.withdrawal import withdraw_run
+    from tests.unit.scores.test_old_sdk_cost import submission
+
+    store = ScoreStore()
+    await store.register_benchmark(benchmark_id="demo", display_name="Demo", revision="new")
+    original, _ = await store.submit(submission().model_copy(update={"benchmark_revision": "old"}))
+    source = await Score.get(id=original.id)
+    assert await withdraw_run(source.id, "alice@example.test")
+    with pytest.raises(RestorationRefused):
+        await restore_cost_claims("demo", [source.id], expected=1, confirmed=True)
+    result = await store.regrade(
+        source,
+        submission("0.1.2").model_copy(update={"benchmark_revision": "new"}),
+        regraded_by="operator@example.test",
+    )
+    assert result is None
+    retained = await Score.get(id=source.id)
+    assert retained.claimed_run_cost_usd == 0
+    assert retained.run_cost_usd is None
+    assert retained.withdrawn_at is not None

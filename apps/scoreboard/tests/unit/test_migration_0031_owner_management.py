@@ -6,7 +6,7 @@ from tests.unit.test_migration_0022_baseline_metadata import _migrate
 
 def test_withdrawal_migration_is_additive(tmp_path: Path) -> None:
     db = tmp_path / "scores.sqlite3"
-    _migrate(db, "0029_benchmark_overview")
+    _migrate(db, "0030_score_cost_claims")
     with sqlite3.connect(db) as connection:
         connection.execute(
             "INSERT INTO benchmarks (id, display_name, created_at) "
@@ -19,7 +19,7 @@ def test_withdrawal_migration_is_additive(tmp_path: Path) -> None:
             VALUES ('12345678901234567890123456789012','run','old','recipe',CURRENT_TIMESTAMP,
                     0.75,4,'[]','legacy-hash',1,1)
         """)
-    _migrate(db, "0030_owner_submission_management")
+    _migrate(db, "0031_owner_submission_management")
     with sqlite3.connect(db) as connection:
         assert connection.execute(
             "SELECT score, variant_note, withdrawn_at FROM scores"

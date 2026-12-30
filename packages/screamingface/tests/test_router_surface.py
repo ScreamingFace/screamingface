@@ -430,12 +430,15 @@ def test_a_numeric_quorum_with_a_default_stays_held_at_compile() -> None:
         compile_candidate(router)
 
 
-@pytest.mark.parametrize("place", ["fanout member", "pipeline stage"])
-def test_a_router_below_the_root_is_refused_when_authored(place: str) -> None:
+def test_a_router_is_a_direct_fanout_member() -> None:
+    # C18: the first placement leaf accepts this one position below the root.
     router = _router()
 
-    with pytest.raises(TypeError):
-        if place == "fanout member":
-            sf.Fanout([router, "provider/other"])
-        else:
-            sf.Pipeline([router])
+    assert sf.Fanout([router, "provider/other"]).members[0] is router
+
+
+def test_a_chain_of_one_router_is_accepted_when_authored() -> None:
+    # C18: the chain ends in the Router, and its last stage takes one.
+    router = _router()
+
+    assert sf.Pipeline([router])._stage_values() == (router,)

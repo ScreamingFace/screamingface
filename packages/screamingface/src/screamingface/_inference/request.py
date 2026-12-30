@@ -24,11 +24,16 @@ from screamingface._evaluation.candidate import (
     entry_recipe,
     recipes_need_operators,
 )
-from screamingface._evaluation.capability_requirements import check_chat_placement
+from screamingface._evaluation.capability_requirements import (
+    below_root_refused,
+    check_chat_placement,
+)
 from screamingface._evaluation.operators import _OperatorCatalog
+from screamingface._evaluation.router_site_limit import check_chat_routers
 from screamingface._inference.parameters import KNOWN_PARAMETERS, check_other, refuse_tool_use
 from screamingface._inference.source_auth import SOURCE_AUTH_HEADER
 from screamingface._inference.trace import new_trace_context
+from screamingface._surface.router_positions import holds_router, is_router
 from screamingface.chat_completion import ChatMessage
 from screamingface.client import _use_cache_value
 from screamingface.corrective import CorrectiveLoop, SelfCorrective
@@ -82,8 +87,9 @@ def url4_text(text: str) -> str:
     """The Candidate URL4 text of URL4 text (P14).
 
     Candidate URL4 text goes as it is. An evaluation URL4 gives its candidate source. The result
-    is always a plain str, never a Url4. A Candidate with a sf.Router below its root is refused
-    here (C12), so no chat call or endpoint reads, sends or hands it out.
+    is always a plain str, never a Url4. A Candidate with a sf.Router below its root (C12), or with
+    too many Routers (C16), is refused here, so no chat call or endpoint reads, sends or hands it
+    out.
     """
 
     root = _parsed(text)
@@ -92,12 +98,17 @@ def url4_text(text: str) -> str:
         return str(text)
     candidate = _candidate_text(root)
     if candidate is not None:
-        check_chat_placement(candidate)
-        return candidate
+        return _checked_routers(candidate)
     if _benchmark_id(root) is not None:
         raise _no_candidate()
-    check_chat_placement(str(text))
-    return str(text)
+    return _checked_routers(str(text))
+
+
+def _checked_routers(text: str) -> str:
+    """``text``, once the place (C12) and the number (C16) of its Routers let chat run it."""
+    check_chat_placement(text)
+    check_chat_routers(text)
+    return text
 
 
 def _parsed(text: str) -> Expression | None:
@@ -143,6 +154,9 @@ def _recipe_source(recipe: Recipe) -> ModelSource:
             permanent=True,
             hint="Remove the corrective loop from the recipe; sf.evaluate can run it.",
         )
+    # WHY before the operator read: it is already a request, and chat runs no such recipe (C18).
+    if holds_router(lowered) and not is_router(lowered):
+        raise below_root_refused()
     if recipes_need_operators([lowered]):
         return lowered
     return compile_candidate(lowered, warn_judge_writers=False).url4

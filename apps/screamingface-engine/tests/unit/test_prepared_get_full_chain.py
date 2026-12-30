@@ -208,7 +208,7 @@ class _Chain:
         self._app_frames, self._worker_frames = JetStreamPublisher(NATS_URL), None
         settings = Settings(
             jwt_secret=SECRET, iat_window_s=WINDOW_S, prepared_input_grant_key=SecretStr(GRANT)
-        )
+        ).model_copy(update={"advertised_capabilities": ["router-v1", "router-placement-v1"]})
         queue, now = _Queue(), datetime.now(UTC)
         runner = QueueJobRunner(
             queue=queue,
@@ -385,7 +385,7 @@ async def test_a_prepared_root_get_runs_once_from_its_route_to_the_apps_terminal
     env = decode_message(envelope)
     admission = UUID(env[job_env.PREPARED_ADMISSION])
     # A claimed start, marked with its admission, that stores no result.
-    assert (env[job_env.EXCLUSIVE], env[job_env.SPEC_VERSION]) == ("1", job_env.DRIVER_SPEC_VERSION)
+    assert (env[job_env.EXCLUSIVE], env[job_env.SPEC_VERSION]) == ("1", job_env.ROUTER_SPEC_VERSION)
     assert job_env.RESULT_PREFIX not in env
 
     delivery = await chain.deliver(envelope, WORKER)

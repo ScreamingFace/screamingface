@@ -146,7 +146,7 @@ class _RecipeTopology:
     then_branch: _RecipeTopology | _BranchWord | None = None
     otherwise_branch: _RecipeTopology | _BranchWord | None = None
     selectors: tuple[_RecipeTopology, ...] = ()
-    # C15 Router (kind "router", root only): its call bindings.
+    # C15 Router (kind "router"; the positions are in ``router_places``): its call bindings.
     router: _RouterCalls | None = None
     # PD38 source (kind "source"): its full id (PD50), its query and its limit. The query is a
     # text, the request mark sf.REQUEST (None: the call reads '$input', PD51), or the model node of
@@ -156,6 +156,8 @@ class _RecipeTopology:
     limit: int | None = None
     # PD37: the source nodes a model node lists in context= (empty for every other node).
     context: tuple[_RecipeTopology, ...] = ()
+    # C18: the Router node a generated Gate decides on; it excludes ``panel``.
+    decision: _RecipeTopology | None = None
 
     @property
     def join_binding(self) -> str:
@@ -283,7 +285,7 @@ class _TopologyWalker:
         elif node.kind == "gate":
             self._gate(node, context, operations)
         elif node.kind == "router":
-            self._router(node)
+            self._router(node, operations)
         else:
             self._fusion(node, context, operations)
 
@@ -376,10 +378,16 @@ class _TopologyWalker:
     ) -> None:
         """A Gate (E4c): its selector calls read only the Case input; the panel and both bodies
         read the Gate's input; the JOIN reads no binding (its context names only Gate helpers)
-        and depends on the decision call and each recipe body's result."""
+        and depends on the decision call and each recipe body's result.
+
+        C18: a Router decision reads the Gate's input; the body reads the Router's answer in place
+        of that input, so the JOIN depends on the Router's JOIN and then on the body's result."""
 
         for selector in node.selectors:
             self._model(selector, (), ())
+        if node.decision is not None:
+            self._visit(node.decision, context, operations)
+            context = operations = (_result_binding(node.decision),)
         results: list[str] = []
         if node.panel is not None:
             self._visit(node.panel, context, operations)
@@ -391,10 +399,12 @@ class _TopologyWalker:
         join = _RecipeTopology(kind="model", name=node.name, binding=node.join_binding, role="gate")
         self._model(join, (), (*operations, *dict.fromkeys(results)))
 
-    def _router(self, node: _RecipeTopology) -> None:
-        """A root Router (C15): no leaf references another model call in its URL4 context.
+    def _router(self, node: _RecipeTopology, operations: tuple[str, ...]) -> None:
+        """A Router (C15): no leaf references another model call in its URL4 context.
 
         The synthesis operation depends on the panel members through FLOOR; JOIN follows every leaf.
+        ``operations`` are the upstream operations of a placed Router, empty at the root. WHY first
+        on the JOIN and on it alone: ADMIT reads them and is no operation.
         """
 
         assert node.router is not None
@@ -411,7 +421,8 @@ class _TopologyWalker:
             leaf = _router_leaf(node, binding, "synthesis", kind)
             self._model(leaf, (), node.router.candidates)
             leaves.append(binding)
-        self._model(_router_leaf(node, block_join(node.binding), "router"), (), tuple(leaves))
+        join = _router_leaf(node, block_join(node.binding), "router")
+        self._model(join, (), (*operations, *leaves))
 
     def _corrective(
         self,
@@ -534,13 +545,15 @@ def _topology_from_expression(value: Expression) -> _RecipeTopology:
         raise ValueError("URL4 Candidate has unsupported Recipe topology metadata")
     recipe = payload["recipe"]
     if isinstance(recipe, dict) and recipe.get("kind") == "router":
-        # C15 rule 2: a root Router node has its own closed reader; below the root it stays
-        # refused by the binding check of _decode_node.
+        # C15 rule 2: a root Router node has its own closed reader; below the root only a direct
+        # member of the root Fusion (rule 2a) or its writer (rule 2f), the decision of a generated
+        # Gate (rule 2d), the end of a Pipeline or of such a Gate's `then` (rule 2f) and a branch of
+        # a chained Gate do, and _decode_node refuses every other one.
         from screamingface._evaluation.router_topology import read_router_node
 
         return read_router_node(recipe)
     try:
-        return _decode_node(payload["recipe"])
+        return _decode_node(payload["recipe"], root=True)
     except RecursionError as exc:
         raise ValueError("URL4 Candidate has invalid Recipe topology metadata") from exc
 
@@ -675,6 +688,8 @@ def _encode_gate(value: _RecipeTopology) -> dict[str, object]:
     }
     if value.panel is not None:
         encoded["panel"] = _encode_node(value.panel)
+    if value.decision is not None:
+        encoded["decision"] = _encode_node(value.decision)
     if value.selectors:
         encoded["selectors"] = [
             {"binding": node.binding, "kind": node.kind, "name": node.name, "role": node.role}
@@ -714,20 +729,52 @@ def _router_calls(value: _RecipeTopology) -> dict[str, object]:
     return value.router.payload()
 
 
-def _decode_node(value: object) -> _RecipeTopology:
+def _decode_node(
+    value: object, *, root: bool = False, then: bool = False, chained: bool = False
+) -> _RecipeTopology:
+    """One node; ``root`` says it is the whole Recipe, so a Fusion can have a Router as a direct
+    member or as its writer and a Pipeline can end in a generated Gate or a Router; ``then`` says it
+    is the ``then`` of such a Gate, where an unnamed Pipeline can end in one of them too (C15 rules
+    2a, 2d and 2f).
+    ``chained`` says it is the ``otherwise`` of a chained Gate; a Gate there or at the root is one.
+
+    WHY passed, not inferred in the decoders: a Gate panel and a Fusion under a Pipeline are
+    Fusion nodes too, and neither takes a Router."""
+
     if not isinstance(value, dict):
         raise ValueError("URL4 Candidate has invalid Recipe topology metadata")
+    # WHY lazy: the generated Gate's reader imports this module.
+    from screamingface._evaluation.router_gate_metadata import (
+        decode_chained_gate,
+        decode_routed_pipeline,
+        ends_in_router,
+        is_chained_gate,
+        is_generated_gate,
+        misplaced_gate,
+    )
+    from screamingface._evaluation.router_topology import written_by_router
+
+    if is_generated_gate(value):
+        raise misplaced_gate(value)
+    if (root or chained) and is_chained_gate(value):
+        return decode_chained_gate(value)
     optional = value.get("optional", False)
     if not isinstance(optional, bool):
         raise ValueError("URL4 Candidate has invalid optional policy metadata")
     value = {key: field for key, field in value.items() if key != "optional"}
     kind = value.get("kind")
     name = _text(value.get("name"))
-    binding = _binding(value.get("binding"), value)
+    routed = not optional and (root or (then and value.get("named") is False))
+    # C15 rule 2f: only a Pipeline that ends in an accepted Router, and the root Fusion that one
+    # writes, has the binding of that Router's block, which the shared pattern does not name.
+    binding = value.get("binding")
+    written = root and not optional and written_by_router(value)
+    if not (written or (routed and ends_in_router(value))):
+        binding = _binding(binding, value)
     decoder = {
         "model": _decode_model,
-        "pipeline": _decode_pipeline,
-        "fusion": _decode_fusion,
+        "pipeline": decode_routed_pipeline if routed else _decode_pipeline,
+        "fusion": _decode_root_fusion if root else _decode_fusion,
         "corrective_loop": _decode_corrective_loop,
         "self_corrective": _decode_self_corrective,
         "gate": _decode_gate,
@@ -748,7 +795,9 @@ def _decode_model(
         raise ValueError("URL4 Candidate has invalid Model topology metadata")
     named = value["named"]
     role = value["role"]
-    if not isinstance(named, bool) or role not in {"model", "synthesis"}:
+    # WHY the type first: a JSON array or object has no hash, so the lookup would raise TypeError.
+    known = isinstance(role, str) and role in {"model", "synthesis"}
+    if not isinstance(named, bool) or not known:
         raise ValueError("URL4 Candidate has invalid Model topology metadata")
     return _RecipeTopology(
         kind="model",
@@ -817,14 +866,20 @@ def _decode_pipeline(
     value: dict[object, object],
     name: str,
     binding: str,
+    *,
+    last: Callable[[object], _RecipeTopology] | None = None,
 ) -> _RecipeTopology:
+    """A Pipeline node; ``last`` reads its last stage, where that can be a generated Gate."""
+
     if set(value) != {"binding", "kind", "name", "named", "stages"}:
         raise ValueError("URL4 Candidate has invalid Pipeline topology metadata")
     named = value["named"]
     stages_value = value["stages"]
     if not isinstance(named, bool) or not isinstance(stages_value, list):
         raise ValueError("URL4 Candidate has invalid Pipeline topology metadata")
-    stages = tuple(_decode_node(stage) for stage in stages_value)
+    readers = [_decode_node] * (len(stages_value) - 1) + [last or _decode_node]
+    # WHY not strict: an empty list still has its one last reader; the next check refuses it.
+    stages = tuple(read(stage) for read, stage in zip(readers, stages_value, strict=False))
     if not stages or binding != stages[-1].binding:
         raise ValueError("URL4 Candidate has invalid Pipeline topology metadata")
     return _RecipeTopology(
@@ -836,10 +891,52 @@ def _decode_pipeline(
     )
 
 
+def _decode_root_fusion(
+    value: dict[object, object],
+    name: str,
+    binding: str,
+) -> _RecipeTopology:
+    """The root Fusion: a direct member may be the closed Router node (C15 rules 2a to 2c), or its
+    writer may (rule 2f).
+
+    WHY recognition only: a check of the Router against its siblings, its shape or its calls here
+    would refuse a node the chat check must still see as a Router below the root (C12).
+    """
+
+    # WHY lazy: the Router node reader imports this module.
+    from screamingface._evaluation.router_topology import (
+        complete_router,
+        read_router_node,
+        written_by_router,
+    )
+
+    with _RouterSeen() as router:
+        # WHY before the first member: the binding check, which this node skips, saw the Router
+        # there too, so a refusal of any other part still says where the Router is.
+        router.seen = written = written_by_router(cast("dict[str, object]", value))
+
+        def member(item: object) -> _RecipeTopology:
+            # INVARIANT (2a): the raw node, with any `optional` key still in it, is what is closed.
+            if isinstance(item, dict) and item.get("kind") == "router" and complete_router(item):
+                router.seen = True
+                return read_router_node(item)
+            return _decode_node(item)
+
+        def writer(item: object) -> _RecipeTopology:
+            if written and isinstance(item, dict):
+                return read_router_node(item)
+            return _decode_synthesizer(item)
+
+        return _decode_fusion(value, name, binding, member=member, writer=writer)
+
+
 def _decode_fusion(
     value: dict[object, object],
     name: str,
     binding: str,
+    *,
+    member: Callable[[object], _RecipeTopology] = _decode_node,
+    writer: Callable[[object], _RecipeTopology] | None = None,
 ) -> _RecipeTopology:
     expected = {"binding", "kind", "members", "name", "synthesizer"}
     if set(value) not in (expected, expected | {"quorum"}):
@@ -847,18 +944,31 @@ def _decode_fusion(
     members_value = value["members"]
     if not isinstance(members_value, list):
         raise ValueError("URL4 Candidate has invalid fusion topology metadata")
-    members = tuple(_decode_node(member) for member in members_value)
-    synthesizer = _decode_synthesizer(value["synthesizer"])
+    members = tuple(member(item) for item in members_value)
+    synthesizer = (writer or _decode_synthesizer)(value["synthesizer"])
     if not members or binding != synthesizer.binding:
         raise ValueError("URL4 Candidate has invalid fusion topology metadata")
     return _RecipeTopology(
-        quorum=_quorum(value.get("quorum", "all"), len(members)),
+        quorum=_decode_quorum(value.get("quorum", "all"), len(members)),
         kind="fusion",
         name=name,
         binding=binding,
         members=members,
         synthesizer=synthesizer,
     )
+
+
+def _decode_quorum(value: object, member_count: int) -> int | Literal["all"]:
+    """The quorum of a stored Fusion node, by the authoring rule and with its message.
+
+    WHY the new type: a wrong type is a caller's mistake in ``sf.Fanout(quorum=...)`` and invalid
+    data here, and every caller of the readers expects a ValueError for invalid data.
+    """
+
+    try:
+        return _quorum(value, member_count)
+    except TypeError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def _decode_synthesizer(value: object) -> _RecipeTopology:
@@ -1089,8 +1199,17 @@ def _decode_self_corrective(
 _GATE_INVALID = "URL4 Candidate has invalid Gate topology metadata"
 
 
-def _decode_gate(value: dict[object, object], name: str, binding: str) -> _RecipeTopology:
-    """A Gate node (E4c): both branches, an optional panel block, optional selector calls."""
+def _decode_gate(
+    value: dict[object, object],
+    name: str,
+    binding: str,
+    *,
+    read_panel: Callable[[object], _RecipeTopology] | None = None,
+    read_then: Callable[[object], _RecipeTopology | _BranchWord] | None = None,
+    read_otherwise: Callable[[object], _RecipeTopology | _BranchWord] | None = None,
+) -> _RecipeTopology:
+    """A Gate node (E4c): both branches, an optional panel block, optional selector calls. The
+    readers are the ones of a chained Gate, where a branch or the panel's member can be a Router."""
 
     required = {"binding", "kind", "name", "otherwise", "then"}
     if not required <= set(value) <= required | {"panel", "selectors"}:
@@ -1099,11 +1218,11 @@ def _decode_gate(value: dict[object, object], name: str, binding: str) -> _Recip
         raise ValueError(_GATE_INVALID)
     panel = None
     if "panel" in value:
-        panel = _decode_node(value["panel"])
+        panel = (read_panel or _decode_node)(value["panel"])
         if panel.kind != "fusion":
             raise ValueError(_GATE_INVALID)
-    then = _decode_branch(value["then"])
-    otherwise = _decode_branch(value["otherwise"])
+    then = (read_then or _decode_branch)(value["then"])
+    otherwise = (read_otherwise or _decode_branch)(value["otherwise"])
     if then == "skip" or (panel is None and "step" in (then, otherwise)):
         raise ValueError(_GATE_INVALID)
     return _RecipeTopology(
@@ -1154,6 +1273,12 @@ def _has_source(value: _RecipeTopology) -> bool:
     return value.kind == "source" or any(_has_source(child) for child in _topology_children(value))
 
 
+def _has_router(value: _RecipeTopology) -> bool:
+    """Whether the topology is, or holds at any depth, a Router node."""
+
+    return value.kind == "router" or any(_has_router(child) for child in _topology_children(value))
+
+
 def _has_gate(value: _RecipeTopology) -> bool:
     """Whether the topology holds an E4c Gate: its url4 must then recompile byte for byte."""
 
@@ -1162,7 +1287,7 @@ def _has_gate(value: _RecipeTopology) -> bool:
 
 def _topology_children(value: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
     children = (*value.members, *value.stages, *value.context)
-    for child in (value.synthesizer, value.judge, value.panel):
+    for child in (value.synthesizer, value.judge, value.panel, value.decision):
         if child is not None:
             children += (child,)
     for branch in (value.then_branch, value.otherwise_branch):
@@ -1191,12 +1316,40 @@ def _text(value: object) -> str:
 
 
 class _RouterBelowRootError(ValueError):
-    """The binding check refused a complete Router node below the root (C12 placement).
+    """Refused metadata that holds a complete Router node below the root (C12 placement).
 
-    INVARIANT: raised only by ``_binding``, with its usual message, so the evaluation and replay
-    readers refuse the node exactly as before; the chat check reads the subtype to refuse the
-    Recipe locally, as a Router runs only at the root until router-placement-v1.
+    INVARIANT: raised by ``_binding`` for a node in a place that takes none, by ``_RouterSeen`` for
+    a refusal after an accepted one, and for a generated Gate in a wrong place, each with its usual
+    message, so the evaluation and replay readers refuse the metadata with the same text; the chat
+    check reads the subtype to refuse the Recipe locally, as chat runs a Router only at the root.
     """
+
+
+class _RouterSeen:
+    """A part of the metadata reader that can accept a Router node (C15 rules 2c and 2e).
+
+    Once ``seen`` is set, a refusal raised inside the ``with`` block keeps its message and becomes
+    ``_RouterBelowRootError``. WHY: no binding check says that there is an accepted Router, so a
+    malformed node after it would hide it from the chat check (C12).
+    """
+
+    __slots__ = ("seen",)
+
+    def __init__(self) -> None:
+        self.seen = False
+
+    def __enter__(self) -> _RouterSeen:
+        return self
+
+    def __exit__(self, _kind: object, error: BaseException | None, _traceback: object) -> None:
+        if not self.seen or isinstance(error, _RouterBelowRootError):
+            return
+        if isinstance(error, RecursionError):
+            # WHY: the same text as the root reader gives a RecursionError.
+            invalid = "URL4 Candidate has invalid Recipe topology metadata"
+            raise _RouterBelowRootError(invalid) from error
+        if isinstance(error, ValueError):
+            raise _RouterBelowRootError(str(error)) from error
 
 
 def _binding(value: object, node: Mapping[str, object] | None = None) -> str:

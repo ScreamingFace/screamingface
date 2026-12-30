@@ -1,12 +1,14 @@
 """Public card summaries without the per-board ranking/frontier read fan-out."""
 
 import logging
-from typing import Any
+import math
+from typing import Any, Literal
 
-from pydantic import BaseModel, FiniteFloat
+from pydantic import BaseModel, FiniteFloat, field_validator
 from pypika_tortoise.analytics import RowNumber
 from pypika_tortoise.enums import Order
 from pypika_tortoise.queries import Query, QueryBuilder
+from pypika_tortoise.terms import Case, Field, Function
 from tortoise import Tortoise
 from tortoise.exceptions import FieldError
 from tortoise.expressions import Q
@@ -19,6 +21,8 @@ from .models import Benchmark, Score
 
 logger = logging.getLogger(__name__)
 
+ScoreStatus = Literal["near_ceiling", "below_90", "not_assessed"]
+
 
 class BenchmarkSummary(BaseModel):
     id: str
@@ -26,6 +30,8 @@ class BenchmarkSummary(BaseModel):
     description: str | None
     focus: str | None
     best_score: FiniteFloat | None
+    case_count: int | None = None
+    score_status: ScoreStatus = "not_assessed"
     # FEATURE: OME-1916 — does the best FUSION score on this benchmark beat the best
     # SOLO-MODEL score, classified only via `classify_candidate_kind` (OME-1852), never
     # inferred from spec_id/provider count. A benchmark with no fusion submission, or no
@@ -33,6 +39,45 @@ class BenchmarkSummary(BaseModel):
     # default. This is a direct max-vs-max comparison, independent of cost/Pareto standing
     # (OME-1282/OME-1852), which is a separate, already-shipped concept.
     fusion_leads: bool
+
+    # INVARIANT: optional display facts must not break the whole catalogue when a
+    # legacy value is unreadable. Match the portal's positive safe-integer guard.
+    @field_validator("case_count", mode="before")
+    @classmethod
+    def usable_case_count(cls, value: Any) -> int | None:
+        return value if type(value) is int and 0 < value < 2**53 else None
+
+    @field_validator("score_status", mode="before")
+    @classmethod
+    def known_score_status(cls, value: Any) -> str:
+        return (
+            value
+            if isinstance(value, str) and value in {"near_ceiling", "below_90"}
+            else "not_assessed"
+        )
+
+
+def score_status(
+    score: float | None, revision: Any, case_count: Any, total_questions: Any
+) -> ScoreStatus:
+    # WHY: revision + count are Engine-owned seed fields. Its CandidateResult contract
+    # caps headline scores at 1; legacy boards lack that scope/scale guarantee. Do not
+    # infer compatibility merely because a custom score happens to lie between 0 and 1.
+    # Negative penalty-bearing scores remain meaningful below the threshold.
+    if (
+        not isinstance(revision, str)
+        or not revision.strip()
+        or BenchmarkSummary.usable_case_count(case_count) is None
+        # SQLite can rank text or fractional totals above the registered count.
+        # Require a complete integer count for the label without changing ranking.
+        or type(total_questions) is not int
+        or total_questions < case_count
+        or score is None
+        or not math.isfinite(score)
+        or score > 1
+    ):
+        return "not_assessed"
+    return "near_ceiling" if score >= 0.9 else "below_90"
 
 
 class _Candidate(BaseModel):
@@ -65,6 +110,7 @@ def _ranked_candidates() -> QueryBuilder:
             scores.submitted_by,
             scores.spec_id,
             scores.score,
+            scores.total_questions,
             scores.ran_with_providers,
             scores.submitted_at,
             scores.metadata,
@@ -90,6 +136,7 @@ def _ranked_candidates() -> QueryBuilder:
             ranked.submitted_at,
             ranked.spec_id,
             ranked.score,
+            ranked.total_questions,
             ranked.ran_with_providers,
             ranked.metadata,
             ranked.benchmark_revision,
@@ -228,11 +275,27 @@ def _best_by_kind(
     return best_by_kind
 
 
+def _sqlite_count(field: Field) -> Case:
+    # SQLite can store invalid UTF-8 TEXT even in an integer column. Keep it out
+    # of the result before the driver decodes it, without coercing it to a count.
+    return Case(alias=field.name).when(Function("typeof", field) == "integer", field)
+
+
 async def catalog_rows(
     *, include_imported: bool = False
 ) -> tuple[list[dict[str, Any]], dict[str, float]]:
     """One compact ranked projection, shared by catalogue and homepage reads."""
     benchmarks, candidates = Benchmark.get_table(), _ranked_candidates()
+    connection = Tortoise.get_connection("default")
+    case_count = benchmarks.case_count
+    total_questions = candidates.total_questions
+    revision = benchmarks.revision
+    if connection.capabilities.dialect == "sqlite":
+        case_count = _sqlite_count(case_count)
+        total_questions = _sqlite_count(total_questions)
+        # A registered board's ranked candidates already match its revision.
+        # Reuse that text to avoid decoding a potentially unreadable registration.
+        revision = Case().when(benchmarks.revision.notnull(), candidates.benchmark_revision)
     # WHY no `board_rank == 1` filter here (unlike before OME-1916): best_score still wants
     # only the single top-ranked candidate, but fusion_leads needs EVERY in-scope candidate
     # on the board to compare the fusion group's max against the model group's max. Reading
@@ -249,12 +312,15 @@ async def catalog_rows(
             benchmarks.display_name,
             benchmarks.description,
             benchmarks.focus,
+            case_count,
+            revision.as_("registered_revision"),
             candidates.board_rank,
             candidates.source_id,
             candidates.submitted_by,
             candidates.submitted_at,
             candidates.spec_id,
             candidates.score,
+            total_questions,
             candidates.ran_with_providers,
             candidates.metadata,
             candidates.benchmark_revision,
@@ -264,7 +330,7 @@ async def catalog_rows(
     )
     # Scope and score selection share a statement snapshot. One unreadable candidate
     # cannot fail the whole catalog.
-    result = await execute_pypika(query, using_db=Tortoise.get_connection("default"))
+    result = await execute_pypika(query, using_db=connection)
     imported = (
         await BaselineStore().best_ranked_scores(
             list(dict.fromkeys(row["id"] for row in result.rows))
@@ -296,6 +362,13 @@ def summaries_from_rows(
             {
                 **top_candidate[board_id],
                 "best_score": _best_score(top_candidate[board_id], imported),
+                # INVARIANT: imports and historical references cannot assess reproducibility.
+                "score_status": score_status(
+                    _candidate_score(top_candidate[board_id]),
+                    top_candidate[board_id].get("registered_revision"),
+                    top_candidate[board_id].get("case_count"),
+                    top_candidate[board_id].get("total_questions"),
+                ),
                 "fusion_leads": _fusion_leads_verdict(best_by_kind.get(board_id, {})),
             }
         )

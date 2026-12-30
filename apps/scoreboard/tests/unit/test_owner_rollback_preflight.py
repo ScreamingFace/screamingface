@@ -74,7 +74,7 @@ async def test_the_override_reports_the_notes_it_will_drop(
     assert (found.notes, found.notes_dropped, code) == (0, 1, 0)
     assert verdict.splitlines() == [
         "SAFE: no private boards or withdrawn submissions were found.",
-        "1 stored variant note(s) will be dropped: SCOREBOARD_0030_DROP_VARIANT_NOTES=1 is set.",
+        "1 stored variant note(s) will be dropped: SCOREBOARD_0031_DROP_VARIANT_NOTES=1 is set.",
     ]
 
 
@@ -111,6 +111,6 @@ async def test_a_refused_verdict_still_names_the_notes_it_will_drop(
 
     assert code == 1
     assert (
-        "1 stored variant note(s) will be dropped: SCOREBOARD_0030_DROP_VARIANT_NOTES=1 is set."
+        "1 stored variant note(s) will be dropped: SCOREBOARD_0031_DROP_VARIANT_NOTES=1 is set."
         in verdict.splitlines()
     )

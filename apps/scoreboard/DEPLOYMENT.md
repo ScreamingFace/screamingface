@@ -262,10 +262,12 @@ The procedure checks the target image, writer configuration and stored data befo
 replica accepts traffic.
 
 Helm rollback does not roll back database schema migrations. For a separate Tortoise schema
-downgrade below migration 0030, stop and drain all withdrawal and note writers before migrating.
-Migration 0030 refuses reversal when any withdrawn score remains. Keep that schema or select a
+downgrade below migration 0031, stop and drain all withdrawal and note writers before migrating.
+To undo only owner management, target `0030_score_cost_claims`. Going back to `0029`
+also removes the cost-claim columns and can delete child rows on SQLite.
+Migration `0031_owner_submission_management` refuses reversal when any withdrawn score remains. Keep that schema or select a
 compatible target so the withdrawal timestamp survives. It also refuses while any variant note,
-including one kept only in the edit history, remains, unless `SCOREBOARD_0030_DROP_VARIANT_NOTES=1` is set for the migration run, which drops
+including one kept only in the edit history, remains, unless `SCOREBOARD_0031_DROP_VARIANT_NOTES=1` is set for the migration run, which drops
 the notes. On PostgreSQL an allowed downgrade drops the new columns. On SQLite it keeps them,
 because dropping a column there rebuilds `scores` and deletes the rows of its child tables. Keep writers closed until their schema is available again. Keep migrations forward-compatible where possible.
 
@@ -297,7 +299,7 @@ the time. Re-check that assumption before releasing it.
 
 ### Owner management and rollout
 
-Migration 0030 retains withdrawn scores and stores a run's variant note. Before the first
+Migration 0031 retains withdrawn scores and stores a run's variant note. Before the first
 deployment, close `DELETE /v1/scores/{id}` and any `PATCH /v1/scores/{id}` that can write
 `variant_note`. Close all score PATCH requests if an ingress cannot reliably distinguish bodies.
 Cover public and internal ingress, alternate gateways, direct service or pod access, and any
@@ -397,7 +399,7 @@ If the check fails to read the database, stop. Apply every reported condition:
 | Database condition | Requirement before the target serves |
 | --- | --- |
 | Any withdrawn score | Require withdrawal-aware readers and writers. Retain the records and select a compatible image. Require verified identity for ingestion on every writer, or keep **all** ingestion closed and drained. |
-| Any stored variant note, on a score or in its edit history | A schema downgrade below 0030 would lose the notes, so migration 0030 refuses it. Keep the 0030 schema, or set `SCOREBOARD_0030_DROP_VARIANT_NOTES=1` for both the preflight and the migration run to drop them on purpose. Replays never write a note, so no writer capability is needed. |
+| Any stored variant note, on a score or in its edit history | A schema downgrade below 0031 would lose the notes, so migration 0031 refuses it. Keep the 0031 schema, or set `SCOREBOARD_0031_DROP_VARIANT_NOTES=1` for both the preflight and the migration run to drop them on purpose. Replays never write a note, so no writer capability is needed. |
 | Any private board | Require private-board support, postpone rollback, or use the existing staff export and purge procedure below for each private board eligible for removal. Making a board public would expose its submissions. |
 
 Proceed only when all three conditions and their write gates are satisfied. For a compatible

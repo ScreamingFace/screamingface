@@ -79,7 +79,10 @@ def _node(store: Any, *, cap: int = 1, at: datetime | None = None) -> _Node:
     now = at or datetime.now(UTC)
     app = create_app(
         Settings(
-            jwt_secret=SECRET, iat_window_s=WINDOW_S, prepared_input_grant_key=SecretStr(GRANT)
+            jwt_secret=SECRET,
+            iat_window_s=WINDOW_S,
+            prepared_input_grant_key=SecretStr(GRANT),
+            advertised_capabilities=["router-v1", "router-placement-v1"],
         ),
         stream=InMemoryEventStream(),
         job_runner=runner,
@@ -210,7 +213,7 @@ async def test_an_admitted_get_is_queued_as_a_claimed_start_that_stores_no_resul
     env = decode_message(message)
     # WHY claimed: a worker begins a prepared run only for a claim it confirmed, and only a
     # claimed start has one. No result prefix: the run stores no Candidate result.
-    assert (env[job_env.EXCLUSIVE], env[job_env.SPEC_VERSION]) == ("1", job_env.DRIVER_SPEC_VERSION)
+    assert (env[job_env.EXCLUSIVE], env[job_env.SPEC_VERSION]) == ("1", job_env.ROUTER_SPEC_VERSION)
     assert job_env.RESULT_PREFIX not in env
     assert job_env.exclusive_from_env(env) and job_env.result_prefix_from_env(env) is None
 

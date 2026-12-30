@@ -894,6 +894,26 @@ C18 wires each of these positions.
   an auth or transport failure is not replaced with a cached positive or silently retried as a
   legacy plan. Preserve its existing diagnostic category. The string-profile helper and non-Router
   evaluation incur no capability request. ADMIT independently validates the occurrence.
+- `POST /v1/chat/completions` checks a URL4 `model` against the advertised IDs before C9 governs a
+  run (`_check_routers`, `rest/chat_model.py`). Each refusal below is a 400 before any input write,
+  run or provider call. Chat runs a Router only as the whole root: it needs `router-v1`, and
+  `router-placement-v1` too when it holds a C19 mark. A recipe that states a Router with a valid
+  definition anywhere else is `recipe_not_supported`, whatever is advertised. A Router step or a C19
+  mark with no Router needs both IDs. The check also comes first for these recipes, which state no
+  Router and which C9 alone would let run:
+  - a. A call of the node's own address (`/v1`) that does not state its whole recipe in that address.
+    It needs both IDs; without them it is `recipe_not_supported`, as `POST /runs` and the root
+    `GET /?q=` refuse it with `engine_capability_missing`.
+  - b. A recipe that only the run knows, such as a Candidate that a Model writes. It has the rule of a.
+    A Candidate that a chat message writes needs both IDs too, in chat alone: only chat binds the
+    messages to `$input`.
+  - c. A nested part that url4 cannot read: an iteration body, a group, a reducer, the context of a
+    call or a Candidate. It is `recipe_invalid`, whatever is advertised, even where the run would
+    never reach it. The other two entries refuse the same recipe with `invalid_request`.
+
+  C9 itself does not change. A recipe that passes this check runs under C9: Router-free work in a
+  runtime-produced carrier runs as before, and a Router that runtime text produces still has to match
+  a frozen declaration at ADMIT.
 - An ID states what the whole fleet can run. The App advertises it only when every worker that can
   take a current or queued run, and the Gateway, have its readers. App metadata alone is not
   evidence (`engine/router-execution.md:147-154`).
@@ -1234,8 +1254,11 @@ above), and the C11 presentation of reserved input codes.
   and `GATE_BLOCK` (`_operation_bindings.py:8-29`) keep their alternatives, and
   `router_N_block` is still not a topology binding. The SDK's
   `test_only_a_router_join_is_an_operation_binding` (`tests/test_router_result_reader.py:115-121`)
-  and `tests/unit/test_binding_pattern_conformance.py` run unchanged. Only the root Router
-  decoder reads `router_([1-9][0-9]*)_block` (ASCII), and one block-to-JOIN helper beside
+  and `tests/unit/test_binding_pattern_conformance.py` run unchanged. A closed list of readers
+  takes `router_([1-9][0-9]*)_block` (ASCII) as a node binding: the Router root (rule 2), a direct
+  member of the root Fusion (rule 2a) and, each from its own leaf, the `decision` of a generated
+  Gate, a Router at the end of a Recipe and a Router tier (the three blocks after rule 6). One
+  block-to-JOIN helper beside
   `gate_join` (`:32-36`) maps `gate_N_block` to `gate_N` and `router_N_block` to `router_N`;
   `router_N`, `router_N_admit` and `router_N_decide` are never a final binding. Both decoders
   (`url4.py:157`, `_evaluation/url4.py:369`) accept a Router node only when these hold, checked
@@ -1246,7 +1269,10 @@ above), and the C11 presentation of reserved input codes.
      `_decode_node`, whose `_binding` (`:536`) refuses `router_N_block` (`:913-917`) before the
      closed dispatch (`:537-546`), so a Router node as a Pipeline stage, a Fusion member, a
      corrective node or a Gate panel (decoded at `:845`, before the Fusion check) stays refused
-     until Unit 7 (C18). The node has exactly its four keys and the four `Calls` keys and carries
+     until Unit 7 (C18), whose first leaf accepts only a direct member of the root Fusion (rules 2a
+     to 6 for a member, below). A Router node that is itself the `panel` of a Gate stays refused in
+     every leaf; the separate key `decision` is defined below. The node has exactly its four keys
+     and the four `Calls` keys and carries
      no `optional` (the Router decoder refuses it itself, since `_decode_node` would strip it
      before dispatch, `:530-533`). `name` is non-blank text. The binding is `router_N_block`;
      `candidates` is a list of 1-32 `model_N`; `classifier` is `selector_N` or `null`, `default`
@@ -1290,6 +1316,151 @@ above), and the C11 presentation of reserved input codes.
      reads no input source, frozen copy or network, so a stored prepared result decodes the same
      after its source has expired or been removed.
 
+  **A Router member of the root Fusion** (Unit 7, first leaf). Rules 1 to 6 stay as written for a
+  Router root. When the root is a Fusion, both decoders also accept a Router node as a direct entry
+  of its `members`, checked in this order:
+  - 2a. Position. The entry is the closed four-key node of rule 2, with no `optional`. At every
+    other position, except as the `decision` of a generated Gate, below, and for a node that is not
+    complete, the refusal and its type stay.
+  - 2b. Recognition only. The metadata reader checks each node alone. Overlap between members, the
+    enclosing shape, the calls and `D` belong to the later rules, so a complete Router node below
+    the root stays recognizable for the chat check (C12) whatever surrounds it.
+  - 2c. Once one Router member is accepted, a later metadata refusal in the same Fusion keeps its
+    message and is raised as the Router-below-root refusal.
+  - 3. The result is the result of the writer: `synthesis_N` when the writer is a Model, else the
+    binding the writer Recipe itself ends in, such as `model_N` or `gate_N_block`. The result of a
+    member, or a Router block, JOIN or member read, is never that result.
+  - 4b. Occurrence. For the Router at one-based position `i`, rule 4 runs with its block looked up
+    directly in the panel slot `member_i`, never by a search over every slot. Its ADMIT intent is
+    in either form of rule 4, and one Fusion can hold inline and prepared members. The stored rows
+    are held to the whole Candidate once, before any slot: its prepared ADMIT bindings equal the
+    row bindings exactly. Each prepared ADMIT is then proved by the row of its own binding, so a
+    row never proves another member. The same binding set counts an ADMIT inside an `iterate` body,
+    which adds no Router position: rule 2a still refuses a Router there. Rows with a root Fusion
+    that has no Router member, or with any other root but a Router, are refused. All of these
+    refusals are `URL4 Candidate has an invalid Router definition`. This is read-back only:
+    authoring a member with a prepared definition stays refused (C18 Placement refusals). Its `D`
+    has `select` `one` and a `null` synthesizer. A `D` with `select` `all` is refused here, before
+    rule 5, with `URL4 Candidate has an invalid Router definition`.
+  - 4a. Shape. The root is not `optional`; no member is or holds a source, or is a skip-Gate. The
+    writer is any Recipe without a Router that `sf.Synthesize` accepts, and never a reducer.
+    Exactly one top-level `panel_P` holds the member blocks, and its slots are exactly
+    `member_1` to `member_k` for `k` members. A shape that breaks any of these is refused, before
+    rule 5, with `URL4 Candidate has an invalid Router definition`.
+  - 4c. Member edge. A slot depends on the JOIN `router_N` only when its intent is exactly
+    `$router_N_member` and it directly holds one `router_N_block` and one `router_N_member` call:
+    `/ensemble/router/v1/member` with exactly `binding=router_N`, the context `$router_N_block` and
+    an empty intent (C18). Any other slot gives no such edge, and rule 5 refuses it. This is no
+    reference form: the shared binding patterns do not change.
+  - 5. The walk yields exactly the parsed calls. The writer's context dependencies are the member
+    results in member order, a Router's being `router_N`.
+  - 6. The whole Fusion, each Router rebuilt from its checked `D` and node `name`, recompiles to the
+    same bytes, always, whatever policy the `url4` shows. Each ADMIT is written in its own original
+    carrier: the reference form exactly for the bindings that have a stored row, and the inline
+    form for every other member.
+
+  The next three blocks pin the remaining placements of C18. Each takes effect with the leaf it
+  names; until then rule 2a refuses its Router node. File:line in them is at `b3e0db6af`.
+
+  **A Router decision of a generated Gate** (Unit 7, Pipeline stage leaf). The stages after a
+  Router compile as the `then` of one generated Gate (C18). Its node is closed:
+
+  ```text
+  {"binding": "gate_G_block", "decision": RouterNode, "kind": "gate", "name": "gate",
+   "otherwise": "abstain", "then": Node}
+  ```
+
+  `G` is one-based ASCII and `RouterNode` is the closed four-key node of rule 2. The one further key
+  is `selectors`, a non-empty list. Rule 2d itself refuses an empty one, because `_decode_selectors`
+  (`_evaluation/topology.py:1189`) accepts it. Rules 1 to 6 stay as written for a Router root
+  and for a member. Both decoders check a `decision`, in this order:
+  - 2d. Position and form. The Gate is the last stage of a `pipeline` node that is the root and not
+    `optional`, or that is unnamed and is itself the `then` of another Gate this rule accepts.
+    `panel` beside `decision`, `optional`, a word as `then`, any other `otherwise`, any other name,
+    an empty `selectors` and any other key are refused with
+    `URL4 Candidate has invalid Gate topology metadata`. The raw node is checked, before
+    `_decode_node` strips `optional` (`_evaluation/topology.py:728`). `_decode_gate`
+    (`_evaluation/topology.py:1153`) keeps requiring a Fusion under `panel`.
+  - 2e. Chat type. Once a complete Router node is read under `decision`, a refusal of its position,
+    of its Gate or of anything later in the metadata keeps its message and is raised as the
+    Router-below-root refusal, as in rule 2c.
+  - 4d. Occurrence. The scope of a Gate is the one source list that directly holds its
+    `gate_G_block`: the sources of the Candidate, or, for a Gate in the `then` of a generated Gate
+    `gate_H`, the body of the `gate_H_then` iterate. Rule 4 runs on the one `router_N_block` that
+    this same list holds. A block of that name in any other scope does not count, a second one in the list is
+    refused, and no two Router nodes of the Candidate share one `router_N`. `D` has either `select`.
+  - 4e. Link. The spec of `gate_G` has `kind` `panel`, `when` `answered eq true`, `then` `recipe`,
+    `otherwise` `abstain` and `panel` exactly `{"binding":"router_N"}`; DECIDE and JOIN carry the
+    same spec; and `r1` of its AFTER is `$router_N_block`. A Candidate that breaks rule 4d or 4e is
+    refused, before rule 5, with `URL4 Candidate has an invalid Router definition`.
+  - 4f. Edge. Inside the `then` of that Gate, at any depth, a call that reads `$router_N_block`,
+    directly or through a `$context_N`, has the context dependency `router_N`. Anywhere else the
+    reference gives no edge and rule 5 refuses the call. The shared binding patterns and the member
+    edge of rule 4c do not change. The AFTER reference only orders the Gate: it is no parsed call.
+  - 4g. Stored rows, read-back only. Rule 4b stays as written for a root Fusion. A Candidate whose
+    root is a `pipeline` with an accepted `decision` also takes stored `router_definitions` rows,
+    held to the whole Candidate once, before any Router is checked: its prepared ADMIT bindings
+    equal the row bindings exactly, each prepared ADMIT is the ADMIT of an accepted Router position,
+    and no binding has two prepared ADMITs. Each prepared ADMIT is then proved by the row of its own
+    binding. A root Fusion with a Router member is held to the last two conditions from the same
+    leaf: today a repeated prepared ADMIT, or one only in an `iterate` body that is no Router
+    position, passes the set comparison (`_evaluation/router_stored.py:86`) and is refused later.
+    All of these refusals are `URL4 Candidate has an invalid Router definition`. Authoring a prepared
+    Router below the root stays refused (C18 Placement refusals).
+  - 5d. Calls. The walk yields exactly the parsed calls, with the edges of rule 4f. Each Router's
+    calls, names and synthesizer kind come from its own checked `D`, and each synthesizer call names
+    its own Router in `router_floor`.
+  - 6d. The whole Recipe, each Router rebuilt from its checked `D` and node `name`, recompiles once to
+    the same bytes, always, each ADMIT in its own original carrier. A constructor that refuses the
+    rebuilt Recipe, such as a corrective loop as a `then` stage, is
+    `URL4 Candidate does not match its Recipe metadata`, never a raw `TypeError`. A budgeted `url4`
+    that holds a Router is refused with that message until the budget leaf.
+
+  Names. `router_N`, `model_N`, `selector_N`, `keywords_N`, `synthesis_N` and the subset `panel_N`
+  come from the Candidate-wide counters, so two subset Routers never share a name. A root Router and
+  a Fusion with Router members keep their bytes. The generated Gate opens its Gate tree before it
+  compiles its decision, so in a Router with a RegexClassifier followed by a `sf.Gate` with a
+  RegexClassifier the Gate tree takes `keywords_1` and the Router `keywords_2`. `Candidate.models`
+  lists the models of the decision Router (candidates, default, synthesizer) before those of `then`,
+  equally on compile and on replay.
+
+  **A Router at the end of a Recipe** (Unit 7). A Pipeline has the binding of its last stage
+  (`_evaluation/topology.py:835`) and a Fusion that of its writer (`_evaluation/topology.py:900`), so a
+  Recipe that ends in a Router ends in `router_N_block`. Both decoders accept the closed four-key node,
+  with no `optional`, as a further exception to rule 2a, at these positions only:
+
+  | Position | Leaf |
+  |---|---|
+  | The last stage of a `pipeline` that rule 2d would accept, or the whole `then` of a generated Gate | Last stage |
+  | The whole `then` or `otherwise` of a chained Gate | Gate branch |
+  | The `synthesizer` of a root Fusion with no Router member | Fusion synthesizer |
+
+  A chained Gate is the root Gate or the whole `otherwise` of a chained Gate: a `sf.Cascade` lowers to
+  that form, one Gate per line. A generated Gate is not a chained Gate. Which Recipes an author may write
+  is the narrower rule of C18 Placement refusals.
+  - 2f. Binding. Each `pipeline` or `fusion` node that ends in this Router has the binding
+    `router_N_block` too, and no other node has it. `TOPOLOGY_BINDING` and `FINAL_BINDING` keep their
+    alternatives. Rule 2e applies.
+  - 3f. Result. The scope of the Router is the one whose intent is exactly `$router_N_block`: the
+    Candidate, or the `iterate` body of the branch. Its block is looked up only in the sources of that
+    scope, and the result is read by the block-to-JOIN step of rule 3 (`router_final_binding`). An
+    intent that names a block of an inner or a foreign scope is refused.
+  - Rule 4, on that block, and rules 4g, 5d and 6d then apply. For rule 4g, a root `pipeline` or root
+    Fusion that ends in such a Router counts as the `pipeline` root does, from the leaf of its row. A
+    root Gate does not: stored rows stay refused there, as in rule 4b, whichever branch holds the
+    prepared Router. The last tier of a `sf.Cascade` is such a branch, the last `otherwise`; a Router
+    tier before it is not a branch, and its own rule below refuses a stored row.
+
+  **A Router tier** (Unit 7, Cascade leaf). A bare Router tier before
+  `sf.escalate_if(sf.unanswered())` is the only member of the Fusion under the `panel` of its chained
+  Gate (C18). That Fusion has `quorum` 0 and a `sf.Vote` reducer. Only there, the Router node carries one
+  further key, `"optional": true`, and its slot is the slot of rule 4c with `;optional`. The marker
+  belongs to that slot of the internal `FusionNode`, never to the public `sf.Router`; the node and the
+  slot must agree, and rule 6 proves it. Rules 4 and 4c run in the slot `member_1`, and the Vote has the
+  context dependency `router_N`. A tier takes no stored row: a prepared ADMIT there is refused. Rule 2e
+  applies: once the complete tier node is read, any later metadata refusal, one of an enclosing Gate
+  included, keeps its message and is raised as the Router-below-root refusal.
+
   The node stays closed for both synthesizers. A `sf.Vote` synthesizer is a combine call, which
   the walk must know before it checks the call (`_require_call_kind`), so the walk takes the
   synthesizer's kind from the `D` that rule 4 checked, never from the node (the walk extension:
@@ -1319,6 +1490,15 @@ above), and the C11 presentation of reserved input codes.
   - Operation dependencies are the DAG edges: the classifier, the candidates and the default have
     none, the synthesizer depends on the candidates in author order, and the JOIN depends on
     every `calls` binding in leaf order.
+  - Upstream operations (Unit 7, each placement leaf). A Router that reads an earlier stage, or the
+    members of a Fusion as its writer, puts those operations on its JOIN alone, first in
+    `depends_on` and before its own calls, as a Gate JOIN carries its input edge
+    (`_evaluation/branch.py:895-907` at `b3e0db6af`). ADMIT is no operation, so no other edge would
+    record them. In `a >> r1 >> r2 >> b`, `op_router_1` starts with `op_model_1`, the operation of
+    `a`, and `op_router_2` with `op_router_1`. The accounting check compares `depends_on` exactly
+    (`_owned`, `_evaluation/router_member_accounting.py:83-94` at `b3e0db6af`), so it takes this
+    order in the readers leaf.
+    The JOIN of a generated Gate depends on its `router_N` and then on the result of its `then`.
   - A `RegexSelector` Router has no classifier call: its KEYWORDS call is bound `keywords_N`, as
     an E4c Gate binds it (`_evaluation/branch.py:386-387`), which is no operation binding, so
     it is neither a parsed call nor a leaf and `Calls.classifier` is `null`. A KEYWORDS call
@@ -1333,6 +1513,12 @@ above), and the C11 presentation of reserved input codes.
     own check instead of the Fusion reducer guard: exactly the parameters `binding=synthesis_N`
     and `router_floor=router_N` (the Router's ADMIT binding), a spec whose `reducer` is `vote`,
     and no `signals` key in its context.
+  - Gated bindings of a placed Router (Unit 7). A Router under `decision` adds the same calls:
+    candidates, default and synthesizer. Its JOIN and its classifier count as gated only through an
+    enclosing Gate. The readers leaf also makes the walk enter the query model of a source and the
+    `context` sources of a model, which `_leaf_holders` (`url4.py:632-645` at `b3e0db6af`) leaves
+    out: the generated `then` is the first Gate body that can hold a source, and there the compiler
+    writes the binding parameter on the query model's call. The source call itself never carries it.
 - Router replay. `_replayed_url4` (`_evaluation/url4.py:369-415`) recovers a Router Candidate
   as the compiler built it:
   - The dependency closure starts at the block's JOIN: the final binding goes through the

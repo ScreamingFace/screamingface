@@ -92,7 +92,7 @@ def router_below_root(node: Mapping[str, object]) -> bool:
     current: Mapping[str, object] | None = node
     while current is not None:
         if current.get("kind") == "router":
-            return _complete_router(current)
+            return complete_router(current)
         current = _result_child(current)
     return False
 
@@ -110,7 +110,24 @@ def _result_child(node: Mapping[str, object]) -> Mapping[str, object] | None:
     return selected if selected.get("binding") == node.get("binding") else None
 
 
-def _complete_router(node: Mapping[str, object]) -> bool:
+def written_by_router(node: Mapping[str, object]) -> bool:
+    """Whether a raw Fusion node has the binding of the complete Router node that writes it, and
+    no Router member (C15 rule 2f).
+
+    WHY the binding too: a node that names another block keeps the refusal of the binding check.
+    """
+
+    writer = _result_child(node) if node.get("kind") == "fusion" else None
+    if writer is None or not complete_router(writer):
+        return False
+    members = node.get("members")
+    listed = cast("list[object]", members) if isinstance(members, list) else []
+    return not any(isinstance(item, dict) and item.get("kind") == "router" for item in listed)
+
+
+def complete_router(node: Mapping[str, object]) -> bool:
+    """Whether ``read_router_node`` accepts ``node``."""
+
     try:
         read_router_node(node)
     except ValueError:
@@ -373,9 +390,11 @@ __all__ = [
     "check_router_admit",
     "check_router_select",
     "checked_router",
+    "complete_router",
     "read_router_node",
     "rebuilt_router",
     "router_below_root",
     "router_final_binding",
     "router_vote_call",
+    "written_by_router",
 ]

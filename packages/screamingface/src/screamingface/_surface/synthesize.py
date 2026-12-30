@@ -28,6 +28,9 @@ class Synthesize(Step):
     - after ``sf.Rank`` or ``sf.Filter``: the envelope ``{"input", "selected"}``, with the
       selected members only;
     - after ``sf.Concat``: the joined text of the members, with no envelope.
+
+    A ``sf.Router`` with an inline definition can be the writer (C18): its classifier and the model
+    it selects read that same input. A block with a ``sf.Router`` member takes no such writer.
     """
 
     _category: ClassVar[_Category] = "write"
@@ -35,7 +38,11 @@ class Synthesize(Step):
     prompt: str | None
 
     def __init__(self, model: str | Recipe, *, prompt: str | None = None) -> None:
-        selected = _recipe(model, "sf.Synthesize model")
+        # WHY lazy: router_positions.py reads this module's class.
+        from screamingface._surface.router_positions import is_inline_router
+
+        # C18: the writer can be a sf.Router itself, never a recipe that holds one.
+        selected = _recipe(model, "sf.Synthesize model", allow_router=is_inline_router(model))
         selected_prompt = _generation_prompt(prompt, "synthesize prompt")
         if selected_prompt is not None:
             _check_prompt_home(selected)

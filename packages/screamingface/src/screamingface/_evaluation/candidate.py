@@ -211,7 +211,8 @@ def _needs_operators(value: Recipe | Reducer) -> bool:
 
     if isinstance(value, Router):
         # WHY a direct branch, not _children: a Vote is a surface step, which the other
-        # _children callers do not handle, and a Router is root-only, so nothing recurses.
+        # _children callers do not handle. The walk reaches a Router in every place that takes one,
+        # and its candidates are plain models, so nothing recurses.
         # INVARIANT (G2): only a shape the compiler admits asks for the catalog, so a held
         # shape keeps its requests and its refusal exactly.
         return isinstance(value.synthesizer, Vote) and supports_router(value)
@@ -232,7 +233,7 @@ def _children(value: Recipe) -> tuple[Recipe | Reducer, ...]:
     elif isinstance(value, BranchNode):
         children = tuple(
             child
-            for child in (value.panel, value.then, value.otherwise)
+            for child in (value.panel, value.decision, value.then, value.otherwise)
             if isinstance(child, Recipe | Reducer)
         )
     else:
@@ -340,13 +341,7 @@ class _CandidateCompiler:
             _refuse_gates_in_loop(recipe)
             root = _compile_corrective(self, recipe, self._check_surface)
         else:
-            # WHY lazy: the Router compiler imports this module's helpers at load (C15 slice).
-            from screamingface._evaluation.router_compile import compile_router
-            from screamingface._surface.router import Router
-
-            root = (
-                compile_router(self, recipe) if isinstance(recipe, Router) else self._recipe(recipe)
-            )
+            root = self._recipe(recipe)
             if root.selection is not None:
                 raise ValueError(
                     f"a sf.{root.selection} must be followed by sf.Synthesize: {recipe.name!r} "
@@ -532,9 +527,25 @@ class _CandidateCompiler:
                     input_context=input_context,
                     input_dependencies=input_dependencies,
                 )
-            raise TypeError("candidate must be a sf.Model or a sf.Pipeline")
+            return self._router(recipe, input_context, input_dependencies)
         finally:
             self._active.remove(identity)
+
+    def _router(
+        self, recipe: Recipe, input_context: str, input_dependencies: tuple[str, ...]
+    ) -> _ResolvedRecipe:
+        """A sf.Router that is the whole Recipe, the last stage of a Pipeline, the writer of a
+        Fusion or a whole branch of a Gate (C15, C18); authoring refuses every other place."""
+
+        # WHY lazy: the Router compiler imports this module's helpers at load.
+        from screamingface._evaluation.router_compile import compile_router
+        from screamingface._surface.router import Router
+
+        if not isinstance(recipe, Router):
+            raise TypeError("candidate must be a sf.Model or a sf.Pipeline")
+        return compile_router(
+            self, recipe, input_context=input_context, input_dependencies=input_dependencies
+        )
 
     def _compile_fusion(  # noqa: PLR0911
         self, fusion: FusionNode, input_context: str, input_dependencies: tuple[str, ...]
@@ -552,7 +563,7 @@ class _CandidateCompiler:
             from screamingface._evaluation.branch import compile_skip_fusion
 
             return compile_skip_fusion(self, fusion, input_context, input_dependencies)
-        if fusion.quorum == "all" and not any(member.optional for member in fusion.members):
+        if fusion.quorum == "all" and not any(_needs_slot(member) for member in fusion.members):
             members = tuple(
                 self._recipe(
                     member,
@@ -569,15 +580,8 @@ class _CandidateCompiler:
                 input_context=input_context,
                 input_dependencies=input_dependencies,
             )
-        captured = tuple(
-            self._capture_recipe(
-                member,
-                input_context=input_context,
-                input_dependencies=input_dependencies,
-                synthesis=False,
-                member_params=member_params,
-            )
-            for member in fusion.members
+        captured = self._captured_members(
+            fusion, input_context, input_dependencies, member_params=member_params
         )
         members = tuple(member for member, _ in captured)
         _reject_selection_members(members)
@@ -588,7 +592,10 @@ class _CandidateCompiler:
                 expr(*sources, intent=Text(member.reference)),
                 name=f"member_{index}",
                 weight=1.0,
-                required=not fusion.members[index - 1].optional,
+                required=not (fusion.members[index - 1].optional or member.topology.optional),
+                # C18: a Router that abstained gives an empty list, so its slot adds nothing.
+                expand=member.kind == "router",
+                at_most_one=member.kind == "router",
             )
             for index, (member, sources) in enumerate(captured, 1)
         )
@@ -624,6 +631,36 @@ class _CandidateCompiler:
                 context=context,
             )
         return replace(resolved, panel=f"${panel}")
+
+    def _captured_members(
+        self,
+        fusion: FusionNode,
+        input_context: str,
+        input_dependencies: tuple[str, ...],
+        *,
+        member_params: Mapping[str, bool | int] | None,
+    ) -> tuple[tuple[_ResolvedRecipe, tuple[Node, ...]], ...]:
+        """Each member of a slotted panel with the sources of its slot."""
+
+        # WHY lazy: the Router compiler imports this module's helpers at load.
+        from screamingface._evaluation.router_compile import compile_router_member
+        from screamingface._surface.router import Router
+        from screamingface._surface.router_positions import is_router_tier
+
+        # C18: a sf.Router has no optional mark of its own; the one member of a tier takes it here.
+        tier = is_router_tier(fusion)
+        return tuple(
+            compile_router_member(self, member, optional=tier)
+            if isinstance(member, Router)
+            else self._capture_recipe(
+                member,
+                input_context=input_context,
+                input_dependencies=input_dependencies,
+                synthesis=False,
+                member_params=member_params,
+            )
+            for member in fusion.members
+        )
 
     def _model(
         self,
@@ -1576,7 +1613,8 @@ def _judge_routes(  # noqa: PLR0911
 
     if isinstance(stage, BranchNode) and id(stage) not in active:
         # E4c: a Gate's judges are its panel's and its branches' (a lazy E4b fallback judge sits
-        # in the otherwise body, call #2).
+        # in the otherwise body, call #2). WHY not its decision: a sf.Router has no judge, only
+        # models that write an answer.
         return frozenset(
             route
             for value in (stage.panel, stage.then, stage.otherwise)
@@ -1616,6 +1654,16 @@ def _answer_value(stage: Recipe) -> Recipe | Reducer | None:
         stages = stage._stage_values()
         return stages[-1] if stages else None
     return stage.synthesizer if isinstance(stage, FusionNode) else None
+
+
+def _needs_slot(member: Recipe) -> bool:
+    """Whether a member needs a panel slot: it can end with no answer, and the panel leaves it out.
+
+    A sf.Router can abstain, so it always takes one (C18)."""
+
+    from screamingface._surface.router_positions import is_router
+
+    return member.optional or is_router(member)
 
 
 def _member_calls(members: tuple[_ResolvedRecipe, ...]) -> tuple[_SourceCall, ...]:

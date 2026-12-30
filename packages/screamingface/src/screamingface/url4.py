@@ -9,6 +9,7 @@ import re
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
 from url4 import (
@@ -36,11 +37,21 @@ from screamingface._evaluation.combine_spec import (
     decode_combine_spec,
     spec_operator_pairs,
 )
-from screamingface._evaluation.fusion_layers import context_references
 from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.policy import role_default_prompt
 from screamingface._evaluation.reducer_signals import _ProjectionReducer
+from screamingface._evaluation.router_decision import (
+    call_dependencies,
+    checked_decisions,
+    rows_name_routers,
+    scoped_nodes,
+)
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
+from screamingface._evaluation.router_member import (
+    checked_member_routers,
+    slot_dependencies,
+)
+from screamingface._evaluation.router_places import routers_with_position
 from screamingface._evaluation.router_stored import with_reference_carriers
 from screamingface._evaluation.router_topology import (
     _DEFINITION as _ROUTER_DEFINITION,
@@ -67,10 +78,10 @@ from screamingface._operation_bindings import (
     OPERATION_BINDING,
     OPERATION_BINDING_PARAM,
     REFERENCE_END,
+    ROUTER_BLOCK,
     SOURCE_BINDING,
     SOURCE_BINDING_NAME,
     block_join,
-    gate_join,
 )
 from screamingface._signals import JUDGE_SIGNAL
 from screamingface.blocks import ReduceNode
@@ -124,6 +135,7 @@ _NESTED_RECIPE_ROUTES = frozenset(
 )
 _DEFAULT_CORRECTIVE_ROUNDS = 3
 _MODEL_CALLS = "URL4 Candidate Recipe topology does not match its model calls"
+_METADATA = "URL4 Candidate does not match its Recipe metadata"
 # The optional spec keys whose url4 must recompile byte for byte (see ``_validate_topology``).
 _PROVED_SPEC_KEYS = frozenset({"signals", "narrow", "gate"})
 # E4c: the model name of a Gate's JOIN call (``gate_N``).
@@ -193,10 +205,11 @@ def _decode_candidate(
     candidate, linked = _candidate_expression(root)
     calls = _calls(candidate)
     topology = _topology_from_expression(candidate)
-    # C15 rule 3: a Router's result is its block, which FINAL_BINDING does not name.
+    # C15 rules 3 and 3f: the result of a Router, or of a Pipeline that ends in one, is the Router's
+    # block, which FINAL_BINDING does not name.
     final = (
         router_final_binding(candidate, topology, calls)
-        if topology.kind == "router"
+        if ROUTER_BLOCK.fullmatch(topology.binding)
         else _final_binding(candidate, calls, topology)
     )
     topology = _validate_topology(
@@ -237,10 +250,10 @@ def _candidate_expression(root: Node) -> tuple[Expression, bool]:
 
 def _calls(candidate: Expression) -> dict[str, _Call]:
     calls: dict[str, _Call] = {}
-    panels = _panel_dependencies(candidate)
-    # OME-1741: a nested Fusion reads the outer context by reference (`$context_N`).
-    contexts = context_references(_executable_nodes(candidate), _references)
-    for node in _executable_nodes(candidate):
+    # C15 rule 4f: only a call inside a generated Gate's `then` reads that Gate's Router block.
+    nodes = tuple(scoped_nodes(candidate, _executable_nodes))
+    dependencies = call_dependencies(nodes, _REFERENCE, _panel_dependencies(candidate))
+    for node, readable in nodes:
         if (
             not isinstance(node, Source)
             or node.name is None
@@ -253,18 +266,10 @@ def _calls(candidate: Expression) -> dict[str, _Call]:
         # PD38: a source call reads a binding only through its query (its context is the id of
         # the provider, PD50), so its dependencies come from its intent.
         read = node.value.intent.value if _is_source(node.name) else context
-        dependencies = tuple(
-            dict.fromkeys(
-                dependency
-                for reference in _references(read)
-                for name in contexts.get(reference, (reference,))
-                for dependency in panels.get(name, (gate_join(name),))
-            )
-        )
         calls[node.name] = _Call(
             binding=node.name,
             model=node.value.path.removeprefix("/"),
-            dependencies=dependencies,
+            dependencies=dependencies(read, readable),
             context=context,
             prompt=_python_text(node.value.intent.value),
             params=_params(node.value.params),
@@ -295,9 +300,8 @@ def _panel_dependencies(candidate: Expression) -> dict[str, tuple[str, ...]]:
         for slot in node.value.sources:
             if isinstance(slot, Source | Binding) and isinstance(slot.value, Expression):
                 if isinstance(slot.value.intent, Text):
-                    references.extend(
-                        gate_join(reference) for reference in _references(slot.value.intent.value)
-                    )
+                    read = _references(slot.value.intent.value)
+                    references.extend(slot_dependencies(slot.value, read))
         panels[node.name] = tuple(references)
     return panels
 
@@ -392,7 +396,7 @@ def _validate_topology(
     if value.binding != final:
         raise ValueError("URL4 Candidate Recipe topology does not match its result binding")
     # C15 rule 4 and the supported-mode check come before rule 5 (the general check below).
-    router, value = _router_rules(candidate, value, calls, router_definitions)
+    routed, value = _router_rules(candidate, value, calls, router_definitions)
     if value.kind in {"corrective_loop", "self_corrective"}:
         _validate_compiled_corrective(candidate, value, calls)
         return value
@@ -401,17 +405,24 @@ def _validate_topology(
         raise ValueError("URL4 Candidate Recipe topology does not match its model calls")
     gated = _gated_bindings(value)
     budgeted = _candidate_budget(candidate) is not None
-    router_join = block_join(value.binding) if router is not None else None
+    # C15 rule 5d: each synthesizer call names its own Router.
+    joins = {
+        node.router.synthesizer: block_join(node.binding)
+        for node in routers_with_position(value)
+        if node.router is not None and node.router.synthesizer is not None
+    }
     for name, binding in bindings.items():
         if calls[name].dependencies != binding.context_dependencies:
             raise ValueError("URL4 Candidate Recipe topology does not match its model calls")
         gated_call = budgeted or name in gated
-        _require_node_call(binding.node, calls[name], gated=gated_call, router_join=router_join)
-    if router is not None:
-        # C15 rule 6: a Router always proves its bytes; WHY no _with_budget: sf.WithBudget takes
-        # no Router, so a budgeted Router url4 cannot recompile and is refused here. A stored
-        # Router proves them in its original (reference) carrier: rule 4 refused rows otherwise.
-        _require_recompiles(candidate, router, calls, stored=bool(router_definitions))
+        _require_node_call(binding.node, calls[name], gated=gated_call, router_join=joins.get(name))
+    if routed:
+        # C15 rule 6: a Router, at any position, always proves its bytes, whatever policy the url4
+        # shows, a budget included. Each Router with a stored row proves them in its original
+        # (reference) carrier: rule 4 refused any other row.
+        stored = frozenset(str(row["binding"]) for row in router_definitions)
+        recipe = _routed_recipe(candidate, value, calls, routed)
+        _require_recompiles(candidate, recipe, calls, stored=stored)
         return value
     # INVARIANT: default-valued metadata cannot conceal executable policy.
     # WHY the signals clause (E4b part 7 unit 5): a declared source adds calls, so it must prove
@@ -444,25 +455,49 @@ def _validate_topology(
     return value
 
 
+def _routed_recipe(
+    candidate: Expression,
+    value: _RecipeTopology,
+    calls: dict[str, _Call],
+    routers: Mapping[str, Recipe],
+) -> Recipe:
+    """The whole Recipe, its budget included, with each Router rebuilt from its checked ``D``, never
+    from its node.
+
+    WHY every refusal becomes the metadata one: a node the public constructors refuse beside a
+    Router (a corrective loop), or a cap they refuse, is a Recipe that never compiled to this url4.
+    """
+
+    try:
+        return _with_budget(candidate, _recipe_from_topology(value, calls, routers=routers))
+    except (TypeError, ValueError):
+        raise ValueError(_METADATA) from None
+
+
 def _router_rules(
     candidate: Expression,
     value: _RecipeTopology,
     calls: Mapping[str, _Call],
     router_definitions: Sequence[Mapping[str, object]],
-) -> tuple[Recipe | None, _RecipeTopology]:
-    """C15 rule 4 and the select check for a Router: the rebuilt Router and its topology.
+) -> tuple[Mapping[str, Recipe], _RecipeTopology]:
+    """C15 rule 4 and the select check for every Router: each rebuilt Router by its block binding,
+    and the topology with the synthesizer kinds.
 
-    ``(None, value)`` for any other Candidate. INVARIANT (C15 rule 4): a stored row proves a
-    prepared Router ADMIT, so a Candidate with no Router has no binding for it. WHY before the
-    corrective check: that check returns early, and would never see the rows.
+    No Router and ``value`` for any other Candidate. INVARIANT (C15 rules 4, 4b, 4g): a stored row
+    proves a prepared Router ADMIT, so any other row, and every row of a Candidate with no Router,
+    is refused. WHY before the corrective check: that check returns early, and never sees the rows.
     """
 
-    if value.kind != "router":
-        if router_definitions:
-            raise ValueError(_ROUTER_DEFINITION)
-        return None, value
     routes = {name: call.model for name, call in calls.items()}
-    return checked_router(candidate, value, routes, router_definitions=router_definitions)
+    if value.kind == "router":
+        rows = router_definitions
+        router, value = checked_router(candidate, value, routes, router_definitions=rows)
+        return {value.binding: router}, value
+    if not rows_name_routers(candidate, value, router_definitions):
+        raise ValueError(_ROUTER_DEFINITION)
+    members = checked_member_routers(candidate, value, routes, router_definitions)
+    decisions, value = checked_decisions(candidate, value, routes, router_definitions)
+    return {**members, **decisions}, value
 
 
 def _require_recompiles(
@@ -471,7 +506,7 @@ def _require_recompiles(
     calls: Mapping[str, _Call],
     *,
     check_surface: _CheckSurface | None = None,
-    stored: bool = False,
+    stored: frozenset[str] = frozenset(),
 ) -> None:
     """Refuse a url4 unless the Recipe it describes recompiles to it byte for byte.
 
@@ -479,12 +514,12 @@ def _require_recompiles(
     ids the url4 itself pins, so the check needs no I/O. WHY the warnings are silenced: this
     recompile only proves the url4 is canonical; the researcher already heard about a duplicate
     member or a writer that uses the judge's model when they compiled the Candidate, and recovery
-    runs far from their code. ``stored``: a prepared Router proved by its stored row, compared in
-    its reference carrier (``_recompiles``).
+    runs far from their code. ``stored``: the bindings of the prepared Routers proved by a stored
+    row, each compared in its reference carrier (``_recompiles``).
     """
 
     if not _recompiles(candidate, recipe, calls, check_surface=check_surface, stored=stored):
-        raise ValueError("URL4 Candidate does not match its Recipe metadata")
+        raise ValueError(_METADATA)
 
 
 def _recompiles(
@@ -493,7 +528,7 @@ def _recompiles(
     calls: Mapping[str, _Call],
     *,
     check_surface: _CheckSurface | None = None,
-    stored: bool = False,
+    stored: frozenset[str] = frozenset(),
 ) -> bool:
     """Whether ``recipe`` compiles to ``candidate`` byte for byte (see ``_require_recompiles``).
 
@@ -509,7 +544,7 @@ def _recompiles(
         expected = compile_candidate(recipe, check_surface=check_surface, operators=operators).url4
     if stored:
         # C15 rule 6: the original carrier, its digest re-derived from the compiled D.
-        expected = with_reference_carriers(expected)
+        expected = with_reference_carriers(expected, stored)
     return render(candidate) == expected
 
 
@@ -541,17 +576,17 @@ def _binding_first(call: _Call) -> bool:
     return call.params[:1] == ((OPERATION_BINDING_PARAM, call.binding),)
 
 
+def _budget_source(candidate: Expression) -> Source | None:
+    """The candidate's own ``_sf_budget`` source (E4c BU-1), its caps unread, or None."""
+
+    sources = (node for node in candidate.sources if isinstance(node, Source))
+    return next((source for source in sources if source.name == "_sf_budget"), None)
+
+
 def _candidate_budget(candidate: Expression) -> tuple[float | None, int | None] | None:
     """The (usd, tokens) caps of the candidate's ``_sf_budget`` source (E4c BU-1), or None."""
 
-    source = next(
-        (
-            node
-            for node in candidate.sources
-            if isinstance(node, Source) and node.name == "_sf_budget"
-        ),
-        None,
-    )
+    source = _budget_source(candidate)
     if source is None:
         return None
     caps = dict(source.budgets)
@@ -560,8 +595,20 @@ def _candidate_budget(candidate: Expression) -> tuple[float | None, int | None] 
     usd, tokens = caps.get("usd"), caps.get("tokens")
     return (
         None if usd is None else float(str(usd)),
-        None if tokens is None else int(float(str(tokens))),
+        None if tokens is None else _tokens_cap(str(tokens)),
     )
+
+
+def _tokens_cap(text: str) -> int:
+    """A tokens cap as the whole number the author wrote, with no float between."""
+
+    try:
+        # WHY: a float does not hold every whole number above 2**53, and the recompile compares the
+        # bytes, so a rounded cap made the Candidate's own url4 unreadable.
+        return int(text)
+    except ValueError:
+        # A spelling the compiler never writes ("1e3", "10.0"): the recompile refuses its bytes.
+        return int(float(text))
 
 
 def _with_budget(candidate: Expression, recipe: Recipe) -> Recipe:
@@ -602,7 +649,12 @@ def _gated_bindings(value: _RecipeTopology) -> frozenset[str]:
 
 
 def _leaf_holders(node: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
-    """Every child node of ``node`` outside a Gate's branches: recipes, signals, samples."""
+    """Every child node of ``node`` outside a Gate's branches: recipes, signals, samples, a Gate's
+    decision, the sources of ``context=`` and the query model of a source.
+
+    WHY the query model: inside a Gate's body its call carries the binding param, as any model call
+    there; the source call itself never does (``_require_node_call``).
+    """
 
     signals = tuple(
         child
@@ -612,9 +664,12 @@ def _leaf_holders(node: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
     )
     samples = tuple(source for sample in node.samples for source in sample.sources)
     others = tuple(
-        child for child in (node.synthesizer, node.judge, node.panel) if child is not None
+        child
+        for child in (node.synthesizer, node.judge, node.panel, node.decision, node.query)
+        if isinstance(child, _RecipeTopology)
     )
-    return (*node.members, *node.stages, *others, *node.selectors, *signals, *samples)
+    children = (*node.members, *node.stages, *node.context, *others)
+    return (*children, *node.selectors, *signals, *samples)
 
 
 def _require_call_kind(
@@ -965,6 +1020,7 @@ def _recipe_from_topology(
     *,
     drop_params: frozenset[str] = frozenset(),
     editable: bool = False,
+    routers: Mapping[str, Recipe] = MappingProxyType({}),
 ) -> Recipe:
     """Reconstruct one inert public Recipe without evaluating generated Python.
 
@@ -972,6 +1028,8 @@ def _recipe_from_topology(
     ``editable=True`` (the new-surface rebuild, ``S/_surface/rebuild.py``) gives a model call whose
     prompt is the default of its topology role no prompt, as ``to_python`` writes it; the url4
     recompile check reads the default form (False), which compiles to the same bytes.
+    ``routers`` holds the checked Router of each Router position, by its block binding (C15); a
+    part that is given none can hold no Router.
     """
 
     from screamingface.corrective import CorrectiveLoop, SelfCorrective
@@ -979,16 +1037,21 @@ def _recipe_from_topology(
 
     if value.kind in ("model", "source"):
         selected = _leaf_from_topology(value, calls, drop_params=drop_params, editable=editable)
+    elif value.kind == "router":
+        selected = _checked_router(value, routers)
     elif value.kind == "pipeline":
         selected = Pipeline(
-            [_recipe_from_topology(stage, calls, editable=editable) for stage in value.stages],
+            [
+                _recipe_from_topology(stage, calls, editable=editable, routers=routers)
+                for stage in value.stages
+            ],
             name=value.name if value.named else None,
             optional=value.optional,
         )
     elif value.kind == "fusion":
-        selected = _fusion_from_topology(value, calls, editable=editable)
+        selected = _fusion_from_topology(value, calls, editable=editable, routers=routers)
     elif value.kind == "gate":
-        selected = _branch_from_topology(value, calls, editable=editable)
+        selected = _branch_from_topology(value, calls, editable=editable, routers=routers)
     elif value.kind == "self_corrective":
         assert value.max_rounds is not None
         member = _recipe_from_topology(value.members[0], calls, editable=editable)
@@ -1008,6 +1071,15 @@ def _recipe_from_topology(
             max_rounds=value.max_rounds,
         )
     return selected
+
+
+def _checked_router(value: _RecipeTopology, routers: Mapping[str, Recipe]) -> Recipe:
+    """The Router of one node; a node alone, with no checked ``D``, rebuilds nothing."""
+
+    router = routers.get(value.binding)
+    if router is None:
+        raise ValueError(_ROUTER_DEFINITION)
+    return router
 
 
 def _leaf_from_topology(
@@ -1067,7 +1139,11 @@ def _source_from_topology(
 
 
 def _branch_from_topology(
-    value: _RecipeTopology, calls: dict[str, _Call], *, editable: bool = False
+    value: _RecipeTopology,
+    calls: dict[str, _Call],
+    *,
+    editable: bool = False,
+    routers: Mapping[str, Recipe] = MappingProxyType({}),
 ) -> Recipe:
     """One Gate (E4c): its spec is the JOIN call's intent, its branches the topology's."""
 
@@ -1075,10 +1151,22 @@ def _branch_from_topology(
     from screamingface.fusion import FusionNode
 
     spec = _gate_spec(value, calls)
+    if value.decision is not None:
+        # C15 rules 2d and 4e hold the whole form of this Gate; only its `then` is a Recipe.
+        then = cast("_RecipeTopology", value.then_branch)
+        return BranchNode(
+            condition=_gate_condition(spec, calls),
+            decision=cast("Any", _checked_router(value.decision, routers)),
+            then=_recipe_from_topology(then, calls, editable=editable, routers=routers),
+            otherwise="abstain",
+            name=value.name,
+        )
     panel = None
     if value.panel is not None:
         lazy = _lazy_decision(value, calls)
-        panel = _fusion_from_topology(value.panel, calls, editable=editable, synthesizer=lazy)
+        panel = _fusion_from_topology(
+            value.panel, calls, editable=editable, synthesizer=lazy, routers=routers
+        )
     decision = None if not isinstance(panel, FusionNode) else panel.synthesizer
 
     def body(branch: object, kind: str) -> object:  # noqa: PLR0911
@@ -1086,7 +1174,7 @@ def _branch_from_topology(
             # A step body with its own combine call (a lazy fallback's call #2) is its reducer.
             if kind == "step" and branch.kind == "fusion" and branch.synthesizer is not None:
                 return _reducer_from_topology(branch.synthesizer, calls)
-            return _recipe_from_topology(branch, calls, editable=editable)
+            return _recipe_from_topology(branch, calls, editable=editable, routers=routers)
         if branch == "step":
             return decision
         return None if branch == "skip" else branch
@@ -1188,8 +1276,10 @@ def _fusion_from_topology(
     *,
     editable: bool = False,
     synthesizer: Reducer | None = None,
+    routers: Mapping[str, Recipe] = MappingProxyType({}),
 ) -> Recipe:
-    """One Fusion; its members show only the params the author wrote (P16, DS-D10)."""
+    """One Fusion; its members show only the params the author wrote (P16, DS-D10). ``routers``
+    holds the checked Router of each Router member and writer, by its block binding (C15)."""
 
     from screamingface.fusion import FusionNode
 
@@ -1199,7 +1289,9 @@ def _fusion_from_topology(
     drop = _injected_names(declared)
     return FusionNode(
         [
-            _recipe_from_topology(member, calls, drop_params=drop, editable=editable)
+            _recipe_from_topology(
+                member, calls, drop_params=drop, editable=editable, routers=routers
+            )
             for member in value.members
         ],
         name=value.name if value.name != inferred_name else None,
@@ -1207,7 +1299,9 @@ def _fusion_from_topology(
         # E4c: a lazy fallback's call #1 is rebuilt from its call #2 (the caller passes it).
         synthesizer=synthesizer
         if synthesizer is not None
-        else _synthesizer_from_topology(value.synthesizer, calls, editable=editable),
+        else _synthesizer_from_topology(
+            value.synthesizer, calls, editable=editable, routers=routers
+        ),
         quorum=value.quorum,
         optional=value.optional,
     )
@@ -1232,10 +1326,14 @@ def _injected_names(declared: Mapping[str, SignalSource] | None) -> frozenset[st
 
 
 def _synthesizer_from_topology(
-    value: _RecipeTopology, calls: dict[str, _Call], *, editable: bool = False
+    value: _RecipeTopology,
+    calls: dict[str, _Call],
+    *,
+    editable: bool = False,
+    routers: Mapping[str, Recipe] = MappingProxyType({}),
 ) -> Recipe | Reducer:
     if value.kind != "reducer":
-        return _recipe_from_topology(value, calls, editable=editable)
+        return _recipe_from_topology(value, calls, editable=editable, routers=routers)
     return _reducer_from_topology(value, calls)
 
 

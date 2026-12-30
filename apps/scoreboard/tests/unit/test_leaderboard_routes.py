@@ -535,6 +535,10 @@ async def test_every_score_field_reaches_at_least_one_read_dto() -> None:
         "enriched_at",
         "regraded_from_id",
         "regraded_by",
+        # OME-1442: retained old-SDK amounts are operator-only, never API/export fields.
+        "claimed_run_cost_usd",
+        "claimed_cache_saved_cost_usd",
+        "claimed_cache_saved_cost_archive_usd",
     }
     columns = {name for name in Score._meta.fields_map if not name.startswith("_")}
 

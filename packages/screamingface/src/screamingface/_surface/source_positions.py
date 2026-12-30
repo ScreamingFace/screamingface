@@ -113,7 +113,7 @@ def _children(value: object) -> tuple[object, ...]:
         (CorrectiveLoop, lambda loop: (*loop.members, loop.judge)),
         (SelfCorrective, lambda loop: (loop.member,)),
         (WithBudget, lambda budget: (budget.recipe,)),
-        (BranchNode, lambda node: (node.panel, node.then, node.otherwise)),
+        (BranchNode, lambda node: (node.panel, node.decision, node.then, node.otherwise)),
     )
     for kind, children in rules:
         if isinstance(value, kind):

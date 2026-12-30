@@ -1,10 +1,16 @@
-"""Compile a root ``sf.Router`` into its Router block (C4) and node (C15).
+"""Compile a ``sf.Router`` into its Router block (C4) and node (C15).
 
 FEATURE: standalone sf.Router (Unit 6). The whole Router is one source,
 ``router_1_block``, whose expression runs ADMIT (the C2 envelope as its inline intent), the
 classifier evidence, DECIDE, one opened iterate per candidate (and the default), and the JOIN
 ``router_1``, the block's result. A candidate call runs only when DECIDE opens it, so it carries
 its binding param first, like a call in a Gate body.
+
+A direct member of the root Fusion, or the member of a Cascade tier, compiles to the same block,
+beside the member read its slot answers with, and so do the decision of a generated Gate and the
+last stage of a Pipeline, whose ADMIT reads the stage before it, the writer of the root Fusion,
+whose ADMIT reads the bound Fusion context, and a branch of a Gate, in its own body (C18). The
+names below are the first Router's; ``router_names`` allocates each.
 
     router_1_admit  = /ensemble/router/v1/admit({input})?binding=router_1   ! envelope
     router_1_scores = /ensemble/router/v1/classify($router_1_admit)          (scoring)
@@ -20,6 +26,7 @@ synthesizer reads that panel through one combine call (``router_vote_compile``).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from url4 import Expression, Node, RelExpr, Source, Text, iterate, render, src, struct
@@ -52,11 +59,14 @@ from screamingface._evaluation.router_ir import (
     ENVELOPE_SCHEMA,
     FLOOR_ROUTE,
     JOIN_ROUTE,
+    MEMBER_ROUTE,
     OPEN_ROUTE,
     definition,
+    scores_name,
 )
+from screamingface._evaluation.router_names import ROOT, RouterNames, allocate, model_calls_range
 from screamingface._evaluation.router_vote_compile import supports_vote, vote_synthesis
-from screamingface._evaluation.topology import _RecipeTopology, _RouterCalls
+from screamingface._evaluation.topology import _RecipeTopology
 from screamingface._operation_bindings import OPERATION_BINDING_PARAM
 from screamingface._surface.router import ScoringClassifier
 from screamingface._surface.selectors import (
@@ -73,16 +83,6 @@ if TYPE_CHECKING:
     from screamingface._evaluation.operators import _OperatorCatalog
     from screamingface._surface.router import Router
 
-# INVARIANT (C15): this slice compiles one Router, at the root, so it is always number 1.
-_N = 1
-_JOIN = f"router_{_N}"
-_BLOCK = f"{_JOIN}_block"
-_ADMIT = f"{_JOIN}_admit"
-_DECIDE = f"{_JOIN}_decide"
-_INPUT = f"${_ADMIT}.input"
-_PANEL = f"panel_{_N}"
-_FLOOR = f"{_JOIN}_floor"
-_SYNTHESIS = f"synthesis_{_N}"
 SELECT_ALL = (
     'sf.Router select="all" requires Model synthesis with no params; '
     'an authored default requires quorum="all"'
@@ -125,64 +125,121 @@ def supports_router(router: Router) -> bool:
     )
 
 
-def compile_router(compiler: _CandidateCompiler, router: Router) -> _ResolvedRecipe:
-    """Append the Router block to ``compiler`` and return the Router as the candidate's root."""
+def compile_router(
+    compiler: _CandidateCompiler,
+    router: Router,
+    *,
+    input_context: str = "$input",
+    input_dependencies: tuple[str, ...] = (),
+) -> _ResolvedRecipe:
+    """Append the Router block to ``compiler``: the candidate's root, a branch of a Gate, the writer
+    of a Fusion, the last stage of a Pipeline or the decision of a generated Gate. The last two read
+    the stage before them (C18)."""
+
+    # WHY bound: ADMIT accepts the raw url4 text of a Fusion context and would hand that text to the
+    # classifier. A ``context_N`` source is JSON text. Any other input stays as it is.
+    input_context, bound = compiler._layers.bind(input_context)
+    if bound is not None:
+        compiler._append_source(bound)
+    # INVARIANT (C18): the Router's own context is one more layer of the limit of eight.
+    compiler._layers.layers(input_context)
+    _, resolved, block = _router_block(compiler, router, input_context, input_dependencies)
+    compiler._append_source(block)
+    return resolved
+
+
+def compile_router_member(
+    compiler: _CandidateCompiler, router: Router, *, optional: bool = False
+) -> tuple[_ResolvedRecipe, tuple[Node, ...]]:
+    """A direct member of the root Fusion, or the one member of a Cascade tier: the Router and the
+    two sources of its slot (C18). ``optional`` marks the node of a tier, as its slot is marked.
+
+    WHY the read: its list has no element when the Router abstained, so the slot adds no answer
+    and no failure; the block's own text cannot tell an abstention from an empty answer.
+    """
+
+    names, resolved, block = _router_block(compiler, router)
+    read = _helper(names, names.member, MEMBER_ROUTE, f"${names.block}", "", bound=True)
+    topology = replace(resolved.topology, optional=optional)
+    return replace(resolved, reference=f"${names.member}", topology=topology), (block, read)
+
+
+def _router_block(
+    compiler: _CandidateCompiler,
+    router: Router,
+    input_context: str = "$input",
+    input_dependencies: tuple[str, ...] = (),
+) -> tuple[RouterNames, _ResolvedRecipe, Source]:
+    """The Router's block, after its operations are appended; the caller places the source."""
 
     if not supports_router(router):
         raise ValueError(SELECT_ALL)
-    bindings = _bindings(router)
-    sources: list[Node] = [_admit(compiler, router)]
+    # INVARIANT (C15): the names come first, so the envelope states the calls compiled after it.
+    names = allocate(compiler, router)
+    # WHY only ADMIT: every later source of the block reads the input that ADMIT accepted.
+    sources: list[Node] = [_admit(compiler, names, router, input_context)]
     calls: list[_SourceCall] = []
-    evidence = _evidence(compiler, router, sources, calls)
-    context = render(struct({"admit": f"${_ADMIT}", "evidence": f"${evidence}"}))
-    sources.append(_helper(_DECIDE, DECIDE_ROUTE, context, "", bound=True))
-    join = {"admit": f"${_ADMIT}", "decision": f"${_DECIDE}"}
+    evidence = _evidence(compiler, names, router, sources, calls)
+    context = render(struct({"admit": f"${names.admit}", "evidence": f"${evidence}"}))
+    sources.append(_helper(names, names.decide, DECIDE_ROUTE, context, "", bound=True))
+    join = {"admit": f"${names.admit}", "decision": f"${names.decide}"}
     if router.synthesizer is not None:
-        panel, default = _subset_panel(compiler, router, router.synthesizer, calls)
+        panel, default = _subset_panel(compiler, names, router, router.synthesizer, calls)
         sources.extend(panel)
-        join["panel"] = f"${_JOIN}_panel"
+        join["panel"] = f"${names.join}_panel"
         if default is not None:
-            sources += _opened(f"{_JOIN}_d", f"${_DECIDE}", "default", default)
-            join["d"] = f"${_JOIN}_d"
+            sources += _opened(names, f"{names.join}_d", f"${names.decide}", "default", default)
+            join["d"] = f"${names.join}_d"
     else:
         for slot, word, model in _answer_slots(router):
-            body, call = _answer(compiler, router, model)
+            body, call = _answer(compiler, names, router, model)
             calls.append(call)
-            sources += _opened(f"{_JOIN}_{slot}", f"${_DECIDE}", word, body)
-            join[slot] = f"${_JOIN}_{slot}"
-    sources.append(_helper(_JOIN, JOIN_ROUTE, render(struct(join)), "", bound=True))
-    compiler._append_source(
-        src(Expression(sources=tuple(sources), intent=Text(f"${_JOIN}")), name=_BLOCK, weight=0.0)
+            sources += _opened(names, f"{names.join}_{slot}", f"${names.decide}", word, body)
+            join[slot] = f"${names.join}_{slot}"
+    sources.append(_helper(names, names.join, JOIN_ROUTE, render(struct(join)), "", bound=True))
+    block = Source(
+        value=Expression(sources=tuple(sources), intent=Text(f"${names.join}")),
+        name=names.block,
+        weight=0.0,
     )
     compiler._append_operation(
         _compiled_operation(
-            id=f"op_{_JOIN}",
+            id=f"op_{names.join}",
             kind="router",
             label=f"{router.name} router",
-            depends_on=_join_dependencies(router, calls),
+            depends_on=_join_dependencies(names, router, calls, input_dependencies),
         )
     )
-    return _resolved(router, bindings, calls)
+    compiler._branch_state().ranges[names.block] = model_calls_range(router)
+    return names, _resolved(names, router, calls), block
 
 
-def _join_dependencies(router: Router, calls: list[_SourceCall]) -> tuple[str, ...]:
-    """JOIN follows every call; a Vote's combine call is not a counted call, so it is added here."""
+def _join_dependencies(
+    names: RouterNames, router: Router, calls: list[_SourceCall], upstream: tuple[str, ...]
+) -> tuple[str, ...]:
+    """JOIN follows the stage before the Router and every call; a Vote's combine call is not a
+    counted call, so it is added here."""
 
     operations = tuple(f"op_{call.binding}" for call in calls)
-    return (*operations, f"op_{_SYNTHESIS}") if isinstance(router.synthesizer, Vote) else operations
+    voted = (f"op_{names.synthesis}",) if isinstance(router.synthesizer, Vote) else ()
+    return (*upstream, *operations, *voted)
 
 
 def _subset_panel(
-    compiler: _CandidateCompiler, router: Router, synthesis: Model | Vote, calls: list[_SourceCall]
+    compiler: _CandidateCompiler,
+    names: RouterNames,
+    router: Router,
+    synthesis: Model | Vote,
+    calls: list[_SourceCall],
 ) -> tuple[list[Node], Node | None]:
     sources: list[Source] = []
     members: list[Node] = []
     candidate_ops: list[str] = []
     for index, (_, candidate, _) in enumerate(router.candidates):
         word = f"c{index}"
-        opener = f"{_JOIN}_open_{word}"
-        sources.append(_helper(opener, OPEN_ROUTE, f"${_DECIDE}", word))
-        body, call = _answer(compiler, router, candidate)
+        opener = f"{names.join}_open_{word}"
+        sources.append(_helper(names, opener, OPEN_ROUTE, f"${names.decide}", word))
+        body, call = _answer(compiler, names, router, candidate)
         calls.append(call)
         candidate_ops.append(f"op_{call.binding}")
         members.append(
@@ -201,7 +258,7 @@ def _subset_panel(
     # while the default source itself follows the panel and opens only on DECIDE's default word.
     default: Node | None = None
     if router.default is not None:
-        default, call = _answer(compiler, router, router.default)
+        default, call = _answer(compiler, names, router, router.default)
         calls.append(call)
     # WHY optional, quorum=0: FLOOR checks the selected members and preserves their outcomes.
     # C4: a Model reads the text panel; a Vote's combine call reads the broadcast rows.
@@ -211,39 +268,38 @@ def _subset_panel(
         broadcast=isinstance(synthesis, Vote),
         params=(("quorum", "0"),),
     )
-    sources.append(Source(value=panel, name=_PANEL, weight=0.0))
-    floor = render(
-        struct({"admit": f"${_ADMIT}", "decision": f"${_DECIDE}", "panel": f"${_PANEL}"})
-    )
-    sources.append(_helper(_FLOOR, FLOOR_ROUTE, floor, "", bound=True))
+    sources.append(Source(value=panel, name=names.panel, weight=0.0))
+    reads = {"admit": names.admit, "decision": names.decide, "panel": names.panel}
+    floor = render(struct({key: f"${name}" for key, name in reads.items()}))
+    sources.append(_helper(names, names.floor, FLOOR_ROUTE, floor, "", bound=True))
     ops = tuple(candidate_ops)
     if isinstance(synthesis, Vote):
-        context = render(struct({"input": _INPUT, "panel": f"${_FLOOR}"}))
+        context = render(struct({"input": names.input, "panel": f"${names.floor}"}))
         sources.append(
             vote_synthesis(
                 compiler,
                 router,
                 synthesis,
-                binding=_SYNTHESIS,
-                join=_JOIN,
+                binding=names.synthesis,
+                join=names.join,
                 context=context,
                 dependencies=ops,
             )
         )
     else:
-        sources.append(_synthesis(compiler, router, synthesis, calls, ops))
-    opener = f"{_JOIN}_open_p"
+        sources.append(_synthesis(compiler, names, router, synthesis, calls, ops))
+    opener = f"{names.join}_open_p"
     return (
         [
-            _helper(opener, OPEN_ROUTE, f"${_DECIDE}", "panel"),
+            _helper(names, opener, OPEN_ROUTE, f"${names.decide}", "panel"),
             src(
                 iterate(
                     url4_ref(opener),
                     body=tuple(sources),
-                    intent=Text(f"${_SYNTHESIS}"),
+                    intent=Text(f"${names.synthesis}"),
                     on_error="collect",
                 ),
-                name=f"{_JOIN}_panel",
+                name=f"{names.join}_panel",
                 weight=0.0,
             ),
         ],
@@ -253,16 +309,17 @@ def _subset_panel(
 
 def _synthesis(
     compiler: _CandidateCompiler,
+    names: RouterNames,
     router: Router,
     model: Model,
     calls: list[_SourceCall],
     dependencies: tuple[str, ...],
 ) -> Source:
     route = _canonical_model(model.model)
-    params = ((OPERATION_BINDING_PARAM, _SYNTHESIS), ("router_floor", _JOIN))
-    call = compiler._count_call(_SYNTHESIS, _model_route(route), params)
+    params = ((OPERATION_BINDING_PARAM, names.synthesis), ("router_floor", names.join))
+    call = compiler._count_call(names.synthesis, _model_route(route), params)
     calls.append(call)
-    operation_id = f"op_{_SYNTHESIS}"
+    operation_id = f"op_{names.synthesis}"
     compiler._append_operation(
         _compiled_operation(
             id=operation_id,
@@ -275,17 +332,21 @@ def _synthesis(
     return Source(
         value=RelExpr(
             path=call.path,
-            context=render(struct({"input": _INPUT, "outputs": f"${_FLOOR}"})),
+            context=render(struct({"input": names.input, "outputs": f"${names.floor}"})),
             intent=Text(_url4_text(model.prompt or DEFAULT_SYNTHESIS_PROMPT)),
             params=call.params,
         ),
-        name=_SYNTHESIS,
+        name=names.synthesis,
         weight=0.0,
     )
 
 
 def _evidence(
-    compiler: _CandidateCompiler, router: Router, sources: list[Node], calls: list[_SourceCall]
+    compiler: _CandidateCompiler,
+    names: RouterNames,
+    router: Router,
+    sources: list[Node],
+    calls: list[_SourceCall],
 ) -> str:
     """Append the classifier's evidence source(s) and return its name; an LlmSelector call is
     appended to ``calls`` first."""
@@ -295,31 +356,32 @@ def _evidence(
         # WHY: the scoring classifier makes no call of its own, so its route meets the Model
         # route rule here, as a selector's or a candidate's route does in its call.
         _model_route(_canonical_model(classifier.classifier))
-        sources.append(_helper(f"{_JOIN}_scores", CLASSIFY_ROUTE, f"${_ADMIT}", ""))
-        return f"{_JOIN}_scores"
+        scores = scores_name(names.join)
+        sources.append(_helper(names, scores, CLASSIFY_ROUTE, f"${names.admit}", ""))
+        return scores
     if isinstance(classifier, LLMClassifier):
-        body, call = _selector(compiler, router, classifier)
+        body, call = _selector(compiler, names, router, classifier)
         calls.append(call)
     else:
-        body = _keywords(classifier._spec())
-    sources += _opened(f"{_JOIN}_sel", f"${_ADMIT}", "classify", body)
-    return f"{_JOIN}_sel"
+        body = _keywords(names, classifier._spec())
+    sources += _opened(names, f"{names.join}_sel", f"${names.admit}", "classify", body)
+    return f"{names.join}_sel"
 
 
-def _resolved(router: Router, bindings: _RouterCalls, calls: list[_SourceCall]) -> _ResolvedRecipe:
-    """The Router as the candidate's root: its block reference, JOIN operation and C15 node."""
+def _resolved(names: RouterNames, router: Router, calls: list[_SourceCall]) -> _ResolvedRecipe:
+    """The Router where it runs: its block reference, JOIN operation and C15 node."""
 
     return _ResolvedRecipe(
-        reference=f"${_BLOCK}",
-        operation_id=f"op_{_JOIN}",
+        reference=f"${names.block}",
+        operation_id=f"op_{names.join}",
         name=router.name,
         kind="router",
         models=_models(router),
         topology=_RecipeTopology(
             kind="router",
             name=router.name,
-            binding=_BLOCK,
-            router=bindings,
+            binding=names.block,
+            router=names.calls(router),
         ),
         calls=tuple(calls),
     )
@@ -332,45 +394,45 @@ def _answer_slots(router: Router) -> list[tuple[str, str, Model]]:
     return slots if router.default is None else [*slots, ("d", "default", router.default)]
 
 
-def _bindings(router: Router) -> _RouterCalls:
-    count = len(router.candidates)
-    return _RouterCalls(
-        candidates=tuple(f"model_{k}" for k in range(1, count + 1)),
-        classifier=f"selector_{_N}" if isinstance(router.classifier, LLMClassifier) else None,
-        default=None if router.default is None else f"model_{count + 1}",
-        synthesizer=None if router.synthesizer is None else _SYNTHESIS,
-        synthesizer_kind="vote" if isinstance(router.synthesizer, Vote) else "model",
-    )
-
-
-def admit_envelope(router: Router, operators: _OperatorCatalog | None) -> dict[str, Any]:
+def admit_envelope(
+    router: Router, operators: _OperatorCatalog | None, names: RouterNames = ROOT
+) -> dict[str, Any]:
     """The C2 envelope ``R`` this Router's ADMIT carries: shared by the compile and preparation,
     so a prepared definition is the very ``D`` and ``R`` its Router compiles to."""
 
     value = definition(router, operators)
     return {
         "schema": ENVELOPE_SCHEMA,
-        "router": _JOIN,
+        "router": names.join,
         "revision": definition_revision(value),
         "revision_scheme": REVISION_SCHEME,
-        "calls": _bindings(router).payload(),
+        "calls": names.calls(router).payload(),
         "definition": value,
     }
 
 
-def _admit(compiler: _CandidateCompiler, router: Router) -> Node:
-    """ADMIT, whose literal intent is the C2 envelope, or its reference for a bound Router."""
+def _admit(
+    compiler: _CandidateCompiler, names: RouterNames, router: Router, input_context: str = "$input"
+) -> Node:
+    """ADMIT, whose literal intent is the C2 envelope, or its reference for a bound Router.
+
+    ``input_context`` is what a Model in the Router's position reads (C4's ``Q``).
+    """
 
     # WHY the shared encoder: the stored-Recipe reader proves these very bytes, in this
     # carrier or in the reference carrier it writes for the same R.
-    text = admit_carrier(admit_envelope(router, compiler._operators), router._prepared)
-    return _helper(_ADMIT, ADMIT_ROUTE, render(struct({"input": "$input"})), text, bound=True)
+    text = admit_carrier(admit_envelope(router, compiler._operators, names), router._prepared)
+    return _helper(
+        names, names.admit, ADMIT_ROUTE, render(struct({"input": input_context})), text, bound=True
+    )
 
 
-def _helper(name: str, path: str, context: str, intent: str, *, bound: bool = False) -> Source:
+def _helper(
+    names: RouterNames, name: str, path: str, context: str, intent: str, *, bound: bool = False
+) -> Source:
     """One Router helper call, never an operation; ADMIT, DECIDE and JOIN name the Router."""
 
-    params = ((OPERATION_BINDING_PARAM, _JOIN),) if bound else ()
+    params = ((OPERATION_BINDING_PARAM, names.join),) if bound else ()
     return Source(
         value=RelExpr(path=path, context=context, intent=Text(intent), params=params),
         name=name,
@@ -378,20 +440,20 @@ def _helper(name: str, path: str, context: str, intent: str, *, bound: bool = Fa
     )
 
 
-def _opener(name: str) -> str:
+def _opener(names: RouterNames, name: str) -> str:
     """``router_1_sel`` opens with ``router_1_open_s``, ``router_1_c0`` with its ``open_c0``."""
 
-    slot = name.removeprefix(f"{_JOIN}_")
-    return f"{_JOIN}_open_{'s' if slot == 'sel' else slot}"
+    slot = name.removeprefix(f"{names.join}_")
+    return f"{names.join}_open_{'s' if slot == 'sel' else slot}"
 
 
-def _opened(name: str, opened_from: str, word: str, body: Node) -> list[Node]:
+def _opened(names: RouterNames, name: str, opened_from: str, word: str, body: Node) -> list[Node]:
     """An OPEN of ``word`` and the iterate that runs ``body`` only when that word is open."""
 
     assert isinstance(body, Source) and body.name is not None
-    opener = _opener(name)
+    opener = _opener(names, name)
     return [
-        _helper(opener, OPEN_ROUTE, opened_from, word),
+        _helper(names, opener, OPEN_ROUTE, opened_from, word),
         src(
             iterate(
                 url4_ref(opener), body=[body], intent=Text(f"${body.name}"), on_error="collect"
@@ -403,15 +465,15 @@ def _opened(name: str, opened_from: str, word: str, body: Node) -> list[Node]:
 
 
 def _selector(
-    compiler: _CandidateCompiler, router: Router, selector: LLMClassifier
+    compiler: _CandidateCompiler, names: RouterNames, router: Router, selector: LLMClassifier
 ) -> tuple[Node, _SourceCall]:
     """The LlmSelector call: bound and not optional (it is the Router's evidence)."""
 
-    binding = f"selector_{_N}"
+    binding = names.selector
     route = _canonical_model(selector.model.model)
     call = compiler._count_call(binding, _model_route(route), _call_params(binding, selector.model))
     intent = _url4_text(router_label_intent(selector))
-    node = _model_call(call, intent)
+    node = _model_call(names, call, intent)
     operation_id = f"op_{binding}"
     compiler._append_operation(
         _compiled_operation(
@@ -423,25 +485,27 @@ def _selector(
     return node, call
 
 
-def _keywords(spec: dict[str, Any]) -> Node:
+def _keywords(names: RouterNames, spec: dict[str, Any]) -> Node:
     """The pure KEYWORDS call of a RegexClassifier: no model, no operation, no binding param."""
 
-    intent = canonical_json({f"sel_{_N}": spec})
+    intent = canonical_json({names.keywords_key: spec})
     return src(
-        RelExpr(path=KEYWORDS_ROUTE, context=_INPUT, intent=Text(intent)),
-        name=f"keywords_{_N}",
+        RelExpr(path=KEYWORDS_ROUTE, context=names.input, intent=Text(intent)),
+        name=names.keywords,
         weight=0.0,
     )
 
 
-def _answer(compiler: _CandidateCompiler, router: Router, model: Model) -> tuple[Node, _SourceCall]:
+def _answer(
+    compiler: _CandidateCompiler, names: RouterNames, router: Router, model: Model
+) -> tuple[Node, _SourceCall]:
     """One candidate or default answer call; it runs only when DECIDE opens its slot."""
 
     route = _canonical_model(model.model)
     compiler._model_count += 1
     binding = f"model_{compiler._model_count}"
     call = compiler._count_call(binding, _model_route(route), _call_params(binding, model))
-    node = _model_call(call, _url4_text(model.prompt or DEFAULT_ANSWER_PROMPT))
+    node = _model_call(names, call, _url4_text(model.prompt or DEFAULT_ANSWER_PROMPT))
     operation_id = f"op_{binding}"
     compiler._append_operation(
         _compiled_operation(
@@ -463,11 +527,11 @@ def _call_params(binding: str, model: Model) -> tuple[tuple[str, str], ...]:
     return ((OPERATION_BINDING_PARAM, binding), *sorted(resolved_params(model.params)))
 
 
-def _model_call(call: _SourceCall, intent: str) -> Node:
+def _model_call(names: RouterNames, call: _SourceCall, intent: str) -> Node:
     """A counted model call that reads the admitted Case input."""
 
     return src(
-        RelExpr(path=call.path, context=_INPUT, intent=Text(intent), params=call.params),
+        RelExpr(path=call.path, context=names.input, intent=Text(intent), params=call.params),
         name=call.binding,
         weight=0.0,
     )

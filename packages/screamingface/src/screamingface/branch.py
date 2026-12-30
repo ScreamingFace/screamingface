@@ -24,6 +24,7 @@ from screamingface.recipe import Recipe
 from screamingface.reducer import Reducer
 
 if TYPE_CHECKING:
+    from screamingface._surface.router import Router
     from screamingface.gate import GateNode
     from screamingface.reducer import _ReducerPlan
 
@@ -69,14 +70,29 @@ class BranchNode(Recipe):
     ``panel`` is the Fanout block of a panel gate: its synthesizer is the decision reducer, whose
     one combine call the condition reads. A ``then``/``otherwise`` that IS that reducer is the
     step slot: the decision call itself answers, with no gated body.
+
+    ``decision`` is the sf.Router of a generated Gate (C18): the stages after a Router are its
+    ``then``, which runs when the Router answered. INVARIANT: it excludes ``panel`` and takes one
+    form only (``_check_router_decision``), so a reader never meets a second one. A ``panel`` with
+    a sf.Router member has one form too, the tier of a sf.Cascade (``_check_router_panel``).
     """
 
-    __slots__ = ("condition", "estimates", "name", "optional", "otherwise", "panel", "then")
+    __slots__ = (
+        "condition",
+        "decision",
+        "estimates",
+        "name",
+        "optional",
+        "otherwise",
+        "panel",
+        "then",
+    )
 
     condition: BranchCondition
     then: Body
     otherwise: Body
     panel: FusionNode | None
+    decision: Router | None
 
     def __init__(
         self,
@@ -90,12 +106,18 @@ class BranchNode(Recipe):
             None,
             None,
         ),
+        decision: Router | None = None,
     ) -> None:
-        if condition.panel != (panel is not None):
+        if decision is not None:
+            _check_router_decision(decision, condition, panel, then, otherwise, estimates)
+        elif condition.panel != (panel is not None):
             raise ValueError("a panel condition reads a sf.Fanout block, an input condition none")
         if then is None:
             raise ValueError("a gate takes a then= branch")
+        if panel is not None:
+            _check_router_panel(panel, condition, then, otherwise, estimates)
         object.__setattr__(self, "condition", condition)
+        object.__setattr__(self, "decision", decision)
         object.__setattr__(self, "then", then)
         object.__setattr__(self, "otherwise", otherwise)
         object.__setattr__(self, "panel", panel)
@@ -112,7 +134,8 @@ class BranchNode(Recipe):
         return None
 
     def decision_reducer(self) -> Reducer | None:
-        """The panel block's reducer: the decision call's own step, or None for an input gate."""
+        """The panel block's reducer: the decision call's own step, or None for an input gate and
+        for a Router decision, whose JOIN is no reducer step."""
 
         if self.panel is None:
             return None
@@ -125,9 +148,68 @@ class BranchNode(Recipe):
     __hash__: ClassVar[Any] = None
 
     def __repr__(self) -> str:
+        decision = "" if self.decision is None else f"decision={self.decision!r}, "
         return (
-            f"BranchNode(condition={self.condition!r}, then={self.then!r}, "
+            f"BranchNode(condition={self.condition!r}, {decision}then={self.then!r}, "
             f"otherwise={self.otherwise!r})"
+        )
+
+
+def _check_router_decision(
+    decision: object,
+    condition: BranchCondition,
+    panel: FusionNode | None,
+    then: Body,
+    otherwise: Body,
+    estimates: tuple[object, object],
+) -> None:
+    """The one form of a Gate whose decision is a sf.Router (C18)."""
+
+    # WHY lazy: the surface Router builds on screamingface.recipe, as this module does.
+    from screamingface._surface.router import Router
+
+    if not isinstance(decision, Router) or panel is not None:
+        raise ValueError("a gate decision is one sf.Router, with no panel block beside it")
+    if not _reads_an_answer(condition):
+        raise ValueError("a gate with a sf.Router decision takes the condition answered == True")
+    if not isinstance(then, Recipe) or otherwise != "abstain" or estimates != (None, None):
+        raise ValueError(
+            "a gate with a sf.Router decision takes a then= recipe, otherwise='abstain' and no "
+            "estimates"
+        )
+
+
+def _reads_an_answer(condition: BranchCondition) -> bool:
+    answered = condition.observe == "answered" and condition.cmp == "eq"
+    # WHY `is True`: 1 == True, but the Gate spec writes the value, and 1 is another spec.
+    return answered and condition.value is True and condition.selector is None
+
+
+def _check_router_panel(
+    panel: FusionNode,
+    condition: BranchCondition,
+    then: Body,
+    otherwise: Body,
+    estimates: tuple[object, object],
+) -> None:
+    """The one form of a Gate whose panel has a sf.Router member: the tier of a sf.Cascade with a
+    ``sf.unanswered()`` line (C18)."""
+
+    # WHY lazy: the surface builds on screamingface.recipe, as this module does.
+    from screamingface._surface.router_positions import is_router, is_router_tier
+
+    if not any(is_router(member) for member in panel.members):
+        return
+    if (
+        not is_router_tier(panel)
+        or not _reads_an_answer(condition)
+        or then is not panel.synthesizer
+        or not (isinstance(otherwise, Recipe) or otherwise in WORDS)
+        or estimates != (None, None)
+    ):
+        raise ValueError(
+            "a gate over a sf.Router tier takes the condition answered == True, the vote of the "
+            "tier as then=, an otherwise= recipe or word, and no estimates"
         )
 
 

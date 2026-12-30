@@ -11,7 +11,7 @@ from typing import Any
 from tortoise import fields, migrations
 from tortoise.migrations import operations as ops
 
-NOTES_OVERRIDE = "SCOREBOARD_0030_DROP_VARIANT_NOTES"
+NOTES_OVERRIDE = "SCOREBOARD_0031_DROP_VARIANT_NOTES"
 
 
 # WHY explicit: `AddField` does not create the index `db_index=True` declares, so a migrated
@@ -20,7 +20,7 @@ RELEASED_HASH_INDEX = "idx_scores_released_content_hash"
 
 
 class MigrationRefused(RuntimeError):
-    """Reversing 0030 would lose data the operator has not agreed to lose."""
+    """Reversing 0031 would lose data the operator has not agreed to lose."""
 
 
 def _is_sqlite(state_editor: Any) -> bool:
@@ -64,7 +64,7 @@ async def refuse_loss_of_owner_data(apps: Any, schema_editor: Any) -> None:
     if await db.execute_query_dict(
         'SELECT 1 FROM "scores" WHERE "withdrawn_at" IS NOT NULL LIMIT 1'
     ):
-        raise MigrationRefused("Cannot reverse migration 0030 while withdrawn scores exist.")
+        raise MigrationRefused("Cannot reverse migration 0031 while withdrawn scores exist.")
     # The edit history keeps a cleared note's text, so it counts as a stored note too.
     if not await db.execute_query_dict(
         'SELECT 1 FROM "scores" WHERE "variant_note" IS NOT NULL '
@@ -74,7 +74,7 @@ async def refuse_loss_of_owner_data(apps: Any, schema_editor: Any) -> None:
         return
     if os.environ.get(NOTES_OVERRIDE) != "1":
         raise MigrationRefused(
-            "Cannot reverse migration 0030 while variant notes exist. "
+            "Cannot reverse migration 0031 while variant notes exist. "
             f"Set {NOTES_OVERRIDE}=1 to drop them."
         )
     if _is_sqlite(schema_editor):
@@ -87,7 +87,7 @@ async def refuse_loss_of_owner_data(apps: Any, schema_editor: Any) -> None:
 
 
 class Migration(migrations.Migration):
-    dependencies = [("models", "0029_benchmark_overview")]
+    dependencies = [("models", "0030_score_cost_claims")]
     initial = False
     operations = [
         AddNullableField(

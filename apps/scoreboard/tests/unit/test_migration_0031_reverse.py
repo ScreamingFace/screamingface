@@ -1,7 +1,7 @@
-"""Reversing migration 0030 loses nothing the operator has not agreed to lose.
+"""Reversing migration 0031 loses nothing the operator has not agreed to lose.
 
 FEATURE: OME-1728 — owner withdrawal. Spec: docs/spec/2026-12-14-owner-submission-management.md.
-STORY: as an operator rolling back below 0030, my scores' retry keys, edit history and
+STORY: as an operator rolling back below 0031, my scores' retry keys, edit history and
 reproductions survive, and stored variant notes go only if I say so.
 
 INVARIANT: on SQLite the reverse keeps the nullable columns. Dropping one rebuilds `scores`, and
@@ -31,9 +31,9 @@ from scoreboard.scores.models import (
     ScoreReproduction,
 )
 
-OWNER = "models.0030_owner_submission_management"
-BEFORE = "models.0029_benchmark_overview"
-MIGRATION = importlib.import_module("scoreboard.scores.migrations.0030_owner_submission_management")
+OWNER = "models.0031_owner_submission_management"
+BEFORE = "models.0030_score_cost_claims"
+MIGRATION = importlib.import_module("scoreboard.scores.migrations.0031_owner_submission_management")
 CHILD_TABLES = ("idempotency_keys", "score_metadata_events", "score_reproductions")
 
 

@@ -8,6 +8,7 @@ dependencies = [
     # WHY a runtime dependency, not a dev one: the seed job reads the Engine benchmark catalogue
     # over HTTP inside the production image, which is built with `uv sync --frozen --no-dev`.
     "httpx>=0.28.1",
+    "packaging>=25",
     "pydantic>=2.13.4",
     "pydantic-settings>=2.14.2",
     "tortoise-orm[asyncpg]==1.1.9",

@@ -1,4 +1,4 @@
-"""Withdrawal survives the score identity formats already present before migration 0030."""
+"""Withdrawal survives the score identity formats already present before migration 0031."""
 
 import hashlib
 import json
