@@ -52,6 +52,8 @@ def _capabilities(*ids: str) -> str:
     return f"config.advertisedCapabilities={{{','.join(ids)}}}"
 
 
+# WHY `--set-json`: `--set key={}` renders a list holding one empty string, not an empty list.
+OPT_OUT = ("--set-json", "config.advertisedCapabilities=[]")
 FULL = (RUNS_ON, FLEET_ON, _capabilities(BASE_ID, INPUT_REF_ID))
 
 
@@ -66,9 +68,12 @@ def _assigned(module: ast.Module) -> dict[str, ast.expr]:
             for target in node.targets:
                 if isinstance(target, ast.Name):
                     found[target.id] = node.value
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            if isinstance(node.target, ast.Name):
-                found[node.target.id] = node.value
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and node.value is not None
+            and isinstance(node.target, ast.Name)
+        ):
+            found[node.target.id] = node.value
     return found
 
 
@@ -102,7 +107,7 @@ def engine_capabilities() -> tuple[set[str], dict[str, set[str]]]:
     names = _assigned(ast.parse(CONFIG.read_text(encoding="utf-8")))
     dependencies = names["_CAPABILITY_DEPENDENCIES"]
     if not isinstance(dependencies, ast.Dict):
-        raise ValueError("config.py: _CAPABILITY_DEPENDENCIES is not a dict literal")
+        raise TypeError("config.py: _CAPABILITY_DEPENDENCIES is not a dict literal")
     return _string_set(names["RECOGNIZED_CAPABILITY_IDS"], names), {
         _string(key, names): _string_set(value, names)
         for key, value in zip(dependencies.keys, dependencies.values, strict=True)
@@ -131,8 +136,8 @@ def _helm(
     return subprocess.run(args, capture_output=True, text=True, check=False)
 
 
-def _render(*settings: str) -> list[Doc]:
-    result = _helm(*settings)
+def _render(*settings: str, flags: tuple[str, ...] = ()) -> list[Doc]:
+    result = _helm(*settings, flags=flags)
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip())
     return [doc for doc in yaml.safe_load_all(result.stdout) if doc]
@@ -212,10 +217,19 @@ def _verify_drift(check: Check, dependencies: dict[str, set[str]]) -> None:
 def _verify_dormant_and_router(check: Check) -> None:
     default = _render()
     check(
-        _advertised(default) == ([], "false")
+        _advertised(default) == (list(DEV_ROUTER), "false")
         and _key_ref(default) is None
         and _find(default, "Secret", GENERATED) is None,
-        "engine: by default nothing is advertised, the fleet switch is off and no key exists",
+        "engine: by default the Router capabilities are advertised, the fleet switch is off "
+        "and no key exists",
+    )
+    opt_out = _render(flags=OPT_OUT)
+    check(
+        _advertised(opt_out) == ([], "false")
+        and _key_ref(opt_out) is None
+        and _find(opt_out, "Secret", GENERATED) is None,
+        "engine: an explicit [] opts out: nothing is advertised, the fleet switch is off "
+        "and no key exists",
     )
     router = _render(_capabilities(*DEV_ROUTER))
     check(

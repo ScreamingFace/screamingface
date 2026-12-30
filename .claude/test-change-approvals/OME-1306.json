@@ -1,0 +1,13 @@
+{
+  "issue": "OME-1306",
+  "branch": "feat/engine-helm-default-router-capabilities",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-30",
+  "reason": "Approve updating default capability expectations in test_chart_render_prepared_inputs.py (router-v1, router-placement-v1, classify-frozen-copy-v1 on by default; preparedInputs.fleetEnabled remains false and router-input-ref-v1 stays opt-in) and adding opt-out and values-cloud.yaml render tests.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_chart_render_prepared_inputs.py": {
+      "base_blob": "a728a48bd74254fbe81317b063cf70f5aba6ff1f",
+      "approved_blob": "41b228ccdd16e0d159b8729f9cbc9cbcdc42666b"
+    }
+  }
+}
