@@ -623,3 +623,38 @@ async def test_regrade_keeps_source_label_when_recipe_name_differs(client: Async
     assert correct.status_code == 201
     assert correct.json()["spec_id"] == label
     assert correct.json()["regraded_from"] == source_id
+
+
+@pytest.mark.asyncio
+async def test_regrade_without_models_keeps_source_classification_date_and_providers(
+    client: AsyncClient,
+) -> None:
+    from scoreboard.scores.schemas import ScoreSubmission
+    from scoreboard.scores.store import _content_hash
+
+    payload = _payload(run_cost_usd="1", run_cost_status="complete")
+    source = await client.post("/v1/scores", json=payload, headers=_as(SUBMITTER))
+    assert source.status_code == 201, source.text
+    source_id = source.json()["id"]
+    await Score.filter(id=source_id).update(submitted_at=datetime(2025, 1, 1, tzinfo=UTC))
+    models = ["openrouter/deepseek/deepseek-v4-pro", "openrouter/moonshotai/kimi-k2.6"]
+    enriched = await client.post(
+        "/v1/scores", json={**payload, "models": models}, headers=_as(SUBMITTER)
+    )
+    assert enriched.status_code == 200, enriched.text
+    original = await Score.get(id=source_id)
+    assert original.enriched_at is not None
+    await Benchmark.filter(id="hle").update(revision=NEW_REVISION)
+
+    created = await _post_regrade(client, source_id)
+    assert created.status_code == 201, created.text
+    frontier = (await client.get("/v1/leaderboard/hle/frontier")).json()
+    assert [(p["at"], p["open_share"]) for p in frontier["trend"]] == [
+        (original.enriched_at.isoformat().replace("+00:00", "Z"), 1.0)
+    ]
+    assert frontier["open_count"] == 1
+    stored = await Score.get(id=created.json()["id"])
+    assert stored.models == models
+    assert stored.ran_with_providers == ["openrouter"]
+    # INVARIANT: the wire provider list still identifies the recipe.
+    assert stored.content_hash == _content_hash(ScoreSubmission.model_validate(_regrade()))

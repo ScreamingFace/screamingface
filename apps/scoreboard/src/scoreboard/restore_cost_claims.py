@@ -21,6 +21,7 @@ from .config import Settings
 from .db import DEFAULT_CONNECTION, close_db, init_db
 from .scores.cost_claims import CLAIM_FIELDS, RestorationRefused, claim_rows, read_claim
 from .scores.models import Benchmark, Score
+from .scores.store import record_prior_frontier_state
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,7 @@ async def restore_cost_claims(
         # INVARIANT: same row lock as replay enrichment. A concurrent corrected resubmission
         # either wins first and makes us refuse, or sees the complete cost and preserves it.
         rows = (
-            await claim_rows()
+            await claim_rows("submitted_at", "models")
             .filter(benchmark_id=benchmark_id, id__in=score_ids)
             .using_db(connection)
             .order_by("id")
@@ -74,13 +75,13 @@ async def restore_cost_claims(
         preview = tuple(_preview(row, claim) for row, claim in zip(rows, claims, strict=True))
         if confirmed:
             for row, claim in zip(rows, claims, strict=True):
+                restored: dict[str, object] = {**claim, "run_cost_status": "complete"}
+                await record_prior_frontier_state(connection, row, restored, now=datetime.now(UTC))
                 updated = (
                     await Score.filter(id=row.id)
                     .using_db(connection)
                     .update(
-                        **claim,
-                        run_cost_status="complete",
-                        enriched_at=datetime.now(UTC),
+                        **restored,
                         **dict.fromkeys(CLAIM_FIELDS),
                     )
                 )
