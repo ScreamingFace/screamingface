@@ -30,6 +30,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import engine_prepared_inputs
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
@@ -2025,6 +2026,8 @@ check(
     "scoreboard: config.regradeIdentities renders as the comma-separated list the app splits "
     f"into one identity per email (got {regrade_identities})",
 )
+
+engine_prepared_inputs.verify(check)
 
 print(f"\n{checks - len(failures)}/{checks} checks passed")
 if failures:

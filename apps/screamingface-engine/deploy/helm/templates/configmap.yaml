@@ -1,4 +1,6 @@
 {{- include "screamingface-engine.nodeTierRemoved" . }}
+{{- include "screamingface-engine.validatePreparedInputs" . }}
+{{- include "screamingface-engine.validateAdvertisedCapabilities" . }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -57,6 +59,11 @@ data:
   {{- if .Values.config.runQueueCallerInflightCap }}
   URL4_CLOUD_RUN_QUEUE_CALLER_INFLIGHT_CAP: {{ .Values.config.runQueueCallerInflightCap | quote }}
   {{- end }}
+  # INVARIANT: these two are the App's alone and are never rendered into the runner pool's env.
+  # The advertisement is one JSON array; the fleet switch must be on before it names
+  # `router-input-ref-v1`. The grant key travels by Secret.
+  URL4_CLOUD_ADVERTISED_CAPABILITIES: {{ .Values.config.advertisedCapabilities | toJson | quote }}
+  URL4_CLOUD_PREPARED_INPUT_FLEET_ENABLED: {{ .Values.preparedInputs.fleetEnabled | quote }}
   # The shared events stream's own limits (uniform executor, PRD 01 §4).
   #
   # INVARIANT: rendered here AND in the runner pool's env from the SAME values (`values.events.*`)

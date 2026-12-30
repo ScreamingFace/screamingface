@@ -184,6 +184,13 @@ config:
   # with the code that serves it; no environment's values file has to turn it on. A Case over the
   # inline cap (12,320,768 bytes) runs only with this on.
   aigatewayBlobRefs: true
+  # The capability IDs `GET /v1/capabilities` advertises, rendered to the App only. `[]` is
+  # dormant: nothing is advertised. The render refuses duplicates, unknown IDs, a dependent ID
+  # without `router-v1`, and `router-input-ref-v1` while `preparedInputs.fleetEnabled` is false.
+  # INVARIANT: an ID states what the whole fleet can run (every App replica, every eligible
+  # worker and the Gateway), so add one only once all of them are qualified. Withdraw dependent
+  # IDs before `router-v1`.
+  advertisedCapabilities: []
   # NOTE: there is deliberately no `port` here. The App serves on a hardcoded 9108 (cli.py) and
   # reads no port from its environment, so a value could only ever misconfigure the containerPort
   # away from the port actually being listened on. Use `service.port` to change what the cluster
@@ -251,6 +258,25 @@ database:
   emailKey:
     existingSecret: ""
     existingSecretKey: URL4_CLOUD_RUN_EMAIL_KEY
+
+# Prepared Router inputs, on the App only and dormant by default. INVARIANT: neither the runner
+# pool nor the migrate Job ever receives these settings or the grant key.
+preparedInputs:
+  # The fleet switch: every App settles, stops and serves prepared work. Needs Runs on
+  # (`database.existingSecret`, a PostgreSQL URL). Turn it on for every App before advertising
+  # `router-input-ref-v1`, and off only once that ID is withdrawn and prepared work has drained.
+  fleetEnabled: false
+  # The key that signs each worker's grant to read its prepared inputs: at least 32 bytes of text.
+  # Read only while `fleetEnabled` is true. Empty `existingSecret`: the chart generates one into
+  # `<fullname>-prepared-input-grant-key` and keeps it across upgrades (`lookup`) and uninstalls
+  # (`resource-policy: keep`).
+  # WHY GitOps must set `existingSecret`: a render that cannot read Secrets (`helm template`,
+  # Argo CD, a deployer without read access) would mint a new key each time, and a grant signed
+  # under the old key would stop verifying.
+  # `existingSecretKey` names the key in an `existingSecret` only.
+  grantKey:
+    existingSecret: ""
+    existingSecretKey: "URL4_CLOUD_PREPARED_INPUT_GRANT_KEY"
 
 # The run-results store (OME-1837, E5 P2 spec D9a, §8): every result of a run the Engine's driver
 # starts, and each Run's context, kept for the Run's 30 days. Read only with Runs on

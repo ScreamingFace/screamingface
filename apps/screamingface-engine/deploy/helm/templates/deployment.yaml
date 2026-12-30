@@ -46,6 +46,10 @@ spec:
         # E5 P2 spec R16 (#1759 review round 4): pods on two keys could not open each other's
         # sealed emails, so a changed key rolls every App pod together.
         checksum/run-email-key: {{ include (print $.Template.BasePath "/secret-run-email-key.yaml") . | sha256sum }}
+        # WHY: one App must verify a grant another signed, so a changed key rolls every App pod
+        # together. An operator's Secret renders nothing here, so its name and key count too:
+        # rotate by naming a new one.
+        checksum/prepared-input-grant-key: {{ printf "%s\n%s\n%s" (include (print $.Template.BasePath "/secret-prepared-input-grant-key.yaml") .) .Values.preparedInputs.grantKey.existingSecret .Values.preparedInputs.grantKey.existingSecretKey | sha256sum }}
         # With `existingSecret` the chart renders no Secret, so the checksum takes the Secret's
         # NAME too (#1759 review): rotate by naming a new Secret, and the pods roll.
         checksum/run-results-secret: {{ printf "%s\n%s" (include (print $.Template.BasePath "/secret-run-results-storage.yaml") .) .Values.runResults.storage.s3.existingSecret | sha256sum }}
@@ -164,6 +168,14 @@ spec:
                 secretKeyRef:
                   name: {{ include "screamingface-engine.runEmailKeySecretName" $ | quote }}
                   key: {{ include "screamingface-engine.runEmailKeySecretKey" $ | quote }}
+            {{- end }}
+            {{- if .Values.preparedInputs.fleetEnabled }}
+            # INVARIANT: the key that signs prepared input grants, on the App only. Never logged.
+            - name: URL4_CLOUD_PREPARED_INPUT_GRANT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "screamingface-engine.preparedInputGrantKeySecretName" . | quote }}
+                  key: {{ include "screamingface-engine.preparedInputGrantKeySecretKey" . | quote }}
             {{- end }}
             {{- if include "screamingface-engine.worldConfigEnabled" . }}
             {{- include "screamingface-engine.worldConfigEnv" . | nindent 12 }}
