@@ -5,6 +5,7 @@ from .baseline import BaseBaseline, Baseline
 from .baseline_revision import BaseBaselineRevision, BaselineRevision
 from .benchmark import BaseBenchmark, Benchmark
 from .benchmark_revision import BaseBenchmarkRevision, BenchmarkRevision
+from .frontier_state import BaseFrontierState, FrontierState
 from .hubspot_sync import BaseHubSpotSyncRecord, HubSpotSyncRecord
 from .idempotency_key import BaseIdempotencyKey, IdempotencyKey
 from .score import BaseScore, Score
@@ -15,6 +16,8 @@ __all__ = [
     "BaseBaselineRevision",
     "BaselineRevision",
     "BaseScoreboardModel",
+    "BaseFrontierState",
+    "FrontierState",
     "BaseBenchmark",
     "Benchmark",
     "BaseBenchmarkRevision",

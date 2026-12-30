@@ -133,6 +133,21 @@
         "aigatewayBlobRefs": {
           "type": "boolean",
           "description": "OME-1970: send each Case file to aigateway once per run and a blob reference on every model call. Needs aigateway's upload route; without it a run falls back to inline. Off keeps every request byte-identical."
+        },
+        "advertisedCapabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "classify-frozen-copy-v1",
+              "router-input-ref-v1",
+              "router-placement-v1",
+              "router-v1",
+              "syfthub-source-v1"
+            ]
+          },
+          "description": "The capability IDs GET /v1/capabilities advertises, on the App only. Default [] advertises nothing. The enum is the Engine's RECOGNIZED_CAPABILITY_IDS; the template also refuses a dependent ID without router-v1."
         }
       },
       "additionalProperties": false,
@@ -230,6 +245,40 @@
       "required": [
         "existingSecret",
         "existingSecretKey"
+      ],
+      "additionalProperties": false
+    },
+    "preparedInputs": {
+      "type": "object",
+      "description": "Prepared Router inputs, on the App only. Dormant by default.",
+      "properties": {
+        "fleetEnabled": {
+          "type": "boolean",
+          "description": "The fleet switch. Needs `database.existingSecret`; must be on before `router-input-ref-v1` is advertised."
+        },
+        "grantKey": {
+          "type": "object",
+          "description": "The key that signs prepared input grants. Empty `existingSecret`: the chart generates one while the switch is on and keeps it across upgrades.",
+          "properties": {
+            "existingSecret": {
+              "type": "string",
+              "description": "A Secret holding a key of at least 32 bytes of text."
+            },
+            "existingSecretKey": {
+              "type": "string",
+              "description": "The key in that Secret; required with `existingSecret`. Default `URL4_CLOUD_PREPARED_INPUT_GRANT_KEY`."
+            }
+          },
+          "required": [
+            "existingSecret",
+            "existingSecretKey"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "fleetEnabled",
+        "grantKey"
       ],
       "additionalProperties": false
     },

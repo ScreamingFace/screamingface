@@ -502,6 +502,99 @@ URL4_CLOUD_RUN_EMAIL_KEY
 {{- end -}}
 {{- end -}}
 
+{{/*
+The capability IDs this release recognizes, and the IDs each dependent one requires, as JSON.
+INVARIANT: equal to `RECOGNIZED_CAPABILITY_IDS` and `_CAPABILITY_DEPENDENCIES` in the Engine's
+`config.py`; `.github/scripts/engine_prepared_inputs.py` parses both sides and compares them.
+*/}}
+{{- define "screamingface-engine.recognizedCapabilities" -}}
+[
+  "classify-frozen-copy-v1",
+  "router-input-ref-v1",
+  "router-placement-v1",
+  "router-v1",
+  "syfthub-source-v1"
+]
+{{- end -}}
+
+{{- define "screamingface-engine.capabilityDependencies" -}}
+{
+  "classify-frozen-copy-v1": ["router-v1"],
+  "router-input-ref-v1": ["router-v1"],
+  "router-placement-v1": ["router-v1"]
+}
+{{- end -}}
+
+{{/*
+Refuses an advertisement the App would refuse at startup. Renders nothing.
+WHY duplicates and unknown IDs again after `values.schema.json`: an install may skip the schema.
+WHY the list check: Helm drops a value set to null, which would render as `null`.
+*/}}
+{{- define "screamingface-engine.validateAdvertisedCapabilities" -}}
+{{- $ids := .Values.config.advertisedCapabilities -}}
+{{- if not (kindIs "slice" $ids) -}}
+{{- fail "config.advertisedCapabilities must be a list of capability IDs; [] advertises nothing" -}}
+{{- end -}}
+{{- if ne (len $ids) (len (uniq $ids)) -}}
+{{- fail (printf "config.advertisedCapabilities names a capability ID twice: %s" (toJson $ids)) -}}
+{{- end -}}
+{{- $recognized := include "screamingface-engine.recognizedCapabilities" . | fromJsonArray -}}
+{{- $dependencies := include "screamingface-engine.capabilityDependencies" . | fromJson -}}
+{{- range $id := $ids -}}
+{{- if not (has $id $recognized) -}}
+{{- fail (printf "config.advertisedCapabilities: unknown capability ID %v; this release recognizes %s" $id (join ", " $recognized)) -}}
+{{- end -}}
+{{- range $base := (get $dependencies $id | default list) -}}
+{{- if not (has $base $ids) -}}
+{{- fail (printf "config.advertisedCapabilities: %s requires %s" $id $base) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if and (has "router-input-ref-v1" $ids) (not .Values.preparedInputs.fleetEnabled) -}}
+{{- fail "config.advertisedCapabilities: router-input-ref-v1 requires preparedInputs.fleetEnabled=true; turn the fleet switch on for every App first" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Refuses a prepared-inputs block the App could not start on. Renders nothing.
+WHY `grantKey.existingSecret` with the switch off is accepted, as `database.emailKey` is with Runs
+off: a rollback turns the switch off alone, and the unused Secret then reaches no pod.
+*/}}
+{{- define "screamingface-engine.validatePreparedInputs" -}}
+{{- $prepared := .Values.preparedInputs -}}
+{{- if and $prepared.fleetEnabled (not .Values.database.existingSecret) -}}
+{{- fail "preparedInputs.fleetEnabled=true requires database.existingSecret: the App claims root topics in the Runs database and refuses to start without one" -}}
+{{- end -}}
+{{- if and $prepared.grantKey.existingSecret (not $prepared.grantKey.existingSecretKey) -}}
+{{- fail "preparedInputs.grantKey.existingSecretKey must name the key inside preparedInputs.grantKey.existingSecret" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The Secret holding the prepared input grant key: the operator's
+`preparedInputs.grantKey.existingSecret`, else the one the chart generates
+(`secret-prepared-input-grant-key.yaml`).
+*/}}
+{{- define "screamingface-engine.preparedInputGrantKeySecretName" -}}
+{{- if .Values.preparedInputs.grantKey.existingSecret -}}
+{{- .Values.preparedInputs.grantKey.existingSecret -}}
+{{- else -}}
+{{- printf "%s-prepared-input-grant-key" (include "screamingface-engine.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The key in that Secret: the operator's `existingSecretKey` in their own Secret; in the one the
+chart generates, always `URL4_CLOUD_PREPARED_INPUT_GRANT_KEY`.
+*/}}
+{{- define "screamingface-engine.preparedInputGrantKeySecretKey" -}}
+{{- if .Values.preparedInputs.grantKey.existingSecret -}}
+{{- .Values.preparedInputs.grantKey.existingSecretKey -}}
+{{- else -}}
+URL4_CLOUD_PREPARED_INPUT_GRANT_KEY
+{{- end -}}
+{{- end -}}
+
 {{- define "screamingface-engine.runResultsSecretName" -}}
 {{- if .Values.runResults.storage.s3.existingSecret -}}
 {{- .Values.runResults.storage.s3.existingSecret -}}
