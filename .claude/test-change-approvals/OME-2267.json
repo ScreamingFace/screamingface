@@ -1,0 +1,41 @@
+{
+  "issue": "OME-2267",
+  "branch": "dmitrystebukov/ome-2267-sdk-router-followup",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-27",
+  "reason": "Update the 8 approved Router test files so unbudgeted root select='all' subset Routers advertise router-placement-v1 alongside router-v1 under C12/C19.",
+  "files": {
+    "packages/screamingface/tests/test_router_prepare_freshness.py": {
+      "base_blob": "e9955a499a89d5d42c4c463e4c7bb9dd14c826ad",
+      "approved_blob": "0bd6840344fabb49996598e7e78f4652e9a078e4"
+    },
+    "packages/screamingface/tests/test_router_prepare_registered.py": {
+      "base_blob": "dc5026a3970dc8a6db7a477c202ce259ca6d8254",
+      "approved_blob": "062d00e275d80935343a607fbe21bc0753ceb4f6"
+    },
+    "packages/screamingface/tests/test_router_subset_chat_placement.py": {
+      "base_blob": "283090ba26c4d54821fd6ad1429a973294df46c2",
+      "approved_blob": "1da326af5240e3bdf43e89bd2080cc20861883e7"
+    },
+    "packages/screamingface/tests/test_router_subset_default_inline.py": {
+      "base_blob": "5727ea2e917262caa30d87f0a009f9c5bea470fd",
+      "approved_blob": "11ebb6c4fda5096efd621efcb093b37cbc77c8aa"
+    },
+    "packages/screamingface/tests/test_router_subset_default_metadata.py": {
+      "base_blob": "192c7c872bfb4e733746d945a351c72db855b74e",
+      "approved_blob": "244e35169c97e4095495bbc5f144e8a42cd022f3"
+    },
+    "packages/screamingface/tests/test_router_subset_inline.py": {
+      "base_blob": "1d65e8e2ea04dfbd0cea54b46238c47b3e6044aa",
+      "approved_blob": "2a2d677340f0ac472e743e13484555f8aba2b8f5"
+    },
+    "packages/screamingface/tests/test_router_subset_metadata.py": {
+      "base_blob": "a10d80a55012cab02ff1cc561d71aacd8ca382e1",
+      "approved_blob": "40b7708b5264e807836e42ee98fa9e553d2c460d"
+    },
+    "packages/screamingface/tests/test_router_vote_compile.py": {
+      "base_blob": "c542fcba0c5a56fc49c6f60a6e11ccfaa17c249c",
+      "approved_blob": "0c6a5c891b7c7dda1b86d64747c324ad1a3a5b7d"
+    }
+  }
+}

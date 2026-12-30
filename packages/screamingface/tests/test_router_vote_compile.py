@@ -55,6 +55,7 @@ OPERATORS = "GET /v1/operators"
 CHAT = f"POST {CHAT_PATH}"
 SELECTION = "POST /v1/benchmarks/fixture/selection"
 SELECT_ALL = 'select="all"'
+READY = (ROUTER_ID, "router-placement-v1")
 # WHY every rule the shapes below name: a refusal must come from the slice, never a missing rule.
 RULES: dict[str, tuple[str, ...]] = {
     "extract": ("last_line", "last_number", "json_field", "regex"),
@@ -252,7 +253,7 @@ def test_an_inline_vote_is_refused_with_the_recipe_code_before_any_request() -> 
 
 @_TWINS
 def test_a_cold_evaluation_reads_the_catalog_then_the_capabilities_once(asynchronous: bool) -> None:
-    engine = VoteEngine(document(ROUTER_ID))
+    engine = VoteEngine(document(*READY))
 
     _evaluate(engine, vote_router(), asynchronous=asynchronous, benchmark="fixture")
 
@@ -265,7 +266,7 @@ def test_a_cold_evaluation_reads_the_catalog_then_the_capabilities_once(asynchro
 def test_a_warm_evaluation_reads_no_catalog_and_one_fresh_capability_document(
     asynchronous: bool,
 ) -> None:
-    engine = VoteEngine(document(ROUTER_ID), document(ROUTER_ID))
+    engine = VoteEngine(document(*READY), document(*READY))
 
     _evaluate(engine, vote_router(), asynchronous=asynchronous, times=2, benchmark="fixture")
 
@@ -296,7 +297,7 @@ def test_an_evaluation_on_an_engine_without_the_router_capability_stops_after_it
 def test_a_cold_chat_call_reads_the_catalog_then_the_capabilities(
     asynchronous: bool, mode: str
 ) -> None:
-    engine = VoteEngine(document(ROUTER_ID))
+    engine = VoteEngine(document(*READY))
 
     _chat(engine, vote_router(), mode, asynchronous=asynchronous)
 
@@ -309,7 +310,7 @@ def test_a_cold_chat_call_reads_the_catalog_then_the_capabilities(
 def test_a_warm_chat_call_reads_no_catalog_and_one_fresh_capability_document(
     asynchronous: bool, mode: str
 ) -> None:
-    engine = VoteEngine(document(ROUTER_ID), document(ROUTER_ID))
+    engine = VoteEngine(document(*READY), document(*READY))
 
     _chat(engine, vote_router(), mode, asynchronous=asynchronous, times=2)
 
@@ -332,7 +333,7 @@ def test_a_chat_call_on_an_engine_without_the_router_capability_stops_after_its_
 
 @_TWINS
 def test_a_vote_url4_replay_reads_the_capabilities_before_the_catalog(asynchronous: bool) -> None:
-    engine = VoteEngine(document(ROUTER_ID))
+    engine = VoteEngine(document(*READY))
 
     _evaluate(engine, _replay("url4").url4, asynchronous=asynchronous)
 
@@ -347,7 +348,7 @@ def test_a_pinned_cache_vote_replay_reads_its_score_and_the_capabilities_and_no_
     # WHY no catalog: a pinned-cache replay answers from its frozen copy, and the Client checks no
     # operator pin on that path for any Recipe; the slice keeps that unchanged.
     replay = _replay(form)
-    engine = VoteEngine(document(ROUTER_ID, FROZEN_ID))
+    engine = VoteEngine(document(*READY, FROZEN_ID))
 
     _evaluate(
         engine, replay.url4, asynchronous=asynchronous, served=replay.served, **replay.options

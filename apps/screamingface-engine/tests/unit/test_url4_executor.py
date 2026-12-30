@@ -697,6 +697,12 @@ _ALLOWED_RUNNER_IMPORTERS = frozenset(
         # The SyftHub route adapter registers /syfthub on the node and raises url4 errors, the
         # same way as the chat turn adapter (plan PD16, owner-approved 2026-12-05).
         Path("screamingface_engine/world/syfthub_source.py"),
+        # The admission check reads each Router call and C19 mark of a start from its compiled
+        # url4 graph, so prompt text that only quotes a Router is never read as one.
+        Path("screamingface_engine/world/router_admission.py"),
+        # The same check for a chat recipe: it reads the parsed url4 tree to tell a Router that is
+        # the whole recipe from one that has other work beside or inside it.
+        Path("screamingface_engine/world/router_whole_root.py"),
     }
 )
 

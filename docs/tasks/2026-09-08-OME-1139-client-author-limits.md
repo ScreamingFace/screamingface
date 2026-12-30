@@ -1,7 +1,7 @@
 ---
 id: OME-1139
 linear_url: https://linear.app/openmined/issue/OME-1139/align-python-client-author-limits-with-distinct-person-semantics
-status: backlog
+status: in_progress
 type: task
 priority: 3
 labels: [py-screamingface, agentic, autonomous]

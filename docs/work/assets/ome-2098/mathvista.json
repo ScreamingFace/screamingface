@@ -1,0 +1,107 @@
+[
+  {
+    "source_id": "0444a098-6392-4fbb-833a-445330533f4d",
+    "score_id": "831810ec-9cbc-4b26-a0a6-30554e9221eb",
+    "old_label": "claude-fable-5.1",
+    "new_label": "claude-fable-5.1-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "29d9f76e-ea94-4f9d-bc8d-04408a18ba52",
+    "score_id": "7b607873-8e8f-40c6-b3ff-87a7a8544de9",
+    "old_label": "claude-fable-5.2",
+    "new_label": "claude-fable-5.2-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "ea9db31b-f710-4da3-b5ec-1637b133c7ed",
+    "score_id": "34ed9ee2-c2c1-4d46-983b-58cc7aa64368",
+    "old_label": "claude-opus-5.5",
+    "new_label": "claude-opus-5.5-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "6a0eccf5-c635-4ef1-917d-51532d408a6e",
+    "score_id": "fe0014fd-906e-4e05-ac89-ff06ea2dc1e7",
+    "old_label": "deepseek-v4.1-flash",
+    "new_label": "deepseek-v4.1-flash-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "a14a7f17-fcb6-4b46-ad52-7c2e90223a97",
+    "score_id": "897cc9fa-7d5b-49e7-97dc-2f29cb8f7295",
+    "old_label": "gemini-4-argon",
+    "new_label": "gemini-4-argon-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "41812deb-98bc-4ff8-8e19-af965c84a81d",
+    "score_id": "a569294a-efa5-4da9-b71a-34b26717bb0b",
+    "old_label": "gemini-4-hydrogen",
+    "new_label": "gemini-4-hydrogen-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "206b2bd9-aebc-437e-bfee-bf6381327d0a",
+    "score_id": "4cd5f9e8-27cb-43e2-92d9-c8eb7d5b837f",
+    "old_label": "glm-5.3-flash",
+    "new_label": "glm-5.3-flash-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "2f4eaf30-6d3d-424c-84c8-f40918b27e99",
+    "score_id": "f7d380fb-c0eb-4e46-ab0c-c233becd243b",
+    "old_label": "gpt-6-astra-pro",
+    "new_label": "gpt-6-astra-pro-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "904ee7b3-5a47-4efa-bce4-4b2f237e00f7",
+    "score_id": "bc6ace6b-d2fb-47c6-b20f-9606220b40ea",
+    "old_label": "gpt-6-astra",
+    "new_label": "gpt-6-astra-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "28bd2314-a0d0-40ea-a6e9-96c6ee85a114",
+    "score_id": "9e6fce60-c890-4773-b851-b55abe109d27",
+    "old_label": "gpt-6.1-terra-pro",
+    "new_label": "gpt-6.1-terra-pro-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "76dffd65-222f-45e9-a65e-8ce968e2c303",
+    "score_id": "5cdc92c3-fe29-4d3b-a63c-9aa3519bbbbf",
+    "old_label": "gpt-6.2-astra-pro",
+    "new_label": "gpt-6.2-astra-pro-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "23a84185-4de3-4cc4-9263-c5c9cbfcca93",
+    "score_id": "346f3140-6326-46da-b706-39c5c1601b81",
+    "old_label": "gpt-6.2-astra",
+    "new_label": "gpt-6.2-astra-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "25a7823a-ccc6-47e5-b5ee-9763cba695cf",
+    "score_id": "07daacfc-f94e-4aee-9c48-67e1422645de",
+    "old_label": "kimi-k3.1-pro",
+    "new_label": "kimi-k3.1-pro-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "ab9470ee-78af-45d2-8d1b-63b53aa7b628",
+    "score_id": "485c8c95-7518-40ed-ad68-2b838c64d3e2",
+    "old_label": "qwen3.8-27b",
+    "new_label": "qwen3.8-27b-with-explanation",
+    "revision": "126be76d042c445b"
+  },
+  {
+    "source_id": "927ea53c-189f-4104-851b-b1a98f0329d7",
+    "score_id": "1ed24319-c04d-4ed0-8f2f-0f9b3d8e380f",
+    "old_label": "qwen4-max",
+    "new_label": "qwen4-max-with-explanation",
+    "revision": "126be76d042c445b"
+  }
+]

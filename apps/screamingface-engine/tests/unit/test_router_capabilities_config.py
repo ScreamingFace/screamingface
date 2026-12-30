@@ -3,14 +3,16 @@
 FEATURE: Router Recipe extension, capability gate (C12). This release keeps the default
 ``Settings.advertised_capabilities`` dormant (``[]``) while recognizing the explicit first-Router
 capability sets: ``["router-v1"]`` and ``["router-v1", "classify-frozen-copy-v1"]`` (in either
-input order, emitted lexically sorted).
+input order, emitted lexically sorted). ``router-input-ref-v1`` is recognized with ``router-v1``
+too; ``test_router_input_ref_capability_config.py`` pins those sets.
 INVARIANT defended:
 - Unset default remains ``[]`` and serves the wire-identical dormant ``engine-capabilities-v1``
   document with ``Cache-Control: private, no-store`` and no validator (no ETag/Last-Modified).
-- Dependent capability ``classify-frozen-copy-v1`` requires base ``router-v1``.
-- Duplicate IDs, unknown IDs, deferred IDs (``router-input-ref-v1``, ``router-placement-v1``,
-  ``e4c-branch-v1``), whitespace/case variants, and non-array/malformed/null/non-string inputs
-  refuse startup on both env and code seams without I/O, token minting, or scheduling.
+- Dependent capabilities ``classify-frozen-copy-v1`` and ``router-input-ref-v1`` require base
+  ``router-v1``.
+- Duplicate IDs, unknown IDs, deferred IDs (``router-placement-v1``, ``e4c-branch-v1``),
+  whitespace/case variants, and non-array/malformed/null/non-string inputs refuse startup on both
+  env and code seams without I/O, token minting, or scheduling.
 """
 
 from __future__ import annotations
@@ -307,18 +309,6 @@ def test_duplicate_ids_refuse_env_and_code_seam(
 
 
 _REFUSED_UNRECOGNIZED_SETS = [
-    pytest.param(["router-input-ref-v1"], id="deferred-input-ref"),
-    pytest.param(["router-v1", "router-input-ref-v1"], id="deferred-input-ref-with-base"),
-    pytest.param(
-        ["router-v1", "classify-frozen-copy-v1", "router-input-ref-v1"],
-        id="deferred-input-ref-with-pair",
-    ),
-    pytest.param(["router-placement-v1"], id="deferred-placement"),
-    pytest.param(["router-v1", "router-placement-v1"], id="deferred-placement-with-base"),
-    pytest.param(
-        ["router-v1", "classify-frozen-copy-v1", "router-placement-v1"],
-        id="deferred-placement-with-pair",
-    ),
     pytest.param(["e4c-branch-v1"], id="deferred-e4c-branch"),
     pytest.param(["router-v1", "e4c-branch-v1"], id="deferred-e4c-branch-with-base"),
     pytest.param(

@@ -6,9 +6,10 @@ decision, its one slot and claim fence, one retention hold per input generation 
 bindings; the queue publication follows its commit.
 
 INVARIANT (order): the topic's decision first: an admission there, even one that ended, is a
-duplicate; a stop marker is a cancellation. Only a won decision reads the DB clock, then the
-token's expiry, then the authority, then the inputs, and only then the run's capacity. Every
-refusal raises inside the transaction, so it leaves no row, hold or charge.
+duplicate; a stop marker is a cancellation. Only a won decision claims the topic's kind (an
+ordinary owner is a duplicate, `runs.topic_owners`), then reads the DB clock, then the token's
+expiry, then the authority, then the inputs, and only then the run's capacity. Every refusal
+raises inside the transaction, so it leaves no row, owner, hold or charge.
 INVARIANT: the duplicate check reads this decision alone, never queue or stream state.
 INVARIANT: the admission row is written once: ``t0`` is its insert's DB clock, the horizons are
 fixed offsets of it, and ``duplicate_until`` is the token's expiry.
@@ -38,6 +39,7 @@ from screamingface_engine.runs.prepared_authority import MAX_SOURCES
 from screamingface_engine.runs.prepared_input_quota import SCHEMA
 from screamingface_engine.runs.prepared_input_rows import db_now
 from screamingface_engine.runs.prepared_inputs import PreparedInputStore
+from screamingface_engine.runs.topic_owners import READ_COMMITTED, Kind, claim_kind
 from screamingface_engine.world.router_prepared_input import SourceBinding
 
 # The `get` horizons (C14): the last read and the cleanup, after t0. Version 1, immutable.
@@ -123,12 +125,20 @@ async def _admit(
     request: GetAdmission,
     reserve: Callable[[], Awaitable[None]] | None,
 ) -> UUID:
+    # WHY stated: the topic's owner claim must read with each statement's own snapshot
+    # (`runs.topic_owners`), whatever isolation the database defaults to.
+    await conn.execute_script(READ_COMMITTED)
     admission_id = uuid4()
     won = await _decide(conn, admission_id, request)
     if won is None:
         raise AdmissionRefused(await _lost(conn, request.topic))
-    # INVARIANT: the clock after the decision is won: a GET paused before it never passes a
-    # marker its expiry outlived.
+    # INVARIANT (C14): the topic's kind after its decision and before anything is read or held:
+    # an ordinary owner makes this a duplicate, and the refusal rolls the decision back with it.
+    owner = await claim_kind(conn, request.topic, Kind.PREPARED)
+    if owner.kind is not Kind.PREPARED:
+        raise AdmissionRefused(AdmissionRefusal.DUPLICATE)
+    # INVARIANT: the clock after the decision and the owner are won: a GET paused before them
+    # never passes a marker its expiry outlived.
     now = await db_now(conn)
     if now >= request.expires_at:
         raise AdmissionRefused(AdmissionRefusal.EXPIRED)

@@ -74,3 +74,22 @@ async def test_cost_then_models_arrive_on_separate_days(monkeypatch, tortoise_db
     members = await ScoreStore().frontier_member_models(sorted(replay.member_ids))
     trend = compute_frontier_openness([], replay, members, pinned=True).trend
     assert [(point.at, point.open_share) for point in trend] == [(T0 + timedelta(days=4), 1.0)]
+
+
+@pytest.mark.asyncio
+async def test_restoring_a_demoted_claim_keeps_the_unpriced_period(tortoise_db):
+    from scoreboard.restore_cost_claims import restore_cost_claims
+    from scoreboard.scores.models import FrontierState
+    from tests.unit.scores.test_old_sdk_cost import submission
+
+    store = ScoreStore()
+    await store.register_benchmark(benchmark_id="demo", display_name="Demo")
+    score, _ = await store.submit(submission())
+    await Score.filter(id=score.id).update(submitted_at=T0)
+    await restore_cost_claims("demo", [score.id], expected=1)
+    assert not await FrontierState.exists(score_id=score.id)
+    await restore_cost_claims("demo", [score.id], expected=1, confirmed=True)
+    state = await FrontierState.get(score_id=score.id)
+    assert state.valid_from == T0
+    assert state.cost is None
+    assert (await store.leaderboard("demo"))[0].run_cost_usd == Decimal("5")

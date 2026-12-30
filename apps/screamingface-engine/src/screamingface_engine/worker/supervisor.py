@@ -1619,9 +1619,15 @@ class RunSupervisor:
             return None
         try:
             status = cast(OutcomeStatus, settled.status)
-            # E5 P2 spec §4.3: the child's record, as it cut it to fit, rides the outcome.
+            # E5 P2 spec §4.3: the child's record, as it cut it to fit, rides the outcome; so does
+            # its frame's permanence (C14), for a prepared GET's frame the App appends.
             return CandidateOutcome(
-                status, settled.error_code, settled.cost_usd, settled.finished_at, settled.record
+                status,
+                settled.error_code,
+                settled.cost_usd,
+                settled.finished_at,
+                settled.record,
+                permanent=settled.permanent,
             )
         except ValueError as exc:
             logger.warning("the child of %s reported an outcome no run can have: %r", topic, exc)

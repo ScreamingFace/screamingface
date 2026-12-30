@@ -85,7 +85,11 @@ from screamingface_engine.runner_queue import (
     caller_key,
     encode_message,
 )
-from screamingface_engine.subjects import control_subject_for, ownership_subject_for
+from screamingface_engine.subjects import (
+    RUN_ROOT_NODE,
+    control_subject_for,
+    ownership_subject_for,
+)
 from url4.streaming.interfaces import JobRunnerAtCapacity, JobStatus, job_name
 from url4.streaming.protocol import (
     CachePolicy,
@@ -242,7 +246,12 @@ class _Appender(Protocol):
     """
 
     async def append_next(
-        self, topic: str, event: OutboundFrame, *, writer: str | None = None
+        self,
+        topic: str,
+        event: OutboundFrame,
+        *,
+        writer: str | None = None,
+        on_terminal: Callable[[TerminatedEvent], None] | None = None,
     ) -> AppendOutcome: ...
 
 
@@ -345,6 +354,9 @@ class QueueJobRunner(IdentityAwareJobRunner):
     # Runs' decision of a prepared root GET's lost failure; None until the App binds it
     # (`use_prepared_failure`).
     _prepared_failure: PreparedFailure | None = None
+    # Who learns of the terminal a prepared append finds already there (Unit 6, C14); None until
+    # the App binds it (`observe_prepared_terminals`).
+    _observe_prepared: Callable[[TerminalStatus, TerminalStatus], None] | None = None
 
     def __init__(
         self,
@@ -830,8 +842,13 @@ class QueueJobRunner(IdentityAwareJobRunner):
     async def append_prepared_terminal(
         self, topic: str, status: TerminalStatus, error: ErrorInfo | None
     ) -> AppendOutcome:
-        """`IdentityAwareJobRunner.append_prepared_terminal`: the frame's source is the run's own,
-        as the worker's terminal frames are, so an attached client reads it as the run's outcome.
+        """`IdentityAwareJobRunner.append_prepared_terminal`: the frame's source is the run's root
+        node, as the worker's terminal frames of a started run are, so an attached client reads it
+        as the run's outcome.
+
+        WHY the root and not the transport source: a client ends a run only on a terminal from
+        the source its root `started` frame bound (OME-1607), and one from ``/trace/<topic>`` once
+        that root is seen leaves it waiting for ever.
 
         Raises:
             PreparedStartUnsupported: the publisher cannot append conditionally.
@@ -840,12 +857,25 @@ class QueueJobRunner(IdentityAwareJobRunner):
             raise PreparedStartUnsupported(topic)
         event = TerminatedEvent(
             id=uuid.uuid4().hex,
-            source=source_for(topic),
+            source=source_for(topic, RUN_ROOT_NODE),
             subject=topic,
             time=self._clock(),
             data=TerminatedData(status=status, error=error),
         )
-        return await self._publisher.append_next(topic, event)
+        observe = self._observe_prepared
+        if observe is None:
+            return await self._publisher.append_next(topic, event)
+        # WHY a report and not a second read: the append's own tail read is what it judged by,
+        # and the report changes nothing the append answers.
+        return await self._publisher.append_next(
+            topic, event, on_terminal=lambda found: observe(status, found.data.status)
+        )
+
+    def observe_prepared_terminals(
+        self, observe: Callable[[TerminalStatus, TerminalStatus], None]
+    ) -> None:
+        """`IdentityAwareJobRunner.observe_prepared_terminals`."""
+        self._observe_prepared = observe
 
     async def stop_prepared(self, topic: str) -> None:
         """`IdentityAwareJobRunner.stop_prepared`: the control ask alone.

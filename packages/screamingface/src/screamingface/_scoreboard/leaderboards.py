@@ -43,14 +43,15 @@ from screamingface.leaderboard import (
 from screamingface.report import CandidateResult
 
 if TYPE_CHECKING:
-    from screamingface._scoreboard.replay_reads import PublishedScore
+    from screamingface._scoreboard.replay_reads import PublishedScore, PublishedScoreWithLabel
 from screamingface.url4 import Url4
 
 _BENCHMARKS_PATH = "/v1/benchmarks"
 _LEADERBOARD_PATH = "/v1/leaderboard"
 _SCORES_PATH = "/v1/scores"
 _AUTHOR_EMAIL = re.compile(r"^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$")
-_MAX_AUTHORS = 10
+_MAX_DISTINCT_AUTHORS = 10
+_MAX_AUTHORS_BYTES = 4096
 _MAX_AUTHOR_LENGTH = 255
 # INVARIANT (OME-1247): these mirror the Scoreboard's `validate_bounded_models` and `ModelRoute`
 # exactly — 32 routes, 255 characters each, 4096 bytes serialized. The board already refuses a
@@ -209,7 +210,7 @@ class Leaderboards:
 
         return published_score_sync(self._request, self._scoreboard_url, score_id)
 
-    def _public_score(self, score_id: UUID | str) -> PublishedScore:
+    def _public_score(self, score_id: UUID | str) -> PublishedScoreWithLabel:
         """The public read of one score alone: the only source a re-grade may have (OME-1909)."""
         from screamingface._scoreboard.replay_reads import public_score_sync
 
@@ -297,10 +298,10 @@ class Leaderboards:
         )
 
     def _submit_regrade(
-        self, source: UUID | str, candidate_result: CandidateResult
+        self, source: PublishedScoreWithLabel, candidate_result: CandidateResult
     ) -> LeaderboardScore:
         """Post a re-grade of `source` and return the new entry. Internal: `regrade` calls it."""
-        selected: UUID = _score_id(source)
+        selected = source.score_id
         return _decode_score(
             scoreboard_url=self._scoreboard_url,
             payload=_sync_json(
@@ -308,7 +309,7 @@ class Leaderboards:
                 self._scoreboard_url,
                 "POST",
                 f"{_SCORES_PATH}/{selected}/regrades",
-                json=_submission(candidate_result),
+                json={**_submission(candidate_result), "spec_id": source.spec_id},
                 # WHY safe to re-send: the board allows one re-grade per source, so a repeated POST
                 # is answered 409 `already_regraded` naming the first, never a second entry.
                 replay_safe=True,
@@ -404,7 +405,7 @@ class AsyncLeaderboards:
 
         return await published_score_async(self._request, self._scoreboard_url, score_id)
 
-    async def _public_score(self, score_id: UUID | str) -> PublishedScore:
+    async def _public_score(self, score_id: UUID | str) -> PublishedScoreWithLabel:
         """Async twin of the sync `_public_score`."""
         from screamingface._scoreboard.replay_reads import public_score_async
 
@@ -492,10 +493,10 @@ class AsyncLeaderboards:
         )
 
     async def _submit_regrade(
-        self, source: UUID | str, candidate_result: CandidateResult
+        self, source: PublishedScoreWithLabel, candidate_result: CandidateResult
     ) -> LeaderboardScore:
         """Async twin of the sync `_submit_regrade`."""
-        selected: UUID = _score_id(source)
+        selected = source.score_id
         return _decode_score(
             scoreboard_url=self._scoreboard_url,
             payload=await _async_json(
@@ -503,7 +504,7 @@ class AsyncLeaderboards:
                 self._scoreboard_url,
                 "POST",
                 f"{_SCORES_PATH}/{selected}/regrades",
-                json=_submission(candidate_result),
+                json={**_submission(candidate_result), "spec_id": source.spec_id},
                 replay_safe=True,
                 missing=_unknown_regrade_source(selected),
                 operation=_REGRADE_OPERATION,
@@ -753,7 +754,7 @@ def _decode_score(payload: object, scoreboard_url: str | None = None) -> Leaderb
             id=UUID(_text(root.get("id"), "Leaderboard score id")),
             version=_integer(root.get("version"), "Leaderboard score version"),
             benchmark_id=_text(root.get("benchmark_id"), "Leaderboard score benchmark_id"),
-            spec_id=_text(root.get("spec_id"), "Leaderboard score spec_id"),
+            spec_id=cast(str, root.get("spec_id")),
             url4=Url4(_text(root.get("url4_expression"), "Leaderboard score url4_expression")),
             submitted_by=_optional_text(root.get("submitted_by"), "Leaderboard score submitted_by"),
             submitted_at=_timestamp(root.get("submitted_at"), "Leaderboard score submitted_at"),
@@ -1073,6 +1074,13 @@ def _capture_fields(candidate_result: CandidateResult) -> dict[str, object]:
     return fields
 
 
+def _validate_json_list_size(field: str, values: Sequence[str], limit: int) -> None:
+    """Measure compact UTF-8 JSON, matching the Scoreboard's wire-field limit."""
+    size = len(_json_dumps(values, ensure_ascii=False, separators=(",", ":")).encode())
+    if size > limit:
+        raise ValueError(f"{field} must serialize to at most {limit} bytes, not {size}")
+
+
 def _submission_models(models: Sequence[str]) -> list[str]:
     """The declared routes, refused here rather than by the board's 422.
 
@@ -1096,14 +1104,7 @@ def _submission_models(models: Sequence[str]) -> list[str]:
             raise ValueError(
                 f"each model route must be at most {_MAX_MODEL_LENGTH} characters, not {len(route)}"
             )
-    # INVARIANT: measured the way the board measures it — compact separators, `ensure_ascii=False`,
-    # then encoded. Any other spelling makes the two ends disagree about what a byte is, and the
-    # disagreement only appears on a payload near the limit.
-    encoded = len(_json_dumps(selected, ensure_ascii=False, separators=(",", ":")).encode())
-    if encoded > _MAX_MODELS_BYTES:
-        raise ValueError(
-            f"models must serialize to at most {_MAX_MODELS_BYTES} bytes, not {encoded}"
-        )
+    _validate_json_list_size("models", selected, _MAX_MODELS_BYTES)
     return selected
 
 
@@ -1115,13 +1116,14 @@ def _submission_authors(authors: Sequence[str] | None) -> tuple[str, ...] | None
     selected = tuple(authors)
     if not selected:
         raise ValueError("authors must contain at least one email address")
-    if len(selected) > _MAX_AUTHORS:
-        raise ValueError(f"authors must contain at most {_MAX_AUTHORS} email addresses")
     for author in selected:
         if not isinstance(author, str):
             raise TypeError("each author must be an email address string")
         if len(author) > _MAX_AUTHOR_LENGTH or _AUTHOR_EMAIL.fullmatch(author) is None:
             raise ValueError("each author must be a valid email address of at most 255 characters")
+    if len({author.casefold() for author in selected}) > _MAX_DISTINCT_AUTHORS:
+        raise ValueError(f"authors must credit at most {_MAX_DISTINCT_AUTHORS} distinct people")
+    _validate_json_list_size("authors", selected, _MAX_AUTHORS_BYTES)
     return selected
 
 

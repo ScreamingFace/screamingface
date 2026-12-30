@@ -958,7 +958,12 @@ async def _warm_process(environ: Any, stdin: Any) -> int:
 def _settled(outcome: CandidateOutcome) -> child_protocol.Settled:
     record = None if outcome.record is None else dict(outcome.record)
     return child_protocol.Settled(
-        outcome.status, outcome.error_code, outcome.cost_usd, outcome.finished_at, record
+        outcome.status,
+        outcome.error_code,
+        outcome.cost_usd,
+        outcome.finished_at,
+        record,
+        outcome.permanent,
     )
 
 

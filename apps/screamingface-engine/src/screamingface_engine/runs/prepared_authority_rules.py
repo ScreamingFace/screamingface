@@ -44,6 +44,9 @@ class Refusal(StrEnum):
     # A begin only: another claim of the slot already read its inputs. WHY a class of its own:
     # the worker proposes `failed(worker_lost)` for it, and must not run a second execution.
     RELEASED = "released"
+    # A read only: the slot's own held, readable bytes are not whole (size, digest or codec).
+    # The run presents it as `router_input_invalid`, permanent (C14).
+    INVALID = "invalid"
 
 
 class Released(bytes):
@@ -218,7 +221,15 @@ def confirm_outcome(
 
 @dataclass(frozen=True, slots=True)
 class ReleaseFacts:
-    """What a read knows under its locks, each fact already decided by the caller."""
+    """What a read knows under its locks, each fact already decided by the caller.
+
+    ``readable``: the generation still holds bytes a read may release (a readable state, no
+    tombstone, its hold not ended, a payload). ``integral``: those bytes are whole (size, digest
+    and identity codec). WHY two facts: a generation that is gone is ``unavailable``, while bytes
+    that are there but corrupt are ``invalid``, which only the slot's own read may learn.
+    WHY ``readable`` defaults to True: the X5 table names the eight facts before it; a caller
+    that decides readability passes it, and a release built without it keeps that table's order.
+    """
 
     open: bool
     identical: bool
@@ -228,10 +239,16 @@ class ReleaseFacts:
     revoked: bool
     integral: bool
     matches: bool
+    readable: bool = True
 
 
 def release_refusal(facts: ReleaseFacts) -> Refusal | None:
-    """Why a read refuses, identity first; None releases the bytes."""
+    """Why a read refuses, identity first; None releases the bytes.
+
+    INVARIANT: integrity is decided last. ``invalid`` answers only a read that passed identity,
+    terminal, supersession, expiry, revocation, readability and the slot's own group, so a read
+    refused for any of them learns nothing about the bytes.
+    """
     statuses = (
         (not facts.open, Refusal.UNAVAILABLE),
         (not facts.identical, Refusal.UNAVAILABLE),
@@ -239,8 +256,9 @@ def release_refusal(facts: ReleaseFacts) -> Refusal | None:
         (facts.lower, Refusal.SUPERSEDED),
         (facts.expired, Refusal.EXPIRED),
         (facts.revoked, Refusal.REVOKED),
-        (not facts.integral, Refusal.UNAVAILABLE),
+        (not facts.readable, Refusal.UNAVAILABLE),
         (not facts.matches, Refusal.UNAVAILABLE),
+        (not facts.integral, Refusal.INVALID),
     )
     return next((refusal for applies, refusal in statuses if applies), None)
 

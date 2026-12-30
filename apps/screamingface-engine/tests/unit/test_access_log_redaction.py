@@ -130,10 +130,9 @@ def test_a_record_of_another_shape_or_logger_is_untouched() -> None:
     other_shape = logging.LogRecord(
         _ACCESS, logging.INFO, __file__, 0, "note %s", (f"/x?q={_MARKER}",), None
     )
-    websocket = _record("/ws", f"token={_MARKER}".encode(), name="uvicorn.error")
     engine = _record("/classify", f"q={_MARKER}".encode(), name="screamingface_engine.rest")
 
-    for record in (other_shape, websocket, engine):
+    for record in (other_shape, engine):
         assert logging.getLogger(record.name).filter(record)
         assert _MARKER in record.getMessage()
 

@@ -228,6 +228,8 @@ class SettlementWatch(TerminalWatch):
     def __init__(self, inner: EventPublisher, *, record: CandidateRecordFold | None = None) -> None:
         super().__init__(inner)
         self.error_code: str | None = None
+        # Whether that frame called its failure permanent; None for a frame with no error.
+        self.permanent: bool | None = None
         self.landed: str | None = None
         self._record = record
         # How many frames of the run this watch withheld from the inner publisher.
@@ -270,6 +272,7 @@ class SettlementWatch(TerminalWatch):
         # like `outcome`, so the two records of one run agree (spec R3).
         error = event.data.error
         self.error_code = None if error is None else error.code
+        self.permanent = None if error is None else error.permanent
         if error is None:
             self.error = None
         self.landed = event.data.status
@@ -312,6 +315,7 @@ def settlement_of(
             storable_error_code(watch.error_code),
             cost_usd,
             record=watch.record(),
+            permanent=watch.permanent,
         )
     status, _ = _outcome_without_a_frame(task)
     if status == "stopped":

@@ -209,7 +209,10 @@ CHAT_RESPONSES: dict[int | str, dict[str, Any]] = {
     409: _error("`internal_error`: the run could not start, for example a start conflict."),
     413: _error("`request_too_large`: the body, the input record or `model` is too large."),
     415: _error("`unsupported_media_type`: the media type is not `application/json`."),
-    422: _error("`fail_closed`: the recipe failed closed."),
+    422: _error(
+        "`fail_closed`: the recipe failed closed. "
+        "`model_token_cap`: the model reached its output token limit before producing an answer."
+    ),
     429: _error(
         "`overloaded`: the server is at capacity, or all parse places of a large body are in "
         "use. Sends `Retry-After`.",
@@ -223,7 +226,10 @@ CHAT_RESPONSES: dict[int | str, dict[str, Any]] = {
     502: _error(
         "`result_unavailable`, `result_invalid`, `result_too_large` (the result is larger "
         "than 8 MiB), `final_step_ambiguous`, `internal_error`, or a run error code that the "
-        "Engine vouches for."
+        "Engine vouches for. Provider failures can carry auth_required, profile_pending_auth, "
+        "bad_request, unsupported_parameters, "
+        "incompatible_parameters, insufficient_credits, rate_limited, provider_unavailable, "
+        "or provider_error."
     ),
     503: _error(
         "`chat_unavailable`, `catalog_unavailable`, `queue_unavailable`, `run_failed`, "

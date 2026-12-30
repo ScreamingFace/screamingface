@@ -1,0 +1,17 @@
+{
+  "issue": "OME-2231",
+  "branch": "OME-2231-engine-prepared-input-fixes",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-22",
+  "reason": "Approve updating test_prepared_claim_read.py and test_prepared_input_wire.py to match the operator-approved Engine behavior where corrupt stored prepared Router definitions/questions return Refusal.INVALID / invalid instead of unavailable after eligibility checks succeed.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_prepared_claim_read.py": {
+      "base_blob": "387fd4bb4022be07272cb5438996112cd362743a",
+      "approved_blob": "1019b9b4066a2a6d362ed490d90a78f41d83d9ca"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_input_wire.py": {
+      "base_blob": "3d56874d7e7e86c43c75943e77aa5cd20b318f76",
+      "approved_blob": "5436564bacca3e2f687797d974a74c5cd1c4674a"
+    }
+  }
+}

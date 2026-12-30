@@ -286,7 +286,7 @@ class _EvaluationEngine(Engine):
 
 
 def test_evaluate_compiles_the_authored_default_before_registration() -> None:
-    engine = _EvaluationEngine(document(ROUTER_ID))
+    engine = _EvaluationEngine(document(ROUTER_ID, "router-placement-v1"))
     with client(engine) as sdk, pytest.raises(Reached):
         sdk.evaluate(_gd(), benchmark="fixture", progress=False)
 
@@ -296,7 +296,7 @@ def test_evaluate_compiles_the_authored_default_before_registration() -> None:
 
 
 def test_evaluate_accepts_the_same_default_subset_stored_as_url4() -> None:
-    engine = Engine(document(ROUTER_ID))
+    engine = Engine(document(ROUTER_ID, "router-placement-v1"))
     with client(engine) as sdk, pytest.raises(Reached):
         sdk.evaluate(protocol(GD["candidate"]), progress=False)
 

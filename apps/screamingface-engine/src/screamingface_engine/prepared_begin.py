@@ -151,8 +151,11 @@ class BeginAnswer:
     """The App's answer to a begin: the claim's grant, or why there is none.
 
     ``superseded`` and ``terminal``: another claim has the run, or the run is over; the worker
-    steps aside. ``outage``: the claims bucket or the store could not answer. Every other refusal
-    fails the run closed.
+    steps aside. ``released`` and ``expired``: the worker proposes the run failed and spawns
+    nothing. ``outage``: the claims bucket or the store could not answer. It and every other
+    refusal (``revoked``, ``unavailable``) release the claim with no spawn, no proposal and no
+    ack, so the message is delivered again until the queue's delivery limit ends the run
+    ``failed(max_deliveries)`` (`worker.prepared_start.pre_spawn`).
 
     Raises:
         ValueError: not exactly one grant or one of `BEGIN_REFUSALS`.

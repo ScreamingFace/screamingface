@@ -1,12 +1,11 @@
-"""A sf.Router in a sf.Gate branch is refused when the Gate is written (C15 rule 2, C18).
+"""A sf.Router is a branch of a sf.Gate; a recipe that holds one is refused there (C15, C18).
 
-FEATURE: sf.Router, root ``select="one"`` slice (Unit 6). Only a candidate's root may be a Router;
-a Gate branch is below the root, and Gate-branch Router semantics are Unit 7 work (C18). So
-sf.Gate refuses a Router in ``then=`` or ``otherwise=`` at construction, as sf.Fanout and
-sf.Pipeline do, before any lowering, compile or I/O. Only the Router: every other recipe keeps its
-current checks and the stage where it fails.
-STORY: as a benchmark author, I put a Router in a Gate branch and get a TypeError naming that
-branch when I write the Gate, not a compile error after the Gate was accepted.
+FEATURE: sf.Router placement (Unit 7). sf.Gate takes a Router itself in ``then=`` or
+``otherwise=``, with no I/O. It refuses a recipe that only holds a Router at construction, as
+sf.Pipeline does, before any lowering, compile or I/O. Only for a Router: every other recipe keeps
+its current checks and the stage where it fails.
+STORY: as a benchmark author, I put a chain that ends in a Router in a Gate branch and get a
+TypeError naming that branch when I write the Gate, not a compile error after the Gate was accepted.
 """
 
 from __future__ import annotations
@@ -66,28 +65,49 @@ class _Unpublished(sf.Recipe):
         return None
 
 
+def _tripped(*args: object, **kwargs: object) -> None:
+    raise AssertionError("the Gate reached lowering or I/O when it was written")
+
+
 @pytest.fixture
-def tripwires(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Lowering inside the Gate, a connection or a name lookup fails the test instead of running."""
+def no_io(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A connection or a name lookup fails the test instead of running."""
 
-    def tripped(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the Gate reached lowering or I/O before refusing the branch")
+    monkeypatch.setattr(socket.socket, "connect", _tripped)
+    monkeypatch.setattr(socket, "getaddrinfo", _tripped)
 
-    monkeypatch.setattr(gate_module, "_check_by_lowering", tripped)
-    monkeypatch.setattr(socket.socket, "connect", tripped)
-    monkeypatch.setattr(socket, "getaddrinfo", tripped)
+
+@pytest.fixture
+def tripwires(no_io: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Lowering inside the Gate fails the test too."""
+
+    monkeypatch.setattr(gate_module, "_check_by_lowering", _tripped)
+
+
+@pytest.mark.usefixtures("no_io")
+@pytest.mark.parametrize("branch", ["then", "otherwise"])
+@pytest.mark.parametrize("form", sorted(_FORMS))
+def test_a_router_in_a_gate_branch_is_accepted_when_the_gate_is_written(
+    form: str, branch: str
+) -> None:
+    router = _router()
+
+    assert getattr(_FORMS[form](branch, router), branch) is router
 
 
 @pytest.mark.usefixtures("tripwires")
 @pytest.mark.parametrize("branch", ["then", "otherwise"])
 @pytest.mark.parametrize("form", sorted(_FORMS))
-def test_a_router_in_a_gate_branch_is_refused_when_the_gate_is_written(
+def test_a_recipe_that_holds_a_router_is_refused_when_the_gate_is_written(
     form: str, branch: str
 ) -> None:
-    # INVARIANT (C15 rule 2): only the root may be a Router, and the Gate says so before lowering.
-    refusal = rf"^sf\.Gate {branch}= cannot be a sf\.Router: a sf\.Router runs only at the root$"
-    with pytest.raises(TypeError, match=refusal):
-        _FORMS[form](branch, _router())
+    # INVARIANT (C18): a branch is a Router or holds none, and the Gate says so before lowering.
+    refusal = (
+        f"sf.Gate {branch}= cannot hold a sf.Router: this placement is not supported in this "
+        "version"
+    )
+    with pytest.raises(TypeError, match=f"^{re.escape(refusal)}$"):
+        _FORMS[form](branch, sf.Model("provider/draft") >> _router())
 
 
 _CATALOG = (

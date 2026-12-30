@@ -288,8 +288,11 @@ async def test_bytes_that_are_not_whole_are_not_released(world: World, fault: st
         )
     auth = authority(world)
     token = await granted(auth, target)
+    # WHY two answers: tombstoned bytes are gone (unavailable); held bytes whose recomputed digest
+    # is not their recorded one are the slot's own corrupt input (invalid, C14).
+    expected = Refusal.INVALID if fault == "digest" else Refusal.UNAVAILABLE
 
-    assert await auth.read(token, definition, target.refs()) is Refusal.UNAVAILABLE
+    assert await auth.read(token, definition, target.refs()) is expected
 
 
 @pytest.mark.parametrize("count", [0, MAX_SOURCES + 1])

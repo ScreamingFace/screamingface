@@ -14,23 +14,25 @@ stored rows gets the rebuilt url4.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import replace
+from collections.abc import Mapping, Sequence
 
-from url4 import Binding, Expression, Node, RelExpr, Source, Text, Url4Error, build, render
+from url4 import Expression, Node, Source, Url4Error, build, render
 
 from screamingface._evaluation.combine_spec import canonical_json
-from screamingface._evaluation.router_definitions import definition_digest
-from screamingface._evaluation.router_fields import strict_json
+from screamingface._evaluation.router_admits import references, with_admits
+from screamingface._evaluation.router_definitions import check_router_definitions, definition_digest
 from screamingface._evaluation.router_ir import (
-    ADMIT_ROUTE,
     ENVELOPE_SCHEMA,
     REFERENCE_CONTRACT,
     REFERENCE_KIND,
     REFERENCE_SCHEMA,
 )
+from screamingface._evaluation.topology import (
+    _SOURCE_NAME,
+    _has_router,
+    _topology_from_expression,
+)
 from screamingface._immutable_json import thaw_json
-from screamingface._operation_bindings import OPERATION_BINDING_PARAM
 from screamingface.errors import ExecutionError
 from screamingface.url4 import _candidate_expression
 
@@ -47,19 +49,54 @@ def inline_router_url4(kind: str, url4: str, rows: Sequence[Mapping[str, object]
     reference replaced by its inline envelope ``R``. None when that Candidate's prepared ADMIT
     bindings are not exactly the row bindings, a reference is not the bytes its original carrier
     writes for the row's ``D``, or that Candidate embeds a deeper one the decode would read.
+    None too for rows ``check_router_definitions`` refuses, for any root but a Router, or a
+    Fusion or a Pipeline with a stored row, and for a root whose own kind is not ``kind``.
     """
 
-    if kind != "router":
-        return url4
-    definitions = {str(row["binding"]): thaw_json(row["definition"]) for row in rows}
+    # INVARIANT (C15 rules 4b, 4g): a row proves a root Router, a Router member of the root Fusion
+    # or a Router stage of the root Pipeline. The decoders refuse it for any other root, a Gate with
+    # a Router branch included, so there it must prove no call unopened.
+    if kind != "router" and (kind not in ("fusion", "pipeline") or not rows):
+        return None if rows else url4
     try:
-        return _rebuilt(url4, definitions)
+        return _rebuilt(kind, url4, _definitions(rows))
     except (Url4Error, ExecutionError, ValueError):
         # WHY no error (#2373): an unproved Router has no plan, so every member keeps its row.
         return None
 
 
-def _rebuilt(url4: str, definitions: Mapping[str, object]) -> str:
+def _definitions(rows: Sequence[Mapping[str, object]]) -> dict[str, object]:
+    """The ``D`` of each binding, from rows checked as the result reader checks them.
+
+    INVARIANT (C3, C15): a ``D`` proves a reference only as part of a valid row, so a direct caller
+    gets no url4 from a stale revision, or from the last of two rows for one binding.
+    """
+
+    if not rows:
+        return {}  # WHY: an inline Router stores no row, and the check refuses an empty list.
+    checked = check_router_definitions([thaw_json(row) for row in rows], "router_definitions")
+    return {row["binding"]: row["definition"] for row in checked}
+
+
+def _is_routed_root(kind: str, candidate: Expression) -> bool:
+    """Whether the root of the Recipe metadata has this ``kind`` and is or holds a Router.
+
+    INVARIANT (C15 rules 4b, 4g): a root of another kind contradicts ``kind``, so a row proves
+    nothing there. A Gate is never one of these kinds, whichever branch holds its Router.
+    WHY a Router or a Fusion passes without metadata: the text states no root to contradict, and
+    the inline checks refuse it, so it gets no plan.
+    """
+
+    named = any(
+        isinstance(item, Source) and item.name == _SOURCE_NAME for item in candidate.sources
+    )
+    if not named:
+        return kind != "pipeline"
+    topology = _topology_from_expression(candidate)
+    return topology.kind == kind and _has_router(topology)
+
+
+def _rebuilt(kind: str, url4: str, definitions: Mapping[str, object]) -> str:
     """The recompiled Candidate of ``url4`` with each reference replaced by ``R``.
 
     ``url4`` itself when that Candidate holds no reference and no row is stored. Raises when a
@@ -72,8 +109,10 @@ def _rebuilt(url4: str, definitions: Mapping[str, object]) -> str:
     envelopes = _envelopes(candidate, definitions)
     if not envelopes:
         return url4
+    if not _is_routed_root(kind, candidate):
+        raise ValueError(_UNPROVED)
     # WHY that Candidate alone: the plan reads it, never the linked expression around it.
-    rebuilt = render(_with_envelopes(candidate, envelopes))
+    rebuilt = render(with_admits(candidate, lambda _binding, text: envelopes.get(text, text)))
     # INVARIANT (C15): the decode selects the Candidate of this text again, so the proof holds
     # only when it reads this very Candidate, never one embedded a level deeper.
     if _candidate_expression(build(rebuilt))[1]:
@@ -86,10 +125,14 @@ def _envelopes(tree: Node, definitions: Mapping[str, object]) -> dict[str, str]:
 
     envelopes: dict[str, str] = {}
     bindings: set[str] = set()
-    # WHY no duplicate or extra-parameter check here: the inline checks refuse a block with more
-    # than one ADMIT and an ADMIT whose parameters are not exactly its binding (C4).
-    for binding, text, literal in _references(tree):
+    # WHY no extra-parameter check here: the inline checks refuse an ADMIT whose parameters are not
+    # exactly its binding (C4).
+    for binding, text, literal in references(tree):
         if binding is None or binding not in definitions:
+            raise ValueError(_UNPROVED)
+        # INVARIANT (C15 rule 4): one row proves one ADMIT, and the rewrite finds an ADMIT by its
+        # literal, so neither a binding nor a literal repeats.
+        if binding in bindings or text in envelopes:
             raise ValueError(_UNPROVED)
         bindings.add(binding)
         envelopes[text] = canonical_json(_inline_envelope(text, literal, definitions[binding]))
@@ -104,37 +147,7 @@ def holds_reference(tree: Node) -> bool:
     """Whether an ADMIT in ``tree`` carries a ``router-spec-ref.v1`` reference: the Engine then
     reads the definition it names, by reference (C12: ``router-input-ref-v1``)."""
 
-    return next(_references(tree), None) is not None
-
-
-def _references(tree: Node) -> Iterator[tuple[str | None, str, Mapping[str, object]]]:
-    """Each ADMIT whose literal intent is a ``router-spec-ref.v1`` reference: binding, text, value.
-
-    WHY only the discriminator here: any other intent stays as written, for the inline checks.
-    """
-
-    for admit in _admits(tree):
-        assert isinstance(admit.intent, Text)
-        text = admit.intent.value
-        try:
-            literal = strict_json(text, "Router envelope")
-        except ExecutionError:
-            continue
-        if isinstance(literal, dict) and literal.get("schema") == REFERENCE_SCHEMA:
-            yield dict(admit.params).get(OPERATION_BINDING_PARAM), text, literal
-
-
-def _admits(node: Node) -> Iterator[RelExpr]:
-    """The ADMIT calls with a literal intent, in the sources the Router block compiles to."""
-
-    if isinstance(node, RelExpr):
-        if node.path == ADMIT_ROUTE and isinstance(node.intent, Text):
-            yield node
-    elif isinstance(node, Source | Binding):
-        yield from _admits(node.value)
-    elif isinstance(node, Expression):
-        for item in node.sources:
-            yield from _admits(item)
+    return next(references(tree), None) is not None
 
 
 def _inline_envelope(
@@ -157,23 +170,6 @@ def _inline_envelope(
     if canonical_json({**members, "schema": REFERENCE_SCHEMA, "definition_ref": reference}) != text:
         raise ValueError(_UNPROVED)
     return {**members, "schema": ENVELOPE_SCHEMA, "definition": definition}
-
-
-def _with_envelopes(node: Node, envelopes: Mapping[str, str]) -> Node:
-    """``node`` with each reference literal replaced by its ``R`` text; all else as parsed."""
-
-    result = node
-    if isinstance(node, RelExpr):
-        if node.path == ADMIT_ROUTE and isinstance(node.intent, Text):
-            text = envelopes.get(node.intent.value)
-            result = node if text is None else replace(node, intent=Text(text))
-    elif isinstance(node, Source | Binding):
-        result = replace(node, value=_with_envelopes(node.value, envelopes))
-    elif isinstance(node, Expression):
-        result = replace(
-            node, sources=tuple(_with_envelopes(item, envelopes) for item in node.sources)
-        )
-    return result
 
 
 __all__: list[str] = []

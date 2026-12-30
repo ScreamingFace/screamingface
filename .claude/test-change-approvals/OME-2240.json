@@ -1,0 +1,25 @@
+{
+  "issue": "OME-2240",
+  "branch": "OME-2240-sdk-router-fusion-slice1",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-24",
+  "reason": "Update four existing Router test files for the C15/C18 contract accepting an sf.Router as a direct member of a root sf.Fusion while keeping chat, code rendering, and all other placements refused and keeping both JSON snapshots unchanged.",
+  "files": {
+    "packages/screamingface/tests/test_router_surface.py": {
+      "base_blob": "e08f01c685185cdce396a4e909c8043adacb2b61",
+      "approved_blob": "048938ba3df0e3356d353ce87eb24123ccd0c8a0"
+    },
+    "packages/screamingface/tests/test_router_gate_branch.py": {
+      "base_blob": "3acdd897aac99de5acf86db135fadcf8df5b2e73",
+      "approved_blob": "e1f13b855db4fc06fb561d43128694c031f91a1e"
+    },
+    "packages/screamingface/tests/test_router_chat_placement.py": {
+      "base_blob": "c8cf90f13be298c6bedeb3ebbcf87ed6b0b19658",
+      "approved_blob": "b5aad5dc07628835a48c9c7c6da4403165cc1aba"
+    },
+    "packages/screamingface/tests/test_router_recipe_metadata.py": {
+      "base_blob": "9d7fa718149a9ff5502776c6ce69c92632436173",
+      "approved_blob": "023b51e5fb3ab15212255576dd94aabf4e9c3213"
+    }
+  }
+}

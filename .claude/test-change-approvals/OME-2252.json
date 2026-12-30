@@ -1,0 +1,21 @@
+{
+  "issue": "OME-2252",
+  "branch": "OME-2252-sdk-router-pipeline-stage",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-25",
+  "reason": "Update three existing test files for lifted Pipeline stage-before-last support and the unified placement refusal message: switch refusal text in test_router_member_surface.py and test_router_gate_branch.py, and update the final closed-form assertion and docstring line in test_router_decision_readers.py.",
+  "files": {
+    "packages/screamingface/tests/test_router_decision_readers.py": {
+      "base_blob": "018601b2cb6370e9e28be80814a85e88363757ab",
+      "approved_blob": "fb718427701a63d0abdd48697a75dda22dfb0bdf"
+    },
+    "packages/screamingface/tests/test_router_gate_branch.py": {
+      "base_blob": "e1f13b855db4fc06fb561d43128694c031f91a1e",
+      "approved_blob": "d3e3dbf76dfba7e642551b9d5385a7312155d70b"
+    },
+    "packages/screamingface/tests/test_router_member_surface.py": {
+      "base_blob": "1a3ce3f360b9f632df8e49dbac5cd7393aeebac9",
+      "approved_blob": "f20152e513bfc5cf770bd474c8cffbf8069debad"
+    }
+  }
+}

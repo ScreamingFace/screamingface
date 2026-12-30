@@ -39,7 +39,11 @@ _PAD = "a" * 16_384
 
 def _app(*, runner: bool = True, subscriber: bool = False, store: object = None) -> FastAPI:
     app = create_app(
-        Settings(jwt_secret=SECRET, iat_window_s=WINDOW_S),
+        Settings(
+            jwt_secret=SECRET,
+            iat_window_s=WINDOW_S,
+            advertised_capabilities=["router-v1", "router-placement-v1"],
+        ),
         stream=InMemoryEventStream(),
         job_runner=RecordingJobRunner() if runner else None,
         clock=lambda: T0,

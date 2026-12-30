@@ -548,6 +548,7 @@
     truncate: truncate,
     descriptionFoldState: descriptionFoldState,
     overviewModel: overviewModel,
+    sourcesFold: sourcesFold,
     filterBenchmarks: filterBenchmarks,
     frontierSummary: frontierSummary,
     opennessLabel: opennessLabel,

@@ -33,7 +33,7 @@ from screamingface_engine.runs.prepared_stops import (
 )
 from screamingface_engine.runs.prepared_terminal_rows import Committed, Decision, Kind
 from screamingface_engine.runs.prepared_terminals import PreparedTerminals, StopDecision
-from screamingface_engine.subjects import control_subject_for
+from screamingface_engine.subjects import RUN_ROOT_NODE, control_subject_for
 from url4.streaming.protocol import (
     ErrorInfo,
     StartedData,
@@ -376,7 +376,11 @@ async def test_the_appended_terminal_is_the_runs_own_frame_of_the_committed_stat
     ((topic, event),) = publisher.appended
     assert topic == TOPIC
     assert isinstance(event, TerminatedEvent)
-    assert (event.source, event.subject, event.time) == (source_for(TOPIC), TOPIC, T0)
+    assert (event.source, event.subject, event.time) == (
+        source_for(TOPIC, RUN_ROOT_NODE),
+        TOPIC,
+        T0,
+    )
     assert event.data.status == "stopped"
     assert event.data.error == error
     assert publisher.published == []

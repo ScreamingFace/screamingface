@@ -8,8 +8,9 @@ branch that ran, the branches that made zero calls and why, and how the taken br
 
 INVARIANT: the field order below IS the wire order; every key is always present and a null is
 written explicitly (the combine-evidence rule).
-INVARIANT: this module imports pydantic and ``combine.ports`` and nothing else, because
-``benchmarks/contract.py`` and ``operation_calls.py`` import it (the ``combine.evidence`` rule).
+INVARIANT: this module imports pydantic, ``combine.ports`` and ``combine.whole_tokens`` and nothing
+else, because ``benchmarks/contract.py`` and ``operation_calls.py`` import it (the
+``combine.evidence`` rule).
 WHY no text: the record holds labels, numbers and ids, never prompt, input or answer text
 (GD-I5). The one exception is a selector record's ``raw``: the first token of an unrecognized
 reply, cut at 64 characters.
@@ -20,9 +21,17 @@ from __future__ import annotations
 import functools
 import re
 from collections.abc import Callable, Sequence
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    model_validator,
+)
 
 from screamingface_engine.combine.ports import (
     DECLARED_NAME,
@@ -30,6 +39,7 @@ from screamingface_engine.combine.ports import (
     AbstainReason,
     SelectorParse,
 )
+from screamingface_engine.combine.whole_tokens import AS_IS, keep_large_int
 
 GATE_DECISION_SCHEMA = "screamingface.gate-decision.v1"
 
@@ -62,12 +72,27 @@ class _DecisionModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True, allow_inf_nan=False)
 
 
+def _gate_number(
+    value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
+) -> float:
+    when = info.data.get("when")
+    observe = when.observe if isinstance(when, GateCondition) else info.data.get("observe")
+    if observe == "budget.remaining:tokens":
+        return keep_large_int(value, handler)
+    number: float = handler(value)
+    return number
+
+
+# A number beside its observe: exact for the remaining tokens, a float for every other one.
+_GateNumber = Annotated[float, WrapValidator(_gate_number), AS_IS]
+
+
 class GateCondition(_DecisionModel):
     """The one comparison a Gate makes (GATE_SPEC ``when``, GS-I1)."""
 
     observe: str
     cmp: ConditionCmp
-    value: float | str | bool | None
+    value: _GateNumber | str | bool | None
 
     @model_validator(mode="after")
     def _check(self) -> GateCondition:
@@ -212,7 +237,7 @@ class GateDecision(_DecisionModel):
     gate_id: str
     kind: GateKind
     when: GateCondition
-    observed: bool | float | str | list[str] | None
+    observed: bool | _GateNumber | str | list[str] | None
     passed: bool | None
     wanted: BranchName | None
     branch: BranchName | None

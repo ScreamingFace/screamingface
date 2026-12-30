@@ -1,0 +1,13 @@
+{
+  "issue": "OME-1442",
+  "branch": "OME-1442-old-sdk-cost-floor",
+  "approver": "Filip Boltuzic",
+  "date": "2026-12-27",
+  "reason": "User said continue after the explicit request to add the three unpublished claim columns to the existing private-column allowlist. Existing assertion retained; new route/export tests verify claims remain private.",
+  "files": {
+    "apps/scoreboard/tests/unit/test_leaderboard_routes.py": {
+      "base_blob": "b51d7a29c6f5a0d7a9588b5983a2715840c23b2c",
+      "approved_blob": "1768c153f2e4e47a841a9323eb32eff68ec920f2"
+    }
+  }
+}

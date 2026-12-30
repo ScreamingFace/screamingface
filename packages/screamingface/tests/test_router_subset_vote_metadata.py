@@ -319,11 +319,17 @@ def _as_pipeline_stage(recipe: dict[str, Any]) -> None:
     recipe.update(binding=stage["binding"], kind="pipeline", name=NAME, named=True, stages=[stage])
 
 
-@pytest.mark.parametrize("decoder", sorted(DECODERS))
-def test_a_vote_router_below_the_root_is_refused_by_its_metadata(decoder: str) -> None:
+def test_a_vote_router_that_ends_a_pipeline_is_accepted_and_chat_still_refuses_it() -> None:
+    # C15 rule 2f: these are the bytes of the authored chain of one.
     nested = with_node(GB["candidate"], _as_pipeline_stage)
+    chain = sf.Pipeline([vote_router()], name=NAME)
 
-    message, site = refusal(DECODERS[decoder], nested)
+    decoded = _decode_candidate(nested)
+    back = replayed(nested)
 
-    assert (message, site) == ("URL4 Candidate has invalid Recipe topology metadata", "_binding")
+    assert compile_candidate(chain, operators=PINS).url4 == nested
+    assert (decoded.topology.kind, decoded.topology.stages[-1].kind) == ("pipeline", "router")
+    assert (back.candidate.kind, back.candidate.name) == ("pipeline", NAME)
+    assert list(back.candidate.models) == GB["expected"]["models"]
+    assert _operations(back.candidate) == GB["expected"]["operations"]
     assert _router_below_root(nested) == "metadata"

@@ -86,7 +86,15 @@ def route_inline(
     recorded = capture or pinned_cache is not None
     # WHY: a stored definition or question is read by reference only on an Engine that has both.
     by_reference = router._prepared is not None or not isinstance(question, str)
-    engine.require(capabilities_for(("router",), frozen_copy=recorded, prepared=by_reference))
+    engine.require(
+        capabilities_for(
+            ("router",),
+            frozen_copy=recorded,
+            prepared=by_reference,
+            # WHY (C19): a `select="all"` block carries a mark that `router-placement-v1` covers.
+            placed=router.select == "all",
+        )
+    )
     if pinned_cache is None:
         # WHY not for a replay: it reads the classifier's sealed answer, never the classifier,
         # and the Engine checks the copy against the Router itself.
@@ -95,7 +103,7 @@ def route_inline(
     if recorded:
         return _recorded(engine, path, token, capture, pinned_cache, prepared=by_reference)
     sent = send(engine.get, engine.engine_url, path, token, prepared=by_reference)
-    body = sent if isinstance(sent, bytes) else _recovered(engine, token, sent)
+    body = sent if isinstance(sent, bytes) else _recovered(engine, token, sent, by_reference)
     return router_answer(_decoded(body), None)
 
 
@@ -135,6 +143,7 @@ def _recorded(
                 redeemer(engine.http, token),
                 accepted=sent.accepted,
                 progress=events.progress,
+                prepared=prepared,
             )
             summary = events.progress.capture
     finally:
@@ -160,10 +169,18 @@ def _opener(engine: InlineEngine, token: str) -> Opener:
     )
 
 
-def _recovered(engine: InlineEngine, token: str, pending: Pending) -> bytes:
-    """The run's result body from the same capability's events: the GET is not sent again."""
+def _recovered(engine: InlineEngine, token: str, pending: Pending, prepared: bool) -> bytes:
+    """The run's result body from the same capability's events: the GET is not sent again.
 
-    return recover(_opener(engine, token), redeemer(engine.http, token), accepted=pending.accepted)
+    ``prepared``: the call reads a prepared input, so its events end with the Engine's decision.
+    """
+
+    return recover(
+        _opener(engine, token),
+        redeemer(engine.http, token),
+        accepted=pending.accepted,
+        prepared=prepared,
+    )
 
 
 def _result_error(exc: ExecutionError) -> RouterResultError:

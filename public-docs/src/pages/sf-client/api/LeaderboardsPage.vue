@@ -271,9 +271,12 @@ if result.reproduction is not None:
         >submit(candidate_result, *, authors=None, paper_url=None, authors_metadata=None,
         paper_metadata=None)</code
       >
-      accepts one to ten email addresses in <code>authors</code>. A supplied list is exact: order
-      and duplicates are preserved, and the authenticated submitter is not added automatically. Omit
-      it to use the leaderboard's default credit line. <code>paper_url</code> is an
+      uses the leaderboard's default credit line when you omit <code>authors</code>. If you supply
+      <code>authors</code> to <code>submit()</code> or <code>edit()</code>, the list must contain
+      at least one entry and at most ten distinct full email addresses, ignoring case. The Client
+      sends exactly the entries you supply, preserving spelling, order, and duplicates. The entire
+      list, including duplicates, must fit in 4096 bytes of compact UTF-8 JSON.
+      <code>paper_url</code> is an
       <code>http</code> or <code>https</code> link of at most 2048 characters, with a host, no
       whitespace or control characters, and no user info.
     </p>

@@ -14,11 +14,26 @@ import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from decimal import Decimal, localcontext
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    field_validator,
+    model_validator,
+)
 
 from screamingface_engine.combine.ports import DECIMAL_CONTEXT
+from screamingface_engine.combine.whole_tokens import (
+    AS_IS,
+    FLOAT_WHOLE_LIMIT,
+    keep_large_int,
+    token_number,
+)
 from screamingface_engine.operation_accounting import SignalAccounting
 
 BUDGET_SCHEMA = "screamingface.budget.v1"
@@ -50,6 +65,19 @@ def _check_cap(unit: str, cap: float) -> None:
         raise ValueError("a tokens budget cap must be a whole number")
 
 
+def _by_unit(value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> float:
+    if info.data.get("unit") == "tokens":
+        return keep_large_int(value, handler)
+    number: float = handler(value)
+    return number
+
+
+# A number of a record that names its unit first: tokens keep a large int, usd is a float.
+_UnitNumber = Annotated[float, WrapValidator(_by_unit), AS_IS]
+# A charge has no unit, so it keeps a large int; ``BudgetState`` makes it a float for usd.
+_ChargeNumber = Annotated[float, Field(ge=0), WrapValidator(keep_large_int), AS_IS]
+
+
 class _BudgetModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True, allow_inf_nan=False)
 
@@ -58,7 +86,12 @@ class Budget(_BudgetModel):
     """A Budget declared on a request: a unit and a cap."""
 
     unit: BudgetUnit
-    cap: float
+    cap: _UnitNumber
+
+    @field_validator("cap")
+    @classmethod
+    def _large_token_cap_is_an_int(cls, cap: float, info: ValidationInfo) -> float:
+        return token_number(Decimal(cap)) if info.data.get("unit") == "tokens" else cap
 
     @model_validator(mode="after")
     def _cap_rule(self) -> Self:
@@ -72,9 +105,9 @@ class BudgetCharge(_BudgetModel):
     operation_id: str = Field(min_length=1)
     member_id: str | None
     stage: BudgetStage
-    amount: float | None = Field(ge=0)
+    amount: _ChargeNumber | None
     source: ChargeSource
-    remaining_after: float = Field(ge=0)
+    remaining_after: _ChargeNumber
 
     @model_validator(mode="after")
     def _record_rules(self) -> Self:
@@ -99,13 +132,28 @@ class BudgetRefusal(_BudgetModel):
         return self
 
 
-def _ledger(cap: float, amounts: Sequence[float | None]) -> tuple[float, float, int, list[float]]:
+def _counted(number: float, exact: bool) -> Decimal:
+    # WHY: above the float limit repr() is the shortest text, not the number that the float holds.
+    if exact and number > FLOAT_WHOLE_LIMIT:
+        return Decimal(int(number))
+    return exact_decimal(number)
+
+
+def _recorded(amount: Decimal, exact: bool) -> float:
+    return token_number(amount) if exact else float(amount)
+
+
+def _ledger(
+    cap: float, amounts: Sequence[float | None], exact: bool
+) -> tuple[float, float, int, list[float]]:
     """Fold the charge amounts: (spent, remaining, unpriced count, remaining after each charge).
 
     The one rule behind ``BudgetState.apply`` and the state validator. An unpriced charge
-    (``None``) adds nothing to spent and one to the count.
+    (``None``) adds nothing to spent and one to the count. ``exact`` keeps whole numbers above
+    the float limit as ints; without it every number is a float that counts as it prints.
     """
     with localcontext(DECIMAL_CONTEXT):
+        limit = _counted(cap, exact)
         spent = Decimal(0)
         unpriced = 0
         remaining_after: list[float] = []
@@ -113,18 +161,21 @@ def _ledger(cap: float, amounts: Sequence[float | None]) -> tuple[float, float, 
             if amount is None:
                 unpriced += 1
             else:
-                spent += exact_decimal(amount)
-            remaining_after.append(float(max(exact_decimal(cap) - spent, Decimal(0))))
-        remaining = float(max(exact_decimal(cap) - spent, Decimal(0)))
-    return float(spent), remaining, unpriced, remaining_after
+                spent += _counted(amount, exact)
+            remaining_after.append(_recorded(max(limit - spent, Decimal(0)), exact))
+        remaining = _recorded(max(limit - spent, Decimal(0)), exact)
+        return _recorded(spent, exact), remaining, unpriced, remaining_after
 
 
-def fold(cap: float, amounts: Sequence[Decimal | None]) -> tuple[float, float, int]:
+def fold(
+    cap: float, amounts: Sequence[Decimal | None], *, unit: BudgetUnit = "usd"
+) -> tuple[float, float, int]:
     """(spent, remaining, unpriced count) of ``amounts`` against ``cap``: the ledger rule above,
     for the ancestors of one E4c Gate decision (OME-1291, erd §5)."""
 
+    exact = unit == "tokens"
     spent, remaining, unpriced, _ = _ledger(
-        cap, [None if amount is None else float(amount) for amount in amounts]
+        cap, [None if amount is None else _recorded(amount, exact) for amount in amounts], exact
     )
     return spent, remaining, unpriced
 
@@ -133,22 +184,52 @@ class BudgetState(_BudgetModel):
     """What a compare reads: the counters plus every charge and refusal."""
 
     unit: BudgetUnit
-    cap: float
-    spent: float
-    remaining: float
+    cap: _UnitNumber
+    spent: _UnitNumber
+    remaining: _UnitNumber
     unpriced_charges: int = Field(ge=0)
     charges: list[BudgetCharge]
     refused: list[BudgetRefusal]
 
+    @field_validator("charges")
+    @classmethod
+    def _usd_charges_are_floats(
+        cls, charges: list[BudgetCharge], info: ValidationInfo
+    ) -> list[BudgetCharge]:
+        if info.data.get("unit") == "tokens":
+            return charges
+        return [
+            sent.model_copy(
+                update={
+                    "amount": None if sent.amount is None else float(sent.amount),
+                    "remaining_after": float(sent.remaining_after),
+                }
+            )
+            for sent in charges
+        ]
+
     @model_validator(mode="after")
     def _ledger_rule(self) -> Self:
         _check_cap(self.unit, self.cap)
-        spent, remaining, unpriced, afters = _ledger(self.cap, [c.amount for c in self.charges])
+        spent, remaining, unpriced, afters = _ledger(
+            self.cap, [c.amount for c in self.charges], int in self._large_number_types()
+        )
         if (self.spent, self.remaining, self.unpriced_charges) != (spent, remaining, unpriced):
             raise ValueError("spent, remaining and unpriced_charges must equal the fold of charges")
         if [c.remaining_after for c in self.charges] != afters:
             raise ValueError("each remaining_after must equal the running remaining")
         return self
+
+    def _large_number_types(self) -> set[type]:
+        """The types of the numbers above the float limit.
+
+        WHY: a tokens record from before the exact numbers holds floats only, folded as they
+        print. One large int marks an exact record, where a float counts as the number it holds.
+        """
+        numbers = [self.cap, self.spent, self.remaining]
+        for sent in self.charges:
+            numbers += [sent.amount or 0.0, sent.remaining_after]
+        return {type(number) for number in numbers if number > FLOAT_WHOLE_LIMIT}
 
     @classmethod
     def start(cls, budget: Budget) -> Self:
@@ -174,9 +255,11 @@ class BudgetState(_BudgetModel):
     ) -> Self:
         """A new state with one more charge for a call that was sent."""
         amount, source = charge(signals, self.unit, cached=cached)
-        number = None if amount is None else float(amount)
+        # A record with no large number yet continues exactly; an older one keeps its floats.
+        exact = self.unit == "tokens" and self._large_number_types() != {float}
+        number = None if amount is None else _recorded(amount, exact)
         amounts = [*(c.amount for c in self.charges), number]
-        spent, remaining, unpriced, afters = _ledger(self.cap, amounts)
+        spent, remaining, unpriced, afters = _ledger(self.cap, amounts, exact)
         sent = BudgetCharge(
             operation_id=operation_id,
             member_id=member_id,

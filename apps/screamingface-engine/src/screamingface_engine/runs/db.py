@@ -19,6 +19,7 @@ from typing import Any
 
 import asyncpg.exceptions as asyncpg_errors
 from tortoise import Tortoise
+from tortoise.backends.base.executor import EXECUTOR_CACHE
 from tortoise.context import TortoiseContext, _current_context
 from tortoise.exceptions import OperationalError, TransactionManagementError
 from tortoise.migrations.executor import MigrationExecutor
@@ -63,6 +64,21 @@ def build_tortoise_config(database_url: str) -> dict[str, Any]:
 TORTOISE_CONFIG = build_tortoise_config(_CLI_DATABASE_URL)
 
 
+def _forget_compiled_statements() -> None:
+    """Drop the SQL Tortoise compiled for an earlier context of this connection name.
+
+    WHY: Tortoise keeps each model's compiled INSERT, DELETE and UPDATE in one process-wide dict
+    keyed by connection name, schema and table, and every context opened here names its
+    connection `CONNECTION` whichever database it points at. A PostgreSQL context opened after a
+    SQLite one would reuse SQLite's `?` placeholders, and the reverse PostgreSQL's `$n` ones.
+    INVARIANT: only this connection's entries; aigateway's share the process. A live context on
+    the same database just compiles its statements again. Contexts on two dialects are still
+    never live at once: Tortoise's per-model query base is process-wide too, rebuilt by each init.
+    """
+    for key in [key for key in EXECUTOR_CACHE if key[0] == CONNECTION]:
+        EXECUTOR_CACHE.pop(key, None)
+
+
 async def open_context(database_url: str) -> TortoiseContext:
     """The Engine's own Tortoise context, connected to its database.
 
@@ -70,6 +86,7 @@ async def open_context(database_url: str) -> TortoiseContext:
     and the Engine in one process, and aigateway owns that global context; the Engine's queries
     run inside this context instead (`using`).
     """
+    _forget_compiled_statements()
     context = TortoiseContext()
     with using(context):
         await context.init(config=build_tortoise_config(database_url))
@@ -93,6 +110,7 @@ def using(context: TortoiseContext) -> Iterator[None]:
 
 async def migrate(database_url: str) -> None:
     """Apply every pending migration (spec R9), in a context of its own that it then closes."""
+    _forget_compiled_statements()
     context = TortoiseContext()
     with using(context):
         try:
@@ -108,6 +126,7 @@ def apps(database_url: str) -> dict[str, dict[str, Any]]:
 
 
 async def init_db(database_url: str) -> None:
+    _forget_compiled_statements()
     await Tortoise.init(config=build_tortoise_config(database_url), _enable_global_fallback=True)
 
 

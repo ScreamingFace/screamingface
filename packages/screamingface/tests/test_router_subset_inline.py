@@ -50,7 +50,11 @@ def _profile(quorum: int | Literal["all"]) -> sf.Router:
 def test_route_answer_runs_a_model_subset_once(quorum: int | Literal["all"], floor: int) -> None:
     decision = subset(synthesis("model", "answered", billed=False), "answered")
     decision["quorum"] = {"floor": floor, "selected": 2, "answered": 2}
-    engine = Root((), httpx.Response(200, text=envelope(decision, "Combined answer")))
+    engine = Root(
+        (),
+        httpx.Response(200, text=envelope(decision, "Combined answer")),
+        capabilities=(document(ROUTER_ID, "router-placement-v1"),),
+    )
 
     answer = ask(engine, _profile(quorum), QUESTION)
 
@@ -73,7 +77,8 @@ def test_the_engine_capability_is_checked_before_executing_a_subset() -> None:
     refused = ask(engine, _profile("all"), QUESTION)
 
     assert isinstance(refused, EngineCapabilityError)
-    assert refused.details == {"path": "/v1/capabilities", "missing": [ROUTER_ID]}
+    missing = ["router-placement-v1", ROUTER_ID]
+    assert refused.details == {"path": "/v1/capabilities", "missing": missing}
     assert engine.log == [CAPABILITIES]
 
 
@@ -176,7 +181,11 @@ def _record(case: str, revision: str | None = None) -> dict[str, Any]:
 
 
 def _answered(case: str, revision: str | None = None) -> Root:
-    return Root((), httpx.Response(200, text=envelope(_record(case, revision), GA_ANSWER)))
+    return Root(
+        (),
+        httpx.Response(200, text=envelope(_record(case, revision), GA_ANSWER)),
+        capabilities=(document(ROUTER_ID, "router-placement-v1"),),
+    )
 
 
 def _ga_router(**changes: Any) -> sf.Router:

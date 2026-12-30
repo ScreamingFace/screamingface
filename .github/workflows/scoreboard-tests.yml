@@ -97,6 +97,11 @@ jobs:
         run: node --test tests/portal/model-details.test.js
       - name: Evaluation credit
         run: node --test tests/portal/credit.test.js
+      - name: Conditional benchmark details
+        run: node --test tests/portal/benchmark-details.test.js
+      - name: Portal metadata and description loader integration
+        working-directory: apps/scoreboard
+        run: node --test tests/portal/benchmark-details-description.test.js
       - name: Benchmark citation preview and copy
         run: node --test tests/portal/benchmark-citation.test.js
       - name: Revision change note tests
@@ -104,6 +109,8 @@ jobs:
         run: node --test tests/portal/revision-note.test.js
       - name: Catalog summary UI regressions
         run: node --test tests/portal/catalog.test.js tests/portal/catalog-search-toggle.test.js tests/portal/catalog-fusion-order.test.js
+      - name: Conditional catalogue facts
+        run: node --test tests/portal/catalog-details.test.js
       - name: Portal theme initialization regressions
         run: node --test tests/portal/theme-init.test.js tests/portal/catalog-accessibility.test.js
       - name: Homepage activity regressions
@@ -213,6 +220,7 @@ jobs:
             tests/unit/test_homepage_activity.py \
             tests/unit/test_homepage_complete_submissions.py \
             tests/unit/test_catalog_summary.py \
+            tests/unit/test_catalog_details.py \
             tests/unit/test_catalog_fusion_leads.py \
             tests/unit/scores/test_idempotency_postgres.py \
             tests/unit/scores/test_idempotency_postgres_safety.py \
@@ -220,6 +228,7 @@ jobs:
             tests/unit/scores/test_read_snapshot_postgres.py \
             tests/unit/test_unreadable_served_costs.py \
             tests/unit/test_delete_scores_postgres.py \
+            tests/unit/test_restore_cost_claims_postgres.py \
             tests/unit/test_readyz_pool_postgres.py \
             tests/unit/test_score_text_validation.py \
             tests/unit/scores/test_baseline_history.py \

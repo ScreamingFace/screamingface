@@ -1,0 +1,49 @@
+{
+  "issue": "OME-2255",
+  "branch": "OME-2255-engine-c12-admission-capability-fence",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-26",
+  "reason": "Update 9 existing Engine test fixtures to advertise Router capabilities for tests that intentionally submit Router starts under the new admission capability fence, and add world/router_admission.py to the allowed runner importer list in test_url4_executor.py.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_prepared_get_full_chain.py": {
+      "base_blob": "572ae282737788b249597423bbb7873dd0d26ac1",
+      "approved_blob": "c1de0aa613040d9716bc8975069c25e54006c76c"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_root_get_ambiguous.py": {
+      "base_blob": "5f60bfdca2ed07c16085534c474ba7ddeedc3fbc",
+      "approved_blob": "41b4c4437872c3d881e09b639bf5d69a046cf32d"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_root_get_dormant.py": {
+      "base_blob": "1030f871abb341b3c3527fcd7a5b04429260ffab",
+      "approved_blob": "d9acf1ec476207248453ee87fe70fcb47fb15890"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_root_get_refusals.py": {
+      "base_blob": "c21d7c0d28b5934b3464a4c5cf7a056235c33d0e",
+      "approved_blob": "30ab14e2c6f4fa0cf650104c4765818091504d68"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_root_get_start.py": {
+      "base_blob": "e6f781f0ad53f88545a427d6acca807d56297d5d",
+      "approved_blob": "eca4100f32c0da58d84afd3a1bbf0d1aa7436192"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_run_create.py": {
+      "base_blob": "c54f1c1ed0446d29f99d22731b402ee5058b708f",
+      "approved_blob": "b8cdcc182471ccaf0ea5e8c4060c99e3a3665fae"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_stop_admission_race.py": {
+      "base_blob": "ddbf0a852c6f10a235c49a8f0bffd4c0a2e6ddf1",
+      "approved_blob": "fecd86dfa322b535814096ccbe1222f8afc2d7e3"
+    },
+    "apps/screamingface-engine/tests/unit/test_router_spec_version_fence.py": {
+      "base_blob": "69d05f5614132488beeb855f38d893c7d825a721",
+      "approved_blob": "7bddf5d5b7a3bb58109abfb1a0683b5f704646c6"
+    },
+    "apps/screamingface-engine/tests/unit/test_run_create_router_limits.py": {
+      "base_blob": "7f68e037f17d430ff4d5d53dcaa49e1de53cea04",
+      "approved_blob": "d83515d89876eaefdd76094bf892cab33fbb8a0d"
+    },
+    "apps/screamingface-engine/tests/unit/test_url4_executor.py": {
+      "base_blob": "08b29300e1debdecec5d7b52cba15f63b0efce93",
+      "approved_blob": "d276a313119cee1ab966bf51c23e87d8a13aaad0"
+    }
+  }
+}

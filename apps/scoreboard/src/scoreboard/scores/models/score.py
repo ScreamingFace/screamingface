@@ -195,6 +195,13 @@ class BaseScore(BaseScoreboardModel):
     #
     # INVARIANT: NULL means "no archive-priced hit reported", NOT 0, as for the reported saving.
     cache_saved_cost_archive_usd = fields.DecimalField(max_digits=12, decimal_places=6, null=True)
+    # FEATURE: OME-1442 — unpublished old-SDK claims. Never project these into ScoreSchema:
+    # private exports authorize purges by their existing bytes; claims are operator-only.
+    claimed_run_cost_usd = fields.DecimalField(max_digits=12, decimal_places=6, null=True)
+    claimed_cache_saved_cost_usd = fields.DecimalField(max_digits=12, decimal_places=6, null=True)
+    claimed_cache_saved_cost_archive_usd = fields.DecimalField(
+        max_digits=12, decimal_places=6, null=True
+    )
     # INVARIANT: sha256 hex over the submission's recipe identity (benchmark, spec,
     # url4 expression, result numbers, provider order) — NOT submitted_by or client
     # metadata. Unique so the DB itself rejects a duplicate recipe, independent of

@@ -74,8 +74,8 @@
       <button type="button" class="btn--link board-desc__toggle" id="benchmark-desc-toggle" aria-controls="benchmark-desc" aria-expanded="false" hidden>Show more</button>
     </div>
 
-    <!-- A benchmark that publishes an overview gets its facts and one fold per topic here, under
-         the summary sentence. Filled and shown by benchmark.js; empty and hidden otherwise. -->
+    <!-- Authored overview and available benchmark details. Filled by benchmark.js;
+         hidden when neither has usable content. Sources also works without an overview. -->
     <div class="board-overview" id="benchmark-overview" data-section="overview" hidden></div>
     <section class="board-overview" id="benchmark-citation" aria-label="Benchmark sources" hidden></section>
 
@@ -184,6 +184,7 @@
   <script src="external-results.js" defer></script>
   <script src="revision-selector.js" defer></script>
   <script src="run-menu.js" defer></script>
+  <script src="benchmark-details.js" defer></script>
   <script src="benchmark-citation.js" defer></script>
   <script src="benchmark.js" defer></script>
   <script src="subscribe.js" defer></script>

@@ -1,0 +1,21 @@
+{
+  "issue": "OME-2259",
+  "branch": "OME-2259-sdk-router-fusion-synthesizer",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-26",
+  "reason": "Update test_router_member_surface.py, test_router_chat_placement.py, and test_router_last_refusals.py for lifted bare inline sf.Router support as the synthesizer of a root Fusion via sf.Synthesize(router): accept bare inline sf.Router in sf.Synthesize while keeping fusion holders, chat placement, and invalid non-block writer results refused.",
+  "files": {
+    "packages/screamingface/tests/test_router_chat_placement.py": {
+      "base_blob": "dd79b1826196df3b2f90092da82d52a57b292dc4",
+      "approved_blob": "27f958bcd48418e49f6ef0ba57c608ecd2b65e2d"
+    },
+    "packages/screamingface/tests/test_router_last_refusals.py": {
+      "base_blob": "06464f9c142143df8fae52444950d738bb9aa921",
+      "approved_blob": "cb1c7a77938e7fad0645d4a3994b05e28dd6e18d"
+    },
+    "packages/screamingface/tests/test_router_member_surface.py": {
+      "base_blob": "e3f6539484c6e2fd2554438cf6e1ce0fea3c6faa",
+      "approved_blob": "48dc29868b302a7cbbba633e0af54549539d28ea"
+    }
+  }
+}

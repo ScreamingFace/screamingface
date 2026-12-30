@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, overload
 
 from url4 import Expression, Source, Text, build
 
 from screamingface._core.ports import AsyncRunTransport, SyncRunTransport, _RunOutcome
-from screamingface._evaluation.capability_requirements import capabilities_for
+from screamingface._evaluation.capability_requirements import capabilities_for, needs_placement
+from screamingface._evaluation.classifier_preflight import (
+    preflight_classifiers_async,
+    preflight_classifiers_sync,
+    url4_routers,
+)
 from screamingface._evaluation.combine_spec import COMBINE_MODEL
 from screamingface._evaluation.model import (
     Candidate,
@@ -28,6 +34,9 @@ from screamingface._evaluation.operators import Stage, _OperatorCatalog
 from screamingface._evaluation.outcome import with_run_id
 from screamingface._evaluation.results import report_from_url4_outcome
 from screamingface._evaluation.router_ir import JOIN_MODEL as _ROUTER_JOIN_MODEL
+from screamingface._evaluation.router_member import router_selectors
+from screamingface._evaluation.router_places import routers_with_position
+from screamingface._evaluation.router_site_limit import check_evaluation_routers
 from screamingface._evaluation.router_topology import router_final_binding
 from screamingface._evaluation.source_run import sent_source_auth
 from screamingface._evaluation.topology import (
@@ -42,6 +51,7 @@ from screamingface._evaluation.topology import (
 from screamingface._operation_bindings import (
     FINAL_BINDING,
     GATE_BLOCK,
+    ROUTER_BLOCK,
     SOURCE_BINDING,
     block_join,
     gate_join,
@@ -59,6 +69,10 @@ from screamingface.url4 import (
 from screamingface.url4 import _calls as _url4_calls
 
 if TYPE_CHECKING:
+    from screamingface._evaluation.classifier_preflight import (
+        _AsyncClassifierReading,
+        _SyncClassifierReading,
+    )
     from screamingface._evaluation.outcome import _Settled
     from screamingface._evaluation.runner import (
         _AsyncCapabilityCheck,
@@ -68,6 +82,7 @@ if TYPE_CHECKING:
         _SyncEventObserver,
         _SyncOperatorLoading,
     )
+    from screamingface._surface.router import Router
 
 
 @overload
@@ -84,6 +99,7 @@ def evaluate_url4_sync(
     detach: Literal[False] = False,
     deadline_s: int | None = None,
     require_capabilities: _SyncCapabilityCheck | None = None,
+    load_classifiers: _SyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report: ...
 
@@ -102,6 +118,7 @@ def evaluate_url4_sync(
     detach: Literal[True] = ...,
     deadline_s: int | None = None,
     require_capabilities: _SyncCapabilityCheck | None = None,
+    load_classifiers: _SyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> str: ...
 
@@ -120,6 +137,7 @@ def evaluate_url4_sync(
     detach: bool = False,
     deadline_s: int | None = None,
     require_capabilities: _SyncCapabilityCheck | None = None,
+    load_classifiers: _SyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report | str: ...
 
@@ -137,6 +155,7 @@ def evaluate_url4_sync(  # noqa: PLR0915 - the phases of the run, in order
     detach: bool = False,
     deadline_s: int | None = None,
     require_capabilities: _SyncCapabilityCheck | None = None,
+    load_classifiers: _SyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report | str:
     """Execute one already-linked evaluation expression unchanged; with ``detach``, register its
@@ -153,6 +172,8 @@ def evaluate_url4_sync(  # noqa: PLR0915 - the phases of the run, in order
     _evaluation_options(on_event, progress)
     replay = _replayed_url4(url4)
     candidate = replay.candidate
+    # FEATURE (C16): the Router limit needs only this text, so it asks the Engine nothing.
+    check_evaluation_routers(candidate.url4)
     # FEATURE (SyftHub route, PD41 steps 3 and 4): refuse a source run that cannot work, before
     # the capability read (SE-9).
     # The header goes only on a run that can read a source (PD59).
@@ -180,6 +201,8 @@ def evaluate_url4_sync(  # noqa: PLR0915 - the phases of the run, in order
     if replay_frozen_copy is not None:
         candidate = _with_replay_frozen_copy(candidate, replay_frozen_copy)
     candidate = _cache_intent(candidate, use_cache)
+    # FEATURE (C17): the last check before the Run exists, as for Recipes.
+    preflight_classifiers_sync(_scored_routers(replay, replay_frozen_copy), load_classifiers)
     if detach:
         return transport.register_run(
             None, (candidate,), detach=True, deadline_s=deadline_s, source_auth=source_auth
@@ -253,7 +276,21 @@ def _replay_capabilities(
     """
 
     frozen_copy = capture or replay_frozen_copy is not None
-    return capabilities_for((replay.candidate.kind,), frozen_copy=frozen_copy, source=source)
+    return capabilities_for(
+        (replay.candidate.kind,),
+        frozen_copy=frozen_copy,
+        source=source,
+        placed=needs_placement(replay.candidate),
+    )
+
+
+def _scored_routers(replay: _Replay, replay_frozen_copy: str | None) -> tuple[Router, ...]:
+    """The Routers whose classifier this run would ask (C17).
+
+    INVARIANT (C13): a replay from a frozen copy asks none: it reads the sealed scores.
+    """
+
+    return url4_routers(replay.candidate) if replay_frozen_copy is None else ()
 
 
 def _cache_intent(candidate: Candidate, use_cache: bool) -> Candidate:
@@ -275,6 +312,7 @@ async def evaluate_url4_async(
     detach: Literal[False] = False,
     deadline_s: int | None = None,
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    load_classifiers: _AsyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report: ...
 
@@ -293,6 +331,7 @@ async def evaluate_url4_async(
     detach: Literal[True] = ...,
     deadline_s: int | None = None,
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    load_classifiers: _AsyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> str: ...
 
@@ -311,6 +350,7 @@ async def evaluate_url4_async(
     detach: bool = False,
     deadline_s: int | None = None,
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    load_classifiers: _AsyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report | str: ...
 
@@ -328,6 +368,7 @@ async def evaluate_url4_async(  # noqa: PLR0915 - see evaluate_url4_sync
     detach: bool = False,
     deadline_s: int | None = None,
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    load_classifiers: _AsyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report | str:
     """Asynchronously execute one already-linked evaluation expression unchanged."""
@@ -343,6 +384,8 @@ async def evaluate_url4_async(  # noqa: PLR0915 - see evaluate_url4_sync
     _evaluation_options(on_event, progress)
     replay = _replayed_url4(url4)
     candidate = replay.candidate
+    # FEATURE (C16): see the sync twin.
+    check_evaluation_routers(candidate.url4)
     # FEATURE (SyftHub route, PD41 steps 3 and 4): refuse a source run that cannot work, before
     # the capability read (SE-9).
     # The header goes only on a run that can read a source (PD59).
@@ -368,6 +411,8 @@ async def evaluate_url4_async(  # noqa: PLR0915 - see evaluate_url4_sync
     if replay_frozen_copy is not None:
         candidate = _with_replay_frozen_copy(candidate, replay_frozen_copy)
     candidate = _cache_intent(candidate, use_cache)
+    # FEATURE (C17): see the sync twin.
+    await preflight_classifiers_async(_scored_routers(replay, replay_frozen_copy), load_classifiers)
     if detach:
         return await transport.register_run(
             None, (candidate,), detach=True, deadline_s=deadline_s, source_auth=source_auth
@@ -479,7 +524,7 @@ def _replayed_url4(
     calls = {name: (call.model, call.dependencies) for name, call in parsed_calls.items()}
     final = (
         router_final_binding(candidate, topology, calls)
-        if topology.kind == "router"
+        if ROUTER_BLOCK.fullmatch(topology.binding)
         else _final_binding(candidate.intent.value, calls, topology)
     )
     # C15 (C1): walk the topology the check returns; a Router's names its checked synthesizer kind.
@@ -500,6 +545,7 @@ def _replayed_url4(
     recovered = _candidate_from_topology(url4, topology, bindings, calls, selected, selectors)
     labels = {operation.id: operation.label for operation in recovered.operations}
     kinds = {operation.id: operation.kind for operation in recovered.operations}
+    classifiers = router_selectors(recovered.operations)
     seeded = tuple(
         f"{operation_id} ({labels[operation_id]})"
         for binding, call in parsed_calls.items()
@@ -508,7 +554,7 @@ def _replayed_url4(
         # P18: a sample seed is part of the method (sf.Consistency); the author cannot drop it.
         and kinds[operation_id] != "sample"
         # 2A: a Router's classifier is not a Candidate model, so the answer seed never reaches it.
-        and not (topology.kind == "router" and kinds[operation_id] == "selector")
+        and operation_id not in classifiers
         and any(name == _SEED_PARAM for name, _ in call.params)
     )
     return _Replay(recovered, pinned, seeded)
@@ -541,6 +587,8 @@ def _candidate_from_topology(
         for name in bindings
         if name in selected
     )
+    # Decision 2A: a Router's classifier call is an operation, not one of the Candidate's models.
+    classifiers = frozenset(name.removeprefix("op_") for name in router_selectors(operations))
     members = (
         tuple(
             _member_projection(
@@ -550,21 +598,19 @@ def _candidate_from_topology(
                 # PD33: a source member calls no model (PD52: its call reads no model's answer).
                 models=()
                 if member.kind == "source"
-                else _models(_result_binding(member), calls, selectors),
+                else _models(_result_binding(member), calls, selectors, classifiers),
             )
             for member in topology.members
         )
         if topology.kind in {"fusion", "corrective_loop"}
         else ()
     )
-    # Decision 2A: a Router's classifier call is an operation, not one of the Candidate's models.
-    classifier = None if topology.router is None else topology.router.classifier
     # C15: a Router's models follow its validated bindings, the compiler's author order.
-    order = None if topology.router is None else bindings
+    routers = _router_model_calls(topology)
     models = (
         tuple(dict.fromkeys(calls[name][0] for name in bindings if calls[name][0] != COMBINE_MODEL))
         if corrective
-        else _models(_result_binding(topology), calls, selectors, classifier, order)
+        else _models(_result_binding(topology), calls, selectors, classifiers, routers)
     )
     return _compiled_candidate(
         name=topology.name,
@@ -615,12 +661,13 @@ def _direct_fusion_output_names(value: _RecipeTopology) -> dict[str, str]:
 
 
 def _child_nodes(node: _RecipeTopology) -> tuple[_RecipeTopology, ...]:
-    """The recipe children a Fusion name walk enters (E4c: a Gate's panel and recipe branches)."""
+    """The recipe children a Fusion name walk enters (E4c: a Gate's panel or Router decision, and
+    its recipe branches)."""
 
     if node.kind == "gate":
         return tuple(
             child
-            for child in (node.panel, node.then_branch, node.otherwise_branch)
+            for child in (node.panel, node.decision, node.then_branch, node.otherwise_branch)
             if isinstance(child, _RecipeTopology)
         )
     return node.stages if node.kind == "pipeline" else node.members
@@ -714,32 +761,45 @@ def _with_join_edges(
     return edges
 
 
+def _router_model_calls(topology: _RecipeTopology) -> dict[str, tuple[str, ...]]:
+    """Each model call of a placed Router, mapped to its candidates, default and synthesizer."""
+
+    groups: dict[str, tuple[str, ...]] = {}
+    for node in routers_with_position(topology):
+        assert node.router is not None
+        synthesizer = node.router.synthesizer
+        names = (*node.router.opened, *(() if synthesizer is None else (synthesizer,)))
+        groups |= dict.fromkeys(names, names)
+    return groups
+
+
 def _models(
     name: str,
     calls: dict[str, tuple[str, tuple[str, ...]]],
     selectors: dict[str, tuple[str, ...]],
-    excluded: str | None = None,
-    order: Iterable[str] | None = None,
+    excluded: frozenset[str] = frozenset(),
+    routers: Mapping[str, tuple[str, ...]] = MappingProxyType({}),
 ) -> tuple[str, ...]:
     """The routes ``name`` reaches, in call order; ``selectors`` maps a Gate's JOIN to its own.
-    ``excluded`` is a call that is not a model of the Candidate (a Router's classifier).
-    ``order`` replaces call order with a Router's bindings: candidates, default, synthesizer.
+    ``excluded`` are calls that are not models of the Candidate (each Router's classifier).
+    ``routers`` maps each model call of a Router to all of them, in author order.
 
     WHY a selector moves to its JOIN (E4c): the url4 hoists a selector call above its Gate tree,
     but the compiler lists a Gate's models as panel, bodies, then selectors (``_Gate._resolved``),
     and a Candidate's models are ordered.
-    WHY a Router's bindings (C15): its url4 nests the synthesis call in the panel, ahead of the
-    default's source, so call order would list the synthesizer before a distinct default.
+    WHY a Router's calls stand together at the first one (C15): its url4 nests the synthesis call
+    in the panel, ahead of the default's source, so call order would list the synthesizer before a
+    distinct default.
     """
 
     selected = _dependency_closure(name, calls)
     hoisted = {selector for join in selected for selector in selectors.get(join, ())}
     ordered: list[str] = []
-    for key in calls if order is None else order:
+    for key in dict.fromkeys(item for call in calls for item in routers.get(call, (call,))):
         # PD33: a source call is not a model of the Candidate.
         if SOURCE_BINDING.fullmatch(key) is not None:
             continue
-        if key in selected and key not in hoisted and key != excluded:
+        if key in selected and key not in hoisted and key not in excluded:
             ordered.extend((key, *selectors.get(key, ())))
     # INVARIANT: the combine route is a join, never a model a Run needs available.
     return tuple(

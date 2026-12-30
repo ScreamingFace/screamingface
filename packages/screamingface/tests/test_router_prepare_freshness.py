@@ -148,6 +148,7 @@ def test_a_same_client_bound_vote_evaluation_revalidates_then_registers_by_refer
     mode: str,
 ) -> None:
     engine = SameClient((operator_catalog(), operator_catalog(304)), routes_of(vote_router()))
+    engine._answers[1] = document(ROUTER_ID, INPUT_REF_ID, "router-placement-v1")
 
     outcome, port = evaluated(engine, mode)
 
@@ -161,6 +162,7 @@ def test_a_same_client_bound_vote_evaluation_revalidates_then_registers_by_refer
 @MODES
 def test_an_unbound_vote_evaluation_after_preparing_reuses_the_warm_catalog(mode: str) -> None:
     engine = SameClient((operator_catalog(),), routes_of(vote_router()))
+    engine._answers[1] = document(ROUTER_ID, INPUT_REF_ID, "router-placement-v1")
 
     outcome, _ = evaluated(engine, mode, bind=False)
 
@@ -203,7 +205,7 @@ def test_a_bound_router_with_no_vote_leaves_the_warm_catalog_to_an_unbound_vote(
     # revalidate, so an unbound Vote in the same evaluation reuses the warm copy within max-age.
     routes = [*routes_of(vote_router()), *routes_of(router())]
     engine = SameClient((operator_catalog(), operator_catalog(304)), routes)
-    engine._answers.append(document(ROUTER_ID, INPUT_REF_ID))
+    engine._answers.append(document(ROUTER_ID, INPUT_REF_ID, "router-placement-v1"))
 
     outcome = mixed(engine, mode)
 
@@ -266,7 +268,9 @@ def test_a_same_client_bound_vote_chat_refuses_a_definition_that_drifted(
 def test_a_same_client_bound_vote_chat_revalidates_then_sends(
     asynchronous: bool, mode: str
 ) -> None:
-    engine = _ChatInputs(operators=(operator_catalog(), operator_catalog(304)))
+    catalogs = (operator_catalog(), operator_catalog(304))
+    both = document(ROUTER_ID, INPUT_REF_ID, "router-placement-v1")
+    engine = _ChatInputs(operators=catalogs, capabilities=(document(ROUTER_ID, INPUT_REF_ID), both))
 
     outcome = chatted(engine, mode, asynchronous)
 

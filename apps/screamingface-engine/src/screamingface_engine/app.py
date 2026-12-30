@@ -40,6 +40,7 @@ from screamingface_engine.artifacts.wiring import (
 from screamingface_engine.auth import Clock, default_clock, install_problem_handlers
 from screamingface_engine.benchmarks import EMPTY_BENCHMARKS, BenchmarkRegistry
 from screamingface_engine.benchmarks.builtins import BUILTIN_BENCHMARKS
+from screamingface_engine.benchmarks.registry import declared_assets_root
 from screamingface_engine.candidate_outcomes import CandidateOutcomeStream
 from screamingface_engine.catalog import build_executable_catalog_service
 from screamingface_engine.catalog.cache import CatalogService
@@ -65,6 +66,7 @@ from screamingface_engine.metrics import (
     register_events_metrics,
     register_lost_run_metrics,
     register_max_deliveries_metrics,
+    register_prepared_metrics,
     register_queue_metrics,
     register_reaper_metrics,
     register_runner_demand_metrics,
@@ -84,6 +86,7 @@ from screamingface_engine.rest import (
     operator_router,
 )
 from screamingface_engine.rest import router as rest_router
+from screamingface_engine.rest.benchmarks import install_benchmark_assets_root
 from screamingface_engine.rest.cache_entries import router as cache_entries_router
 from screamingface_engine.rest.chat_completions import install_chat_state
 from screamingface_engine.rest.chat_completions import router as chat_router
@@ -348,6 +351,12 @@ def _register_runner_metrics(app: FastAPI) -> None:
     register_queue_metrics(app.state.metrics, lambda: app.state.job_runner)
     register_max_deliveries_metrics(app.state.metrics, lambda: app.state.max_deliveries_advisor)
     register_lost_run_metrics(app.state.metrics, lambda: app.state.lost_run_sweeper)
+    # Unit 6, C14: `getattr`, because the prepared parts are published after this registration.
+    register_prepared_metrics(
+        app.state.metrics,
+        lambda: getattr(app.state, "prepared_stops", None),
+        lambda: getattr(app.state, "prepared_outcomes", None),
+    )
     # WHY the publisher getter reaches through `job_runner.publisher` rather than a field of
     # its own: the queue runner is the one thing on `app.state` that already holds the
     # `JetStreamPublisher` the App's own writers (the queued-cancel tombstone) use — the same
@@ -1117,6 +1126,10 @@ def create_app_from_env() -> FastAPI:  # pragma: no cover - env/NATS wiring (INF
         span_sink=control_plane_span_sink(os.environ),
         outcomes=outcomes,
     )
+    # REGRESSION (OME-1821, PR #2327 review): the benchmark image serves this App beside its
+    # bundles, so its dataset-id lookup checks the committed table against them; the
+    # control-plane image declares no root and stays on the committed table.
+    install_benchmark_assets_root(app, declared_assets_root(os.environ))
     # The App owns the configured limits: declare the shared events stream (and apply a
     # changed limit) before the first request, and fail startup on a config it cannot apply.
     app.router.on_startup.append(stream.declare_events_stream)

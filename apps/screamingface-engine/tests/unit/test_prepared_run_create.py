@@ -85,7 +85,12 @@ def _engine(
     state.run_drivers = _Drivers()
     state.prepared_inputs = world.store() if store else None
     key = None if grant is None else SecretStr(grant)
-    state.settings = state.settings.model_copy(update={"prepared_input_grant_key": key})
+    state.settings = state.settings.model_copy(
+        update={
+            "prepared_input_grant_key": key,
+            "advertised_capabilities": ["router-v1", "router-placement-v1"],
+        }
+    )
     return engine
 
 

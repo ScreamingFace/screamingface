@@ -207,6 +207,7 @@ class PreparedInputAuthority(Protocol):
 
         Raises:
             PreparedInputUnavailable: a binding is denied, missing or expired.
+            PreparedInputInvalid: the authority found held bytes that are not whole.
             PreparedInputOutage: the authority could not answer.
         """
         ...
@@ -215,6 +216,8 @@ class PreparedInputAuthority(Protocol):
         """The bytes of one generation, kind and digest, for every grant in ``group``, else None.
 
         Raises:
+            PreparedInputInvalid: the group's own held bytes are not whole (size, digest or
+                codec); decided only once every other check has passed.
             PreparedInputOutage: the authority or its store could not answer.
         """
         ...
@@ -237,7 +240,8 @@ async def resolve_authorized_definitions(
         ValueError: a reference is not ``sha256:`` and 64 lowercase hex digits; nothing is asked.
         PreparedInputUnavailable: a binding is denied, its bytes are not released, or one digest
             was granted under two generations.
-        PreparedInputInvalid: a definition's bytes fail #2420's verification.
+        PreparedInputInvalid: a definition's bytes fail #2420's verification, or the authority
+            found its held bytes not whole; raised by the authority, propagated unchanged.
         PreparedInputOutage: the authority could not answer, or its reply is not the request.
     """
 
@@ -271,6 +275,7 @@ async def read_authorized(authority: PreparedInputAuthority, source: SourceBindi
 
     Raises:
         PreparedInputUnavailable: the source is denied, or its bytes are not released.
+        PreparedInputInvalid: the authority found its held bytes not whole; propagated unchanged.
         PreparedInputOutage: the authority could not answer, or its reply is not the request.
     """
 

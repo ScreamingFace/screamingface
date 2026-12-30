@@ -1,0 +1,17 @@
+{
+  "issue": "OME-2228",
+  "branch": "OME-2228-engine-per-caller-stop-marker-cap",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-21",
+  "reason": "Approve updating helper _previous_engine in test_run_migration_prepared_inputs.py (copy migrations sorted before 0005 instead of != 0005 so additive 0006 keeps the 0005 rollback test accurate) and adding **charge: object to fake _Terminals.mark in test_prepared_stop_budget.py so per-caller stop-marker accounting passes keyword caller and caller_cap through PreparedTerminals.mark while preserving existing assertions and log tuples.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_run_migration_prepared_inputs.py": {
+      "base_blob": "fec42ff52f5eeb0cc9f9f9d0f4b7c3ddd0cd71bf",
+      "approved_blob": "345c3b21652dd0c9f0693266ef8c3a068a8205d9"
+    },
+    "apps/screamingface-engine/tests/unit/test_prepared_stop_budget.py": {
+      "base_blob": "f404c0dcaae7240ebc0e7e3490e82a457cd741b1",
+      "approved_blob": "f94a0c1e956b41c514b79b378b4e08b65046e300"
+    }
+  }
+}

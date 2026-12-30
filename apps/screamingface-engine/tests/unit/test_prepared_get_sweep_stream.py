@@ -37,7 +37,7 @@ from screamingface_engine.adapters.queue_runner import QUEUE_LOST, QueueJobRunne
 from screamingface_engine.runs.prepared_get_sweep import REPAIR_AFTER, PreparedGetSweeper
 from screamingface_engine.runs.prepared_stops import PreparedStops, prepared_failure
 from screamingface_engine.runs.prepared_terminals import PreparedTerminals
-from screamingface_engine.subjects import EVENTS_STREAM, subject_for
+from screamingface_engine.subjects import EVENTS_STREAM, RUN_ROOT_NODE, subject_for
 from screamingface_engine.ws.replay import resume_frames
 from url4.streaming.codec import decode
 from url4.streaming.interfaces import StreamNotFoundError
@@ -125,7 +125,7 @@ async def test_the_repair_writes_once_finds_its_terminal_and_writes_again_after_
     assert (first.data.status, first.data.error, first.source, first.sequence) == (
         "succeeded",
         None,
-        source_for(target.topic),
+        source_for(target.topic, RUN_ROOT_NODE),
         "1",
     )
 

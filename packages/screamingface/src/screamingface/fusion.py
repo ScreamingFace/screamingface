@@ -417,20 +417,34 @@ def _synthesizer(value: object, members: tuple[Recipe, ...]) -> Recipe | Reducer
         for step in (*_narrow_steps(value), value):
             step._check_members(len(members))
         return value
-    return _recipe(value, "the writer")
+    # WHY lazy: router_positions.py builds on this module's recipes.
+    from screamingface._surface.router_positions import is_inline_router, is_router
+
+    # C18: a sf.Router writes only a block with no sf.Router member.
+    writes = is_inline_router(value) and not any(is_router(member) for member in members)
+    return _recipe(value, "the writer", allow_router=writes)
 
 
 def _members(values: object, kind: str = "Fanout") -> tuple[Recipe, ...]:
     """The checked members of a ``Fanout`` (and of the FusionNode it lowers to)."""
     if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
         raise TypeError(f"sf.{kind} members must be an ordered sequence of model routes or Recipes")
-    # PD36: a member is one of the two places that can hold a source.
+    # WHY lazy: both modules build on this module's recipes.
+    from screamingface._surface.gate import Gate
+    from screamingface._surface.router_positions import check_router_members, is_router
+
+    # PD36: a member is one of the two places that can hold a source. C18: a member can also be a
+    # sf.Router, but not the generated Gate of one, which is only a sf.Pipeline stage.
     selected = tuple(
-        _recipe(value, f"sf.{kind} member", allow_optional=True, allow_source=True)
+        _recipe(
+            value,
+            f"sf.{kind} member",
+            allow_optional=True,
+            allow_source=True,
+            allow_router=is_router(value),
+        )
         for value in values
     )
-    # WHY lazy: the surface Gate builds on this module's recipes.
-    from screamingface._surface.gate import Gate
 
     for position, member in enumerate(selected, start=1):
         if isinstance(member, Gate) and member._budget_condition() is not None:
@@ -448,6 +462,7 @@ def _members(values: object, kind: str = "Fanout") -> tuple[Recipe, ...]:
             )
     if not selected:
         raise ValueError(f"a sf.{kind} requires at least one member")
+    check_router_members(selected)
     return selected
 
 

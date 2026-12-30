@@ -193,10 +193,12 @@ class CandidateOutcome:
     # The grant the run's child reported, when it reported one. WHY not compared: copies of one
     # verdict may carry it or not.
     end_report: EndReport | None = field(default=None, compare=False)
+    # Whether the run's own terminal frame called its failure permanent; None when unknown. WHY
+    # not compared: copies of one verdict from an older producer do not carry it.
+    permanent: bool | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
-        if self.end_report is not None and self.admission_id is None:
-            raise ValueError("an end report rides only a proposal that names its admission")
+        _check_carried(self)
         if self.record is not None:
             if not isinstance(self.record, Mapping):
                 raise ValueError("an outcome's record is a JSON object")
@@ -220,6 +222,14 @@ class CandidateOutcome:
             )
         if self.finished_at.utcoffset() is None:
             raise ValueError("an outcome's finished_at must be timezone-aware")
+
+
+def _check_carried(outcome: CandidateOutcome) -> None:
+    """Refuse an end report without its admission, and a permanence that is not a bool."""
+    if outcome.end_report is not None and outcome.admission_id is None:
+        raise ValueError("an end report rides only a proposal that names its admission")
+    if outcome.permanent is not None and not isinstance(outcome.permanent, bool):
+        raise ValueError("an outcome's permanent is a bool")
 
 
 def encode_outcome(topic: str, outcome: CandidateOutcome) -> bytes:
@@ -247,6 +257,8 @@ def encode_outcome(topic: str, outcome: CandidateOutcome) -> bytes:
     if outcome.end_report is not None:
         report = outcome.end_report
         body["end_report"] = {"claim_id": str(report.claim_id), "epoch": report.epoch}
+    if outcome.permanent is not None:
+        body["permanent"] = outcome.permanent
     payload = json.dumps(body, separators=(",", ":")).encode()
     if len(payload) > MAX_OUTCOME_BYTES:
         raise ValueError(f"an outcome is at most {MAX_OUTCOME_BYTES} bytes; this one is larger")
@@ -276,6 +288,10 @@ def decode_outcome(payload: bytes) -> tuple[str, CandidateOutcome]:
     record = body.get("record")
     if record is not None and not isinstance(record, dict):
         raise ValueError("an outcome's record is a JSON object")
+    permanent = body.get("permanent")
+    # WHY bool apart: 1 and 0 are ints to JSON readers, never a permanence.
+    if permanent is not None and not isinstance(permanent, bool):
+        raise ValueError("an outcome's permanent is a JSON boolean")
     outcome = CandidateOutcome(
         cast(OutcomeStatus, status),
         error_code,
@@ -284,6 +300,7 @@ def decode_outcome(payload: bytes) -> tuple[str, CandidateOutcome]:
         cast(dict[str, Any] | None, record),
         _admission_id(body.get("admission_id")),
         _end_report(body.get("end_report")),
+        permanent,
     )
     return topic, outcome
 

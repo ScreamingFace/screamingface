@@ -208,7 +208,6 @@ _REFUSED = [
     pytest.param('["router-input-ref-v1"]', id="router-input-ref-v1"),
     pytest.param('["router-placement-v1"]', id="router-placement-v1"),
     pytest.param('["e4c-branch-v1"]', id="e4c-branch-v1"),
-    pytest.param('["router-placement-v1", "router-v1"]', id="router-set"),
 ]
 
 
@@ -228,8 +227,12 @@ def test_the_code_seam_refuses_invalid_capabilities_as_the_env_does() -> None:
     # WHY the reason, not only the field: an unknown field is refused too, for another reason.
     assert "requires 'router-v1'" in str(missing_base.value)
 
-    with pytest.raises(ValidationError) as deferred:
+    with pytest.raises(ValidationError) as placement_missing_base:
         Settings(advertised_capabilities=["router-placement-v1"])
+    assert "requires 'router-v1'" in str(placement_missing_base.value)
+
+    with pytest.raises(ValidationError) as deferred:
+        Settings(advertised_capabilities=["e4c-branch-v1"])
     assert "unrecognized" in str(deferred.value)
 
 

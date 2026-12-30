@@ -1,0 +1,13 @@
+{
+  "issue": "OME-2232",
+  "branch": "OME-2232-engine-c14-topic-owners",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-22",
+  "reason": "Approve updating line 114 of test_run_migration_marker_callers.py from shipped[-2:] == [PREVIOUS, NAME] to shipped[shipped.index(PREVIOUS) + 1] == NAME so 0006 stays directly after 0005 while additive migration 0007 follows 0006.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_run_migration_marker_callers.py": {
+      "base_blob": "e293eb29abbe1e530c711d289a96a04738ef6f2b",
+      "approved_blob": "dd6037bf3a5e5d1cba1313147af9969f6c51c944"
+    }
+  }
+}

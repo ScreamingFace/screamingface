@@ -4,7 +4,7 @@ from tortoise.migrations import operations as ops
 
 
 class Migration(migrations.Migration):
-    dependencies = [("models", "0029_benchmark_overview")]
+    dependencies = [("models", "0030_score_cost_claims")]
 
     initial = False
 

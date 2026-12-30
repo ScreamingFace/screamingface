@@ -1,0 +1,21 @@
+{
+  "issue": "OME-2256",
+  "branch": "OME-2256-sdk-router-gate-branch",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-26",
+  "reason": "Update three existing test files for lifted bare inline sf.Router support in sf.Gate then=/otherwise= branches: accept a bare inline Router while preserving composite-holder refusals in test_router_gate_branch.py, update topology reader expectations for gate-then and gate-otherwise in test_router_chat_placement.py while preserving chat refusals, and allow router in the two Gate branch positions while keeping other holders refused in test_router_member_surface.py.",
+  "files": {
+    "packages/screamingface/tests/test_router_chat_placement.py": {
+      "base_blob": "535010513da6f8db68c3a02c56980f5b50642f94",
+      "approved_blob": "dd79b1826196df3b2f90092da82d52a57b292dc4"
+    },
+    "packages/screamingface/tests/test_router_gate_branch.py": {
+      "base_blob": "d3e3dbf76dfba7e642551b9d5385a7312155d70b",
+      "approved_blob": "165e304adcb2ea308c89655ac2126740677dd583"
+    },
+    "packages/screamingface/tests/test_router_member_surface.py": {
+      "base_blob": "38c7978f47049826a8106d824bff40cba22c0fc6",
+      "approved_blob": "27e61cadff0d2616f07c67f5f35d81cf9484a992"
+    }
+  }
+}

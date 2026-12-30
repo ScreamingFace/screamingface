@@ -9,8 +9,9 @@ FEATURE: ``Gate(*, when, then, otherwise=None, abstain_if=None)`` is the one bra
   ``sf.labels(sel).has("x")``); it is a recipe: the candidate, a Pipeline stage or a branch.
 
 ``then=`` and ``otherwise=`` each take a reducer step (panel gates), a recipe (a model route, a
-``sf.Model``, a chain, another input ``sf.Gate``) or an outcome: ``sf.abstain()`` or ``sf.fail()``
-(the word ``"abstain"`` is the E4b spelling of ``sf.abstain()`` and still works).
+``sf.Model``, a chain, another input ``sf.Gate``, a ``sf.Router`` when the Gate is the whole
+candidate or closes its one block) or an outcome: ``sf.abstain()`` or ``sf.fail()`` (the word
+``"abstain"`` is the E4b spelling of ``sf.abstain()`` and still works).
 A branch that is not taken makes zero model calls, and the report says why. An N-way choice is
 nested Gates. ``otherwise`` left out means ``sf.abstain()`` (and "skip" for a Fanout member Gate).
 A Gate takes a recipe ``otherwise`` only when its comparison is false: when the panel gave no
@@ -25,7 +26,7 @@ gate compiles to the gated branch shape (``_evaluation/branch.py``).
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal, TypeGuard, cast
 
 from screamingface._surface.budget import BudgetCondition, Estimate
@@ -77,7 +78,6 @@ _GUARD_RULE = (
     "sf.Gate when= takes a condition such as sf.label(sel) == 'x'; a guard cannot run Python code"
 )
 _PANEL_STEP = "a step in {name}= needs a panel: put the sf.Gate after a sf.Fanout, or give a recipe"
-_ROUTER_BRANCH = "sf.Gate {name}= cannot be a sf.Router: a sf.Router runs only at the root"
 
 
 def _branch_rule(name: str) -> str:
@@ -119,6 +119,9 @@ class Gate(Step, Recipe):
     abstain_if: GateBand | None
     # E4c budget (BU-3): the author's sf.Estimate of each branch, unwrapped from then=/otherwise=.
     estimates: tuple[Estimate | None, Estimate | None]
+    # C18: whether a sf.Cascade line made this Gate (``line_gate``). No value shows it, because the
+    # Gate equals the one an author writes; only the block rule of a Router tier reads it.
+    _line: bool = field(compare=False)
 
     def __init__(
         self,
@@ -141,6 +144,7 @@ class Gate(Step, Recipe):
         )
         object.__setattr__(self, "estimates", (then_estimate, otherwise_estimate))
         object.__setattr__(self, "abstain_if", _band(abstain_if, when))
+        object.__setattr__(self, "_line", False)
         if panel:
             _check_panel(self)
             _check_by_lowering(self)
@@ -222,6 +226,25 @@ class Gate(Step, Recipe):
     __hash__: ClassVar[Any] = None
 
 
+def line_gate(*, when: Condition, then: Step, otherwise: Branch) -> Gate:
+    """The Gate of one ``sf.Cascade`` line; ``otherwise`` is the last tier or the later tiers.
+
+    WHY a factory and not an argument of ``sf.Gate``: an author's Gate refuses a branch that holds
+    a sf.Router, and the later tiers of a sf.Cascade are such a branch. The sf.Cascade has checked
+    each of its tiers, the last one included.
+    """
+
+    # WHY lazy: as in _recipe_branch.
+    from screamingface._surface.router_positions import holds_router
+
+    routed = holds_router(otherwise)
+    gate = Gate(when=when, then=then, otherwise=None if routed else otherwise)
+    if routed:
+        object.__setattr__(gate, "otherwise", otherwise)
+    object.__setattr__(gate, "_line", True)
+    return gate
+
+
 def is_skip_member(value: object) -> TypeGuard[Gate]:
     """Whether a Fanout member is a skip-Gate (ans:Q16, SM-8): the one surface test of it."""
 
@@ -297,17 +320,17 @@ def _recipe_branch(value: Recipe, name: str) -> Recipe:
     # WHY lazy: corrective imports the recipe machinery this module builds on, and so does the
     # Router; importing them here keeps this module free of a load-order dependency on either.
     from screamingface._surface.budget import WithBudget
-    from screamingface._surface.router import Router
+    from screamingface._surface.router_positions import accepts_router, is_inline_router
     from screamingface.corrective import CorrectiveLoop, SelfCorrective
 
     if isinstance(value, WithBudget):
         raise ValueError(_BU11)  # BU-11
     if isinstance(value, CorrectiveLoop | SelfCorrective):
         raise ValueError(GATE_IN_LOOP)  # GT-27 (ans:Q26)
-    if isinstance(value, Router):
-        # INVARIANT (C15 rule 2, C18): only the root may be a sf.Router, and a branch is below it.
-        # Only the Router is refused here; every other recipe keeps its current checks and timing.
-        raise TypeError(_ROUTER_BRANCH.format(name=name))
+    # INVARIANT (C18): a branch can be a sf.Router with an inline definition, never a recipe that
+    # holds one. The place that takes this Gate refuses it anywhere but at the root.
+    if accepts_router(value, f"sf.Gate {name}=", allowed=is_inline_router(value)):
+        return value
     # WHY lazy: as above. PD36 (spec D16.3): a Gate branch cannot hold a source in v1.
     from screamingface._surface.source_positions import holds_source, source_refused
 

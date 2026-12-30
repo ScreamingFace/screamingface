@@ -41,7 +41,7 @@ def test_a_start_without_them_is_todays_message_byte_for_byte() -> None:
 
 
 def test_a_worker_of_this_version_reads_version_3() -> None:
-    assert job_env.SUPPORTED_SPEC_MAJORS == {"1", "2", "3"}
+    assert job_env.SUPPORTED_SPEC_MAJORS == {"1", "2", "3", "4"}
 
 
 def test_the_runner_reads_the_prefix_and_flag_back() -> None:

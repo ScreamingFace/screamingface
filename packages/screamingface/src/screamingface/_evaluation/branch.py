@@ -16,6 +16,8 @@ spec is the intent of a combine call, so the url4 decode reads it from the JOIN 
 and, once at the top of each Gate tree that reads a selector, ``keywords_N`` (the pure KEYWORDS
 source, which also returns the Case input summary) and each LLMClassifier call ``selector_N`` at the
 lowest scope that holds every Gate that reads it (``;optional``: a failed call takes the default).
+A Gate whose decision is a sf.Router (C18) reads the Router's JOIN as a panel Gate reads its combine
+call: ``router_N_block`` stands before ``gate_N_block`` and the then body reads it.
 STORY: OPEN returns a one-item collection only for the branch DECIDE chose, and url4 runs no
 element of an empty collection, so the other body never runs.
 
@@ -57,8 +59,9 @@ from url4 import ref as url4_ref
 
 from screamingface._evaluation.combine_spec import canonical_json
 from screamingface._evaluation.model import _compiled_operation
+from screamingface._evaluation.router_ir import classify_fingerprint
 from screamingface._evaluation.topology import _BranchWord, _RecipeTopology
-from screamingface._operation_bindings import gate_join
+from screamingface._operation_bindings import SOURCE_BINDING, block_join
 from screamingface._surface.selectors import LLMClassifier, RegexClassifier, Selector
 from screamingface.branch import (
     GATE_IN_LOOP,
@@ -80,6 +83,7 @@ if TYPE_CHECKING:
         _ResolvedRecipe,
     )
     from screamingface._evaluation.topology import _SignalTopology
+    from screamingface._surface.router import Router
 
 BRANCH_PREFIX = "/ensemble/branch/v1"
 AFTER_ROUTE = f"{BRANCH_PREFIX}/after"
@@ -91,7 +95,9 @@ GATE_SPEC_SCHEMA = "screamingface.gate-spec.v1"
 _ENSEMBLE = "/ensemble/"
 # The bindings any scope may read: the Case input, and a nested Recipe invocation's input.
 _ALWAYS_IN_SCOPE = frozenset({"input", "_sf_recipe_input"})
-_REFERENCE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
+# INVARIANT: url4 reads `$$` as one literal dollar, left to right, before any reference, so only an
+# odd run of dollars reads a name. A prompt has each `$` doubled: `$$name` in it is text.
+_REFERENCE = re.compile(r"(?<!\$)(?:\$\$)*\$([A-Za-z_][A-Za-z0-9_]*)")
 _SLOT_NAMES = {"then": "then", "otherwise": "else"}
 
 type _Path = tuple[tuple[int, str], ...]
@@ -159,11 +165,12 @@ def _scan(root: object) -> _Tree:
 
 @dataclass(slots=True)
 class _BranchState:
-    """Candidate-wide counters and the active Gate tree (one per compiler)."""
+    """Candidate-wide counters, a sf.Router's too, and the active Gate tree (one per compiler)."""
 
     gates: int = 0
     keywords: int = 0
     selector_calls: int = 0
+    routers: int = 0
     selector_ids: dict[str, str] = field(default_factory=dict)
     tree: _Tree | None = None
     path: _Path = ()
@@ -440,6 +447,8 @@ class _Gate:
         compiler, node = self._compiler, self._node
         if node.panel is not None:
             self._render_panel(node.panel)
+        if node.decision is not None:
+            self._render_router(node.decision)
         bodies = {branch: self._body(branch) for branch in ("then", "otherwise")}
         spec = self._spec(bodies)
         visible = _top_level_names(compiler._sources) | _ALWAYS_IN_SCOPE
@@ -481,6 +490,22 @@ class _Gate:
         if any(_is_skip_member(member) for member in panel.members):
             # SM-11: a second reducer step skips the same members as the decision call.
             self._skip_selection = _skip_selection(panel, self._decision.members)
+
+    def _render_router(self, router: Router) -> None:
+        """C18: the Router block runs unconditionally, before this Gate, as a panel does; the
+        ``then`` body reads its answer in the place of this Gate's own input."""
+
+        # WHY lazy: the Router compiler imports this module's KEYWORDS route at load.
+        from screamingface._evaluation.router_compile import compile_router
+
+        self._decision = compile_router(
+            self._compiler,
+            router,
+            input_context=self._input,
+            input_dependencies=self._dependencies,
+        )
+        self._input = self._decision.reference
+        self._dependencies = (self._decision.operation_id,)
 
     # --- bodies --------------------------------------------------------------------------------
 
@@ -561,6 +586,12 @@ class _Gate:
                 f"a sf.{body.resolved.selection} must be followed by sf.Synthesize inside a gate "
                 "branch"
             )
+        if SOURCE_BINDING.fullmatch(body.resolved.reference.removeprefix("$")):
+            # PD33: the end of a branch is an answer, as the end of the Candidate is; a source
+            # after a sf.Router reaches this place, because the Router's Gate hides it there.
+            from screamingface._evaluation.candidate import SOURCE_NOT_AN_ANSWER
+
+            raise ValueError(SOURCE_NOT_AN_ANSWER)
         return body
 
     def _captured(
@@ -572,9 +603,13 @@ class _Gate:
         compiler = self._compiler
         start = len(compiler._sources)
         compiler._gated_depth += 1
+        # PD35: the body's sources go in a gated iterate, so a source call made here has no name
+        # outside it; a call of an outer scope is visible here.
+        compiler._source_memo.append({})
         try:
             resolved = compile_body()
         finally:
+            compiler._source_memo.pop()
             compiler._gated_depth -= 1
         sources = tuple(compiler._sources[start:])
         del compiler._sources[start:]
@@ -792,23 +827,21 @@ class _Gate:
         }
 
     @functools.cached_property
-    def _ancestor_calls(self) -> list[tuple[str, list[RelExpr]]]:
-        """D7 with D10: under a Budget, the named sources in the enclosing scopes that hold a model
-        call, each with its model calls. AFTER references each one, so every call whose charge
-        DECIDE folds is upstream of DECIDE, and the spend it sees is the same on every run and on
-        replay (BU-8).
+    def _ancestor_calls(self) -> list[tuple[str, list[list[object]]]]:
+        """D7 with D10: under a Budget, the named sources in the enclosing scopes that hold a
+        charged call, each with its charged calls (``_charged``). AFTER references each one, so
+        every call whose charge DECIDE folds is upstream of DECIDE, and the spend it sees is the
+        same on every run and on replay (BU-8).
 
         WHY cached: the spec and AFTER both read it, and nothing is appended between the two."""
 
         if self._compiler._budget is None:
             return []
-        found: list[tuple[str, list[RelExpr]]] = []
+        found: list[tuple[str, list[list[object]]]] = []
         for node in self._compiler._sources:
             if not isinstance(node, Source) or node.name is None:
                 continue
-            calls = [
-                child for child in _deep(node) if isinstance(child, RelExpr) and _model_call(child)
-            ]
+            calls = list(_charged(node))
             if calls:
                 found.append((node.name, calls))
         return found
@@ -816,28 +849,22 @@ class _Gate:
     def _ancestors(self) -> list[object]:
         """D7: the fingerprints of the calls upstream of DECIDE whose charges the fold counts."""
 
-        found: list[object] = []
-        for _, calls in self._ancestor_calls:
-            for child in calls:
-                params = sorted(
-                    (key, value) for key, value in child.params if isinstance(value, str)
-                )
-                found.append([child.path, [list(pair) for pair in params]])
-        return found
+        return [call for _, calls in self._ancestor_calls for call in calls]
 
     def _spec(self, bodies: dict[str, _Body]) -> str:
         then, otherwise = bodies["then"], bodies["otherwise"]
         state, reads = self._state, self._selectors.reads
         spec = {
             "schema": GATE_SPEC_SCHEMA,
-            "kind": "panel" if self._node.panel is not None else "input",
+            "kind": "input" if self._decision is None else "panel",
             "when": self._when(),
             "then": then.kind,
             "otherwise": otherwise.kind,
             "panel": (
                 None
                 if self._decision is None
-                else {"binding": self._decision.reference.removeprefix("$")}
+                # C18: a Router's record is the one of its JOIN, not of its block.
+                else {"binding": block_join(self._decision.reference.removeprefix("$"))}
             ),
             "calls": {
                 "then": {"min": then.calls[0], "max": then.calls[1]},
@@ -916,11 +943,13 @@ class _Gate:
                 *self._selector_models(),
             )
         )
+        read = None if decision is None else decision.topology
         topology = _RecipeTopology(
             kind="gate",
             name=node.name,
             binding=f"{self._id}_block",
-            panel=None if decision is None else decision.topology,
+            panel=read if node.decision is None else None,
+            decision=None if node.decision is None else read,
             then_branch=_branch_topology(bodies["then"]),
             otherwise_branch=_branch_topology(bodies["otherwise"]),
             selectors=self._selector_topology(),
@@ -981,17 +1010,20 @@ def _branch_topology(body: _Body) -> _RecipeTopology | _BranchWord:
 
 
 def _terminal(reference: str) -> str:
-    """The binding whose recorded result JOIN copies: an inner Gate block names its JOIN."""
+    """The binding whose recorded result JOIN copies: an inner Gate or Router block names its
+    JOIN."""
 
-    return gate_join(reference.removeprefix("$"))
+    return block_join(reference.removeprefix("$"))
 
 
 def _calls_range(nodes: Sequence[Node], ranges: dict[str, _Range]) -> _Range:
-    """The model-call leaves on the shortest and longest path through ``nodes`` (ans:Q22)."""
+    """The model-call leaves on the shortest and longest path through ``nodes`` (ans:Q22).
+
+    A source call is no model call (PD33); the call of its query model is one."""
 
     low = high = 0
     for node in nodes:
-        if not isinstance(node, Source):
+        if not isinstance(node, Source) or SOURCE_BINDING.fullmatch(node.name or ""):
             continue
         value = node.value
         if _model_call(value):
@@ -1029,6 +1061,19 @@ def _parsed(text: str) -> Node:
 
 def _model_call(node: object) -> bool:
     return isinstance(node, RelExpr) and not node.path.startswith(_ENSEMBLE)
+
+
+def _charged(source: Source) -> Iterator[list[object]]:
+    """The ``[path, params]`` fingerprint of each call in ``source`` that the Engine records a
+    charge for: the model calls, and the classify call of a scoring sf.Router (C18), which is no
+    model call."""
+
+    for child in _deep(source):
+        if isinstance(child, RelExpr) and _model_call(child):
+            params = sorted((key, value) for key, value in child.params if isinstance(value, str))
+            yield [child.path, [list(pair) for pair in params]]
+        elif isinstance(child, Source) and (classify := classify_fingerprint(child)):
+            yield classify
 
 
 def _defined_names(nodes: Sequence[Node]) -> set[str]:

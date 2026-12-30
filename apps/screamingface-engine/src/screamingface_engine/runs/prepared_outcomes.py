@@ -6,9 +6,9 @@ each proposal here, which commits it through Runs' compare-and-set, puts the com
 stream as the run's own terminal, then applies the proposal's end report.
 
 INVARIANT: nothing is appended without a kind the decision store answered. A proposal whose own
-compare-and-set won appends its own status and code; every other one (a loser, a copy of the
-winner, a commit whose answer was lost and read again) appends the committed kind with the fixed
-code, since the store keeps the kind alone.
+compare-and-set won appends its own status, code and permanence; every other one (a loser, a copy
+of the winner, a commit whose answer was lost and read again) appends the committed kind with the
+fixed code, not permanent, since the store keeps the kind alone.
 INVARIANT: a proposal is settled only once a terminal is on the stream (this one, or one there
 already) and its end report applied. Anything else raises, so the writer does not ack it and it
 comes again; a later writer of the same frame changes no terminal.
@@ -19,23 +19,14 @@ own was sent; it completes the stop only when it names the one granted claim (`P
 from __future__ import annotations
 
 import logging
-from typing import Final
 
-from screamingface_engine.candidate_outcomes import CandidateOutcome, EndReport, OutcomeStatus
+from screamingface_engine.candidate_outcomes import CandidateOutcome, EndReport
 from screamingface_engine.ports import TerminalStatus
-from screamingface_engine.runs.prepared_stops import PreparedStops, committed_frame
-from screamingface_engine.runs.prepared_terminal_rows import Committed, Kind
+from screamingface_engine.runs.prepared_stops import KINDS, PreparedStops, committed_frame
+from screamingface_engine.runs.prepared_terminal_rows import Committed
 from url4.streaming.protocol import ErrorInfo
 
 _logger = logging.getLogger(__name__)
-
-_KINDS: Final[dict[OutcomeStatus, Kind]] = {
-    "succeeded": "succeeded",
-    "failed": "failed",
-    # WHY a failure: the decision has three kinds; the deadline lives on in the winner's frame.
-    "timed_out": "failed",
-    "stopped": "stopped",
-}
 
 
 class ProposalNotSettled(RuntimeError):
@@ -48,6 +39,8 @@ class PreparedOutcomes:
     def __init__(self, stops: PreparedStops) -> None:
         self._stops = stops
         self._terminals = stops.terminals
+        self.unbound_proposals = 0
+        """Proposals naming an admission that no kind was committed for: unbound."""
 
     async def settle(self, topic: str, outcome: CandidateOutcome) -> bool:
         """Settle ``outcome`` if it is a proposal the topic's GET holds; False when it is not, so
@@ -65,9 +58,11 @@ class PreparedOutcomes:
         found = await self._terminals.decision(topic)
         committed = None
         if found is not None and found.admission_id == admission_id:
-            committed = await self._terminals.commit(admission_id, _KINDS[outcome.status])
+            committed = await self._terminals.commit(admission_id, KINDS[outcome.status])
         if committed is None:
             # WHY no frame: the topic's GET is not this admission (gone, a marker, or another).
+            # INVARIANT: counted only here, after both answers; a store that raised counts nothing.
+            self.unbound_proposals += 1
             _logger.warning("prepared proposal unbound topic=%s", topic)
             return False
         if not await self._stops.append(topic, *_frame(committed, outcome)):
@@ -93,8 +88,13 @@ def _frame(
     status, fixed = committed_frame(committed.kind)
     if not committed.won or fixed is None:
         return status, fixed
-    # WHY the fixed text: an outcome carries a code, not a message.
-    return outcome.status, ErrorInfo(code=outcome.error_code or fixed.code, message=fixed.message)
+    # WHY the fixed text: an outcome carries a code, not a message. WHY its permanence: a sync
+    # prepared GET's 502 keeps only that of the run's own failure (C14); unknown reads as False.
+    return outcome.status, ErrorInfo(
+        code=outcome.error_code or fixed.code,
+        message=fixed.message,
+        permanent=bool(outcome.permanent),
+    )
 
 
 __all__ = ["PreparedOutcomes", "ProposalNotSettled"]

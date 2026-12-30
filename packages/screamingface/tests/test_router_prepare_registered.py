@@ -202,7 +202,8 @@ def test_an_unbound_router_still_needs_router_v1_alone(mode: str) -> None:
 def test_a_bound_vote_router_checks_its_revision_then_registers_by_reference(mode: str) -> None:
     authored = vote_router()
     bound = authored.with_prepared_definition(prepared(authored, operator_catalog()))
-    engine = VoteEngine(operator_catalog(), routes_of(authored), document(ROUTER_ID, INPUT_REF_ID))
+    ready = document(ROUTER_ID, INPUT_REF_ID, "router-placement-v1")
+    engine = VoteEngine(operator_catalog(), routes_of(authored), ready)
 
     outcome, port = evaluated(engine, bound, mode)
 

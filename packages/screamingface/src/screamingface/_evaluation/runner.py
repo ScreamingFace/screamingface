@@ -25,8 +25,15 @@ from screamingface._core.ports import (
 from screamingface._environment import SDK_PACKAGE_ROOT
 from screamingface._evaluation.benchmark import _BenchmarkResource
 from screamingface._evaluation.candidate import recipes_need_operators
-from screamingface._evaluation.capability_requirements import capabilities_for
+from screamingface._evaluation.capability_requirements import capabilities_for, needs_placement
 from screamingface._evaluation.case_selection import selected_cases
+from screamingface._evaluation.classifier_preflight import (
+    _AsyncClassifierReading,
+    _SyncClassifierReading,
+    preflight_classifiers_async,
+    preflight_classifiers_sync,
+    recipe_routers,
+)
 from screamingface._evaluation.completion import completion_callback
 from screamingface._evaluation.model import (
     Candidate,
@@ -48,7 +55,9 @@ from screamingface._evaluation.outcome import (
     raise_candidates_failed,
     settle,
 )
+from screamingface._evaluation.router_member import router_selectors
 from screamingface._evaluation.router_prepare import recipes_bind_definitions, recipes_pin_catalog
+from screamingface._evaluation.router_site_limit import check_evaluation_routers
 from screamingface._evaluation.source_run import sent_source_auth
 from screamingface.discovery import ModelDetails, ModelInfo
 from screamingface.events import Event
@@ -115,6 +124,7 @@ def evaluate_sync(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _SyncCapabilityCheck | None = None,
+    load_classifiers: _SyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report: ...
 
@@ -139,6 +149,7 @@ def evaluate_sync(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _SyncCapabilityCheck | None = None,
+    load_classifiers: _SyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> str: ...
 
@@ -163,6 +174,7 @@ def evaluate_sync(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _SyncCapabilityCheck | None = None,
+    load_classifiers: _SyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report | str: ...
 
@@ -186,6 +198,7 @@ def evaluate_sync(  # noqa: PLR0915 - the Evaluation's phases, in order
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _SyncCapabilityCheck | None = None,
+    load_classifiers: _SyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report | str:
     """Run the complete synchronous Evaluation workflow behind the Client interface; with
@@ -209,6 +222,8 @@ def evaluate_sync(  # noqa: PLR0915 - the Evaluation's phases, in order
         operators=_operators_sync(values, load_operators),
         warn_judge_writers=False,
     )
+    # FEATURE (C16): the Router limit needs only the compiled text, so it asks the Engine nothing.
+    check_evaluation_routers(*(candidate.url4 for candidate in evaluation.candidates))
     # FEATURE (SyftHub route, PD41): steps 3 and 4 (a source needs a token and refuses capture)
     # run after the compile, before the capability read, so a run that cannot work spends nothing.
     # The header goes only on a run that can read a source (PD59).
@@ -247,6 +262,9 @@ def evaluate_sync(  # noqa: PLR0915 - the Evaluation's phases, in order
     preflight_sync(
         selected_candidates, load_model_details, answer_seed=answer_seed, prefetched=prefetched
     )
+    # FEATURE (C17): a scoring Router needs a classifier this Engine can run; the last check
+    # before the Run exists, so every earlier refusal keeps its place.
+    preflight_classifiers_sync(recipe_routers(values), load_classifiers)
     if detach:
         return transport.register_run(
             evaluation,
@@ -302,6 +320,7 @@ async def evaluate_async(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    load_classifiers: _AsyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report: ...
 
@@ -326,6 +345,7 @@ async def evaluate_async(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    load_classifiers: _AsyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> str: ...
 
@@ -350,6 +370,7 @@ async def evaluate_async(
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    load_classifiers: _AsyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report | str: ...
 
@@ -373,6 +394,7 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
     deadline_s: int | None = None,
     required_capabilities: frozenset[str] = frozenset(),
     require_capabilities: _AsyncCapabilityCheck | None = None,
+    load_classifiers: _AsyncClassifierReading | None = None,
     source_auth: str | None = None,
 ) -> Report | str:
     """Run the complete asynchronous Evaluation workflow behind the Client interface; with
@@ -396,6 +418,8 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
         operators=await _operators_async(values, load_operators),
         warn_judge_writers=False,
     )
+    # FEATURE (C16): see the sync twin.
+    check_evaluation_routers(*(candidate.url4 for candidate in evaluation.candidates))
     # FEATURE (SyftHub route, PD41): see the sync twin.
     source_auth = sent_source_auth(evaluation.candidates, source_auth=source_auth, capture=capture)
     source = source_auth is not None
@@ -430,6 +454,8 @@ async def evaluate_async(  # noqa: PLR0915 - see evaluate_sync
     await preflight_async(
         selected_candidates, load_model_details, answer_seed=answer_seed, prefetched=prefetched
     )
+    # FEATURE (C17): see the sync twin.
+    await preflight_classifiers_async(recipe_routers(values), load_classifiers)
     if detach:
         return await transport.register_run(
             evaluation,
@@ -494,14 +520,15 @@ async def _operators_async(
 def _plan_capabilities(
     candidates: Sequence[Candidate], capture: bool, *, source: bool, prepared: bool
 ) -> frozenset[str]:
-    """The IDs the compiled plan needs: a Router root, its capture (C12), a Router bound to a
-    prepared definition (C14), and a SyftHub source (PD42)."""
+    """The IDs the compiled plan needs: a Router at the root or below it, its capture (C12), a
+    Router bound to a prepared definition (C14), and a SyftHub source (PD42)."""
 
     return capabilities_for(
         (candidate.kind for candidate in candidates),
         frozen_copy=capture,
         source=source,
         prepared=prepared,
+        placed=any(needs_placement(candidate) for candidate in candidates),
     )
 
 
@@ -992,15 +1019,14 @@ def _own_seed_calls(candidate: Candidate) -> tuple[str, ...]:
     the method, so the author cannot drop it.
     """
     operations = {operation.id: operation for operation in candidate.operations}
+    classifiers = router_selectors(candidate.operations)
     return tuple(
         f"{assignment.operation_id} ({operations[assignment.operation_id].label})"
         for assignment in candidate.parameter_assignments
         if _SEED_PARAM in assignment.params
         and operations[assignment.operation_id].kind != "sample"
         # 2A: a Router's classifier is not a Candidate model, so the answer seed never reaches it.
-        and not (
-            candidate.kind == "router" and operations[assignment.operation_id].kind == "selector"
-        )
+        and assignment.operation_id not in classifiers
     )
 
 

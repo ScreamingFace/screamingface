@@ -183,6 +183,22 @@ def names_prepared_definition(text: str) -> bool:
     )
 
 
+def selects_one(text: str) -> bool:
+    """Whether the ADMIT intent ``text``, inline or prepared, states the C2 ``select="one"``.
+
+    WHY by the synthesizer's call: both forms state it, null for this policy alone, and ADMIT
+    refuses a false one before any Model call. A prepared one does not hold its policy.
+    """
+    try:
+        match strict_json(text):
+            case {"calls": {"synthesizer": None}}:
+                return True
+            case _:
+                return False
+    except ValueError:
+        return False
+
+
 _Span = tuple[int, int]
 
 
@@ -297,4 +313,5 @@ __all__ = [
     "definition_reference",
     "inline_router_spec",
     "names_prepared_definition",
+    "selects_one",
 ]

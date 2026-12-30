@@ -15,7 +15,8 @@ INVARIANT: when the stream cannot give the outcome, the call fails as not retrya
 sign-in that fails while the stream is opened ends it the same way, the sign-in error its cause.
 INVARIANT: a terminal frame is never a confirmed diagnosis: neither its message (it may be
 provider text) nor its code reaches the error, which is ``execution_failed``. The run failure
-is never retryable, whatever permanence it carries.
+is never retryable, whatever permanence it carries. The one exception is a ``stopped`` frame of a
+call that reads a prepared input (C14): it is ``cancelled``, still in the SDK's own words.
 INVARIANT: recovery may continue from a capture reader's progress; the first run log that
 carries capture metadata is kept as the run's summary, nothing else of the logs.
 """
@@ -133,18 +134,20 @@ def recover(
     *,
     accepted: bool,
     progress: _Progress | None = None,
+    prepared: bool = False,
 ) -> bytes:
     """The run's result body, read from its events; raises the run's own failure.
 
     ``progress`` continues what a reader already saw: the follow attaches after its last frame,
-    and opens nothing when it already holds the terminal.
+    and opens nothing when it already holds the terminal. ``prepared``: the call reads a prepared
+    input, so its terminal frame reports the Engine's durable terminal decision.
     """
 
     progress = _follow(open_socket, progress or _Progress(), accepted=accepted)
     terminal = progress.terminal or {}
     status = terminal.get("status")
     if status != "succeeded":
-        raise _terminal_failure()
+        raise _terminal_failure(status, prepared=prepared)
     result = progress.result
     if result is None:
         raise RouterResultError(
@@ -279,16 +282,29 @@ def _unknown() -> ExecutionError:
     )
 
 
-def _terminal_failure() -> ExecutionError:
+def _terminal_failure(status: object, *, prepared: bool) -> ExecutionError:
     """The run's failure as read from its stream: coarse, with no code and no message.
 
     WHY coarse: a terminal on this stream carries no confirmation of what its code
     means, so a replay refusal's code read here could claim a non-billing outcome nobody vouched
     for; and its message may be provider text.
+
+    WHY a prepared call's ``stopped`` is ``cancelled``: for a call that reads a prepared input the
+    Engine appends the terminal frame only for its durable terminal decision (C14), so this frame
+    reports a committed stop, the outcome the pending GET answers ``409 cancelled`` for. It gets
+    that answer's code and permanence in the SDK's own words: no HTTP status (none was received)
+    and nothing of the frame.
     """
 
     # INVARIANT: never retryable, whatever permanence the frame carries: the run went on after
     # the GET was sent, and asking again would start (and bill) another one.
+    if prepared and status == "stopped":
+        return ExecutionError(
+            "The sf.Router call was cancelled before it answered; it may have run and been "
+            "billed, and asking again would run it again",
+            code="cancelled",
+            permanent=True,
+        )
     return ExecutionError(
         "The sf.Router call ended without an answer; it may have run and been billed, and asking "
         "again would run it again",
