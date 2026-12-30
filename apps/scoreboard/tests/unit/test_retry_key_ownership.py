@@ -132,3 +132,29 @@ async def test_a_key_bound_by_the_caller_during_the_insert_replays_that_score(
     assert second.status_code == 200, second.text
     assert second.json()["id"] == firsts[0]
     assert await Score.all().count() == 1
+
+
+async def test_a_private_key_won_on_another_board_stays_with_its_first_score(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await Benchmark.filter(id="hle").update(visibility="private")
+    await Benchmark.create(id="other", display_name="Other", visibility="private")
+    resolve = ScoreStore._resolve_owned
+    first_id = None
+
+    async def first_board_wins(store: ScoreStore, *args: Any, **kwargs: Any) -> Any:
+        nonlocal first_id
+        # The second board saw the key free before the first board committed its binding.
+        monkeypatch.setattr(ScoreStore, "_resolve_owned", resolve)
+        first_id = await _bind(client, ALICE)
+        return await resolve(store, *args, **kwargs)
+
+    monkeypatch.setattr(ScoreStore, "_resolve_owned", first_board_wins)
+    second_id = await _bind(client, ALICE, benchmark_id="other")
+    retry = await client.post(
+        "/v1/scores", json=_payload(spec_id="changed"), headers=_with_key(ALICE)
+    )
+
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == first_id != second_id
+    assert await Score.all().count() == 2

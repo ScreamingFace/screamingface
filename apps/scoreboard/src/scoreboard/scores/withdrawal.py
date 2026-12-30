@@ -31,7 +31,12 @@ async def withdraw_run(score_id: UUID, owner: str) -> bool:
     A score already withdrawn returns True and keeps its first timestamp.
     """
     async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
-        owned = Score.filter(id=score_id, submitted_by=owner).using_db(connection)
+        # WHY: withdrawing a run must not require decoding legacy cost or evidence fields.
+        owned = (
+            Score.filter(id=score_id, submitted_by=owner)
+            .using_db(connection)
+            .only("id", "regraded_from_id")
+        )
         target = await owned.first()
         if target is None:
             return False
@@ -39,7 +44,9 @@ async def withdraw_run(score_id: UUID, owner: str) -> bool:
         # INVARIANT: the original is always locked first, then the named score, so two
         # withdrawals in one family queue on the original instead of deadlocking. Both locks use a
         # model projection: `values()` drops the lock silently (`ScoreStore.metadata_row_query`).
-        await Score.filter(id=original_id).using_db(connection).select_for_update().first()
+        await (
+            Score.filter(id=original_id).using_db(connection).only("id").select_for_update().first()
+        )
         locked = await owned.select_for_update().first()
         if locked is None:
             return False

@@ -86,3 +86,68 @@ The note override is now `SCOREBOARD_0031_DROP_VARIANT_NOTES`. Regrading reads
 the active source and its raw cost claim under the score lock. Restoring a cost
 claim also excludes withdrawn runs. SQLite and PostgreSQL rollback and regrade
 checks passed, including retention of child records.
+
+### Review follow-up for PR #2381
+
+Cover the owner's replay when a confirmed withdrawal releases the hash between
+the first lookup and the locked read. Verify a genuine identity change still
+returns 409. Exercise withdrawal of a SQLite score with an unreadable stored
+cost and check that the withdrawal retains the released identity.
+
+The new cases in `test_withdrawal_identity_edges.py` reproduced 409 for both
+unchanged and corrected authors, and a decimal conversion error on withdrawal.
+The locked replay query in `store.py` now matches the released hash only for a
+withdrawn row with the same ID, board and owner. Both retries return 410.
+An active result with a different hash still returns 409. This resolves the
+race left open in round 7. The reads in `withdrawal.py` now select only the
+IDs needed to lock and withdraw the run. The SQLite withdrawal returns 204
+and retains the released hash.
+
+Focused SQLite run passed 293 tests with 13 skipped. Ruff, formatting and
+Pyright passed on the changed Python files. The rendered PostgreSQL queries
+retain `FOR UPDATE` on both withdrawal reads that take locks and on replay.
+
+### Retry keys and withdrawal after insert conflicts
+
+Check the SQLite legacy row through its retry key, including another
+participant's use of the same key. Exercise a withdrawal just before another
+participant reserves a fresh key, and one between a failed insert and the
+second lookup. Verify that only successful replays retain a reservation and
+the owner's retry still gets 410 with or without a frozen copy.
+
+Five new cases in `test_withdrawal_identity_edges.py` reproduced both decimal
+conversion errors, the duplicate 201 for the second submitter, and 503 or 422
+after the insert conflict. In `store.py` the key checks now read the target's
+identity and withdrawal status before loading an active score. The public
+key lookup excludes withdrawn rows in SQL. A replay locks and checks its
+candidate before reserving a key. An unresolved conflict checks the verified
+owner's released identities again before refusing a frozen copy or raising
+the storage error.
+
+All five cases now pass. The focused SQLite suite passed 357 tests with 14
+skipped. The PostgreSQL retry and withdrawal suite passed 38 tests with 4
+skipped. Ruff, formatting and Pyright passed on the changed Python files.
+
+### Concurrent private keys, competing withdrawals and legacy JSON
+
+Exercise submissions by one owner on two private boards racing for a key.
+Check the retry response when a competing submitter withdraws immediately
+after the insert conflict. Check damaged legacy provider and metadata JSON
+on withdrawn and active SQLite rows.
+
+The private key race reproduced a duplicate 201, the competing withdrawal
+gave 503 and malformed JSON raised `FieldError`. In `store.py` a private key
+can be reclaimed from another submitter only. The unresolved conflict check
+returns 409 when another submitter released the same hash on this board
+during the request, after checking the owner's withdrawal and copy claims.
+The legacy comparison refuses a possible retry with 410 if its required
+JSON cannot be read, after matching the owner, withdrawal and other fields.
+
+The new cases in `test_retry_key_ownership.py` and
+`test_withdrawal_identity_edges.py` also check successful retry after 409,
+retention of the copy refusal, unaffected active rows and unrelated insert
+errors after an earlier withdrawal.
+
+Focused reruns passed 365 tests on SQLite with 14 skipped and 42 tests on
+PostgreSQL with 8 skipped. Ruff, formatting and Pyright passed on the changed
+Python files.

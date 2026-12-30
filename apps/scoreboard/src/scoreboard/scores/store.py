@@ -937,6 +937,27 @@ def _owned_by_caller(score: Score, submitted_by: str | None, benchmark_id: str |
     )
 
 
+async def _key_identity(binding: IdempotencyKey) -> Score | None:
+    # WHY: a key can outlive a withdrawal. Decoding the retained evidence or cost could
+    # fail on a legacy row before we know whether the key belongs to this caller.
+    return await (
+        Score.filter(id=getattr(binding, "score_id"))
+        .only("id", "benchmark_id", "submitted_by", "content_hash", "withdrawn_at")
+        .first()
+    )
+
+
+async def _load_key_target(identity: Score, own: bool) -> Score | None:
+    """Load a readable key target only while active. A withdrawal can race the identity read."""
+    if own:
+        _require_active_score(identity)
+    rows = Score.filter(id=identity.id)
+    target = await rows.filter(withdrawn_at__isnull=True).first()
+    if target is None and own:
+        _require_active_score(await rows.only("withdrawn_at").first())
+    return target
+
+
 def _mapping_is_ours(stored_key: str, linked: IdempotencyKey) -> bool:
     """Whether a mapping in a RESERVED namespace was written by this code.
 
@@ -1479,6 +1500,8 @@ class ScoreStore:
         idempotency_key: str | None,
         content_hash: str,
     ) -> Score | None:
+        # A key returns only the target's identity. `_resolve_owned` checks the board and
+        # caller before loading an active score. A content lookup never needs a released row.
         # Shared by the pre-insert check and the post-IntegrityError race handler —
         # idempotency_key (a fast path keyed to one client's retry) takes priority
         # when present; content_hash is the unconditional backstop (OME-391 / C28).
@@ -1487,9 +1510,11 @@ class ScoreStore:
             linked = await IdempotencyKey.get_or_none(
                 key=idempotency_key,
                 expires_at__gt=now_ts,
-            ).prefetch_related("score")
+            )
             if linked is not None and _mapping_is_ours(idempotency_key, linked):
-                return linked.score
+                target = await _key_identity(linked)
+                if target is not None:
+                    return target
 
         return await Score.get_or_none(content_hash=content_hash)
 
@@ -1550,6 +1575,8 @@ class ScoreStore:
             # (OME-1728); `_caller_key` normally drops such a key first, this covers a race.
             honour = own or (not per_submitter and existing.content_hash == content_hash)
         if honour:
+            if idempotency_key is not None:
+                existing = await _load_key_target(existing, own)
             return existing, None
         # AIDEV-NOTE: passing None for the key deliberately re-runs the SAME method down its
         # content-hash branch — the only other way in. On a private board that hash carries the
@@ -1564,12 +1591,12 @@ class ScoreStore:
         # now-private row handed that row over, url4 and metadata included. The key path was gated
         # and the fallback beside it was not (review of PR #719).
         fallback = await self._resolve_existing(None, content_hash)
-        # WHY reclaim only on a private board: there the key is the caller's own scoped slot, so a
-        # mapping to someone else's row is poisoned. A public key is shared and stays bound to its
-        # first score (OME-1728).
+        # INVARIANT: private keys are scoped to a submitter across boards. Only a different
+        # submitter can poison that slot. A concurrent binding on another board stays valid.
+        reclaim = per_submitter and existing.submitted_by != submitted_by
         return await self._readable_by(
             fallback, submitted_by=submitted_by, identity_verified=identity_verified
-        ), existing if per_submitter else None
+        ), existing if reclaim else None
 
     async def _readable_by(
         self,
@@ -1643,7 +1670,13 @@ class ScoreStore:
             retained = await rows.select_for_update(no_key=True).only("withdrawn_at").first()
             if retained is None or retained.withdrawn_at is None:
                 continue
-            if await self._matches_legacy_fields(rows, submission, revision):
+            try:
+                matches = await self._matches_legacy_fields(rows, submission, revision)
+            except FieldError as exc:
+                # WHY: unreadable SQLite JSON cannot rule out a retry of this owner's
+                # withdrawn run. All other identity checks have already passed.
+                raise ScoreWithdrawn from exc
+            if matches:
                 raise ScoreWithdrawn
 
     async def _matches_legacy_fields(
@@ -1743,7 +1776,10 @@ class ScoreStore:
         binding = await IdempotencyKey.filter(key=stored_key).using_db(connection).first()
         if binding is None or getattr(binding, "score_id") == score.id:
             return
-        if _owned_by_caller(await binding.score, submission.submitted_by, submission.benchmark_id):
+        bound = await _key_identity(binding)
+        if bound is not None and _owned_by_caller(
+            bound, submission.submitted_by, submission.benchmark_id
+        ):
             raise IntegrityError("retry key bound to the caller's own score meanwhile")
 
     async def _caller_key(
@@ -1758,14 +1794,14 @@ class ScoreStore:
         """
         if stored_key is None:
             return None
-        binding = await IdempotencyKey.get_or_none(
-            key=stored_key, expires_at__gt=datetime.now(UTC)
-        ).prefetch_related("score")
+        binding = await IdempotencyKey.get_or_none(key=stored_key, expires_at__gt=datetime.now(UTC))
         if binding is None or not _mapping_is_ours(stored_key, binding):
             return stored_key
-        bound: Score = binding.score
-        keep = _owned_by_caller(bound, submission.submitted_by, submission.benchmark_id) or (
-            per_submitter and bound.submitted_by != submission.submitted_by
+        bound = await _key_identity(binding)
+        keep = (
+            bound is None
+            or _owned_by_caller(bound, submission.submitted_by, submission.benchmark_id)
+            or (per_submitter and bound.submitted_by != submission.submitted_by)
         )
         return stored_key if keep else None
 
@@ -1918,7 +1954,8 @@ class ScoreStore:
 
         A short transaction takes `FOR NO KEY UPDATE` on the row: it conflicts with the
         `FOR UPDATE` a delete holds, so it blocks until that delete commits or rolls back, and
-        costs nothing when no delete is running. Released as soon as it returns.
+        costs nothing when no delete is running. A replay reserving a key already has an outer
+        transaction, which keeps this lock until the key and its replay commit together.
 
         INVARIANT: a MODEL projection (`.only("id").first()`), never `exists()` or `values()`,
         which build a fresh query and silently drop the lock (the trap the benchmark-lock query's
@@ -2038,13 +2075,15 @@ class ScoreStore:
         checks. SQLite implements no row lock at all, so the only way to hold this claim is to
         render the query on the asyncpg dialect: `test_the_replay_row_read_really_locks_the_row`.
 
-        The filter is the full identity tuple, not `id` alone: it re-proves under the lock exactly
-        what `same_candidate_owner` proved before it.
+        The filter re-proves the full identity under the lock. A withdrawal moves the hash
+        while the replay waits. Match that released hash only on a withdrawn row so
+        `_active_replay_row` can refuse it with 410 before any edit.
         """
         rows = Score.filter(
+            Q(content_hash=content_hash)
+            | Q(withdrawn_at__isnull=False, released_content_hash=content_hash),
             id=score_id,
             benchmark_id=benchmark_id,
-            content_hash=content_hash,
             submitted_by=submitted_by,
         )
         if connection is not None:
@@ -2466,9 +2505,10 @@ class ScoreStore:
     async def _reserve_replay_key(
         self, key: str, candidate: Score, connection: Any, submission: ScoreSubmission
     ) -> Score | None:
-        # The request board is locked. Its deletion and score purge therefore either finished
-        # before this transaction, or must wait. Don't create a foreign key to a deleted score.
-        if not await Score.filter(id=candidate.id).using_db(connection).exists():
+        # INVARIANT: the board lock excludes a purge, but a withdrawal only locks the score.
+        # Hold the score lock through confirmation so a failed replay cannot leave the new
+        # key pointing to another participant's withdrawn score.
+        if not await self._replayed_row_survives(candidate.id, submission.submitted_by):
             return None
         keys = IdempotencyKey.filter(key=key).using_db(connection).select_for_update()
         binding = await keys.first()
@@ -2499,8 +2539,10 @@ class ScoreStore:
             )
         elif _mapping_is_ours(key, binding):
             # A key someone else won stays theirs, and this replay keeps its content match.
-            bound = await binding.score
-            if _owned_by_caller(bound, submission.submitted_by, submission.benchmark_id):
+            bound = await _key_identity(binding)
+            if bound is not None and _owned_by_caller(
+                bound, submission.submitted_by, submission.benchmark_id
+            ):
                 candidate = bound
         return candidate
 
@@ -2566,7 +2608,11 @@ class ScoreStore:
             if confirmed is not None:
                 return SubmitOutcome(score=_score_to_schema(confirmed), created=False)
 
-        expires_at = now_ts + IDEMPOTENCY_TTL
+        previous_hash = (
+            _content_hash(submission, per_submitter=not per_submitter)
+            if identity_verified and submission.submitted_by is not None
+            else None
+        )
         try:
             async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
                 # Prevention, on PostgreSQL: the lock is held until this transaction commits, so a
@@ -2582,15 +2628,11 @@ class ScoreStore:
                     connection,
                     submission=submission,
                     content_hash=content_hash,
-                    previous_hash=(
-                        _content_hash(submission, per_submitter=not per_submitter)
-                        if identity_verified and submission.submitted_by is not None
-                        else None
-                    ),
+                    previous_hash=previous_hash,
                     stored_key=stored_key,
                     refused=refused,
                     now_ts=now_ts,
-                    expires_at=expires_at,
+                    expires_at=now_ts + IDEMPOTENCY_TTL,
                 )
 
             return SubmitOutcome(score=_score_to_schema(score), created=True)
@@ -2632,10 +2674,38 @@ class ScoreStore:
                 if confirmed is not None:
                     return SubmitOutcome(score=_score_to_schema(confirmed), created=False)
             await self._revalidate_visibility(submission.benchmark_id, per_submitter)
-            # OME-1596: nothing resolved, so the clash was not a retry of this recipe. If another
-            # score now names this copy, the index refused a second claim: say so, not 503.
-            await self._refuse_claimed_copy(submission.frozen_copy_id, other_than=None)
+            await self._check_unresolved_clash(submission, previous_hash, content_hash, now_ts)
             raise
+
+    async def _check_unresolved_clash(
+        self,
+        submission: ScoreSubmission,
+        previous_hash: str | None,
+        content_hash: str,
+        started_at: datetime,
+    ) -> None:
+        # WHY: after the insert collided, the winner may have withdrawn and moved its
+        # hash before the second lookup. Its owner still gets 410, even with a copy.
+        if previous_hash is not None:
+            async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
+                await self._check_historical_withdrawals(
+                    connection, submission, previous_hash, content_hash
+                )
+        # OME-1596: nothing resolved, so the clash was not a retry of this recipe. If another
+        # score now names this copy, the index refused a second claim: say so, not 503.
+        await self._refuse_claimed_copy(submission.frozen_copy_id, other_than=None)
+        # Another owner's withdrawal during this request freed the conflicting result.
+        # Older withdrawals cannot explain the conflict, so preserve unrelated failures.
+        if await (
+            Score.filter(
+                benchmark_id=submission.benchmark_id,
+                released_content_hash=content_hash,
+                withdrawn_at__gte=started_at,
+            )
+            .exclude(submitted_by=submission.submitted_by)
+            .exists()
+        ):
+            raise ConcurrentScoreUpdate("the competing submission was withdrawn")
 
     async def get_by_idempotency_key(self, key: str) -> ScoreSchema | None:
         """Return the score a live public idempotency key points at, if any.
@@ -2649,17 +2719,14 @@ class ScoreStore:
         """
         now_ts = datetime.now(UTC)
         stored_key = _scoped_idempotency_key(key, None, per_submitter=False)
-        linked = await IdempotencyKey.get_or_none(
-            key=stored_key,
-            expires_at__gt=now_ts,
-        ).prefetch_related("score")
-        if (
-            linked is None
-            or linked.score.withdrawn_at is not None
-            or await self._links_to_a_private_board(linked.score)
-        ):
+        score = await Score.filter(
+            idempotency_keys__key=stored_key,
+            idempotency_keys__expires_at__gt=now_ts,
+            withdrawn_at__isnull=True,
+        ).first()
+        if score is None or await self._links_to_a_private_board(score):
             return None
-        return _score_to_schema(linked.score)
+        return _score_to_schema(score)
 
     async def cleanup_expired_idempotency_keys(self, now: datetime) -> int:
         return await IdempotencyKey.filter(expires_at__lte=now).delete()

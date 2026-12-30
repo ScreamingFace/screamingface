@@ -192,3 +192,238 @@ async def test_a_duplicate_retry_racing_the_withdrawal_is_gone(
 
     assert retry.status_code == 410, retry.text
     assert await Score.filter(withdrawn_at__isnull=True).count() == 0
+
+
+@pytest.mark.parametrize("retry_author", [ALICE, BOB])
+async def test_a_replay_resolved_before_the_owner_withdraws_is_gone(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, retry_author: str
+) -> None:
+    """Even unchanged credit takes the locked update path when the retry supplies authors."""
+    created = await client.post("/v1/scores", json=_payload(authors=[ALICE]), headers=_as(ALICE))
+    assert created.status_code == 201, created.text
+    score_id = created.json()["id"]
+    resolve = ScoreStore._resolve_owned
+
+    async def withdraw_after_lookup(self: ScoreStore, *args: Any, **kwargs: Any) -> Any:
+        match = await resolve(self, *args, **kwargs)
+        await _withdraw(client, score_id)
+        return match
+
+    monkeypatch.setattr(ScoreStore, "_resolve_owned", withdraw_after_lookup)
+    retry = await client.post(
+        "/v1/scores", json=_payload(authors=[retry_author]), headers=_as(ALICE)
+    )
+
+    assert retry.status_code == 410, retry.text
+    row = await Score.get(id=score_id)
+    assert row.content_hash is None and row.released_content_hash is not None
+    assert row.authors == [ALICE]
+
+
+async def test_a_released_hash_cannot_authorize_an_edit_to_a_different_active_result(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created = await client.post("/v1/scores", json=_payload(authors=[ALICE]), headers=_as(ALICE))
+    assert created.status_code == 201, created.text
+    score_id = created.json()["id"]
+    resolve = ScoreStore._resolve_owned
+
+    async def change_identity(self: ScoreStore, *args: Any, **kwargs: Any) -> Any:
+        match = await resolve(self, *args, **kwargs)
+        row, _ = match
+        assert row is not None
+        await Score.filter(id=score_id).update(
+            content_hash="f" * 64, released_content_hash=row.content_hash
+        )
+        return match
+
+    monkeypatch.setattr(ScoreStore, "_resolve_owned", change_identity)
+    retry = await client.post("/v1/scores", json=_payload(authors=[BOB]), headers=_as(ALICE))
+
+    assert retry.status_code == 409, retry.text
+    assert (await Score.get(id=score_id)).authors == [ALICE]
+
+
+async def test_the_owner_can_withdraw_a_run_with_an_unreadable_saving(
+    client: AsyncClient, tortoise_database_url: str
+) -> None:
+    if not tortoise_database_url.startswith("sqlite"):
+        pytest.skip("only SQLite can store undecodable amounts")
+    created = await client.post("/v1/scores", json=_payload(), headers=_as(ALICE))
+    assert created.status_code == 201, created.text
+    score_id = created.json()["id"]
+    digest = (await Score.get(id=score_id)).content_hash
+    # WHY: a legacy SQLite row may contain text that the API would reject today.
+    async with in_transaction() as connection:
+        await connection.execute_query(
+            "UPDATE scores SET cache_saved_cost_usd = ? WHERE id = ?", ["not-a-number", score_id]
+        )
+
+    await _withdraw(client, score_id)
+
+    row = await Score.filter(id=score_id).only("withdrawn_at", "released_content_hash").get()
+    assert row.withdrawn_at is not None
+    assert row.released_content_hash == digest
+
+
+@pytest.mark.parametrize(("caller", "expected"), [(ALICE, 410), (BOB, 201)])
+async def test_key_to_withdrawn_run_never_requires_decoding_its_cost(
+    client: AsyncClient, tortoise_database_url: str, caller: str, expected: int
+) -> None:
+    if not tortoise_database_url.startswith("sqlite"):
+        pytest.skip("only SQLite can store undecodable amounts")
+    key = {"Idempotency-Key": "legacy"}
+    created = await client.post("/v1/scores", json=_payload(), headers={**_as(ALICE), **key})
+    assert created.status_code == 201, created.text
+    score_id = created.json()["id"]
+    async with in_transaction() as connection:
+        await connection.execute_query(
+            "UPDATE scores SET cache_saved_cost_usd = ? WHERE id = ?", ["not-a-number", score_id]
+        )
+    await _withdraw(client, score_id)
+
+    result = await client.post("/v1/scores", json=_payload(), headers={**_as(caller), **key})
+
+    assert result.status_code == expected, result.text
+    assert await ScoreStore().get_by_idempotency_key("legacy") is None
+
+
+async def test_a_replay_lost_to_withdrawal_leaves_the_key_for_the_callers_insert(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = await client.post("/v1/scores", json=_payload(), headers=_as(ALICE))
+    assert first.status_code == 201, first.text
+    resolve = ScoreStore._resolve_owned
+
+    async def withdraw_after_lookup(self: ScoreStore, *args: Any, **kwargs: Any) -> Any:
+        match = await resolve(self, *args, **kwargs)
+        monkeypatch.setattr(ScoreStore, "_resolve_owned", resolve)
+        await _withdraw(client, first.json()["id"])
+        return match
+
+    monkeypatch.setattr(ScoreStore, "_resolve_owned", withdraw_after_lookup)
+    key = {"Idempotency-Key": "fresh"}
+    bob = {**_as(BOB), **key}
+    created = await client.post("/v1/scores", json=_payload(), headers=bob)
+    assert created.status_code == 201, created.text
+    changed = _payload(spec_id="another")
+    retry = await client.post("/v1/scores", json=changed, headers=bob)
+    alice = await client.post("/v1/scores", json=changed, headers={**_as(ALICE), **key})
+
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == created.json()["id"]
+    assert alice.status_code == 201, alice.text
+
+
+@pytest.mark.parametrize("captured", [False, True])
+async def test_owner_withdrawal_between_insert_conflict_and_second_lookup_is_gone(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, captured: bool
+) -> None:
+    payload = _sdk_payload()
+    if captured:
+        payload.update(
+            capture_status="complete",
+            frozen_copy_id="0192a1b2-c3d4-4e5f-8a9b-0c1d2e3f4a5b",
+            case_digest="a" * 64,
+        )
+    created = await client.post("/v1/scores", json=payload, headers=_as(ALICE))
+    assert created.status_code == 201, created.text
+    resolve = ScoreStore._resolve_owned
+    calls = 0
+
+    async def withdraw_after_conflict(self: ScoreStore, *args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            # The first read ran before the winning insert committed.
+            return None, None
+        await _withdraw(client, created.json()["id"])
+        return await resolve(self, *args, **kwargs)
+
+    monkeypatch.setattr(ScoreStore, "_resolve_owned", withdraw_after_conflict)
+    retry = await client.post("/v1/scores", json=payload, headers=_as(ALICE))
+
+    assert retry.status_code == 410, retry.text
+    assert await Score.filter(withdrawn_at__isnull=True).count() == 0
+
+
+@pytest.mark.parametrize("captured", [False, True])
+async def test_competing_withdrawal_after_insert_conflict_allows_retry_unless_copy_claimed(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, captured: bool
+) -> None:
+    payload = _sdk_payload()
+    if captured:
+        payload.update(
+            capture_status="complete",
+            frozen_copy_id="0192a1b2-c3d4-4e5f-8a9b-0c1d2e3f4a5b",
+            case_digest="a" * 64,
+        )
+    created = await client.post("/v1/scores", json=payload, headers=_as(ALICE))
+    assert created.status_code == 201, created.text
+    resolve = ScoreStore._resolve_owned
+    calls = 0
+
+    async def withdraw_after_conflict(self: ScoreStore, *args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return None, None
+        monkeypatch.setattr(ScoreStore, "_resolve_owned", resolve)
+        await _withdraw(client, created.json()["id"])
+        return await resolve(self, *args, **kwargs)
+
+    monkeypatch.setattr(ScoreStore, "_resolve_owned", withdraw_after_conflict)
+    result = await client.post("/v1/scores", json=payload, headers=_as(BOB))
+
+    if captured:
+        assert result.status_code == 422, result.text
+        assert result.json()["detail"]["code"] == "frozen_copy_claimed"
+    else:
+        assert result.status_code == 409, result.text
+        retry = await client.post("/v1/scores", json=payload, headers=_as(BOB))
+        assert retry.status_code == 201, retry.text
+        assert (await Score.get(id=retry.json()["id"])).submitted_by == BOB
+
+
+@pytest.mark.parametrize("column", ["metadata", "ran_with_providers"])
+@pytest.mark.parametrize("withdrawn", [False, True])
+async def test_unreadable_legacy_identity_blocks_only_a_possible_withdrawn_retry(
+    client: AsyncClient, tortoise_database_url: str, column: str, withdrawn: bool
+) -> None:
+    if not tortoise_database_url.startswith("sqlite"):
+        pytest.skip("SQLite can contain malformed JSON text")
+    created = await client.post("/v1/scores", json=_payload(), headers=_as(ALICE))
+    assert created.status_code == 201, created.text
+    score_id = created.json()["id"]
+    await Score.filter(id=score_id).update(content_hash=None, benchmark_revision=None)
+    async with in_transaction() as connection:
+        await connection.execute_query(
+            f"UPDATE scores SET {column} = ? WHERE id = ?", ["bad json", score_id]
+        )
+    if withdrawn:
+        await _withdraw(client, score_id)
+
+    retry = await client.post("/v1/scores", json=_payload(), headers=_as(ALICE))
+
+    assert retry.status_code == (410 if withdrawn else 201), retry.text
+    if withdrawn:
+        other = await client.post("/v1/scores", json=_payload(), headers=_as(BOB))
+        assert other.status_code == 201, other.text
+
+
+async def test_an_earlier_withdrawal_does_not_explain_an_unrelated_insert_failure(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tortoise.exceptions import IntegrityError
+
+    created = await client.post("/v1/scores", json=_sdk_payload(), headers=_as(ALICE))
+    assert created.status_code == 201, created.text
+    await _withdraw(client, created.json()["id"])
+
+    async def fail_insert(**kwargs: Any) -> None:
+        raise IntegrityError("unrelated constraint")
+
+    monkeypatch.setattr(Score, "create", fail_insert)
+    result = await client.post("/v1/scores", json=_sdk_payload(), headers=_as(BOB))
+
+    assert result.status_code == 503, result.text
