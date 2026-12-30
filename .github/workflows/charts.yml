@@ -25,7 +25,10 @@ on:
       - "apps/report-intake/src/report_intake/config.py"
       - "apps/analytics/charts/**"
       - "apps/screamingface-engine/deploy/helm/**"
+      # The verifier compares the Engine chart's capability IDs and dependencies with this file.
+      - "apps/screamingface-engine/src/screamingface_engine/config.py"
       - "apps/scoreboard/charts/scoreboard/**"
+      - ".github/scripts/engine_prepared_inputs.py"
       - ".github/scripts/verify_chart_wiring.py"
       - ".github/workflows/charts.yml"
       # The verifier compares the chart's image against the images these lanes publish, and checks
@@ -52,7 +55,10 @@ on:
       - "apps/report-intake/src/report_intake/config.py"
       - "apps/analytics/charts/**"
       - "apps/screamingface-engine/deploy/helm/**"
+      # The verifier compares the Engine chart's capability IDs and dependencies with this file.
+      - "apps/screamingface-engine/src/screamingface_engine/config.py"
       - "apps/scoreboard/charts/scoreboard/**"
+      - ".github/scripts/engine_prepared_inputs.py"
       - ".github/scripts/verify_chart_wiring.py"
       - ".github/workflows/charts.yml"
       # The verifier compares the chart's image against the images these lanes publish, and checks
