@@ -40,3 +40,9 @@ Help readers understand what a fusion does and why a lower-cost submission can h
 ## Initial HTML review
 
 At `68728109c`, new cases in `test_readable_page_review.py` reproduced a hidden rank note on the populated Draco board and a missing hidden attribute on the gold key. `board_content.py` now reveals the legend only for rendered rows. Both keys in `benchmark.html` stay hidden until JavaScript adds the corresponding marks. The populated and empty cases passed along with the other focused checks (99 Python tests, 3 Node tests, Ruff lint and format).
+
+## Unreadable scores
+
+Check the rank explanation on a board where a missing score sorts ahead of a negative score. Use neutral wording for displayed rows with unreadable scores in the initial HTML and after revision changes. Keep the highest-score explanation for readable rows, including zero and negative scores. Preserve the existing order and cost explanation.
+
+At `bf5a80363`, the new HTTP test reproduced “The highest score ranks first” above a dash followed by −0.2. The server and browser now say “Ranks are based on score” when any displayed score is unreadable. The HTTP cases for a dash and a real zero passed. An in-memory test using the existing Node revision harness failed before the fix and passed afterward, including switches in both directions. The focused suites passed (127 Python tests, 40 Node tests), along with Ruff lint and format.

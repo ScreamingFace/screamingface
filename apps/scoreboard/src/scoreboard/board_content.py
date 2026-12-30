@@ -203,6 +203,9 @@ def leaderboard_page(
     )
     markup = reveal(markup, "leaderboard-wrap")
     if rows:
+        # WHY: an unreadable score sorts as zero and can rank above a negative score.
+        if any(row["score"] is None for row in rows):
+            markup = fill(markup, "legend-rank", "Ranks are based on score.")
         markup = reveal(markup, "leaderboard-legend")
     markup = fill(
         markup, "leaderboard-status", "" if rows else "No results yet.", hidden=bool(rows)

@@ -796,6 +796,11 @@
           // marked — and a key for a symbol that appears nowhere reads as 'no submission
           // here is good value', which is the opposite of what the gate is saying.
           legendPareto.hidden = !state.entries.some(L.isParetoMarked);
+          // WHY: a null score sorts as zero. Recheck the visible rows on every revision.
+          var rankNote = document.getElementById("legend-rank");
+          if (rankNote) rankNote.textContent = state.rows.some(function (row) { return row.score === null; })
+            ? "Ranks are based on score."
+            : "The highest score ranks first.";
           // Imported rows also have ranks, even when neither mark appears.
           legend.hidden = false;
           var leaderKey = document.getElementById("legend-highest");
