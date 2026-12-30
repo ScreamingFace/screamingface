@@ -36,3 +36,7 @@ Help readers understand what a fusion does and why a lower-cost submission can h
 - **Gates:** Scoreboard and repo gates green against 1fafb641a. Both approved test transitions matched. All 58 focused Python checks passed. Five local Node checks passed, including marked row accessibility and legend visibility.
 - **Browser checks:** At 390 and 1280 pixels in light and dark modes, all 39 IFEval submissions kept their ranks after sorting by cost. All nine marked rows had the visible Pareto definition as their accessible text. Unpriced, imported-only, mixed, empty and failed responses showed only applicable explanations.
 - **Deviations:** The two additional Node checks ran in a local harness. The repository keeps its existing JavaScript tests unchanged. The owner approved the four existing copy checks on 2026-12-30.
+
+## Initial HTML review
+
+At `68728109c`, new cases in `test_readable_page_review.py` reproduced a hidden rank note on the populated Draco board and a missing hidden attribute on the gold key. `board_content.py` now reveals the legend only for rendered rows. Both keys in `benchmark.html` stay hidden until JavaScript adds the corresponding marks. The populated and empty cases passed along with the other focused checks (99 Python tests, 3 Node tests, Ruff lint and format).

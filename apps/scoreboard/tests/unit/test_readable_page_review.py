@@ -183,3 +183,15 @@ def test_legacy_author_metadata_matches_browser_fallbacks(
         assert href in page.links
     elif isinstance(metadata.get("website"), str):
         assert metadata["website"] not in page.links
+
+
+@pytest.mark.parametrize("board,populated", [("draco-3pass", True), ("empty-board", False)])
+def test_initial_html_explains_rank_only_for_populated_boards(
+    client: TestClient, board: str, populated: bool
+) -> None:
+    page = Page(client.get(f"/benchmarks/{board}/").text)
+    assert bool(page.cells) == populated
+    assert ("hidden" not in page.elements["leaderboard-legend"]) == populated
+    assert "Cost doesn’t affect rank." in page.text["leaderboard-legend"]
+    assert "hidden" in page.elements["legend-pareto"]
+    assert "hidden" in page.elements["legend-highest"]

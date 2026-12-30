@@ -202,6 +202,8 @@ def leaderboard_page(
         "".join(_table_row(row, board["id"], rank) for rank, row in enumerate(rows, start=1)),
     )
     markup = reveal(markup, "leaderboard-wrap")
+    if rows:
+        markup = reveal(markup, "leaderboard-legend")
     markup = fill(
         markup, "leaderboard-status", "" if rows else "No results yet.", hidden=bool(rows)
     )
