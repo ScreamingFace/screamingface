@@ -72,9 +72,10 @@ def claim_rows(*extra_fields: str) -> QuerySet[Score]:
     # SQLite stores decimals as text. DecimalField rounds on read, which could
     # turn an invalid sub-microdollar claim into a publishable zero.
     return (
-        Score.filter(withdrawn_at__isnull=True)
+        Score.all()
         .only("id", "run_cost_status", "enriched_at", *MONEY_FIELDS, *extra_fields)
         .annotate(**{f"raw_{name}": RawSQL(f'CAST("{name}" AS TEXT)') for name in CLAIM_FIELDS})
+        .filter(withdrawn_at__isnull=True)
     )
 
 
