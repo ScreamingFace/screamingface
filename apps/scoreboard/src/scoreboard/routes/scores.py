@@ -613,7 +613,7 @@ async def get_score_by_pinned_cache(frozen_copy_id: str, request: Request) -> Pi
 
 
 async def _load_visible_score(
-    request: Request, score_id: UUID, identity: str
+    request: Request, score_id: UUID, identity: str, *, identity_only: bool = False
 ) -> tuple[Score, bool]:
     """The score ``identity`` may see and whether its board is private, or the 503 / 404 refusal.
 
@@ -636,7 +636,11 @@ async def _load_visible_score(
     between the read and any answer that would otherwise confirm the id exists.
     """
     try:
-        score = await Score.get_or_none(id=score_id, withdrawn_at__isnull=True)
+        query = Score.get_or_none(id=score_id, withdrawn_at__isnull=True)
+        if identity_only:
+            # WHY: a withdrawal refusal must not depend on decoding legacy costs or evidence.
+            query = query.only("benchmark_id", "submitted_by")
+        score = await query
         if score is None:
             private = False
         else:
@@ -657,13 +661,17 @@ async def _load_visible_score(
     return score, private
 
 
-async def _load_owned_score(request: Request, score_id: UUID, identity: str) -> tuple[Score, bool]:
+async def _load_owned_score(
+    request: Request, score_id: UUID, identity: str, *, identity_only: bool = False
+) -> tuple[Score, bool]:
     """The score ``identity`` submitted and whether its board is private, or the refusal.
 
     The shared checks run first (`_load_visible_score`), so a score the caller may see but did not
     submit is the only thing left to answer 403 `not_score_owner`.
     """
-    score, private = await _load_visible_score(request, score_id, identity)
+    score, private = await _load_visible_score(
+        request, score_id, identity, identity_only=identity_only
+    )
     if score.submitted_by == identity:
         return score, private
     raise HTTPException(
@@ -883,8 +891,8 @@ REGRADE_SCORE_RESPONSES: dict[int | str, dict[str, Any]] = {
             "and this names it. "
             "`{code: already_on_board}`: this exact result is already on "
             "the board at that revision. `{code: regrade_blocked_by_withdrawal}`: a withdrawal "
-            "permanently blocks this re-grade. A string `detail`: the board's visibility changed "
-            "mid-request; retry."
+            "permanently blocks this re-grade. Retry when `detail` is a string. The board's "
+            "visibility changed or another submitter withdrew a conflicting result."
         ),
     },
     422: {
@@ -1019,10 +1027,14 @@ def _regrade_store_refusal(exc: Exception) -> HTTPException:
     conflict = _REGRADE_CONFLICTS.get(type(exc))
     if conflict is not None:
         return _regrade_refusal(status.HTTP_409_CONFLICT, *conflict)
-    # The board changed between the check above and the locked insert; a retry sees one view.
+    # The SDK treats an uncoded 409 as retryable. A coded withdrawal would stop this re-grade.
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
-        detail=VISIBILITY_CHANGED_DETAIL,
+        detail=(
+            "A competing result was withdrawn. Retry the re-grade."
+            if isinstance(exc, ConcurrentScoreUpdate)
+            else VISIBILITY_CHANGED_DETAIL
+        ),
         headers=PRIVATE_CACHE_HEADERS,
     )
 
@@ -1070,6 +1082,7 @@ async def regrade_score(
         SourceAlreadyRegraded,
         RegradeResultOnBoard,
         ScoreWithdrawn,
+        ConcurrentScoreUpdate,
         BenchmarkVisibilityChanged,
     ) as exc:
         raise _regrade_store_refusal(exc) from exc

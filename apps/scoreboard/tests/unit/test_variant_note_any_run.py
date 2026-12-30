@@ -89,3 +89,31 @@ async def test_spec_history_shows_the_runs_note(client: AsyncClient) -> None:
     assert [(row["id"], row["variant_note"]) for row in history.json()["submissions"]] == [
         (score_id, "Majority vote")
     ]
+
+
+async def test_replay_returns_the_note_saved_while_it_waited_to_update_the_paper(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typing import Any
+
+    from scoreboard.scores.store import ScoreStore
+
+    score_id = await _submit(client)
+    confirm = ScoreStore._confirm_replayable_with_key
+
+    async def patch_after_lookup(store: ScoreStore, *args: Any, **kwargs: Any) -> Score | None:
+        patched = await client.patch(
+            f"/v1/scores/{score_id}", headers=_as(ALICE), json={"variant_note": "Vote"}
+        )
+        assert patched.status_code == 200, patched.text
+        return await confirm(store, *args, **kwargs)
+
+    monkeypatch.setattr(ScoreStore, "_confirm_replayable_with_key", patch_after_lookup)
+    paper = "https://example.test/paper"
+    replay = await client.post("/v1/scores", json=_payload(paper_url=paper), headers=_as(ALICE))
+
+    assert replay.status_code == 200, replay.text
+    saved = await Score.get(id=score_id)
+    assert (saved.paper_url, saved.variant_note) == (paper, "Vote")
+    assert replay.json()["paper_url"] == paper
+    assert replay.json().get("variant_note") == saved.variant_note

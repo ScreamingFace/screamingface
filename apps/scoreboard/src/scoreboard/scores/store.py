@@ -2053,6 +2053,9 @@ class ScoreStore:
         settled: dict[str, object] = {
             field: updates.get(field, getattr(locked, field)) for field in _REPLAY_FIELDS
         }
+        # A PATCH may have changed the note while this replay waited. Report it without
+        # adding it to the fields a replay can write.
+        settled["variant_note"] = locked.variant_note
         settled["metadata_updated_at"] = stamp.get(
             "metadata_updated_at", locked.metadata_updated_at
         )
@@ -2278,10 +2281,10 @@ class ScoreStore:
             await self._revalidate_visibility(
                 submission.benchmark_id, False, connection=connection, lock=True
             )
-            # Re-read the active source and unrounded cost claim after taking the board
-            # lock. A withdrawal, replay or operator restoration may have won the race.
+            # INVARIANT: one PATCH can change all credit fields and the note together.
+            # Copy them from the same locked source as the unrounded cost claim.
             source = (
-                await claim_rows("submitted_by")
+                await claim_rows("submitted_by", *_METADATA_FIELDS)
                 .filter(id=kwargs["regraded_from_id"], benchmark_id=submission.benchmark_id)
                 .using_db(connection)
                 .select_for_update()
@@ -2289,18 +2292,24 @@ class ScoreStore:
             )
             if source is None:
                 return None
+            kwargs.update({field: getattr(source, field) for field in _METADATA_FIELDS})
             row = await Score.create(using_db=connection, **(kwargs | regrade_cost(source)))
-            if source.submitted_by is not None:
-                # Check the credited owner's historical identities before commit. Inserting first
-                # preserves the active duplicate responses from the current unique constraints.
-                credited = submission.model_copy(update={"submitted_by": source.submitted_by})
-                await self._check_historical_withdrawals(
-                    connection,
-                    credited,
-                    _content_hash(credited, per_submitter=True),
-                    _content_hash(credited),
-                )
+            # Insert first so active duplicates retain their specific refusals.
+            await self._check_regrade_withdrawals(connection, submission, source.submitted_by)
         return row
+
+    async def _check_regrade_withdrawals(
+        self, connection: BaseDBAsyncClient, submission: ScoreSubmission, owner: str | None
+    ) -> None:
+        # INVARIANT: the source's submitter owns the result, even when someone else regrades it.
+        if owner is not None:
+            credited = submission.model_copy(update={"submitted_by": owner})
+            await self._check_historical_withdrawals(
+                connection,
+                credited,
+                _content_hash(credited, per_submitter=True),
+                _content_hash(credited),
+            )
 
     async def regrade(
         self, source: Score, submission: ScoreSubmission, *, regraded_by: str
@@ -2323,7 +2332,7 @@ class ScoreStore:
            board moved to `rev-2`; only a replay resolving to `rev-2` is accepted. The revision is
            resolved the way a submission's is, so one named only in `metadata` counts.
         1. Build the row from the replay with the normal submission mapping, then overwrite the
-           credit with the source's (`submitted_by`, `authors`, their metadata, the paper link),
+           submitter with the source's `submitted_by`,
            `verified_by_screamingface` with the source's flag and `submitted_at` with the source's
            (owner, 2026-11-20). WHY the time: tied specs rank by the earlier claim, and the
            frontier trend is built by date. Dating rows at re-grade time would rank 130 old
@@ -2331,13 +2340,14 @@ class ScoreStore:
            submission still wins, so a fresh run at the new revision replaces it.
         2. Clear the frozen copy, its capture status and its case digest. The copy belongs to the
            source (one copy, one score, OME-1596), and the digest is only ever set with a status.
-        3. Under the public board lock, copy the active source's current cost and insert.
+        3. Lock the active source and copy its current credit, note and cost before inserting.
            Return None if the source is gone. Roll back if the credited owner
            withdrew this exact result under a previous recipe identity (`_insert_regrade`).
         4. On a unique clash, ask the database what lost: this source's re-grade at this revision
            (`SourceAlreadyRegraded`, naming the re-grade that exists), the same result already on
            the board (`RegradeResultOnBoard`), a withdrawal reserving either unique key
-           (`ScoreWithdrawn`), or a source deleted mid-request (None, a 404).
+           (`ScoreWithdrawn`), or a source deleted mid-request (None, a 404). If another
+           owner released the conflicting result during this request, the re-grade can retry.
 
         The CALLER has checked who asks, that the source is on a public board, and that the replay
         names the source's benchmark.
@@ -2346,9 +2356,9 @@ class ScoreStore:
         second re-grade of the same source; the unique index on (`regraded_from_id`,
         `benchmark_revision`) cannot. A later revision may re-grade the same root again.
         """
+        started_at = datetime.now(UTC)
         # Stage 0 — only a replay that will rank in the source's place.
         revision: str | None = _resolve_benchmark_revision(submission)
-        registered: str | None
         registered, _ = await self.benchmark_scope(submission.benchmark_id)
         if registered is None or revision != registered or revision == source.benchmark_revision:
             raise RegradeNotCurrent(str(source.pk))
@@ -2357,12 +2367,6 @@ class ScoreStore:
         kwargs: dict[str, object] = {
             **_submission_to_kwargs(submission, content_hash),
             "submitted_by": source.submitted_by,
-            "authors": source.authors,
-            "authors_metadata": source.authors_metadata,
-            "paper_url": source.paper_url,
-            "paper_metadata": source.paper_metadata,
-            # The note describes the run, and a re-grade is the same run (OME-1728).
-            "variant_note": source.variant_note,
             "verified_by_screamingface": source.verified_by_screamingface,
             "submitted_at": source.submitted_at,
             # Stage 2 — the source's frozen copy stays the source's.
@@ -2393,6 +2397,12 @@ class ScoreStore:
                 raise RegradeResultOnBoard(str(source.pk)) from None
             if not await Score.exists(id=source.pk):
                 return None
+            # The conflicting run may have released its hash after the failed insert.
+            async with in_transaction(connection_name=DEFAULT_CONNECTION) as connection:
+                await self._check_regrade_withdrawals(connection, submission, source.submitted_by)
+            await self._check_competing_withdrawal(
+                submission.benchmark_id, source.submitted_by, content_hash, started_at
+            )
             raise
         if row is None:
             return None
@@ -2694,15 +2704,22 @@ class ScoreStore:
         # OME-1596: nothing resolved, so the clash was not a retry of this recipe. If another
         # score now names this copy, the index refused a second claim: say so, not 503.
         await self._refuse_claimed_copy(submission.frozen_copy_id, other_than=None)
+        await self._check_competing_withdrawal(
+            submission.benchmark_id, submission.submitted_by, content_hash, started_at
+        )
+
+    async def _check_competing_withdrawal(
+        self, benchmark_id: str, owner: str | None, content_hash: str, started_at: datetime
+    ) -> None:
         # Another owner's withdrawal during this request freed the conflicting result.
         # Older withdrawals cannot explain the conflict, so preserve unrelated failures.
         if await (
             Score.filter(
-                benchmark_id=submission.benchmark_id,
+                benchmark_id=benchmark_id,
                 released_content_hash=content_hash,
                 withdrawn_at__gte=started_at,
             )
-            .exclude(submitted_by=submission.submitted_by)
+            .exclude(submitted_by=owner)
             .exists()
         ):
             raise ConcurrentScoreUpdate("the competing submission was withdrawn")

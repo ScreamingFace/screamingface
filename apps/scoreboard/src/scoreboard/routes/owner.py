@@ -64,7 +64,7 @@ async def withdraw_submission(
     # The run's whole family is withdrawn; a repeat keeps the first confirmation time.
     try:
         if not await withdraw_run(score_id, identity):
-            await _load_owned_score(request, score_id, identity)
+            await _load_owned_score(request, score_id, identity, identity_only=True)
             raise _score_not_found()
     except OperationalError as exc:
         raise HTTPException(

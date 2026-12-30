@@ -151,3 +151,59 @@ errors after an earlier withdrawal.
 Focused reruns passed 365 tests on SQLite with 14 skipped and 42 tests on
 PostgreSQL with 8 skipped. Ruff, formatting and Pyright passed on the changed
 Python files.
+
+### Regrade conflict recovery, replay notes and withdrawal refusals
+
+Reproduce a withdrawal after a regrade loses an insert conflict, a note
+edited between replay lookup and update, and another submitter trying to
+withdraw a legacy SQLite score with an unreadable cost. Check the credited
+owner's withdrawal, the note returned with the new paper link, and the
+public 403 and private 404 refusals.
+
+The new tests reproduced a 503 on regrade, a missing note on replay, and
+two cost conversion exceptions. Regrade now checks the credited owner's
+withdrawals both before commit and after an unresolved insert conflict.
+Active duplicate responses and unrelated storage errors keep their previous
+handling. The replay response takes the note from the locked row without
+adding it to the writable fields. The DELETE refusal checks only the score's
+board and submitter. Other routes still load their full score.
+
+The added cases in `test_withdrawal_family_races.py`,
+`test_variant_note_any_run.py` and `test_withdrawal_retries.py` passed,
+including a check that a regrader's own withdrawal cannot mask an unrelated
+insert error. Focused runs passed 435 tests on SQLite with 14 skipped and
+52 on PostgreSQL with 2 skipped. Ruff, formatting and Pyright passed on the
+six changed Python files.
+
+### Source note changes and competing results during regrading
+
+Check setting or clearing the source note between the route lookup and the
+locked regrade insert. Check that a different submitter withdrawing a
+conflicting result during regrading returns a retryable, uncoded 409 and
+the next request succeeds.
+
+Both note cases initially returned the stale source value, and the competing
+withdrawal returned 503. Regrades now copy the note from the locked source
+alongside its cost claim. Later note edits remain local to the edited row.
+Regrades and submissions share the competing withdrawal check. A competing
+withdrawal during a regrade returns a string detail with 409, which the SDK
+classifies as retryable. The next POST returned 201. The credited owner's
+withdrawal still gets the permanent coded refusal and an unrelated insert
+failure still returns 503.
+
+Focused runs passed 438 tests on SQLite with 14 skipped and 72 on PostgreSQL
+with 9 skipped. Ruff, formatting and Pyright passed on the changed Python files.
+
+### Consistent credit and note on regrade
+
+Extend the source edit race to cover the author list, paper link, both
+metadata objects and note in a single PATCH. Check setting and clearing the
+optional fields, and ensure later source edits do not affect the regrade.
+
+Both cases returned the old paper link with the new note before the fix.
+The insert now copies all five editable fields from the same locked source
+as the cost claim. Both cases passed, including the comparison of stored
+metadata and the check that later edits remain independent. Focused runs
+passed 438 tests on SQLite and 72 on PostgreSQL. The final family race
+suite passed 5 on SQLite with 3 skipped and all 8 on PostgreSQL. Ruff,
+formatting and Pyright passed.

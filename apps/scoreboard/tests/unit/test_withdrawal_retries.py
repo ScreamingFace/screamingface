@@ -112,3 +112,24 @@ async def test_retry_waits_for_inflight_withdrawal_without_consuming_its_key(
     assert response.status_code == 410
     assert await IdempotencyKey.all().count() == 0
     assert await Score.all().count() == 1
+
+
+@pytest.mark.parametrize(("visibility", "expected"), [("public", 403), ("private", 404)])
+async def test_non_owner_withdrawal_of_a_row_with_unreadable_cost_preserves_privacy(
+    client: AsyncClient, tortoise_database_url: str, visibility: str, expected: int
+) -> None:
+    if not tortoise_database_url.startswith("sqlite"):
+        pytest.skip("only SQLite can store undecodable amounts")
+    await Benchmark.filter(id="hle").update(visibility=visibility)
+    score_id = await _submit(client)
+    async with in_transaction() as connection:
+        await connection.execute_query(
+            "UPDATE scores SET cache_saved_cost_usd = ? WHERE id = ?", ["not-a-number", score_id]
+        )
+
+    result = await client.request(
+        "DELETE", f"/v1/scores/{score_id}", headers=_as(BOB), json={"confirmed": True}
+    )
+
+    assert result.status_code == expected, result.text
+    assert await Score.exists(id=score_id, withdrawn_at__isnull=True)
