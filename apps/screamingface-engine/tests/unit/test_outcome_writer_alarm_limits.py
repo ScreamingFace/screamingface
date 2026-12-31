@@ -256,7 +256,27 @@ def test_a_loop_the_first_answer_shows_after_a_silent_start_is_not_reported_earl
     async def check() -> None:
         async with _Watched() as watched:
             watched.broker = _silent(0, 24, _looping(24.9, before=5))
-            assert 30 <= await watched.fired() - 24.9 <= 35 + SLACK_S
+            assert 60 <= await watched.fired() <= 60 + SLACK_S
+
+    run(check())
+
+
+@pytest.mark.parametrize(("onset", "latency_s"), [(29.99, 0.0), (34.89, 4.9)])
+@pytest.mark.parametrize("silent_s", [0.0, 25.0])
+def test_a_rise_after_a_first_answer_that_shows_none_is_early_by_one_answer_at_most(
+    run: Callable[..., None], silent_s: float, onset: float, latency_s: float
+) -> None:
+    """One outcome is delivered and not acked, once, when the first answer comes. INVARIANT: a
+    silence before that answer takes nothing from the limit of what begins after it."""
+
+    def broker(now: float) -> OutcomeBacklog:
+        delivered = 5 if now < onset else 6 + int(now - onset)
+        return OutcomeBacklog(ack_pending=1, delivered=delivered, ack_floor=4)
+
+    async def check() -> None:
+        async with _Watched(latency_s=latency_s, late=True) as watched:
+            watched.broker = _silent(0, silent_s, broker)
+            assert 60 <= await watched.fired() <= 60 + SLACK_S
 
     run(check())
 

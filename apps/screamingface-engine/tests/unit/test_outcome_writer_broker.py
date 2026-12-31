@@ -23,6 +23,7 @@ from uuid import uuid4
 import nats
 import pytest
 import pytest_asyncio
+from nats.aio.msg import Msg
 from nats.js.api import ReplayPolicy
 
 from screamingface_engine.adapters.candidate_outcomes_jetstream import (
@@ -101,6 +102,30 @@ class _App:
             return None
 
         self.stream._extend = lost
+
+
+class _FirstWaits:
+    """The client's own extension, but the one of the stream's first message takes ``takes_s``, or
+    never ends when that is None."""
+
+    def __init__(self, takes_s: float | None) -> None:
+        self._takes_s = takes_s
+        self._real = Msg.in_progress
+        self.running = self.most_running = 0
+
+    async def in_progress(self, msg: Msg) -> None:
+        if msg.metadata.sequence.stream != 1:
+            await self._real(msg)
+            return
+        self.running += 1
+        self.most_running = max(self.most_running, self.running)
+        try:
+            if self._takes_s is None:
+                await asyncio.Event().wait()
+            await asyncio.sleep(self._takes_s or 0)
+            await self._real(msg)
+        finally:
+            self.running -= 1
 
 
 class _World:
@@ -200,6 +225,42 @@ async def test_lost_extensions_cost_a_second_delivery_and_no_second_write(world:
     await _drained(world)
     # A copy already on its way when the first write committed is settled too, and changes nothing.
     assert app.db.wins.count(True) == 1
+
+
+@needs_broker
+@pytest.mark.asyncio
+@pytest.mark.parametrize("takes_s", [None, 1.9], ids=["never ends", "ends late"])
+async def test_one_outcome_whose_extension_waits_costs_no_other_a_second_delivery(
+    world: _World, monkeypatch: pytest.MonkeyPatch, takes_s: float | None
+) -> None:
+    """For several `ack_wait` in a row, and with one call at a time for the one that waits."""
+    first = _FirstWaits(takes_s)
+    monkeypatch.setattr(Msg, "in_progress", lambda msg: first.in_progress(msg))
+    app = world.app()
+    deliver, delivered = app.stream._delivery, list[int]()
+
+    async def seen(msg: Msg) -> Any:
+        delivered.append(msg.metadata.sequence.stream)
+        return await deliver(msg)
+
+    monkeypatch.setattr(app.stream, "_delivery", seen)
+    await app.stream.ensure_stream()
+    app.db.down = True
+    for n in range(3):
+        await app.stream.publish(f"t{n}", _outcome(n))
+    app.start()
+    await _until(lambda: app.stream.flow.held == 3)
+    await asyncio.sleep(3.5 * ACK_WAIT_S)
+    assert (delivered.count(2), delivered.count(3)) == (1, 1)
+    assert delivered.count(1) > 1, "the one that waits did come again"
+    assert app.stream.flow.held == 3
+
+    app.db.down = False
+    await _until(lambda: len(world.rows.won) == 3)
+    await _drained(world)
+    assert app.db.wins.count(True) == 3
+    await app.stop()
+    assert (first.running, first.most_running) == (0, 1)
 
 
 @needs_broker

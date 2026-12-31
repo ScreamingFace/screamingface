@@ -26,6 +26,7 @@ from collections.abc import Awaitable
 from typing import Any, Protocol
 
 from screamingface_engine.candidate_outcomes import CandidateOutcome
+from screamingface_engine.outcome_delivery import OutcomeDelivery
 from screamingface_engine.outcome_flow import ConsumedOutcomes
 from screamingface_engine.runs.parked_outcomes import (
     IN_PLACE_TRIES,
@@ -190,21 +191,41 @@ class OutcomeWriter:
         """Keep the stream from delivering again what is held. WHY here and not in the stream: only
         the writer knows how long it holds an outcome.
 
-        WHY all at once: one that fails, or waits out its limit, must not cost the others theirs.
+        INVARIANT: a round waits for no extension, so one that fails, or takes many rounds, costs
+        the others none of theirs. An outcome has one at a time, also when it is delivered again
+        meanwhile, and none outlives this.
         """
-        while True:
-            await asyncio.sleep(max(0.1, self._flow.ack_wait_s / 3.0))
-            results = await asyncio.gather(
-                *(delivery.extend() for delivery in parked.deliveries()), return_exceptions=True
-            )
-            failures = [result for result in results if isinstance(result, Exception)]
-            if failures:
-                logger.warning(
-                    "could not extend %d of the %d outcomes the writer holds: %r",
-                    len(failures),
-                    len(results),
-                    failures[0],
-                )
+        asked: dict[str, asyncio.Task[Exception | None]] = {}
+        try:
+            while True:
+                await asyncio.sleep(max(0.1, self._flow.ack_wait_s / 3.0))
+                ended = {key: task for key, task in asked.items() if task.done()}
+                errors = [task.result() for task in ended.values() if not task.cancelled()]
+                failures = [error for error in errors if error is not None]
+                if failures:
+                    logger.warning(
+                        "could not extend %d of the %d outcomes the writer holds: %r",
+                        len(failures),
+                        len(asked),
+                        failures[0],
+                    )
+                asked = {key: task for key, task in asked.items() if key not in ended}
+                for delivery in parked.deliveries():
+                    # WHY the identity: a stream that names no outcome must not have them share one.
+                    key = delivery.key or f"{id(delivery)}"
+                    if key not in asked:
+                        asked[key] = asyncio.create_task(_extension(delivery))
+        finally:
+            await _end(*asked.values())
+
+
+async def _extension(delivery: OutcomeDelivery) -> Exception | None:
+    """Extend ``delivery``; the error when that failed."""
+    try:
+        await delivery.extend()
+    except Exception as exc:
+        return exc
+    return None
 
 
 async def _end(*tasks: asyncio.Task[Any]) -> None:

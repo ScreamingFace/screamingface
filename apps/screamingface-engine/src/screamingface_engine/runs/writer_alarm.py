@@ -110,9 +110,10 @@ class WriterAlarm:
             self._recover()
         elif self._delivered is not None and backlog.delivered > self._delivered:
             self._rises()
-        # WHY not when the first answer shows deliveries nobody acked: they may be a part of
-        # what a later one finds going up.
-        if self._delivered is not None or not backlog.ack_pending:
+        # WHY not when the first answer shows more deliveries than outcomes nobody acked: they may
+        # be a part of what a later one finds going up. With one each, that began after this probe.
+        repeated = backlog.delivered - backlog.ack_floor > backlog.ack_pending
+        if self._delivered is not None or not repeated:
             self._seen_at = flow.asked_at
         self._delivered = backlog.delivered
 
