@@ -105,6 +105,10 @@ class StoreCore:
         # The Engine's own Tortoise context (`db.open_context`), or None to use the current one.
         self._context = context
 
+    def now(self) -> datetime:
+        """The time by the registry's clock, the one every Run's timestamps are written by."""
+        return self._clock()
+
     @property
     def context(self) -> TortoiseContext | None:
         """The store's own Tortoise context, which other Run-registry stores share."""

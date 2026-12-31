@@ -91,6 +91,10 @@ class RunRegistry(Protocol):
         """The Run with each Candidate's start and record."""
         ...
 
+    def now(self) -> datetime:
+        """The time by the clock the registry writes every Run's timestamps by."""
+        ...
+
     async def summary(self, owner: OwnerKey, run_id: str) -> RunRecord | None:
         """`get` without each Candidate's start and record (E5 P2 spec §4.4)."""
         ...

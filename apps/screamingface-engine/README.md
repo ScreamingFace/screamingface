@@ -791,7 +791,11 @@ DELETE /runs/{id}   → 202, or 204 when every Candidate is already terminal
   until it ends). `?view=summary` and the list leave `start` and `record` out.
 - **Objects.** `/context` serves the context byte for byte (`404 context_not_found`);
   `/candidates/{index}/result` serves the result its record names, with its media type (`404
-  result_not_found` before it ends, without a result, or past retention).
+  result_not_found` before it ends, without a result, or once the Run is 31 days old and the
+  bucket's rule may have removed it; `404 run_result_lost` when the store no longer holds the
+  result a younger Run's record names, so that Candidate must run again; `503
+  result_store_unavailable` when the App has no store, or its store answers anything but a 404
+  naming `NoSuchKey`: a missing bucket, a refusal or no answer).
 - **Events.** One WebSocket for the whole Run: `candidate.state` (`pending`, `scheduled`, and
   `running` at a Candidate's first event), `candidate.event` (its CloudEvents, from the oldest the
   stream holds), `candidate.settled` (state, attempt, error code and record, once, after its
