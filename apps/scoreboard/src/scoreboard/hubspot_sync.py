@@ -715,7 +715,7 @@ async def _waiting(now: datetime) -> int:
         withdrawn_at__isnull=True,
     ).count()
     due = (
-        await HubSpotSyncRecord.filter(status__in=DUE_STATUSES)
+        await HubSpotSyncRecord.filter(status__in=DUE_STATUSES, score__withdrawn_at__isnull=True)
         .filter(Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=now))
         .count()
     )

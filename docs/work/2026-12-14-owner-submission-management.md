@@ -211,3 +211,22 @@ metadata and the check that later edits remain independent. Focused runs
 passed 438 tests on SQLite and 72 on PostgreSQL. The final family race
 suite passed 5 on SQLite with 3 skipped and all 8 on PostgreSQL. Ruff,
 formatting and Pyright passed.
+
+### Replaced submissions, edit history and HubSpot counts
+
+Four regression cases failed before the fixes. Staff deletion and owner
+withdrawal could each let a replay edit a replacement score without binding
+the retry key. The service now returns a retryable 409 before that edit.
+The next request binds the key and updates the replacement. If no replacement
+exists, a different submitter can still publish the result immediately.
+
+Unverified edit history now omits past variant notes and keeps credit edits.
+Verified owners still see the notes. The HubSpot waiting count excludes
+withdrawn scores already in the queue. The README distinguishes a retry key
+still bound to a withdrawn score (410) from a public content match with
+another submitter's active score (200).
+
+The focused SQLite run passed 309 tests with 9 skipped. Three additional
+local checks covered the two README outcomes together and staff deletion
+with and without a replacement under the default configuration. Ruff,
+formatting and Pyright passed on the six changed Python files.

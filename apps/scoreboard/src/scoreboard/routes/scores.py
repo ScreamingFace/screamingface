@@ -759,7 +759,13 @@ async def get_metadata_events(
     response.headers.update(PRIVATE_CACHE_HEADERS)
     store = cast(ScoreStore, request.app.state.score_store)
     try:
-        return await store.metadata_events(score_id)
+        events = await store.metadata_events(score_id)
+        # Disabled auth trusts a supplied email for credit history. Past notes may have
+        # been cleared while the board was private, so only a verified owner sees them.
+        if not identity_is_verified(request.app.state.settings.auth_mode):
+            for event in events:
+                event.old_variant_note = event.new_variant_note = None
+        return events
     except OperationalError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

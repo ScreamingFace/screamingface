@@ -1942,6 +1942,10 @@ class ScoreStore:
                 )
                 if matched is None:
                     return None
+                if winner is None:
+                    # The candidate disappeared before we could reserve its key. A fallback
+                    # found a replacement. Retry before acknowledging or editing it unbound.
+                    raise ConcurrentScoreUpdate("the matched submission was replaced")
                 existing = matched
             confirmed = await self._confirm_replayable(
                 existing,

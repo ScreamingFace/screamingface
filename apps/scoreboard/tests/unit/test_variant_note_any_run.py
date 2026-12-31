@@ -117,3 +117,35 @@ async def test_replay_returns_the_note_saved_while_it_waited_to_update_the_paper
     assert (saved.paper_url, saved.variant_note) == (paper, "Vote")
     assert replay.json()["paper_url"] == paper
     assert replay.json().get("variant_note") == saved.variant_note
+
+
+async def test_unverified_history_keeps_credit_edits_but_omits_past_notes(
+    client: AsyncClient, cloudflare_app: FastAPI
+) -> None:
+    from scoreboard.scores.models import Benchmark
+
+    await Benchmark.filter(id="hle").update(visibility="private")
+    score_id = await _submit(client)
+    path = f"/v1/scores/{score_id}"
+    paper = "https://example.test/paper"
+    for note in ("private note", None):
+        change = await client.patch(
+            path, headers=_as(ALICE), json={"variant_note": note, "paper_url": paper}
+        )
+        assert change.status_code == 200, change.text
+
+    await Benchmark.filter(id="hle").update(visibility="public")
+    history = f"{path}/metadata-events"
+    owner = await client.get(history, headers=_as(ALICE))
+    assert owner.status_code == 200
+    for field in ("old_variant_note", "new_variant_note"):
+        assert any(event.get(field) == "private note" for event in owner.json())
+
+    cloudflare_app.state.settings = cloudflare_app.state.settings.model_copy(
+        update={"auth_mode": "disabled"}
+    )
+    unverified = await client.get(history, headers=_as(ALICE))
+    assert unverified.status_code == 200
+    assert any(event["new_paper_url"] == paper for event in unverified.json())
+    for event in unverified.json():
+        assert "old_variant_note" not in event and "new_variant_note" not in event

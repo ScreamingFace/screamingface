@@ -129,3 +129,51 @@ async def test_typed_legacy_revision_and_providers_do_not_need_old_metadata(
             json=_payload(benchmark_revision="rev", ran_with_providers=providers),
         )
         assert response.status_code == expected
+
+
+async def _delete(score_id: str) -> None:
+    from uuid import UUID
+
+    from scoreboard.delete_scores import delete_scores
+
+    ids = [UUID(score_id)]
+    selection = await delete_scores("hle", score_ids=ids, expected=1)
+    await delete_scores(
+        "hle", score_ids=ids, expected=1, confirmed=True, expected_sha256=selection.sha256()
+    )
+
+
+@pytest.mark.parametrize("withdraw", [False, True], ids=["staff-delete", "owner-withdraw"])
+async def test_replacement_is_edited_only_after_reserving_its_retry_key(
+    withdraw: bool, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scoreboard.routes.scores import CONCURRENT_UPDATE_DETAIL
+    from tests.unit.test_withdrawal_retries import _withdraw
+
+    first = await _submit(client, owner=ALICE)
+    confirm = ScoreStore._confirm_replayable_with_key
+    replacement = None
+
+    async def replace_before_lock(store: ScoreStore, *args: Any, **kwargs: Any) -> Score | None:
+        nonlocal replacement
+        monkeypatch.setattr(ScoreStore, "_confirm_replayable_with_key", confirm)
+        if withdraw:
+            await _withdraw(client, first)
+        else:
+            await _delete(first)
+        replacement = await _submit(client, owner=BOB)
+        return await confirm(store, *args, **kwargs)
+
+    monkeypatch.setattr(ScoreStore, "_confirm_replayable_with_key", replace_before_lock)
+    headers = _key(BOB)
+    body = _payload(paper_url=PAPER)
+    raced = await client.post("/v1/scores", json=body, headers=headers)
+    assert raced.status_code == 409, raced.text
+    assert raced.json()["detail"] == CONCURRENT_UPDATE_DETAIL
+    assert (await Score.get(id=replacement)).paper_url is None
+
+    retry = await client.post("/v1/scores", json=body, headers=headers)
+    changed = await client.post("/v1/scores", json=_payload(spec_id="second"), headers=headers)
+    assert retry.status_code == changed.status_code == 200
+    assert retry.json()["id"] == changed.json()["id"] == replacement
+    assert (await Score.get(id=replacement)).paper_url == PAPER

@@ -86,3 +86,16 @@ async def test_without_a_sink_a_withdrawn_score_is_not_counted_as_waiting(
     summary = await run_sync(None, CONFIG, now=NOW)
 
     assert summary.waiting == 1
+
+
+async def test_waiting_excludes_queued_scores_withdrawn_before_sync(tortoise_db: None) -> None:
+    await _board()
+    active = await _score("ana@uni.edu")
+    withdrawn = await _score("bo@uni.edu")
+    for row in (active, withdrawn):
+        await HubSpotSyncRecord.create(score_id=row.id, status="pending")
+    await Score.filter(id=withdrawn.id).update(withdrawn_at=WITHDRAWN_AT)
+
+    summary = await run_sync(None, CONFIG, now=NOW)
+
+    assert summary.waiting == 1
