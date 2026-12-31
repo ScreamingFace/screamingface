@@ -1,0 +1,17 @@
+{
+  "issue": "OME-2271",
+  "branch": "OME-2271-leaderboard-explanations",
+  "approver": "Filip Boltuzic",
+  "date": "2026-12-30",
+  "reason": "Owner approved updating the four existing copy checks for the Pareto definition and removal of the sorting-dependent first-row claim. Added checks for the homepage definition and the separate rank and mark explanations.",
+  "files": {
+    "apps/scoreboard/tests/unit/test_portal_launch_copy.py": {
+      "base_blob": "d532a436a5511ec7c776b380a6a3659405fed0ad",
+      "approved_blob": "fb9fce7c3e9624636de03aada4ff7622c07ff286"
+    },
+    "apps/scoreboard/tests/unit/test_portal_static.py": {
+      "base_blob": "e1b04e3d02692781e60dab727e61b51c0243dc9a",
+      "approved_blob": "d94276ea2cc500960f0872e02c21ed89a49e681e"
+    }
+  }
+}

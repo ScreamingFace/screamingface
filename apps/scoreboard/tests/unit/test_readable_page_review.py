@@ -183,3 +183,47 @@ def test_legacy_author_metadata_matches_browser_fallbacks(
         assert href in page.links
     elif isinstance(metadata.get("website"), str):
         assert metadata["website"] not in page.links
+
+
+@pytest.mark.parametrize("board,populated", [("draco-3pass", True), ("empty-board", False)])
+def test_initial_html_explains_rank_only_for_populated_boards(
+    client: TestClient, board: str, populated: bool
+) -> None:
+    page = Page(client.get(f"/benchmarks/{board}/").text)
+    assert bool(page.cells) == populated
+    assert ("hidden" not in page.elements["leaderboard-legend"]) == populated
+    assert "Cost doesn’t affect rank." in page.text["leaderboard-legend"]
+    assert "hidden" in page.elements["legend-pareto"]
+    assert "hidden" in page.elements["legend-highest"]
+
+
+@pytest.mark.parametrize(
+    "first,display,explanation",
+    [
+        (float("inf"), "—", "Ranks are based on score."),
+        (0.0, "0", "The highest score ranks first."),
+    ],
+)
+def test_initial_rank_note_distinguishes_unreadable_scores_from_zero(
+    client: TestClient, first: float, display: str, explanation: str
+) -> None:
+    from scoreboard.scores.models import Score
+
+    async def seed() -> None:
+        await Score.filter(benchmark_id="draco-3pass").update(score=first)
+        await Score.create(
+            benchmark_id="draco-3pass",
+            spec_id="negative",
+            score=-0.2,
+            total_questions=10,
+            ran_with_providers=[],
+            url4_expression="url4://negative",
+        )
+
+    assert client.portal is not None
+    client.portal.call(seed)
+    page = Page(client.get("/benchmarks/draco-3pass/").text)
+    assert [cell.strip() for cell in page.cells[5::9]] == [display, "-0.2"]
+    assert "hidden" not in page.elements["leaderboard-legend"]
+    legend = page.text["leaderboard-legend"].strip()
+    assert legend.startswith(f"{explanation} Cost doesn’t affect rank.")

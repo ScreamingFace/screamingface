@@ -236,8 +236,8 @@ def test_pareto_copy_describes_standard_dominance() -> None:
     html = (portal / "benchmark.html").read_text(encoding="utf-8")
     script = (portal / "benchmark.js").read_text(encoding="utf-8")
     explanation = (
-        "no submission has an equal-or-higher score at an equal-or-lower cost, "
-        "with one strict improvement"
+        "No other submission scores higher for the same cost or less, "
+        "or matches this score for less."
     )
 
     assert explanation in html
@@ -372,9 +372,8 @@ def test_benchmark_board_carries_the_about_note_under_its_description() -> None:
     note = _NoteText()
     note.feed(html)
     assert " ".join("".join(note.parts).split()) == (
-        "The leaderboard's top row is the current state of the art. Every submission carries "
-        "its url4 expression, a complete recipe for the run. Open Run to copy the recipe or replay "
-        "a captured evaluation."
+        "Every submission carries its url4 expression, a complete recipe for the run. "
+        "Open Run to copy the recipe or replay a captured evaluation."
     )
     assert (
         html.index('id="benchmark-desc"')

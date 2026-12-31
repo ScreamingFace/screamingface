@@ -583,6 +583,13 @@ td.col-open { white-space: nowrap; }
   gap: var(--space-2);
   margin-top: var(--space-3);
 }
+.rank-note {
+  flex-basis: 100%;
+  font-family: var(--f-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-snug);
+}
+.legend-item .pareto-mark { flex-shrink: 0; }
 /* WHY a generated separator rather than markup: the frontier item hides itself on boards that
    can carry no mark, and a literal separator span would leave a dangling middot behind it. */
 .legend-item {

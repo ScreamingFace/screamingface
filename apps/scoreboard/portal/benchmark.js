@@ -137,7 +137,7 @@
     mark.setAttribute("aria-hidden", "true");
     td.appendChild(mark);
     td.appendChild(
-      P.el("span", "sr-only", "on the Pareto frontier: no submission has an equal-or-higher score at an equal-or-lower cost, with one strict improvement")
+      P.el("span", "sr-only", "Pareto frontier — No other submission scores higher for the same cost or less, or matches this score for less.")
     );
     return td;
   }
@@ -797,7 +797,13 @@
           // marked — and a key for a symbol that appears nowhere reads as 'no submission
           // here is good value', which is the opposite of what the gate is saying.
           legendPareto.hidden = !state.entries.some(L.isParetoMarked);
-          legend.hidden = state.entries.length === 0;
+          // WHY: a null score sorts as zero. Recheck the visible rows on every revision.
+          var rankNote = document.getElementById("legend-rank");
+          if (rankNote) rankNote.textContent = state.rows.some(function (row) { return row.score === null; })
+            ? "Ranks are based on score."
+            : "The highest score ranks first.";
+          // Imported rows also have ranks, even when neither mark appears.
+          legend.hidden = false;
           var leaderKey = document.getElementById("legend-highest");
           if (leaderKey) leaderKey.hidden = !state.entries.some(function (row) {
             return row.score === bestScore(state.rows);
