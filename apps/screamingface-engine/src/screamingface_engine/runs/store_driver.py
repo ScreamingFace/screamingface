@@ -16,9 +16,8 @@ from uuid import UUID
 
 from tortoise.backends.base.client import BaseDBAsyncClient
 from tortoise.expressions import Q
-from tortoise.transactions import in_transaction
 
-from screamingface_engine.runs.db import CONNECTION
+from screamingface_engine.runs.bounded_transaction import bounded_transaction
 from screamingface_engine.runs.models import Candidate, Run
 from screamingface_engine.runs.prepared_admission_rows import PreparedSlotRefused, dispatchable
 from screamingface_engine.runs.records import (
@@ -32,6 +31,7 @@ from screamingface_engine.runs.records import (
 from screamingface_engine.runs.sealing import Unreadable
 from screamingface_engine.runs.store_core import (
     LIVE,
+    WRITE_S,
     StoreCore,
     forget_ended_credentials,
     in_context,
@@ -226,16 +226,20 @@ class DriverStore(StoreCore):
 
         WHY a refusal off PostgreSQL: only it holds admissions, so a marked Candidate there has
         none, and is never started as an ordinary one."""
-        async with in_transaction(CONNECTION) as conn:
+
+        async def look(conn: BaseDBAsyncClient) -> UUID:
             if conn.capabilities.dialect != "postgres":
                 raise PreparedSlotRefused(INPUT_UNAVAILABLE)
             return await dispatchable(conn, run_id, index)
+
+        return await bounded_transaction(look, within_s=WRITE_S, name="prepared slot")
 
     # --- writes ------------------------------------------------------------------------------
 
     @in_context
     async def hold(self, run_id: str) -> None:
         until = self._clock() + self._held_for
+
         # INVARIANT (R10): a deadline only moves forward, so a late or slow hold never pulls it
         # in; a detached, stopped or finished Run's never moves (an older App's cancel sets only
         # the flag, R12); NULL (a Run without starts) stays NULL.
@@ -246,7 +250,7 @@ class DriverStore(StoreCore):
         # one stays live until this commits, so the Run cannot finish in between. WHY one: it is
         # enough, and a hold that waits on no second row never closes a lock cycle with
         # reconcile's many-row UPDATE. SQLite serializes the whole transaction anyway.
-        async with in_transaction(CONNECTION) as conn:
+        async def extend(conn: BaseDBAsyncClient) -> None:
             await lock_run(run_id, conn)
             live = Candidate.filter(run_id=run_id, state__in=LIVE).using_db(conn)
             if await live.select_for_update().only("id").first() is None:
@@ -263,6 +267,8 @@ class DriverStore(StoreCore):
                 .update(deadline_at=until)
             )
 
+        await bounded_transaction(extend, within_s=WRITE_S, name="Run hold")
+
     @in_context
     async def stop(
         self,
@@ -274,7 +280,8 @@ class DriverStore(StoreCore):
         """Stop the Run (R9) and say whether this call did. ``past_deadline_at`` makes a deadline
         stop do nothing when a follower moved the deadline past that time (R11)."""
         now = self._clock()
-        async with in_transaction(CONNECTION) as conn:
+
+        async def end(conn: BaseDBAsyncClient) -> bool:
             await lock_run(run_id, conn)
             # INVARIANT (D12): the first stop's reason is kept. WHY owe the stops only in the
             # call that set it: a retry finds the stops that succeeded cleared, and must not owe
@@ -302,7 +309,9 @@ class DriverStore(StoreCore):
             await touch(run_id, now, conn)
             # A stop of a Run with no sent start ends each Candidate: the Run keeps no token.
             await forget_ended_credentials(conn, run_id=run_id)
-        return True
+            return True
+
+        return await bounded_transaction(end, within_s=WRITE_S, name="Run stop")
 
     @in_context
     async def settle_startless(self) -> int:
@@ -346,7 +355,8 @@ async def _settle_startless_of(
     the Run row first, then its Candidates, as a stop takes them, so the two never deadlock."""
     unbound = [row_id for row_id, topic in members if topic is None]
     bound = [row_id for row_id, topic in members if topic is not None]
-    async with in_transaction(CONNECTION) as conn:
+
+    async def move(conn: BaseDBAsyncClient) -> int:
         await lock_run(run_id, conn)
         # WHY guarded on `pending` again: a start may bind or settle one since the read.
         stopped = await (
@@ -362,7 +372,9 @@ async def _settle_startless_of(
         scheduled += await bound_pending.filter(bound_at__isnull=True).update(
             state="scheduled", bound_at=now
         )
-    return stopped + scheduled
+        return stopped + scheduled
+
+    return await bounded_transaction(move, within_s=WRITE_S, name="startless Candidates")
 
 
 async def _may_stop(

@@ -23,11 +23,9 @@ from tortoise.backends.base.client import BaseDBAsyncClient
 from tortoise.exceptions import IntegrityError
 from tortoise.expressions import Q, Subquery
 from tortoise.queryset import QuerySet
-from tortoise.transactions import in_transaction
 
 from screamingface_engine.candidate_outcomes import CandidateOutcome, stored_cost
 from screamingface_engine.runs.bounded_transaction import bounded_transaction
-from screamingface_engine.runs.db import CONNECTION
 from screamingface_engine.runs.ids import new_run_id
 from screamingface_engine.runs.models import Candidate, Run
 from screamingface_engine.runs.records import (
@@ -48,6 +46,7 @@ from screamingface_engine.runs.registry import (
 )
 from screamingface_engine.runs.store_core import (
     LIVE,
+    WRITE_S,
     forget_ended_credentials,
     in_context,
     lock_run,
@@ -96,8 +95,7 @@ class TortoiseRunStore(ExpiryStore):
         try:
             # INVARIANT (C14): a prepared Run's admission commits with it, or neither stands.
             if prepared is None or not await prepared.register(run_id, write):
-                async with in_transaction(CONNECTION) as conn:
-                    await write(conn)
+                await bounded_transaction(write, within_s=WRITE_S, name="Run registration")
         except IntegrityError:
             # WHY: a concurrent retry of the same `POST /runs` inserted first. Its Run is ours.
             raced = await self._by_client_key(owner, spec)
@@ -202,19 +200,23 @@ class TortoiseRunStore(ExpiryStore):
         if row is None:
             return
         now = self._clock()
+
+        async def claim(conn: BaseDBAsyncClient) -> int:
+            await lock_run(run_id, conn)
+            # E5 P2 spec R8: the clock starts when the start is sent, at `mark_scheduled`.
+            won = await (
+                Candidate.filter(id=row.id, topic__isnull=True, state="pending")
+                .using_db(conn)
+                .update(topic=topic, trace_id=trace_id)
+            )
+            if won:
+                await touch(run_id, now, conn)
+            return won
+
         try:
             # WHY one transaction: a re-sent start finds the topic bound and returns early, so a
             # touch lost after the bind committed would never be retried.
-            async with in_transaction(CONNECTION) as conn:
-                await lock_run(run_id, conn)
-                # E5 P2 spec R8: the clock starts when the start is sent, at `mark_scheduled`.
-                won = await (
-                    Candidate.filter(id=row.id, topic__isnull=True, state="pending")
-                    .using_db(conn)
-                    .update(topic=topic, trace_id=trace_id)
-                )
-                if won:
-                    await touch(run_id, now, conn)
+            won = await bounded_transaction(claim, within_s=WRITE_S, name="Candidate bind")
         except IntegrityError as exc:
             raise CandidateAlreadyStarted("the topic is bound to another Candidate") from exc
         if not won:
@@ -245,11 +247,11 @@ class TortoiseRunStore(ExpiryStore):
 
     @in_context
     async def mark_scheduled(self, topic: str) -> bool:
-        row = await _bound(topic)
-        if row is None:
-            return True
-        now = self._clock()
-        async with in_transaction(CONNECTION) as conn:
+        async def schedule(conn: BaseDBAsyncClient) -> bool:
+            row = await _bound(topic, conn)
+            if row is None:
+                return True
+            now = self._clock()
             await lock_run(row.run_id, conn)
             if (
                 await Candidate.filter(id=row.id, state="pending")
@@ -263,6 +265,8 @@ class TortoiseRunStore(ExpiryStore):
             live = await Candidate.filter(id=row.id, state__in=LIVE).using_db(conn).exists()
             stopped = await Run.filter(id=row.run_id, canceled=True).using_db(conn).exists()
             return not (live and stopped)
+
+        return await bounded_transaction(schedule, within_s=WRITE_S, name="Candidate schedule")
 
     @in_context
     async def settle(self, topic: str, outcome: CandidateOutcome) -> bool:

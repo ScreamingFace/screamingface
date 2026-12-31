@@ -15,10 +15,10 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import cast
 
+from tortoise.backends.base.client import BaseDBAsyncClient
 from tortoise.expressions import Q
-from tortoise.transactions import in_transaction
 
-from screamingface_engine.runs.db import CONNECTION
+from screamingface_engine.runs.bounded_transaction import bounded_transaction
 from screamingface_engine.runs.models import Candidate, Run
 from screamingface_engine.runs.prepared_admission_rows import delete_admissions, unheld
 from screamingface_engine.runs.records import ExpiryCursor, ExpiryPage
@@ -28,6 +28,9 @@ from screamingface_engine.runs.store_driver import DriverStore
 # How many Runs one retention page lists, so its id list stays under every driver's
 # bound-parameter limit.
 EXPIRY_BATCH = 500
+# WHY more than one Run's write takes: one page deletes up to `EXPIRY_BATCH` Runs, each with up to
+# 256 Candidates and their records, and a page that never fitted would end every pass there.
+EXPIRE_S = 300.0
 
 
 class ExpiryStore(DriverStore):
@@ -74,7 +77,8 @@ class ExpiryStore(DriverStore):
         admissions, keeping each Run whose admission holds an input. Returns how many Runs."""
         if not run_ids:
             return 0
-        async with in_transaction(CONNECTION) as conn:
+
+        async def delete(conn: BaseDBAsyncClient) -> int:
             # INVARIANT (lock order): the Runs first, as every write does, so a sweep and a
             # `settle` on an expiring Run never wait on each other in a cycle.
             locked = Run.filter(id__in=list(run_ids)).using_db(conn)
@@ -90,6 +94,8 @@ class ExpiryStore(DriverStore):
             # count both databases agree on, and it is what this call deleted, not what a
             # concurrent sweep did.
             return await Run.filter(id__in=ids).using_db(conn).delete()
+
+        return await bounded_transaction(delete, within_s=EXPIRE_S, name="Run retention")
 
 
 __all__ = ["EXPIRY_BATCH", "ExpiryStore"]

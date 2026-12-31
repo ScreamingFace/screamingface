@@ -69,6 +69,10 @@ _FULL_COLUMNS = ("start", "record")
 
 MAX_SETTLE_S = 10.0
 _MIN_SETTLE_S = 0.5
+WRITE_S = 30.0
+"""How long the transaction of any other write to one Run may take, its waits for a connection and
+for the Run's lock included. Past it the caller gets a `TimeoutError`, one of the errors that mean
+the database could not answer (`db.UNAVAILABLE_ERRORS`)."""
 
 
 def settle_bound(ack_wait_s: float) -> float:
@@ -280,6 +284,7 @@ def _candidate_record(row: Mapping[str, Any]) -> CandidateRecord:
 __all__ = [
     "LIVE",
     "MAX_SETTLE_S",
+    "WRITE_S",
     "forget_ended_credentials",
     "StoreCore",
     "in_context",

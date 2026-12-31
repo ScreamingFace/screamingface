@@ -1,7 +1,7 @@
 """One transaction in bounded time on the Runs database, its pooled connection always given back.
 
-FEATURE: first-class Runs (OME-1785) and Unit 6 prepared Router inputs (C14). The outcome writer's
-`settle` and every prepared input transaction run through here.
+FEATURE: first-class Runs (OME-1785) and Unit 6 prepared Router inputs (C14). Every transaction of
+the Run store and of the prepared input store runs through here.
 
 INVARIANT: a transaction, its pool wait included, ends within ``within_s``; giving its connection
 back to the pool, a ROLLBACK included, takes at most ``cleanup_s`` more. No path keeps a connection
@@ -68,7 +68,9 @@ async def _on_postgres[T](
     good; and its ROLLBACK and its pool release have no bound. This takes the same steps on the
     same Tortoise transaction wrapper, and gives the connection back itself.
     WHY no context variable: the wrapper is passed to ``work``, never made the task's current
-    connection, so a later transaction in the same request cannot nest in this one.
+    connection, so a later transaction in the same request cannot nest in this one. Tortoise's own
+    does set it, before BEGIN, and clears it only after the pool's release: a connection lost in
+    either stays the current one of a task that lives on, and each later query there fails.
     """
     deadline = asyncio.get_running_loop().time() + within_s
     async with asyncio.timeout_at(deadline):
