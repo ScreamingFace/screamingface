@@ -983,6 +983,11 @@ td.col-run { white-space: nowrap; }
   cursor: pointer;
 }
 .revision-pointer:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
+.variant-note { display: block; margin-top: var(--space-1); overflow-wrap: anywhere; white-space: normal; }
+/* Let the date and note share the width with the two credit columns. */
+#history-body .variant-note { min-width: 17ch; max-width: 26ch; }
+#history-body:has(.variant-note) td.cell-wrap { min-width: 16ch; }
+
 /* The history page: the current revision is tagged; runs under earlier revisions are dimmed. */
 /* Under the id rather than beside it, so the tag never widens the Revision column. `table`
    keeps the box as wide as the word. */

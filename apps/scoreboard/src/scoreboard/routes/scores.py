@@ -72,7 +72,9 @@ from scoreboard.scores.store import (
     RegradeResultOnBoard,
     ReproductionRunIdConflict,
     ScoreStore,
+    ScoreWithdrawn,
     SourceAlreadyRegraded,
+    VariantNoteRequiresIdentity,
 )
 
 router = APIRouter(prefix="/v1", tags=["scores"], route_class=MetadataValidationRoute)
@@ -143,11 +145,15 @@ SUBMIT_SCORE_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
     status.HTTP_403_FORBIDDEN: {
         "model": MessageErrorResponse,
-        "description": "Caller's peer network is not trusted to present identity headers.",
+        "description": ("Untrusted identity header or unverified private submission."),
     },
     status.HTTP_404_NOT_FOUND: {
         "model": FieldErrorResponse,
         "description": "Unknown benchmark_id.",
+    },
+    status.HTTP_410_GONE: {
+        "model": MessageErrorResponse,
+        "description": "This submission was withdrawn. The refusal is permanent.",
     },
     422: {
         "model": CodedErrorResponse | ValidationErrorResponse,
@@ -198,8 +204,9 @@ OWNER_ONLY_RESPONSES: dict[int | str, dict[str, Any]] = {
         "model": MessageErrorResponse | CodedErrorResponse,
         "description": (
             "Two shapes. An untrusted peer network (cloudflare_headers mode) is a string `detail` "
-            "(`MessageErrorResponse`). A visible score that is not the caller's is "
-            "`{code: not_score_owner, message}` (`CodedErrorResponse`)."
+            "(`MessageErrorResponse`), and so is a withdrawal or a `variant_note` edit when "
+            "SCOREBOARD_AUTH_MODE is `disabled` (these require verified sign-in). A visible score "
+            "that is not the caller's is `{code: not_score_owner, message}` (`CodedErrorResponse`)."
         ),
     },
     status.HTTP_404_NOT_FOUND: {
@@ -294,13 +301,15 @@ def _invalid_credit_metadata(exc: CreditMetadataInvalid) -> RequestValidationErr
 
 
 def _submission_refusal(
-    exc: CreditMetadataInvalid | FrozenCopyClaimed,
+    exc: CreditMetadataInvalid | FrozenCopyClaimed | ScoreWithdrawn,
 ) -> RequestValidationError | HTTPException:
     """The 422 for a submission the store refused for what it claims (OME-1596).
 
     WHY one helper for both: `submit_score` sits at the repo's complexity limits, and both are the
     same kind of answer, a request that cannot be stored as sent.
     """
+    if isinstance(exc, ScoreWithdrawn):
+        return HTTPException(status.HTTP_410_GONE, "this submission was withdrawn")
     if isinstance(exc, CreditMetadataInvalid):
         return _invalid_credit_metadata(exc)
     return HTTPException(
@@ -425,15 +434,12 @@ async def submit_score(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=CONCURRENT_UPDATE_DETAIL,
             ) from exc
-        except (CreditMetadataInvalid, FrozenCopyClaimed) as exc:
+        except (CreditMetadataInvalid, FrozenCopyClaimed, ScoreWithdrawn) as exc:
             raise _submission_refusal(exc) from exc
         except PrivateBoardRequiresIdentity as exc:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    "submissions to a private benchmark require a verified identity; this "
-                    "deployment runs with authentication disabled"
-                ),
+                detail=exc.detail,
             ) from exc
         if not outcome.created:
             # WHY: a single atomic submit() call — not a separate pre-check plus a
@@ -459,7 +465,7 @@ async def _read_score(
     """
 
     try:
-        score = await Score.get_or_none(id=score_id)
+        score = await Score.get_or_none(id=score_id, withdrawn_at__isnull=True)
         # FEATURE: OME-894 — a private benchmark's submissions belong to their submitter alone.
         # This route is a score-bearing read path like the four on the leaderboard, and score
         # UUIDs are handed out by the submission response and by per-spec history, so leaving it
@@ -607,7 +613,7 @@ async def get_score_by_pinned_cache(frozen_copy_id: str, request: Request) -> Pi
 
 
 async def _load_visible_score(
-    request: Request, score_id: UUID, identity: str
+    request: Request, score_id: UUID, identity: str, *, identity_only: bool = False
 ) -> tuple[Score, bool]:
     """The score ``identity`` may see and whether its board is private, or the 503 / 404 refusal.
 
@@ -630,7 +636,11 @@ async def _load_visible_score(
     between the read and any answer that would otherwise confirm the id exists.
     """
     try:
-        score = await Score.get_or_none(id=score_id)
+        query = Score.get_or_none(id=score_id, withdrawn_at__isnull=True)
+        if identity_only:
+            # WHY: a withdrawal refusal must not depend on decoding legacy costs or evidence.
+            query = query.only("benchmark_id", "submitted_by")
+        score = await query
         if score is None:
             private = False
         else:
@@ -651,13 +661,17 @@ async def _load_visible_score(
     return score, private
 
 
-async def _load_owned_score(request: Request, score_id: UUID, identity: str) -> tuple[Score, bool]:
+async def _load_owned_score(
+    request: Request, score_id: UUID, identity: str, *, identity_only: bool = False
+) -> tuple[Score, bool]:
     """The score ``identity`` submitted and whether its board is private, or the refusal.
 
     The shared checks run first (`_load_visible_score`), so a score the caller may see but did not
     submit is the only thing left to answer 403 `not_score_owner`.
     """
-    score, private = await _load_visible_score(request, score_id, identity)
+    score, private = await _load_visible_score(
+        request, score_id, identity, identity_only=identity_only
+    )
     if score.submitted_by == identity:
         return score, private
     raise HTTPException(
@@ -686,9 +700,14 @@ async def patch_score(
 
     An absent key leaves the field unchanged; `paper_url: null` clears the link. A sent
     `authors_metadata` or `paper_metadata` replaces the whole object and `null` clears it
-    (`paper_metadata: null` also clears the link). Every change is logged
+    (`paper_metadata: null` also clears the link). `variant_note` sets or clears (`null`) the
+    run's note; it requires verified sign-in. Every change is logged
     (`GET /v1/scores/{id}/metadata-events`); a request that changes nothing is a no-op.
     """
+    if "variant_note" in patch.model_fields_set and not identity_is_verified(
+        request.app.state.settings.auth_mode
+    ):
+        raise HTTPException(403, VariantNoteRequiresIdentity.detail, headers=PRIVATE_CACHE_HEADERS)
     score, private = await _load_owned_score(request, score_id, identity)
     if private:
         # Identity-scoped, so it must not be shared-cacheable (as `get_score` does for the board).
@@ -740,7 +759,13 @@ async def get_metadata_events(
     response.headers.update(PRIVATE_CACHE_HEADERS)
     store = cast(ScoreStore, request.app.state.score_store)
     try:
-        return await store.metadata_events(score_id)
+        events = await store.metadata_events(score_id)
+        # Disabled auth trusts a supplied email for credit history. Past notes may have
+        # been cleared while the board was private, so only a verified owner sees them.
+        if not identity_is_verified(request.app.state.settings.auth_mode):
+            for event in events:
+                event.old_variant_note = event.new_variant_note = None
+        return events
     except OperationalError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -871,8 +896,9 @@ REGRADE_SCORE_RESPONSES: dict[int | str, dict[str, Any]] = {
             "(`ExistingRegradeResponse`): the source already has its re-grade at this revision, "
             "and this names it. "
             "`{code: already_on_board}`: this exact result is already on "
-            "the board at that revision. A string `detail`: the board's visibility changed "
-            "mid-request; retry."
+            "the board at that revision. `{code: regrade_blocked_by_withdrawal}`: a withdrawal "
+            "permanently blocks this re-grade. Retry when `detail` is a string. The board's "
+            "visibility changed or another submitter withdrew a conflicting result."
         ),
     },
     422: {
@@ -939,7 +965,7 @@ async def _regrade_source(source_id: UUID, submission: ScoreSubmission) -> Score
     source's. The board does not take the posted body on trust: a replay of fewer or more Cases
     (a partial run, the wrong source) would rank a number measured on a different exam.
     """
-    source = await Score.get_or_none(id=source_id)
+    source = await Score.get_or_none(id=source_id, withdrawn_at__isnull=True)
     if source is None or await turned_private(cast(str, getattr(source, "benchmark_id"))):
         raise _regrade_refusal(status.HTTP_404_NOT_FOUND, "unknown_score", SCORE_NOT_FOUND_DETAIL)
     if submission.benchmark_id != cast(str, getattr(source, "benchmark_id")):
@@ -988,6 +1014,10 @@ _REGRADE_CONFLICTS: dict[type[Exception], tuple[str, str]] = {
         "already_on_board",
         "this exact result is already on the board at that revision",
     ),
+    ScoreWithdrawn: (
+        "regrade_blocked_by_withdrawal",
+        "a withdrawal permanently blocks this re-grade at this revision",
+    ),
 }
 
 
@@ -1003,10 +1033,14 @@ def _regrade_store_refusal(exc: Exception) -> HTTPException:
     conflict = _REGRADE_CONFLICTS.get(type(exc))
     if conflict is not None:
         return _regrade_refusal(status.HTTP_409_CONFLICT, *conflict)
-    # The board changed between the check above and the locked insert; a retry sees one view.
+    # The SDK treats an uncoded 409 as retryable. A coded withdrawal would stop this re-grade.
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
-        detail=VISIBILITY_CHANGED_DETAIL,
+        detail=(
+            "A competing result was withdrawn. Retry the re-grade."
+            if isinstance(exc, ConcurrentScoreUpdate)
+            else VISIBILITY_CHANGED_DETAIL
+        ),
         headers=PRIVATE_CACHE_HEADERS,
     )
 
@@ -1039,9 +1073,9 @@ async def regrade_score(
     `unknown_score`), another benchmark (422 `different_benchmark`), another Case count (422
     `different_case_count`), not the registered revision or the source's own (409
     `not_current_revision`), then a second re-grade of one source at the same revision (409
-    `already_regraded` naming `existing_score_id`, from the unique index, not a pre-read). A later
-    revision may re-grade the same source again. The first three run before the body is
-    validated.
+    `already_regraded` naming the active `existing_score_id`). A result the credited submitter
+    withdrew under the same recipe identity returns 409 `regrade_blocked_by_withdrawal`.
+    A later revision may re-grade the same source again. The first three run before body validation.
     """
     # INVARIANT: identity-scoped on every answer: each refusal depends on who asked.
     response.headers.update(PRIVATE_CACHE_HEADERS)
@@ -1053,6 +1087,8 @@ async def regrade_score(
         RegradeNotCurrent,
         SourceAlreadyRegraded,
         RegradeResultOnBoard,
+        ScoreWithdrawn,
+        ConcurrentScoreUpdate,
         BenchmarkVisibilityChanged,
     ) as exc:
         raise _regrade_store_refusal(exc) from exc

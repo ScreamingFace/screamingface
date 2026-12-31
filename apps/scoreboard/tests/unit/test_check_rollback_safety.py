@@ -227,3 +227,23 @@ def test_the_refusal_points_at_a_section_that_exists() -> None:
         f"`check_rollback_safety` sends operators to a {heading!r} section of DEPLOYMENT.md, and "
         "no heading by that name exists."
     )
+
+
+@pytest.mark.asyncio
+async def test_rollback_preflight_counts_withdrawn_scores_on_public_boards(
+    tortoise_db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from scoreboard.scores.models import Score
+
+    store = ScoreStore()
+    await _register(store, "hle", "public")
+    result = await store.submit(_submission("hle", "spec-1"))
+    await Score.filter(id=result.score.id).update(withdrawn_at=datetime.now(UTC))
+
+    from scoreboard.check_rollback_safety import stored_conditions
+
+    _, code = await _run_against_the_test_database(monkeypatch)
+    assert code == 1
+    assert (await stored_conditions()).withdrawn == 1

@@ -561,6 +561,20 @@ def test_the_boards_coded_refusals_keep_their_codes(
     assert caught.value.permanent is permanent
 
 
+def test_withdrawal_permanently_refuses_a_regrade_without_an_existing_score_id() -> None:
+    code = "regrade_blocked_by_withdrawal"
+    refusal = httpx.Response(409, json={"detail": {"code": code, "message": "withdrawn"}})
+    board = _Board(public=_source(), regrade=refusal)
+
+    with _client(_new_revision_replayer(), _Catalog(regradable_from=[OLD_REVISION]), board) as c:
+        with pytest.raises(LeaderboardError) as caught:
+            c.regrade(SCORE_ID, progress=False)
+
+    assert (caught.value.code, caught.value.status) == (code, 409)
+    assert caught.value.permanent is True
+    assert caught.value.existing_score_id is None
+
+
 def test_a_regrade_with_no_identity_is_retryable() -> None:
     # A 401 means the caller is not signed in yet; signing in clears it, so a batch retries it.
     board = _Board(public=_source(), regrade=httpx.Response(401, json={"detail": "no identity"}))

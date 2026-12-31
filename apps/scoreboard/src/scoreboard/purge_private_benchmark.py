@@ -103,7 +103,9 @@ async def purge_private_benchmark(
                 f"benchmark {benchmark_id!r} has {baseline_count} {noun}; nothing was purged"
             )
 
-        rows = await ScoreStore().list_all_for_benchmark(benchmark_id, using_db=connection)
+        rows = await ScoreStore().list_all_for_benchmark(
+            benchmark_id, using_db=connection, lock_rows=True
+        )
         actual_digest = export_sha256(rows)
         if not hmac.compare_digest(actual_digest, expected_digest):
             raise PurgeRefused(

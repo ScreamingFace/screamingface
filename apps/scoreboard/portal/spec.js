@@ -49,7 +49,9 @@
       ? window.SFRevisionSelector.listedRevision(revisions, s.benchmark_revision)
       : null;
     if (listed && !listed.current) tr.className = "revision-older";
-    tr.appendChild(P.el("td", null, P.formatDate(s.submitted_at)));
+    var when = P.el("td", null, P.formatDate(s.submitted_at));
+    if (s.variant_note) when.appendChild(P.el("span", "variant-note meta", s.variant_note));
+    tr.appendChild(when);
     tr.appendChild(revisionCell(s, benchmarkId, revisions));
     tr.appendChild(P.el("td", "cell-wrap", P.formatSubmitter(s.submitted_by)));
     var authorsTd = P.el("td", "cell-wrap");

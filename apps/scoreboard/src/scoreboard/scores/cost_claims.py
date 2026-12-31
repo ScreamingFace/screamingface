@@ -75,6 +75,7 @@ def claim_rows(*extra_fields: str) -> QuerySet[Score]:
         Score.all()
         .only("id", "run_cost_status", "enriched_at", *MONEY_FIELDS, *extra_fields)
         .annotate(**{f"raw_{name}": RawSQL(f'CAST("{name}" AS TEXT)') for name in CLAIM_FIELDS})
+        .filter(withdrawn_at__isnull=True)
     )
 
 

@@ -51,8 +51,8 @@ from .config import Settings
 from .db import DEFAULT_CONNECTION, close_db, init_db
 from .export_private_submissions import format_jsonl_bytes
 from .scores.models import Score
-from .scores.schemas import ScoreSchema
-from .scores.store import ScoreStore, _score_to_schema
+from .scores.schemas import StaffScoreExport
+from .scores.store import ScoreStore, _staff_export_score
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
@@ -66,7 +66,7 @@ class Deletion:
     """What a call selected, and whether it deleted it."""
 
     benchmark_id: str
-    rows: tuple[ScoreSchema, ...]
+    rows: tuple[StaffScoreExport, ...]
     deleted: bool
 
     def backup(self) -> bytes:
@@ -201,7 +201,7 @@ async def delete_scores(
                 f"refusing to delete from {benchmark_id!r}: the selection matched "
                 f"{len(selected)} scores, not the {expected} expected. Nothing was deleted."
             )
-        selection = Deletion(benchmark_id, tuple(_score_to_schema(m) for m in selected), False)
+        selection = Deletion(benchmark_id, tuple(_staff_export_score(m) for m in selected), False)
         if not confirmed:
             return selection
         # INVARIANT: bound to the reviewed backup, inside the transaction that deletes.

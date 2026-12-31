@@ -23,6 +23,8 @@ class BaseScoreMetadataEvent(BaseScoreboardModel):
     # and new values.
     old_authors = fields.JSONField(null=True)
     new_authors = fields.JSONField(null=True)
+    old_variant_note = fields.CharField(max_length=160, null=True)
+    new_variant_note = fields.CharField(max_length=160, null=True)
     old_paper_url = fields.TextField(null=True)
     new_paper_url = fields.TextField(null=True)
     # FEATURE: OME-1596 — the metadata objects as stored, before and after. `paper_metadata` here

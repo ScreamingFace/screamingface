@@ -76,6 +76,7 @@ class RankedLeaderboardEntry(BaseModel):
     ran_with_providers: list[str]
     submitted_at: datetime
     submitted_by: SubmittedBy
+    variant_note: str | None = Field(default=None, exclude_if=lambda value: value is None)
     authors: Authors = None
     # FEATURE: OME-2015 — mirrors `LeaderboardEntry.authors_metadata` (see the AIDEV-NOTE below:
     # the two DTOs must stay in step). Masked the same way, by the published author name.
@@ -220,6 +221,7 @@ class HistorySubmission(BaseModel):
     correct_questions: int | None
     submitted_at: datetime
     submitted_by: SubmittedBy
+    variant_note: str | None = Field(default=None, exclude_if=lambda value: value is None)
     authors: Authors = None
     # FEATURE: OME-2015 — mirrors `SpecHistoryRow.authors_metadata` / `LeaderboardEntry`'s field.
     authors_metadata: dict[str, dict[str, Any]] | None = Field(
@@ -347,6 +349,7 @@ def _history_submission(score: SpecHistoryRow | ScoreSchema) -> HistorySubmissio
         correct_questions=score.correct_questions,
         submitted_at=score.submitted_at,
         submitted_by=score.submitted_by,
+        variant_note=score.variant_note,
         authors=score.authors,
         authors_metadata=score.authors_metadata,
         verified_by_screamingface=score.verified_by_screamingface,
