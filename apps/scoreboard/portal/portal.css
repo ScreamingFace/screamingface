@@ -54,7 +54,9 @@ th[aria-sort="descending"] .sort-button .arrow { opacity: 1; }
 }
 
 /* ---- tables: portal extras ------------------------------------------ */
-.table-wrap { overflow-x: auto; margin: 0 0 var(--space-5); }
+/* Contain absolute screen-reader labels in the scrolling table, including
+   labels in columns beyond the right edge of a phone. */
+.table-wrap { position: relative; overflow-x: auto; margin: 0 0 var(--space-5); }
 .table-wrap table { margin: 0; }
 /* min-width keeps narrow viewports from crushing the column to a sliver —
    the .table-wrap x-scroll takes over instead. Derived from the space scale
@@ -441,20 +443,6 @@ table .btn { white-space: nowrap; }
   }
 }
 
-/* ---- rail pinning: the one deliberate override in this file ---------- */
-/* WHY: style.css ships `.rail { position: relative }` plus a `.rail.stuck`
-   variant its own comment documents as "(JS toggles .stuck + a spacer to hold
-   its place)" — the system expects the host page to supply that scroll
-   listener. This portal never has, so the rail scrolled away while
-   `.rail .toggle` (position: fixed, no background/border per the system) stayed
-   pinned top-right — leaving a bare "◐ light" glyph floating over page content,
-   and over benchmark.html's rightmost table cells at ~1000px viewports.
-   Restoring `sticky` keeps the rail under the fixed toggle at all scroll
-   offsets, which is the behavior this portal had before the v2 migration.
-   This local override keeps the rail under the fixed toggle without adding a
-   second JavaScript-controlled sticky state. */
-.rail { position: sticky; top: 0; }
-
 /* WHY: the byte-matched style.css gives .badge-verified a ::before glyph masked
    from /assets/remix/System/check-line.svg, an icon set this portal does not
    vendor — so every verified badge fired a 404. createVerifiedBadge() already
@@ -469,38 +457,85 @@ table .btn { white-space: nowrap; }
   mask: none;
 }
 
-/* ---- fragment targets clear the rail ------------------------------- */
-/* WHY: the rail is sticky at top:0 and its JS re-pins it as `fixed` once scrolled
-   past (style.css:44), so a bare fragment jump parks the target under it. Measured
-   in Chrome on `index.html#benchmarks`: the heading landed at y=7 with the rail's
-   bottom at y=44 — 37px of a 57px heading hidden. Nothing in the vendored CSS sets
-   scroll-padding, so this is additive and fixes every in-page anchor. --rail-h is
-   the same token the rail's own
-   height uses, so the two cannot drift. */
+/* ---- shared navigation --------------------------------------------- */
+/* STORY: touch visitors can reach the small chrome links without precise taps. */
+.rail .rail-link, .rail .toggle, .grant-banner__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--rail-h);
+  min-width: var(--rail-h);
+  padding: var(--space-2);
+}
+
+/* Let the theme button reserve its own width. Absolute positioning allowed
+   links and long benchmark names to run underneath it. */
+.rail {
+  position: sticky;
+  top: 0;
+  height: auto;
+  min-height: var(--rail-h);
+  padding-block: 0;
+}
+.rail .spacer { display: none; }
+.rail .toggle { position: static; transform: none; flex: none; white-space: nowrap; }
+.rail .rail-nav { display: flex; gap: var(--space-2); margin-left: auto; }
+.rail .crumbs { align-items: center; flex-wrap: nowrap; overflow-wrap: anywhere; }
+.rail .crumbs a + .here { flex: none; }
+.rail .brand, .rail .sep { flex: none; }
+.rail .brand { min-height: var(--rail-h); }
 html { scroll-padding-top: calc(var(--rail-h) + var(--space-4)); }
 
-/* ---- masthead nav links -------------------------------------------- */
-/* These navigation links are portal-specific rather than part of the vendored style.css.
-   WHY the group is a container and not three bare anchors: the theme toggle is
-   `position: fixed; right: var(--space-5)` (style.css:58 — it pins itself because the
-   rail's sticky is defeated by the page's overflow-x clipping), so it takes NO flex space
-   and the rail will happily lay links out underneath it. Measured in Chrome, "◐ light"
-   is 55px wide, and the collisions were real in both directions:
-     1200px — the mockup's 32px end margin left `docs` overlapping the toggle by 23px;
-      375px — the rail wraps (style.css:667) and `github` landed under the toggle.
-   A container fixes both: --space-11 reserves the toggle's footprint on desktop, and
-   `flex: 0 0 100%` moves the whole group onto its own wrapped line on mobile, where the
-   toggle only ever shares row one. */
-.rail .rail-nav { display: flex; gap: var(--space-4); margin-right: var(--space-11); }
 .rail .rail-link { color: var(--ink-2); text-decoration: none; }
 .rail .rail-link:hover { color: var(--ink); }
 /* The brand is the home link: keep the wordmark looking exactly as it did as a span. */
 .rail a.brand { text-decoration: none; }
 /* Hover shifts tone like the other rail links do (ink-2 <-> ink), so the wordmark reads as a link. */
 .rail a.brand:hover { color: var(--ink-2); }
-@media (max-width: 620px) {
-  .rail .rail-nav { flex: 0 0 100%; margin-right: 0; gap: var(--space-3); }
+/* Leave the first row for the location, with site links and theme below.
+   Keeping the same order as the markup also preserves the tab sequence. */
+@media (max-width: 760px) {
+  .rail {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: 0 var(--space-3);
+  }
+  .rail .crumbs { grid-column: 3 / -1; }
+  .rail .rail-nav { grid-column: 1 / 4; margin-left: 0; }
+  html { scroll-padding-top: calc(2 * var(--rail-h) + var(--space-4)); }
 }
+@media (min-width: 480px) and (max-width: 760px) {
+  /* No breadcrumbs on the homepage. */
+  .page-home .rail .rail-nav { grid-column: 3; justify-self: end; }
+}
+@media (max-width: 460px) {
+  /* History includes both a benchmark link and a current-page label. */
+  .rail:has(#back-link) .crumbs { grid-column: 1 / -1; }
+  .rail:has(#back-link) .sep { display: none; }
+  html:has(#back-link) { scroll-padding-top: calc(3 * var(--rail-h)); }
+}
+@media (max-width: 360px) {
+  .rail .rail-link { padding-inline: 0; }
+  .rail .rail-nav { gap: var(--space-1); }
+  /* Omit the decorative dots when the note title needs their space. */
+  .note > .kicker::before { content: none; }
+}
+
+/* IDs and model names can be a single uninterrupted token. */
+#spec-id, #spec-benchmark, #history-model, #benchmark-name { overflow-wrap: anywhere; }
+
+/* Share one score column sized to the longest formatted value. The fixed
+   width in the brand styles fits only five digits on small screens. */
+@supports (grid-template-columns: subgrid) {
+  .climb {
+    display: grid;
+    grid-template-columns: min(40%, 24ch) minmax(0, 1fr) max-content;
+    column-gap: var(--space-3);
+  }
+  .climb .row { grid-column: 1 / -1; grid-template-columns: subgrid; }
+}
+
 /* ---- benchmark description fold ------------------------------------ */
 /* Benchmark descriptions run to 2,500 characters (median ~720), so the page shows three lines and
    a "Show more" button. Body size, not lead size: this is a paragraph to read, not a one-line
@@ -567,9 +602,6 @@ html { scroll-padding-top: calc(var(--rail-h) + var(--space-4)); }
    Everything else the landing page needs (.kv, .note, .o-mark, .btn, .eyebrow)
    comes from style.css. `.defs` carries no rule by design; it is a hook. */
 
-
-/* The rail's last link, so nothing sits under the theme glyph. */
-.rail .rail-link--end { margin-right: var(--space-7); }
 
 /* The catalogue's Open link never breaks across lines. */
 td.col-open { white-space: nowrap; }
@@ -833,13 +865,6 @@ td.col-open { white-space: nowrap; }
 @media (max-width: 620px) {
   .grant-banner { padding: 0 var(--space-4); }
 }
-/* WHY the toggle anchors to the rail: style.css pins it `position: fixed` at half the rail
-   height from the VIEWPORT top, which assumed the rail starts at y=0. With the banner above,
-   it sat inside the banner until the page scrolled. The rail is already sticky (see "rail
-   pinning" above), so positioning the toggle against the rail keeps the same offset inside
-   the rail at every scroll position, on desktop and on the wrapped mobile rail. */
-.rail .toggle { position: absolute; top: 0; transform: none; }
-
 /* Catalog controls retain the portal's typography, borders and keyboard focus. */
 .catalog-controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-4); margin-bottom: var(--space-5); }
 .catalog-controls[hidden], .catalog-controls [hidden] { display: none; }
@@ -911,18 +936,6 @@ td.col-run { white-space: nowrap; }
 /* WHY: main is a skip-link destination, not an interactive control. Clicking
    plain text then using a scroll key must not outline the entire page. */
 .page-home main:focus { outline: none; }
-
-/* STORY: touch visitors can reach the small chrome links without precise taps. */
-.rail .rail-link, .rail .toggle, .grant-banner__link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  min-height: var(--rail-h);
-  min-width: var(--rail-h);
-  padding: var(--space-2);
-}
-.rail .rail-nav { gap: var(--space-2); }
 
 .skip-link {
   position: fixed;
