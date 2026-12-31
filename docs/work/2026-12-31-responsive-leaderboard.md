@@ -1,5 +1,5 @@
 ---
-ticket: unfiled
+ticket: OME-2287
 stack: scoreboard
 status: done
 started: 2026-12-31
