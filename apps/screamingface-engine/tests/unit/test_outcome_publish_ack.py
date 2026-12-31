@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 from collections.abc import AsyncIterator
 from decimal import Decimal
 from typing import Any
@@ -372,3 +373,37 @@ async def test_a_call_cancelled_again_while_it_ends_still_ends_first() -> None:
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(caller, 2)
     assert ended.is_set()
+
+
+async def test_a_call_that_fails_as_it_is_cancelled_is_not_reported_as_forgotten() -> None:
+    """The caller's own cancel wins, but asyncio logs a failure nobody looked at as a bug."""
+    reported: list[Any] = []
+    asyncio.get_running_loop().set_exception_handler(lambda _, context: reported.append(context))
+
+    async def fails_when_cancelled() -> None:
+        try:
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            raise RuntimeError("the connection broke") from None
+
+    caller = asyncio.create_task(within(5, fails_when_cancelled()))
+    await asyncio.sleep(0.01)
+    caller.cancel()
+    await asyncio.wait({caller}, timeout=2)
+
+    assert caller.cancelled()
+    del caller
+    gc.collect()
+    assert reported == []
+
+
+@pytest.mark.parametrize("answer", [b"{}", b'{"stream": "stub"}'])
+async def test_an_answer_that_names_no_stored_message_is_no_acceptance(
+    stub: StubNats, stream: JetStreamCandidateOutcomeStream, answer: bytes
+) -> None:
+    stub.handler = lambda subject, payload: answer
+
+    with pytest.raises(TypeError, match="seq"):
+        await stream.publish("t", OUTCOME)
+
+    assert _replies_awaited(stream) == (0, 0)

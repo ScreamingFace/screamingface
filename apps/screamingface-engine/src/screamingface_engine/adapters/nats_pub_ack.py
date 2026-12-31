@@ -22,7 +22,7 @@ from uuid import uuid4
 from nats.aio.client import Client
 from nats.aio.msg import Msg
 from nats.errors import TimeoutError as NatsTimeoutError
-from nats.js.api import Header
+from nats.js.api import Header, PubAck
 from nats.js.errors import APIError, NoStreamResponseError
 
 # How long `within` waits for a cancelled call to end before it cancels it again.
@@ -60,6 +60,10 @@ async def _end(task: asyncio.Task[Any]) -> None:
             await asyncio.wait({task}, timeout=_CANCEL_AGAIN_S)
         except asyncio.CancelledError as exc:
             cancelled = exc
+    if not task.cancelled():
+        # WHY read here: a caller that is cancelled never looks, and asyncio would log the failure
+        # as one nobody handled.
+        task.exception()
     if cancelled is not None:
         raise cancelled
 
@@ -123,6 +127,9 @@ def _check(message: Msg) -> None:
     if "error" in answer:
         # `from_error` raises the class that fits the code.
         raise APIError.from_error(answer["error"])
+    # INVARIANT: only an answer that names the stored message is an acceptance; without its stream
+    # and sequence this raises `TypeError`, as nats-py's own publish does.
+    PubAck.from_response(answer)
 
 
 __all__ = ["PubAckInbox", "within"]

@@ -320,14 +320,12 @@ class JetStreamCandidateOutcomeStream:
 
     async def _make_again(self) -> None:
         """The stream was deleted under a live process: declare it as startup does, without
-        changing one another process made first."""
-        try:
-            await self.ensure_stream()
-        except CandidateOutcomesStreamConfigError:
-            # It exists, so the publish can land; an operator has to look at its limits.
-            logger.exception("stream %s: publishing to it as it is", self.config.name)
-        except APIError as exc:
-            raise OutcomeNotAccepted(f"{self.config.name} could not be made: {exc!r}") from exc
+        changing one another process made first.
+
+        INVARIANT: what startup refuses is refused here too. A stream that would drop outcomes not
+        yet written takes none, and each later publish looks again until an operator corrects it.
+        """
+        await self.ensure_stream()
         self._stream_missing = False
 
     async def probe(self) -> None:

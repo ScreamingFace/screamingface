@@ -10,14 +10,63 @@ from decimal import Decimal
 from typing import Any, cast
 
 import pytest
+from stub_nats import ACCEPTED, stub_nats
 from test_supervisor_outcomes import _Settling
 from test_supervisor_terminal_root_source import _Msg, _Proc, _Publisher, _worker
 
 from screamingface_engine import child_protocol, job_env
-from screamingface_engine.candidate_outcomes import CandidateOutcome, OutcomeNotAccepted
+from screamingface_engine.adapters.candidate_outcomes_jetstream import (
+    JetStreamCandidateOutcomeStream,
+)
+from screamingface_engine.candidate_outcomes import (
+    CandidateOutcome,
+    OutcomeNotAccepted,
+    decode_outcome,
+)
 from screamingface_engine.worker.outcome_retry import OutcomeRetries
 
 pytestmark = pytest.mark.asyncio
+
+
+class _Counting(_Settling):
+    """Counts the children it launched."""
+
+    launched = 0
+
+    async def launch(self, env: Any, *, io_budget: Any) -> Any:
+        self.launched += 1
+        return await super().launch(env, io_budget=io_budget)
+
+
+async def test_a_lost_acknowledgement_sends_the_whole_outcome_again_and_runs_nothing_twice() -> (
+    None
+):
+    """The stream stored the outcome and its answer was lost. INVARIANT: both copies carry the
+    record, the exact cost and the end time, and the run's child ran once."""
+    record = {"probe": [1, "ok"]}
+    settled = child_protocol.Settled("succeeded", None, Decimal("0.123456789"), record=record)
+    launcher = _Counting(_Proc(code=0), settled)
+    msg = _driver_started(_Msg("t-lost-ack"))
+    async with stub_nats() as stub:
+        answers = [None, ACCEPTED]
+        stub.handler = lambda subject, payload: answers.pop(0)
+        stream = JetStreamCandidateOutcomeStream(stub.url)
+        stream._publish_timeout_s = 0.2  # noqa: SLF001
+        worker = _worker(_Publisher(), launcher)
+        retries = OutcomeRetries(stream, first_delay_s=0.01, max_delay_s=0.02)
+        worker._supervisor._outcomes = cast(Any, stream)  # noqa: SLF001
+        worker._supervisor._outcome_retries = retries  # noqa: SLF001
+
+        await worker._supervisor.supervise(cast(Any, msg))
+        await retries.drain(grace_s=5)
+        await stream.close()
+
+    copies = [decode_outcome(payload) for _, payload in stub.published]
+    assert [
+        (topic, sent.status, sent.cost_usd, sent.finished_at, sent.record) for topic, sent in copies
+    ] == [("t-lost-ack", "succeeded", settled.cost_usd, settled.finished_at, record)] * 2
+    assert msg.acked
+    assert launcher.launched == 1
 
 
 class _Refusing:

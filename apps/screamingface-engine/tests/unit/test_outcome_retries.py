@@ -12,6 +12,7 @@ import json
 import os
 import socket
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
@@ -20,9 +21,11 @@ from uuid import uuid4
 import nats
 import pytest
 from nats.errors import NoServersError
+from nats.js.api import DiscardPolicy
 
 from screamingface_engine.adapters.candidate_outcomes_jetstream import (
     CandidateOutcomesStreamConfig,
+    CandidateOutcomesStreamConfigError,
     JetStreamCandidateOutcomeStream,
 )
 from screamingface_engine.adapters.memory import (
@@ -65,6 +68,11 @@ class _Flaky:
             self.refusals -= 1
             raise self.error
         self.published.append((topic, outcome))
+
+
+def _whole(outcome: CandidateOutcome) -> tuple[object, ...]:
+    """The outcome with what `==` leaves out: its record, and when it was seen."""
+    return outcome, outcome.record, outcome.finished_at
 
 
 def _retries(stream: Any) -> OutcomeRetries:
@@ -190,15 +198,45 @@ async def test_a_deleted_stream_is_made_again_and_takes_the_outcome() -> None:
 
 
 @pytest.mark.skipif(not _nats_reachable(), reason=f"no NATS at {NATS_URL}")
+async def test_a_stream_made_again_to_drop_old_outcomes_takes_none() -> None:
+    """INVARIANT: recovery refuses what startup refuses. Published there, an outcome was reported
+    as taken, and the next one pushed it out before the writer read it."""
+    config = CandidateOutcomesStreamConfig(name=f"test-old-{uuid4().hex}")
+    stream = JetStreamCandidateOutcomeStream(NATS_URL, config=config)
+    await stream.ensure_stream()
+    await _delete(stream)
+    nc = await nats.connect(NATS_URL)
+    js = nc.jetstream()
+    try:
+        with pytest.raises(OutcomeNotAccepted):
+            await stream.publish("t1", OUTCOME)
+        dropping = replace(config.stream_config(), discard=DiscardPolicy.OLD, max_msgs=1)
+        await js.add_stream(dropping)
+        for topic in ("t1", "t2"):
+            with pytest.raises(CandidateOutcomesStreamConfigError, match="discard"):
+                await stream.publish(topic, OUTCOME)
+        assert (await js.stream_info(config.name)).state.messages == 0
+
+        await js.update_stream(config.stream_config())
+        await stream.publish("t1", OUTCOME)
+        assert (await js.stream_info(config.name)).state.messages == 1
+    finally:
+        await nc.close()
+        await _delete(stream)
+        await stream.close()
+
+
+@pytest.mark.skipif(not _nats_reachable(), reason=f"no NATS at {NATS_URL}")
 async def test_an_outcome_whose_acknowledgement_was_lost_is_sent_again_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The broker stored the first copy, so the writer reads two equal ones; its first commit
-    wins and the run is never started again."""
+    """The broker stored the first copy, so the writer reads two, and either one is the whole
+    outcome."""
     config = CandidateOutcomesStreamConfig(name=f"test-lost-ack-{uuid4().hex}")
     stream = JetStreamCandidateOutcomeStream(NATS_URL, config=config)
     await stream.ensure_stream()
-    outcome = CandidateOutcome("succeeded", None, Decimal("0.123456789"))
+    outcome = CandidateOutcome("succeeded", None, Decimal("0.123456789"), record={"a": [1, "b"]})
+    assert outcome.record
     accepted = stream.publish
     lost = iter([True])
 
@@ -216,7 +254,7 @@ async def test_an_outcome_whose_acknowledgement_was_lost_is_sent_again_unchanged
         deliveries = stream.consume()
         for _ in range(2):
             delivery = await asyncio.wait_for(anext(deliveries), 5)
-            assert (delivery.topic, delivery.outcome) == ("t1", outcome)
+            assert (delivery.topic, *_whole(delivery.outcome)) == ("t1", *_whole(outcome))
             await delivery.ack()
         await deliveries.aclose()
     finally:
