@@ -75,8 +75,9 @@ async def test_a_selection_returns_the_recipe_for_exactly_those_cases() -> None:
     assert resource["case_count"] == _CASE_COUNT
     assert resource["selected_case_count"] == 3
     assert resource["selected_case_ids"] == [3, 17, 42]
-    assert "/cases()!'[3,17,42]'" in resource["url4"]
-    assert "!'aggregate:[3,17,42]'" in resource["url4"]
+    assert "case_selection:0.0:'[3,17,42]'" in resource["url4"]
+    assert "/cases()!'$case_selection'" in resource["url4"]
+    assert "!'aggregate:$case_selection'" in resource["url4"]
 
 
 async def test_a_one_to_n_selection_is_the_limit_recipe() -> None:
