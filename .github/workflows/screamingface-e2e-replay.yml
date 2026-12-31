@@ -64,7 +64,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /tmp/screamingface-data/benchmark-assets
-          key: benchmark-assets-${{ hashFiles('apps/screamingface-engine/src/screamingface_engine/benchmarks/**', 'apps/screamingface-engine/src/screamingface_engine_inspect/**', 'packages/screamingface/tests/e2e/fixtures/goldens/inspect-gsm8k-vote.reducer-golden.json', 'packages/screamingface/tests/e2e/fixtures/goldens/inspect-gsm8k-fusion.fusion-golden.json') }}
+          key: benchmark-assets-${{ hashFiles('apps/screamingface-engine/src/screamingface_engine/benchmarks/**', 'apps/screamingface-engine/src/screamingface_engine_inspect/**', 'packages/screamingface/tests/e2e/fixtures/goldens/inspect-gsm8k-vote.reducer-golden.json', 'packages/screamingface/tests/e2e/fixtures/goldens/inspect-gsm8k-fusion.fusion-golden.json', 'packages/screamingface/tests/e2e/fixtures/goldens/inspect-paws.golden.json', 'packages/screamingface/tests/e2e/fixtures/goldens/inspect-commonsense_qa.golden.json') }}
 
       - name: Prepare benchmark assets
         # --extra runtime: `screamingface prepare` imports the embedded-server module,
@@ -105,6 +105,23 @@ jobs:
         run: |
           for bundle in gdpval-text draco draco-3pass healthbench-worst30 ifeval; do
             if [ ! -f "/tmp/screamingface-data/benchmark-assets/$bundle/cases.json" ]; then
+              uv run --extra benchmarks python -m screamingface_engine.benchmarks.prepare \
+                --root /tmp/screamingface-data/benchmark-assets --bundle "$bundle"
+            fi
+          done
+
+      # The imported score locks (OME-1243: inspect-paws is free text, inspect-commonsense_qa is
+      # multiple choice). Each bundle is prepared only when its golden is committed: until the
+      # owner records a Benchmark its test skips, so the download would be spent for nothing.
+      # Both goldens are part of the cache key above, so the first run after one lands misses
+      # the cache, prepares the bundle and saves it. Neither dataset needs a token.
+      - name: Prepare the imported score-lock assets
+        if: hashFiles('packages/screamingface/tests/e2e/fixtures/goldens/inspect-paws.golden.json', 'packages/screamingface/tests/e2e/fixtures/goldens/inspect-commonsense_qa.golden.json') != ''
+        working-directory: apps/screamingface-engine
+        run: |
+          for bundle in inspect-paws inspect-commonsense_qa; do
+            golden="../../packages/screamingface/tests/e2e/fixtures/goldens/$bundle.golden.json"
+            if [ -f "$golden" ] && [ ! -f "/tmp/screamingface-data/benchmark-assets/$bundle/cases.json" ]; then
               uv run --extra benchmarks python -m screamingface_engine.benchmarks.prepare \
                 --root /tmp/screamingface-data/benchmark-assets --bundle "$bundle"
             fi

@@ -55,6 +55,9 @@ BOARDS = (
     "healthbench-worst30",
     "healthbench-professional",
     "gdpval-text",
+    # Imported Benchmarks, one per grading kind (OME-1243): free text, then multiple choice.
+    "inspect-paws",
+    "inspect-commonsense_qa",
 )
 
 _ASSETS_ENV = "SCREAMINGFACE_E2E_ASSETS"
@@ -69,6 +72,9 @@ _ASSET_BUNDLE = {
     "healthbench-professional": "healthbench-professional",
     # A local Task's bundle has its own id; the Engine's preparer writes it (OME-1527).
     "gdpval-text": "gdpval-text",
+    # An imported Benchmark's bundle has the Benchmark's own id (OME-1243).
+    "inspect-paws": "inspect-paws",
+    "inspect-commonsense_qa": "inspect-commonsense_qa",
 }
 
 

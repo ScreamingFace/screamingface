@@ -1,0 +1,18 @@
+{
+  "issue": "OME-1243",
+  "branch": "OME-1243-imported-board-goldens",
+  "approver": "Sergey Bershadsky (owner)",
+  "date": "2026-12-24",
+  "scope": "Added entries only. test_boards.py: the ids inspect-paws and inspect-commonsense_qa join BOARDS and _ASSET_BUNDLE (with two comment lines). fixtures/slice_snapshot.py: the same two ids join _ASSET_BUNDLE. No assertion, test body or other line changes.",
+  "reason": "OME-1243 puts two imported Benchmarks under the e2e replay guard. Step 2 of tests/e2e/README.md is to add the id to BOARDS and to both _ASSET_BUNDLE maps; the append-only check refuses any insertion inside an existing module-level object of a test file. Owner approved on 2026-12-24.",
+  "files": {
+    "packages/screamingface/tests/e2e/test_boards.py": {
+      "base_blob": "44a6e6f42224296747bbed997c223f2a7440c75f",
+      "approved_blob": "2de826b1039698d185af4e1e93efdf49d70baec0"
+    },
+    "packages/screamingface/tests/e2e/fixtures/slice_snapshot.py": {
+      "base_blob": "68e78748e5f7863c8a3f7f26f98b32479d8257e2",
+      "approved_blob": "cacbe5924fb6254404b854eb0af06ac3c10b13ad"
+    }
+  }
+}
