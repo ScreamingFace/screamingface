@@ -22,7 +22,13 @@ from dataclasses import dataclass, replace
 import nats
 from nats.aio.client import Client
 from nats.aio.msg import Msg
-from nats.errors import ConnectionClosedError, NoRespondersError, NoServersError
+from nats.errors import (
+    AuthorizationError,
+    ConnectionClosedError,
+    NoRespondersError,
+    NoServersError,
+    OutboundBufferLimitError,
+)
 from nats.errors import TimeoutError as NatsTimeoutError
 from nats.js import JetStreamContext
 from nats.js.api import (
@@ -33,9 +39,15 @@ from nats.js.api import (
     StorageType,
     StreamConfig,
 )
-from nats.js.errors import APIError, NotFoundError, ServiceUnavailableError
+from nats.js.errors import (
+    APIError,
+    NoStreamResponseError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
 
 from screamingface_engine.adapters.jetstream import STREAM_NAME_IN_USE_ERR_CODE
+from screamingface_engine.adapters.nats_pub_ack import PubAckInbox, within
 from screamingface_engine.candidate_outcomes import (
     DEFAULT_OUTCOMES_MAX_AGE_S,
     MAX_OUTCOME_BYTES,
@@ -50,14 +62,23 @@ logger = logging.getLogger(__name__)
 
 CANDIDATE_OUTCOMES_STREAM = "url4-candidate-outcomes"
 _FETCH_WINDOW_S = 5.0
-# The broker could not be reached for this publish.
+# How long one publish may take in all: the connect, making a missing stream again, the send and
+# the acknowledgement. WHY under 5 s with a flush: a run's first publish happens before its queue
+# message is acked, so it must end well before that message is delivered again.
+PUBLISH_TIMEOUT_S = 4.5
+FLUSH_TIMEOUT_S = 0.5
+# The broker could not be reached for this publish, or no stream listened.
 _UNREACHABLE = (
     NoServersError,
     ConnectionClosedError,
     NatsTimeoutError,
     NoRespondersError,
+    NoStreamResponseError,
+    OutboundBufferLimitError,
     OSError,
 )
+# How the broker's permission and login refusals read, in lower case.
+_ACL_ERRORS = ("permissions violation", "authorization violation")
 _FETCH_BATCH = 64
 
 
@@ -167,17 +188,55 @@ class JetStreamCandidateOutcomeStream:
         self._nc: Client | None = None
         self._js: JetStreamContext | None = None
         self._connect_lock = asyncio.Lock()
+        self._publish_timeout_s = PUBLISH_TIMEOUT_S
+        self._acks = PubAckInbox()
+        # No stream listened to the last publish: the next one makes it again first.
+        self._stream_missing = False
+        # The permission errors the broker reported on this connection.
+        self.acl_errors = 0
 
-    async def _jetstream(self) -> JetStreamContext:
-        js = self._js
-        if js is not None and self._nc is not None and not self._nc.is_closed:
-            return js
+    async def _open(self) -> tuple[Client, JetStreamContext]:
+        nc, js = self._nc, self._js
+        if js is not None and nc is not None and not nc.is_closed:
+            return nc, js
         # WHY the lock: publishers run concurrently, and two racing connects would leak one.
         async with self._connect_lock:
-            if self._js is None or self._nc is None or self._nc.is_closed:
-                self._nc = await nats.connect(self._url)
-                self._js = self._nc.jetstream()
-            return self._js
+            nc, js = self._nc, self._js
+            if js is None or nc is None or nc.is_closed:
+                nc = await nats.connect(
+                    self._url, flush_timeout=FLUSH_TIMEOUT_S, error_cb=self._on_error
+                )
+                js = nc.jetstream()
+                self._nc, self._js = nc, js
+            return nc, js
+
+    async def _jetstream(self) -> JetStreamContext:
+        return (await self._open())[1]
+
+    async def _on_error(self, error: Exception) -> None:
+        """nats-py's asynchronous errors. WHY counted, and nothing more: the broker does not say
+        which publish it refused, and an operator can grant the permission while this runs."""
+        if isinstance(error, AuthorizationError) or any(
+            text in str(error).lower() for text in _ACL_ERRORS
+        ):
+            self.acl_errors += 1
+            logger.error(
+                "stream %s: this NATS user is refused by its permissions: %s",
+                self.config.name,
+                error,
+            )
+            return
+        logger.error("stream %s: NATS connection error", self.config.name, exc_info=error)
+
+    def _require_connected_for_management(self) -> None:
+        """Refuse a stream call while the link is down.
+
+        INVARIANT: called before every one of them. They go through nats-py's `request`, which
+        leaks its awaited reply when a full reconnect buffer refuses the send. A publish does not
+        need this: it awaits its own replies (`PubAckInbox`), and keeps the reconnect buffer.
+        """
+        if self._nc is not None and not self._nc.is_connected:
+            raise OutcomeNotAccepted(f"{self.config.name}: the broker is not connected")
 
     async def ensure_stream(self, *, update: bool = False) -> None:
         """Create the stream if it is missing (spec R11), and check what an existing one is.
@@ -189,18 +248,11 @@ class JetStreamCandidateOutcomeStream:
         """
         js = await self._jetstream()
         wanted = self.config.stream_config()
+        self._require_connected_for_management()
         try:
             current = (await js.stream_info(self.config.name)).config
         except NotFoundError:
-            try:
-                await js.add_stream(wanted)
-                current = wanted
-            except APIError as exc:
-                # WHY: the App and the runner pool declare it at the same startup; when the other
-                # created it first, reconcile against what it created.
-                if exc.err_code != STREAM_NAME_IN_USE_ERR_CODE:
-                    raise
-                current = (await js.stream_info(self.config.name)).config
+            current = await self._create(js, wanted)
         _check_live_stream(self.config.name, current, wanted, update=update)
         if not update:
             return
@@ -208,23 +260,58 @@ class JetStreamCandidateOutcomeStream:
             # INVARIANT: only the fields startup owns change; everything else on the live stream,
             # an operator's replica count included, is sent back as it is.
             owned = {field: getattr(wanted, field) for field in _MUTABLE_FIELDS}
+            self._require_connected_for_management()
             await js.update_stream(replace(current, **owned))
             logger.info("stream %s: applied changed limits", self.config.name)
         # WHY here: a durable consumer keeps the config it was created with, so a changed
         # `ack_wait` reaches it only through this explicit update.
+        self._require_connected_for_management()
         await js.add_consumer(self.config.name, self.config.consumer_config())
+
+    async def _create(self, js: JetStreamContext, wanted: StreamConfig) -> StreamConfig:
+        """Create the stream; returns the config it now has."""
+        self._require_connected_for_management()
+        try:
+            await js.add_stream(wanted)
+        except APIError as exc:
+            # WHY: the App and the runner pool declare it at the same startup; when the other
+            # created it first, reconcile against what it created.
+            if exc.err_code != STREAM_NAME_IN_USE_ERR_CODE:
+                raise
+            self._require_connected_for_management()
+            return (await js.stream_info(self.config.name)).config
+        return wanted
 
     async def publish(self, topic: str, outcome: CandidateOutcome) -> None:
         payload = encode_outcome(topic, outcome)
         try:
-            js = await self._jetstream()
-            await js.publish(self.config.subject, payload)
+            await within(self._publish_timeout_s, self._send(payload))
         except (ServiceUnavailableError, *_UNREACHABLE) as exc:
+            if isinstance(exc, NoStreamResponseError):
+                self._stream_missing = True
             # E5 P2 spec R6: a full stream answers 503 (code 10077); either way, a later
             # publish may land, so the caller may try again.
             raise OutcomeNotAccepted(
                 f"{self.config.name} did not take an outcome: {exc!r}"
             ) from exc
+
+    async def _send(self, payload: bytes) -> None:
+        nc, _ = await self._open()
+        if self._stream_missing:
+            await self._make_again()
+        await self._acks.publish(nc, self.config.subject, payload)
+
+    async def _make_again(self) -> None:
+        """The stream was deleted under a live process: declare it as startup does, without
+        changing one another process made first."""
+        try:
+            await self.ensure_stream()
+        except CandidateOutcomesStreamConfigError:
+            # It exists, so the publish can land; an operator has to look at its limits.
+            logger.exception("stream %s: publishing to it as it is", self.config.name)
+        except APIError as exc:
+            raise OutcomeNotAccepted(f"{self.config.name} could not be made: {exc!r}") from exc
+        self._stream_missing = False
 
     async def consume(self) -> AsyncGenerator[OutcomeDelivery, None]:
         js = await self._jetstream()

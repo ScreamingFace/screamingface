@@ -146,3 +146,73 @@ async def test_an_unreachable_broker_is_not_accepted_now(monkeypatch: pytest.Mon
 
 async def _refuse(*args: Any, **kwargs: Any) -> Any:
     raise NoServersError
+
+
+async def _delete(stream: JetStreamCandidateOutcomeStream) -> None:
+    nc = await nats.connect(NATS_URL)
+    try:
+        await nc.jetstream().delete_stream(stream.config.name)
+    finally:
+        await nc.close()
+
+
+@pytest.mark.skipif(not _nats_reachable(), reason=f"no NATS at {NATS_URL}")
+async def test_a_deleted_stream_is_made_again_and_takes_the_outcome() -> None:
+    """The broker answers a publish no stream listens to with "no responders". It used to be
+    final, so every outcome until the next worker start was lost."""
+    config = CandidateOutcomesStreamConfig(
+        name=f"test-gone-{uuid4().hex}", max_bytes=64 * 1024**2, max_age_s=100_000
+    )
+    stream = JetStreamCandidateOutcomeStream(NATS_URL, config=config)
+    await stream.ensure_stream()
+    await _delete(stream)
+    try:
+        retries = _retries(stream)
+        await retries.publish("t1", OUTCOME)
+        await retries.drain(grace_s=5)
+
+        nc = await nats.connect(NATS_URL)
+        try:
+            info = await nc.jetstream().stream_info(config.name)
+        finally:
+            await nc.close()
+        assert info.state.messages == 1
+        assert (info.config.max_bytes, info.config.max_age) == (64 * 1024**2, 100_000)
+        await _delete(stream)
+    finally:
+        await stream.close()
+
+
+@pytest.mark.skipif(not _nats_reachable(), reason=f"no NATS at {NATS_URL}")
+async def test_an_outcome_whose_acknowledgement_was_lost_is_sent_again_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The broker stored the first copy, so the writer reads two equal ones; its first commit
+    wins and the run is never started again."""
+    config = CandidateOutcomesStreamConfig(name=f"test-lost-ack-{uuid4().hex}")
+    stream = JetStreamCandidateOutcomeStream(NATS_URL, config=config)
+    await stream.ensure_stream()
+    outcome = CandidateOutcome("succeeded", None, Decimal("0.123456789"))
+    accepted = stream.publish
+    lost = iter([True])
+
+    async def lose_one(topic: str, sent: CandidateOutcome) -> None:
+        await accepted(topic, sent)
+        if next(lost, False):
+            raise OutcomeNotAccepted("the acknowledgement was lost")
+
+    monkeypatch.setattr(stream, "publish", lose_one)
+    try:
+        retries = _retries(stream)
+        await retries.publish("t1", outcome)
+        await retries.drain(grace_s=5)
+
+        deliveries = stream.consume()
+        for _ in range(2):
+            delivery = await asyncio.wait_for(anext(deliveries), 5)
+            assert (delivery.topic, delivery.outcome) == ("t1", outcome)
+            await delivery.ack()
+        await deliveries.aclose()
+    finally:
+        await _delete(stream)
+        await stream.close()

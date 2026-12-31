@@ -18,6 +18,7 @@ from typing import Any, cast
 import pytest
 
 from screamingface_engine.adapters import factory
+from screamingface_engine.candidate_outcomes import CandidateOutcome, OutcomeNotAccepted
 from screamingface_engine.config import Settings
 from screamingface_engine.prepared_begin import BeginAnswer, BeginKey, ClaimProof, encode_answer
 from screamingface_engine.runs.prepared_begin_service import DEFAULT_BUDGET_S as APP_BUDGET_S
@@ -174,3 +175,27 @@ def test_a_worker_built_without_a_begin_client_gives_its_supervisor_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert _supervisor_kwargs(monkeypatch)["prepared"] is None
+
+
+def test_the_deployed_worker_exposes_its_outcome_metrics(monkeypatch: pytest.MonkeyPatch) -> None:
+    """E5 P2 spec R6: the backlog, and the stream's permission errors, reach the registry the
+    worker serves."""
+
+    async def refuse(topic: str, outcome: Any) -> None:
+        raise OutcomeNotAccepted("the broker is unreachable")
+
+    built = _composed(monkeypatch, _Control(None))
+    outcomes, metrics = built["outcomes"], built["metrics"]
+    outcomes.acl_errors, outcomes.publish = 2, refuse
+    monkeypatch.undo()
+    retries = _supervisor_kwargs(monkeypatch, outcomes=outcomes, metrics=metrics)["outcome_retries"]
+
+    async def pending() -> float | None:
+        await retries.publish("t", CandidateOutcome("succeeded", None, None))
+        return metrics.registry.get_sample_value(f"{_PREFIX}_outcome_retries_pending")
+
+    assert asyncio.run(pending()) == 1
+    assert metrics.registry.get_sample_value(f"{_PREFIX}_outcome_nats_acl_errors_total") == 2
+
+
+_PREFIX = "screamingface_engine_worker"

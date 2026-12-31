@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
+from prometheus_client.core import CounterMetricFamily
 
 from screamingface_engine.metrics import publish_conflicts_family
 
@@ -63,6 +64,8 @@ class WorkerMetrics:
     terminals: Counter
     deletion_cost_writes: Counter
     slot_report_writes: Counter
+    outcome_retries_pending: Gauge
+    outcome_publish_dropped: Counter
 
 
 def build_worker_metrics() -> WorkerMetrics:
@@ -194,6 +197,20 @@ def build_worker_metrics() -> WorkerMetrics:
             ["outcome"],
             registry=registry,
         ),
+        # OME-1837, E5 P2 spec R6 (`worker/outcome_retry.py`).
+        outcome_retries_pending=Gauge(
+            "screamingface_engine_worker_outcome_retries_pending",
+            "Candidate outcomes the stream has not taken yet, which this worker keeps publishing. "
+            "A value that stays above zero means the broker is unreachable, or the stream is full "
+            "or missing.",
+            registry=registry,
+        ),
+        outcome_publish_dropped=Counter(
+            "screamingface_engine_worker_outcome_publish_dropped_total",
+            "Candidate outcomes this worker gave up on: refused for good, or still not taken when "
+            "it stopped. Such a Candidate is settled later without its cost and record.",
+            registry=registry,
+        ),
     )
 
 
@@ -227,8 +244,33 @@ def register_events_publish_conflicts_metrics(metrics: WorkerMetrics, publisher:
     metrics.registry.register(_PublishConflictsCollector(publisher))
 
 
+class _OutcomeAclErrorsCollector:
+    """Reads the outcome stream's own count of permission errors at scrape time. The adapter
+    counts, not the worker: the broker reports them on its connection, not to a publish."""
+
+    def __init__(self, outcomes: Any) -> None:
+        self._outcomes = outcomes
+
+    def collect(self) -> Iterable[Any]:
+        errors = getattr(self._outcomes, "acl_errors", None)
+        if errors is None:
+            return
+        yield CounterMetricFamily(
+            "screamingface_engine_worker_outcome_nats_acl_errors",
+            "Permission errors the broker reported on the outcome stream's connection. A rising "
+            "count means the runner's NATS user may not publish outcomes.",
+            value=errors,
+        )
+
+
+def register_outcome_stream_metrics(metrics: WorkerMetrics, outcomes: Any) -> None:
+    """Register an `_OutcomeAclErrorsCollector` for `outcomes` on `metrics.registry`."""
+    metrics.registry.register(_OutcomeAclErrorsCollector(outcomes))
+
+
 __all__ = [
     "WorkerMetrics",
     "build_worker_metrics",
     "register_events_publish_conflicts_metrics",
+    "register_outcome_stream_metrics",
 ]
