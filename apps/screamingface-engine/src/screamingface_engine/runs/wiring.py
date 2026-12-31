@@ -28,9 +28,9 @@ from tortoise.connection import get_connection
 from tortoise.migrations.executor import MigrationExecutor
 
 from screamingface_engine.artifacts.run_results import RunResultStore
-from screamingface_engine.candidate_outcomes import CandidateOutcomeStream
 from screamingface_engine.catalog.admission import run_model_admission
 from screamingface_engine.config import Settings
+from screamingface_engine.outcome_flow import ConsumedOutcomes
 from screamingface_engine.ports import IdentityAwareJobRunner
 from screamingface_engine.runs import db
 from screamingface_engine.runs.consumer import DEFAULT_RETRY_S, OutcomeWriter
@@ -220,7 +220,7 @@ class _RunsLifecycle:
         self,
         app: FastAPI,
         settings: Settings,
-        outcomes: CandidateOutcomeStream,
+        outcomes: ConsumedOutcomes,
         *,
         url: str,
         local: bool,
@@ -282,6 +282,7 @@ class _RunsLifecycle:
             self._outcomes, store, retry_s=self._writer_retry_s, prepared=prepared.outcomes
         )
         loop = asyncio.get_running_loop()
+        self._app.state.outcome_writer_alarm = writer.alarm
         self._app.state.outcome_writer_task = loop.create_task(writer.run())
         sweeper = RunSweeper(
             store,
@@ -359,7 +360,7 @@ class _RunsLifecycle:
 def install_runs(
     app: FastAPI,
     settings: Settings,
-    outcomes: CandidateOutcomeStream,
+    outcomes: ConsumedOutcomes,
     *,
     local: bool,
     writer_retry_s: float = DEFAULT_RETRY_S,

@@ -20,7 +20,9 @@ import logging
 from collections.abc import Awaitable
 from typing import Protocol
 
-from screamingface_engine.candidate_outcomes import CandidateOutcome, CandidateOutcomeStream
+from screamingface_engine.candidate_outcomes import CandidateOutcome
+from screamingface_engine.outcome_flow import ConsumedOutcomes
+from screamingface_engine.runs.writer_alarm import WriterAlarm
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +47,7 @@ class _SettlesPrepared(Protocol):
 class OutcomeWriter:
     def __init__(
         self,
-        stream: CandidateOutcomeStream,
+        stream: ConsumedOutcomes,
         registry: _Settles,
         *,
         retry_s: float = DEFAULT_RETRY_S,
@@ -55,17 +57,25 @@ class OutcomeWriter:
         self._registry = registry
         self._retry_s = retry_s
         self._prepared = prepared
+        self.alarm = WriterAlarm(stream.flow, probe=stream.probe)
 
     async def run(self) -> None:
         """Write outcomes until cancelled. A failure restarts the consumer after `retry_s`."""
-        while True:
-            try:
-                await self._write_until_failure()
-            except Exception:
-                # WHY restart rather than stop: the database or the broker comes back, and a
-                # stopped writer would leave every later outcome unwritten until the App restarts.
-                logger.exception("the candidate outcome writer failed; consuming again shortly")
-            await asyncio.sleep(self._retry_s)
+        # WHY before the first consumer: a stream that cannot be bound at all must be reported too.
+        watching = asyncio.create_task(self.alarm.run())
+        try:
+            while True:
+                try:
+                    await self._write_until_failure()
+                except Exception:
+                    # WHY restart rather than stop: the database or the broker comes back, and a
+                    # stopped writer would leave every later outcome unwritten until the App
+                    # restarts.
+                    logger.exception("the candidate outcome writer failed; consuming again shortly")
+                await asyncio.sleep(self._retry_s)
+        finally:
+            watching.cancel()
+            await asyncio.gather(watching, return_exceptions=True)
 
     async def _write_until_failure(self) -> None:
         # WHY aclosing: the failed consumer is closed before a new one starts, so a restart never
@@ -74,6 +84,7 @@ class OutcomeWriter:
             async for delivery in deliveries:
                 # An unbound topic settles as a no-op (spec R3) and is acked like any other.
                 await self._settle(delivery.topic, delivery.outcome)
+                self.alarm.committed()
                 await delivery.ack()
 
     async def _settle(self, topic: str, outcome: CandidateOutcome) -> None:
@@ -87,9 +98,10 @@ class OutcomeWriter:
         """
         for tries_left in range(IN_PLACE_TRIES - 1, -1, -1):
             try:
-                await self._write(topic, outcome)
+                await self._write(topic, outcome, first=tries_left == IN_PLACE_TRIES - 1)
                 return
             except Exception:
+                self.alarm.failed()
                 if not tries_left:
                     raise
                 logger.warning(
@@ -97,11 +109,15 @@ class OutcomeWriter:
                 )
                 await asyncio.sleep(self._retry_s)
 
-    async def _write(self, topic: str, outcome: CandidateOutcome) -> None:
+    async def _write(self, topic: str, outcome: CandidateOutcome, *, first: bool) -> None:
         """WHY a proposal the prepared consumer does not hold goes on to the registry: there it
         settles as any outcome, a no-op for a topic no Run holds."""
-        if self._prepared is None or not await self._prepared.settle(topic, outcome):
-            await self._registry.settle(topic, outcome)
+        if self._prepared is not None:
+            self.alarm.writing(prepared=first and outcome.admission_id is not None)
+            if await self._prepared.settle(topic, outcome):
+                return
+        self.alarm.writing()
+        await self._registry.settle(topic, outcome)
 
 
 __all__ = ["DEFAULT_RETRY_S", "IN_PLACE_TRIES", "OutcomeWriter"]

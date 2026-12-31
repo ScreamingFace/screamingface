@@ -41,12 +41,27 @@ async def within[T](budget_s: float, work: Coroutine[Any, Any, T]) -> T:
     try:
         await asyncio.wait({task}, timeout=budget_s)
     finally:
-        while not task.done():
-            task.cancel()
-            await asyncio.wait({task}, timeout=_CANCEL_AGAIN_S)
+        await _end(task)
     if task.cancelled():
         raise NatsTimeoutError
     return task.result()
+
+
+async def _end(task: asyncio.Task[Any]) -> None:
+    """Cancel ``task`` until it ends.
+
+    WHY a cancel of the caller waits too: bounded calls nest, and the outer one cancels the inner
+    one again and again. Leaving on the second cancel would leave ``task`` running.
+    """
+    cancelled: asyncio.CancelledError | None = None
+    while not task.done():
+        task.cancel()
+        try:
+            await asyncio.wait({task}, timeout=_CANCEL_AGAIN_S)
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+    if cancelled is not None:
+        raise cancelled
 
 
 class PubAckInbox:

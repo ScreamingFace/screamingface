@@ -30,7 +30,8 @@ class _CountingStream(InMemoryCandidateOutcomeStream):
         super().__init__(ack_wait_s=0.05)
         self.updates: list[bool] = []
 
-    async def ensure_stream(self, *, update: bool = False) -> None:
+    async def ensure_stream(self, *, update: bool = False, update_consumer: bool = True) -> None:
+        assert update_consumer, "the App owns its writer's consumer"
         self.updates.append(update)
 
 

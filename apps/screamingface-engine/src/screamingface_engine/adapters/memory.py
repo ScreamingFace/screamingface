@@ -27,6 +27,7 @@ from screamingface_engine.candidate_outcomes import (
     OutcomeNotAccepted,
     check_topic,
 )
+from screamingface_engine.outcome_flow import OutcomeBacklog, OutcomeFlow
 from screamingface_engine.topic_claims import Claim
 from url4.streaming.codec import decode, encode
 from url4.streaming.interfaces import EventStream, StreamNotFoundError, validate_from_sequence
@@ -175,9 +176,22 @@ class InMemoryCandidateOutcomeStream:
         self._ready: deque[_Outcome] = deque()
         self._unacked: list[_Outcome] = []
         self._changed = asyncio.Condition()
+        self._delivered = 0
+        self.flow = OutcomeFlow(ack_wait_s=ack_wait_s)
 
-    async def ensure_stream(self, *, update: bool = False) -> None:
+    async def ensure_stream(self, *, update: bool = False, update_consumer: bool = True) -> None:
         return None
+
+    async def probe(self) -> None:
+        # WHY only counted: no transport lies between this consumer and its outcomes, so its pull
+        # cannot go dead.
+        self.flow.counted(
+            OutcomeBacklog(
+                pending=len(self._ready),
+                ack_pending=len(self._unacked),
+                delivered=self._delivered,
+            )
+        )
 
     async def publish(self, topic: str, outcome: CandidateOutcome) -> None:
         # WHY: the JetStream codec refuses the same topics, so the two adapters keep one contract.
@@ -214,6 +228,7 @@ class InMemoryCandidateOutcomeStream:
                     entry = self._ready.popleft()
                     entry.redeliver_at = now + self._ack_wait_s
                     self._unacked.append(entry)
+                    self._delivered += 1
                     return entry
                 await self._wait(now)
 

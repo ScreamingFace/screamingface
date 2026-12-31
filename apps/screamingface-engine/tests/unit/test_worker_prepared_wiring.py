@@ -68,7 +68,9 @@ class _Control:
         return None
 
 
-def _composed(monkeypatch: pytest.MonkeyPatch, control: _Control) -> dict[str, Any]:
+def _composed(
+    monkeypatch: pytest.MonkeyPatch, control: _Control, outcomes: SimpleNamespace | None = None
+) -> dict[str, Any]:
     """`run_worker` with its clients faked; the keyword arguments it built the worker with."""
 
     async def nothing(*args: Any, **kwargs: Any) -> None:
@@ -78,7 +80,7 @@ def _composed(monkeypatch: pytest.MonkeyPatch, control: _Control) -> dict[str, A
     publisher = SimpleNamespace(
         declare_events_stream=nothing, delete_stream=nothing, trim_retained=nothing
     )
-    outcomes = SimpleNamespace(ensure_stream=nothing, close=nothing)
+    outcomes = outcomes or SimpleNamespace(ensure_stream=nothing, close=nothing)
     claims = SimpleNamespace(ensure_bucket=nothing, close=nothing)
     built: dict[str, Any] = {}
 
@@ -199,3 +201,23 @@ def test_the_deployed_worker_exposes_its_outcome_metrics(monkeypatch: pytest.Mon
 
 
 _PREFIX = "screamingface_engine_worker"
+
+
+def test_the_deployed_worker_leaves_the_apps_consumer_as_it_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The App and the runner pool roll out apart: a runner of another release used to put its own
+    `ack_wait` on the consumer the App's writer reads."""
+    declared: list[dict[str, bool]] = []
+
+    async def ensure_stream(**kwargs: bool) -> None:
+        declared.append(kwargs)
+
+    async def close() -> None:
+        return None
+
+    outcomes = SimpleNamespace(ensure_stream=ensure_stream, close=close)
+
+    _composed(monkeypatch, _Control(None), outcomes)
+
+    assert declared == [{"update": True, "update_consumer": False}]

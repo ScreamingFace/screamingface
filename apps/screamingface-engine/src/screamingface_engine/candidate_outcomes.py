@@ -384,9 +384,9 @@ class CandidateOutcomeStream(Protocol):
         """Whether an unacked outcome outlives this process. Reconcile (spec R6) reads it."""
         ...
 
-    async def ensure_stream(self, *, update: bool = False) -> None:
-        """Create the stream if missing (spec R11). Safe to call from every process, any time.
-        ``update`` also applies changed limits: the App and the runner pool pass it at startup."""
+    async def ensure_stream(self, *, update: bool = False, update_consumer: bool = True) -> None:
+        """Create the stream if missing (spec R11). ``update`` also applies changed limits: the App
+        and the runner pool pass it at startup; only the App sets the writer's consumer."""
         ...
 
     async def publish(self, topic: str, outcome: CandidateOutcome) -> None: ...

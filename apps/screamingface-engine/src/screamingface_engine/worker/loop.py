@@ -885,7 +885,8 @@ def run_worker(settings: Settings | None = None) -> None:
             # The worker owns the configured limits too; it may start before the App.
             await publisher.declare_events_stream()
             # FEATURE (OME-1785, spec R11): the outcome stream, declared with the chart's limits.
-            await outcomes.ensure_stream(update=True)
+            # The consumer stays as the App made it: a runner of another release must not change it.
+            await outcomes.ensure_stream(update=True, update_consumer=False)
             # FEATURE (OME-1931): built here, inside the running loop - the httpx client belongs
             # to it. `None` when the feature is off or a prerequisite is missing (fail open).
             deletion_cost = build_deletion_cost_publisher(settings, os.environ, metrics)

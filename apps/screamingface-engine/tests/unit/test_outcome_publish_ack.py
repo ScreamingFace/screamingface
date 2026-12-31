@@ -8,6 +8,7 @@ Candidate keeps its cost and its record.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import AsyncIterator
 from decimal import Decimal
 from typing import Any
@@ -22,6 +23,7 @@ from screamingface_engine.adapters import candidate_outcomes_jetstream as adapte
 from screamingface_engine.adapters.candidate_outcomes_jetstream import (
     JetStreamCandidateOutcomeStream,
 )
+from screamingface_engine.adapters.nats_pub_ack import within
 from screamingface_engine.candidate_outcomes import (
     CandidateOutcome,
     OutcomeNotAccepted,
@@ -346,3 +348,27 @@ async def test_a_denied_publish_is_counted_and_works_again_once_allowed(
     stub.handler = lambda subject, payload: ACCEPTED
     await stream.publish("t", OUTCOME)
     assert stream.acl_errors == 1
+
+
+async def test_a_call_cancelled_again_while_it_ends_still_ends_first() -> None:
+    """INVARIANT: bounded calls nest (a publish makes the stream again), so the outer one cancels
+    the inner one until it ends, more than once. The inner one left its call running."""
+    ended = asyncio.Event()
+
+    async def swallows_two_cancels() -> None:
+        try:
+            for _ in range(2):
+                with contextlib.suppress(asyncio.CancelledError):
+                    await asyncio.sleep(5)
+            await asyncio.sleep(5)
+        finally:
+            ended.set()
+
+    caller = asyncio.create_task(within(5, swallows_two_cancels()))
+    for _ in range(2):
+        await asyncio.sleep(0.01)
+        caller.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(caller, 2)
+    assert ended.is_set()
