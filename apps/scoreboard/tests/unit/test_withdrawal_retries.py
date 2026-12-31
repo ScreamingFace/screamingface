@@ -133,3 +133,31 @@ async def test_non_owner_withdrawal_of_a_row_with_unreadable_cost_preserves_priv
 
     assert result.status_code == expected, result.text
     assert await Score.exists(id=score_id, withdrawn_at__isnull=True)
+
+
+async def test_deadlocked_withdrawal_returns_private_503_and_can_be_retried(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from asyncpg import DeadlockDetectedError
+
+    from scoreboard.routes.dependencies import PRIVATE_CACHE_HEADERS
+
+    score_id = await _submit(client)
+
+    def deadlock(*args: Any, **kwargs: Any) -> None:
+        raise DeadlockDetectedError("deadlock detected")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Score, "filter", deadlock)
+        response = await client.request(
+            "DELETE", f"/v1/scores/{score_id}", headers=_as(ALICE), json={"confirmed": True}
+        )
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": STORE_UNAVAILABLE_DETAIL}
+    for name, value in PRIVATE_CACHE_HEADERS.items():
+        assert response.headers[name] == value
+    assert await Score.exists(id=score_id, withdrawn_at__isnull=True)
+
+    await _withdraw(client, score_id)
+    assert await Score.exists(id=score_id, withdrawn_at__isnull=False)

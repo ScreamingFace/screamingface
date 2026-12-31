@@ -230,3 +230,13 @@ The focused SQLite run passed 309 tests with 9 skipped. Three additional
 local checks covered the two README outcomes together and staff deletion
 with and without a replacement under the default configuration. Ruff,
 formatting and Pyright passed on the six changed Python files.
+
+### Retry after a PostgreSQL deadlock during withdrawal
+
+A request test reproduced an uncaught asyncpg `DeadlockDetectedError` on
+withdrawal. The route now returns the existing private, non-cacheable 503
+response for this exception. The test checks the response body and headers,
+then confirms that the score stays active until a successful retry.
+
+The focused SQLite run passed 33 tests and skipped 9 PostgreSQL lock tests.
+Ruff, formatting and Pyright passed on both changed Python files.

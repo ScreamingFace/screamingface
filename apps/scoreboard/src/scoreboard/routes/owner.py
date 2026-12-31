@@ -3,6 +3,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
+from asyncpg import DeadlockDetectedError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, field_validator
 from tortoise.exceptions import OperationalError
@@ -66,7 +67,7 @@ async def withdraw_submission(
         if not await withdraw_run(score_id, identity):
             await _load_owned_score(request, score_id, identity, identity_only=True)
             raise _score_not_found()
-    except OperationalError as exc:
+    except (OperationalError, DeadlockDetectedError) as exc:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             STORE_UNAVAILABLE_DETAIL,
