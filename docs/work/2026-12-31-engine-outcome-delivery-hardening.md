@@ -1,9 +1,9 @@
 ---
 ticket: OME-2288
 stack: screamingface-engine
-status: in_progress
+status: done
 started: 2026-12-31
-finished:
+finished: 2026-12-31
 ---
 
 # engine-outcome-delivery-hardening -- limits on each step of Candidate outcome delivery
@@ -67,8 +67,11 @@ All paths are under `apps/screamingface-engine/` unless they start at the reposi
 
 ## Outcome (fill at the end -- required before COMMIT)
 
-- **Actual files:** as planned.
-- **Commits:** on `fix/outcome-delivery-hardening` over `176fc5cee`:
+- **Actual files:** as planned, plus `runs/store_driver.py`, `runs/store_expiry.py`, and
+  `tests/unit/test_run_transaction_context.py` for the remaining 8 `in_transaction(CONNECTION)`
+  migrations onto `bounded_transaction()`.
+- **Commits:** squash-merged into `main` as `4af7f87c6ebc29b9e449860c8a86ba8063fb18ca` (PR #2587,
+  `2026-12-31T19:34:52Z`) from `fix/outcome-delivery-hardening` over `176fc5cee`:
   - `93b0137bf` retry run outcomes in bounded time without leaking replies
   - `cc2b274a1` bind a dead outcome pull again and report a stalled writer
   - `57717ac24` refuse in recovery what an outcome publish refuses elsewhere
@@ -77,14 +80,19 @@ All paths are under `apps/screamingface-engine/` unless they start at the reposi
   - `1b049763e` date the outcome writer's stall alarm from the rise itself
   - `566d6014d` keep one slow extension from expiring the outcomes beside it
   - `24d1e3388` record the approved test helper signatures
+  - `6cacadb62` record outcome delivery limits and drop the replica pin
+  - `36d64ea66` keep a lost connection from staying a Run task's current one
 - **Gates:**
-  - With the chart change taken out and this record added: `run_gates.py repo`,
-    `check_mirror_status.py`, `helm lint`, `verify_chart_wiring.py` (193/193) and
-    `run_gates.py screamingface-engine --base 176fc5cee` on Python 3.12 pass. That Engine run had no
-    NATS server or PostgreSQL, so the cases that need one were skipped.
-  - At `566d6014d`, the last commit that changes code: the two real-broker lists of the CI
-    workflow, run locally against NATS 2.10, gave 149 and 135 passed with none skipped.
-  - CI was green at `24d1e3388`. It has not run on the commit that adds this record.
+  - At `36d64ea66` (final PR #2587 head): pre-push Engine gate (Python 3.12), `run_gates.py repo`,
+    `check_mirror_status.py`, `tests/unit/test_run_transaction_context.py` (35 passed), and
+    containerized PostgreSQL 16 Run/prepared suites (1,963 passed, 23 skipped for no NATS) passed.
+  - All 17 CI checks on PR #2587 (`36d64ea66`) passed (0 failed, 2 skipped Preview jobs), including
+    Engine tests (Python 3.12/3.13, real NATS, Helm render), E2E Replay, CodeQL, Mirror status, and
+    Preview engine image.
+  - Reused from `6cacadb62` (no chart/schema changes since): `helm lint` and
+    `verify_chart_wiring.py` (193/193).
+  - Reused from `566d6014d` (no broker/alarm/extension changes since): both real-broker CI lists
+    against NATS 2.10 (149 and 135 passed, none skipped).
 - **Deviations:**
   - This ledger, the task mirror and the R4 amendment were written after the code, not before it.
   - `75e85d838` also limited the chart to one App replica, with a test. Both are taken out again: a

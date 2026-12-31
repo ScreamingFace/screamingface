@@ -1,13 +1,13 @@
 ---
 id: OME-2288
 linear_url: https://linear.app/openmined/issue/OME-2288/harden-engine-candidate-outcome-delivery-writer-recovery-and-stall
-status: In Review
+status: Done
 type: task
 priority: high
 labels: [screamingface-engine, bug]
 parent: OME-2286
 created: 2026-12-31
-closed:
+closed: 2026-12-31
 ---
 
 # Harden Engine candidate outcome delivery, writer recovery, and stall detection
