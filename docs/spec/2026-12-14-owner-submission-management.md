@@ -1,8 +1,10 @@
 # Owner submission management
 
-The submitter uses the authenticated scores API to edit or withdraw an individual score. The Run menu in submission history offers a Python edit example for the latest run. The submitter fills in the example and executes it through their authenticated client. Public pages display the saved credit and fusion note.
+Verified submitters can add a note to one run. Self-service withdrawal stays off by default until product confirms the policy. There is no model deletion or permanent deletion in this change. The Run menu keeps its existing execution and reproduction actions.
 
-Owners can edit authors, the paper URL and their metadata objects. Any run can have a variant note, solo or fusion: the E30 model registry moves the old name of a single-call run into it (`docs/spec/2026-12-22-e30-model-registry.md` §9.2). The note is owner-written. A replay of the run never changes or clears it, and a replay needs no verified sign-in on its account. A short note appears beside the ranked submission name. Editing keeps the score, recipe identity, revision and execution evidence intact.
+The existing score credit API stays compatible. E30 will move credit for fusions and owned solo models to the model owner. System-owned solo models will retain per-run credit. This change introduces no new credit editing surface.
+
+Any run can have a variant note, solo or fusion. E30 can use it for the old name of a single-call run. The submitter writes the note. Replaying a run never changes or clears the note. It appears beside the ranked submission name and in run history. Editing keeps the score, recipe identity, revision and execution evidence intact.
 
 Withdrawal requires explicit confirmation. Keep the original row, evidence and links internally. Exclude withdrawn rows before ranking and aggregation, from history and score detail, and from new public attempts to retrieve them. Retried requests must not republish a withdrawn score. Other runs remain independently eligible.
 

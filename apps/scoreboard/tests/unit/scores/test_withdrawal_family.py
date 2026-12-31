@@ -27,7 +27,7 @@ from tests.unit.scores.test_regrade_route import (
 
 __all__ = ["client", "cloudflare_app"]
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enable_owner_withdrawal")]
 
 
 async def _regraded(http: AsyncClient) -> tuple[str, str]:

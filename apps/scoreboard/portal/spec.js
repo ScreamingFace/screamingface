@@ -97,31 +97,30 @@
     }
   }
 
-  function renderRunLink(contentNode, regionNode, specId, latest) {
-    function showMenu(score) {
-      P.clear(regionNode);
-      var paperUrl = score && P.httpUrlOrNull(score.paper_url);
-      var entry = {
-        spec_id: specId,
-        // History includes derived submitter credit when the score has no explicit authors.
-        authors: (score && score.authors) || latest.authors,
-        paper_url: paperUrl ? score.paper_url : null,
-        paper_url_unavailable: !score || (!!score.paper_url && !paperUrl),
-        url4_expression: score && score.url4_expression,
-        pinned_cache: score && score.capture_status === "complete" ? score.frozen_copy_id : null,
-      };
-      regionNode.appendChild(window.SFRunMenu.createControl(entry, true, latest.id));
-      regionNode.hidden = false;
-    }
-    P.fetchJson("/v1/public/scores/" + encodeURIComponent(latest.id)).then(
+  function renderRunLink(contentNode, regionNode, specId, latestId) {
+    P.fetchJson("/v1/public/scores/" + encodeURIComponent(latestId)).then(
       function (score) {
         renderPaperLink(contentNode, score);
         renderMetadataEdited(contentNode, score);
-        showMenu(score);
+        if (score && score.url4_expression) {
+          P.clear(regionNode);
+          // Match the ranked list: only fully captured public runs offer replay.
+          var entry = {
+            spec_id: specId,
+            url4_expression: score.url4_expression,
+            pinned_cache: score.capture_status === "complete" ? score.frozen_copy_id : null,
+          };
+          regionNode.appendChild(window.SFRunMenu.createControl(entry, true));
+          regionNode.hidden = false;
+        } else {
+          regionNode.hidden = true;
+        }
       },
       function () {
-        // Editing needs only the score ID already supplied by the scoped history read.
-        showMenu(null);
+        // Hide the button and show a quiet note rather than a hard error.
+        P.clear(regionNode);
+        regionNode.appendChild(P.el("p", "quiet", "Run link unavailable for the latest run."));
+        regionNode.hidden = false;
       }
     );
   }
@@ -210,7 +209,7 @@
         contentNode.hidden = false;
 
         // Newest submission is submissions[0] (backend orders newest-first).
-        renderRunLink(contentNode, document.getElementById("run-region"), specId, submissions[0]);
+        renderRunLink(contentNode, document.getElementById("run-region"), specId, submissions[0].id);
       },
       function (err) {
         P.showError(statusNode, P.describeError(err, {

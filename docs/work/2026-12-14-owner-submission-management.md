@@ -10,6 +10,10 @@ finished:
 
 Implement authenticated owner editing and confirmed withdrawal. Filip selected withdrawal with internal retention on 14 December. See the [spec](../spec/2026-12-14-owner-submission-management.md) and [implementation plan](../plan/2026-12-14-owner-submission-management.md).
 
+## E30 alignment (2026-12-31)
+
+The E30 design uses both `withdrawn_at` and `variant_note`. Keep the retained-record withdrawal implementation, with the DELETE route disabled by default pending confirmation of self-service. Leave notes independent of this setting. Remove the proposed credit and paper shortcut and its preview tests. E30 determines who can edit model credit. The existing per-score credit API remains available.
+
 ## Review fixes (2026-12-24)
 
 Three self-reviews of PR #2381 (repo lanes; privacy and authorization; concurrency, migration and rebase) found the gaps in plan steps 5–12. Filip decided on 2026-12-24: withdraw the whole re-grade family; release the public recipe identity at withdrawal; a retry key counts only for the caller's own score; a variant note on any run (E30 needs it on solo runs); HubSpot skips withdrawn scores. He approved the implementation and the changed test assertions on 2026-12-24.

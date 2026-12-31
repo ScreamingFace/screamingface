@@ -72,13 +72,15 @@ Settings are read from environment variables with the `SCOREBOARD_` prefix.
 
 The scoreboard service serves the demo portal at `/`. The portal UI, the public JSONL artifacts, and the score and leaderboard GET routes are unauthenticated. The one exception is `GET /v1/scores/{id}/metadata-events` (a submitter's edit log, which holds author emails): it needs an `X-User-Email` identity and answers only the submitter. `PATCH /v1/scores/{id}` needs one too. A private board's GET routes also scope to the caller, except `GET /v1/public/scores/by-pinned-cache/{frozen_copy_id}`, which takes no identity and answers 404 for any score on a private board, its owner included. `POST /v1/scores` is unauthenticated while `SCOREBOARD_AUTH_MODE` stays at its default (`disabled`).
 
-Owners manage a single run through the authenticated scores API. In run history, open **Run → Edit submission → Copy edit code**. It copies a Python `leaderboards.edit(...)` template for the latest submission. Expand **Preview Python** to see the saved paper link and public credits. For an author shown only by handle, fill in their full email if editing the author list. Uncomment the fields to update and run the code using the submitting account. For direct API calls, use the score ID returned by submission.
+Use the score ID returned by submission to set a variant note on one run. The existing credit and paper API remains available. The Run menu only offers execution and reproduction actions.
+
+Self-service withdrawal is **off by default**. Contact the team for removal requests. Only deployments that explicitly enable withdrawal expose the DELETE operation below. It retains the run and its evidence internally.
 
 | Operation | Request | Example JSON body |
 | --- | --- | --- |
 | Edit display metadata | `PATCH /v1/scores/{id}` | `{"paper_url":"https://example.org/paper"}` |
 | Set a run's variant note | `PATCH /v1/scores/{id}` | `{"variant_note":"Majority vote"}` |
-| Withdraw one run | `DELETE /v1/scores/{id}` | `{"confirmed":true}` |
+| Withdraw one run (opt-in only) | `DELETE /v1/scores/{id}` | `{"confirmed":true}` |
 
 PATCH accepts author credits, paper details and a run's variant note. Setting a note requires verified sign-in. A submission replay never changes or clears the note. Omitted fields keep their values. A replay of a withdrawn submission returns HTTP 410 (Gone). A transient submission conflict still returns HTTP 409 and can be retried. Withdrawal returns HTTP 204 and removes that run, with every re-grade of it, from public views and rankings while retaining the internal records. Other runs remain eligible. A database containing withdrawals requires verified identity on every score writer or paused score ingestion. Follow the [rollout and rollback procedure](DEPLOYMENT.md#owner-management-and-rollout) before enabling owner management or changing writer configuration.
 

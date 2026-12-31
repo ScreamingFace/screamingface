@@ -15,7 +15,7 @@ from tests.unit.test_withdrawal_retries import _withdraw
 client = test_score_metadata_patch.client
 cloudflare_app = test_score_metadata_patch.cloudflare_app
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enable_owner_withdrawal")]
 
 
 def _binary_hash(payload: dict[str, Any], *, with_revision: bool) -> str:

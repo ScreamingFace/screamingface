@@ -139,6 +139,14 @@ def _attach_state(app: FastAPI, settings: Settings, copy_claims: CopyClaims | No
     app.state.copy_claims = copy_claims if copy_claims is not None else build_copy_claims(settings)
 
 
+def _register_api(app: FastAPI, settings: Settings) -> None:
+    # Register API routes before the portal. Omit withdrawal from routing and OpenAPI by default.
+    for module in (health, leaderboard, revisions, baseline_history, catalog, scores):
+        app.include_router(module.router)
+    if settings.owner_withdrawal_enabled:
+        app.include_router(owner.router)
+
+
 def create_app(
     settings: Settings | None = None, *, copy_claims: CopyClaims | None = None
 ) -> FastAPI:
@@ -230,9 +238,7 @@ def create_app(
             allow_headers=["*"],
         )
 
-    # WHY order matters: routes match in registration order, which this tuple keeps unchanged.
-    for module in (health, leaderboard, revisions, baseline_history, catalog, scores, owner):
-        app.include_router(module.router)
+    _register_api(app, settings)
     register_portal(app, settings)
     return app
 

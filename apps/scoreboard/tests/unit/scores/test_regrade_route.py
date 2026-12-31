@@ -479,6 +479,7 @@ async def test_a_regrade_whose_result_is_already_on_the_board_is_409(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("conflict", ["source_revision", "content_hash"])
+@pytest.mark.usefixtures("enable_owner_withdrawal")
 async def test_withdrawal_blocks_regrade_without_naming_the_withdrawn_score(
     client: AsyncClient, conflict: str
 ) -> None:
@@ -512,6 +513,7 @@ async def test_withdrawal_blocks_regrade_without_naming_the_withdrawn_score(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("enable_owner_withdrawal")
 async def test_source_withdrawn_after_lookup_still_returns_unknown_score(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -533,6 +535,7 @@ async def test_source_withdrawn_after_lookup_still_returns_unknown_score(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("historical_identity", ["private", "pre_hash"])
 @pytest.mark.parametrize("target_owner", [SUBMITTER, REGRADER])
+@pytest.mark.usefixtures("enable_owner_withdrawal")
 async def test_historical_withdrawal_follows_the_credited_source_owner(
     client: AsyncClient, historical_identity: str, target_owner: str
 ) -> None:

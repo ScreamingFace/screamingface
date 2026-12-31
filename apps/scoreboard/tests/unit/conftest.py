@@ -66,3 +66,9 @@ def _isolate_app_logger(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
         yield
     finally:
         _restore_pristine(logger)
+
+
+@pytest.fixture
+def enable_owner_withdrawal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Opt in before the test client constructs its scoreboard app."""
+    monkeypatch.setenv("SCOREBOARD_OWNER_WITHDRAWAL_ENABLED", "true")

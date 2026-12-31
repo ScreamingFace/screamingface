@@ -359,6 +359,7 @@ async def test_pinned_cache_visibility_read_failure_is_sanitized_503(
     assert response.json() == {"detail": score_routes.STORE_UNAVAILABLE_DETAIL}
 
 
+@pytest.mark.usefixtures("enable_owner_withdrawal")
 async def test_withdrawal_hides_pinned_lookup_and_retains_capture(client: AsyncClient) -> None:
     created = await _post(client)
     assert created.status_code == 201

@@ -20,7 +20,7 @@ from tests.unit.test_score_metadata_patch import ALICE, BOB, _as, _payload
 client = test_score_metadata_patch.client
 cloudflare_app = test_score_metadata_patch.cloudflare_app
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enable_owner_withdrawal")]
 
 
 async def _submit_and_withdraw(http: AsyncClient, visibility: str = "public") -> Score:

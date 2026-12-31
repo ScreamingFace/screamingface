@@ -732,6 +732,7 @@ async def test_owner_api_edits_only_display_metadata(
     assert public["authors"] == ["alice", "bob"]
 
 
+@pytest.mark.usefixtures("enable_owner_withdrawal")
 async def test_confirmed_withdrawal_keeps_record_and_promotes_next_run(client: AsyncClient) -> None:
     score_id = await _submit(client)
     other = await _submit(client, owner=BOB, score=0.5, correct_questions=2)
@@ -766,6 +767,7 @@ async def test_confirmed_withdrawal_keeps_record_and_promotes_next_run(client: A
     assert homepage["best_holders"]["hle"]["score"] == 0.5
 
 
+@pytest.mark.usefixtures("enable_owner_withdrawal")
 async def test_note_requires_declared_fusion_and_verified_management(client: AsyncClient) -> None:
     score_id = await _submit(client, metadata={"candidate_kind": "model"})
     url = f"/v1/scores/{score_id}"
@@ -779,6 +781,7 @@ async def test_note_requires_declared_fusion_and_verified_management(client: Asy
     ).status_code == 404
 
 
+@pytest.mark.usefixtures("enable_owner_withdrawal")
 async def test_management_disabled_without_verified_identity(disabled_client: AsyncClient) -> None:
     score_id = await _submit(disabled_client, submitted_by=ALICE)
     url = f"/v1/scores/{score_id}"

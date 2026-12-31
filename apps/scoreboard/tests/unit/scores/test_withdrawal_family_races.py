@@ -29,7 +29,7 @@ from tests.unit.test_owner_management_review import _wait_for_waiter
 
 __all__ = ["client", "cloudflare_app"]
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enable_owner_withdrawal")]
 
 LATER_REVISION = "rev-3"
 

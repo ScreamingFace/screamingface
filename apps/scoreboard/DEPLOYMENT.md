@@ -299,6 +299,12 @@ the time. Re-check that assumption before releasing it.
 
 ### Owner management and rollout
 
+Leave `SCOREBOARD_OWNER_WITHDRAWAL_ENABLED` unset (default `false`) pending product approval
+for self-service withdrawal. The app omits the DELETE route from both routing and OpenAPI.
+Existing withdrawals stay hidden and variant notes work independently. To opt in after approval,
+complete the rollout checks below first, then set the flag to `true` and restart the service.
+The endpoint still requires a verified submitter and explicit confirmation.
+
 Migration 0031 retains withdrawn scores and stores a run's variant note. Before the first
 deployment, close `DELETE /v1/scores/{id}` and any `PATCH /v1/scores/{id}` that can write
 `variant_note`. Close all score PATCH requests if an ingress cannot reliably distinguish bodies.

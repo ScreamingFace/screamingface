@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     portal_dir: Path | None = None
     portal_artifacts_dir: Path | None = None
 
+    owner_withdrawal_enabled: bool = False
+    """Expose confirmed run withdrawal only after the deployment opts in. See DEPLOYMENT.md."""
+
     auth_mode: AuthMode = "disabled"
     """How ``POST /v1/scores`` establishes who is submitting.
 
