@@ -222,7 +222,10 @@ async def test_a_backlog_past_the_limit_is_held_at_the_limit_and_written_in_orde
     app.db.down = False
     await _until(lambda: len(world.rows.won) == 200, 20)
     info = await _drained(world)
-    assert list(world.rows.won) == [f"t{n:03}" for n in range(200)]
+    # WHY in no order: only one topic's outcomes keep theirs, and these are 200 topics.
+    written = {topic: (won.record, won.cost_usd) for topic, won in world.rows.won.items()}
+    published = {f"t{n:03}": _outcome(n) for n in range(200)}
+    assert written == {topic: (sent.record, sent.cost_usd) for topic, sent in published.items()}
     assert info.delivered.consumer_seq == 200
     assert not app.stream.flow.pulls_paused
 

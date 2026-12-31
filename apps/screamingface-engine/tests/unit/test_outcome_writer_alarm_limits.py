@@ -2,7 +2,9 @@
 
 FEATURE: first-class Runs. STORY: as an operator, I am told once that outcomes are not being
 written, in time however slowly the broker answers, and told that it ended only when it did.
-INVARIANT: a limit is a minimum too: no alarm before it, whatever the phase of the ticks.
+INVARIANT: a limit is a minimum too, whatever the phase of the ticks, where the start is known.
+That of deliveries that go up is an estimate: while every probe is answered the alarm is never late,
+and may be early by the time an answer takes.
 
 WHY the real loop on a clock of its own: the limits are minutes, and the ticks, the probes that
 take seconds and the wake-ups between them are what is under test.
@@ -178,11 +180,109 @@ def test_a_write_is_given_all_of_its_limit(
     async def check() -> None:
         async with _Watched(latency_s=latency_s, late=True) as watched:
             await watched.until(began)
-            # The delivery the write is of, which a probe sees too.
+            # Its outcome was delivered before the last probe: nothing goes up while it runs.
+            watched.broker = lambda now: OutcomeBacklog(ack_pending=1, delivered=5, ack_floor=4)
+            watched.flow.fetched(["reply-1"])
+            watched.alarm.writing()
+            assert 30 <= await watched.fired() - began <= 30 + SLACK_S
+
+    run(check())
+
+
+@pytest.mark.parametrize("latency_s", [0.0, 4.0, 4.9])
+@pytest.mark.parametrize("began", [0.1, 2.5, 4.95, 8.0])
+def test_a_write_whose_deliveries_go_up_may_be_reported_early_by_one_answer(
+    run: Callable[..., None], began: float, latency_s: float
+) -> None:
+    """The start of the rise is an estimate, no closer than the time an answer takes."""
+
+    async def check() -> None:
+        async with _Watched(latency_s=latency_s, late=True) as watched:
+            await watched.until(began)
             watched.broker = _looping(began, before=5)
             watched.flow.fetched(["reply-1"])
             watched.alarm.writing()
-            assert 30 <= await watched.fired() - began <= 35 + SLACK_S
+            assert 30 - latency_s <= await watched.fired() - began <= 35 + SLACK_S
+
+    run(check())
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["in hand", "failed"])
+@pytest.mark.parametrize("wrote", [6.0, 9.0])
+def test_a_write_begun_before_the_rise_is_seen_does_not_put_the_alarm_off(
+    run: Callable[..., None], wrote: float, fails: bool
+) -> None:
+    """The answer that shows the rise takes 4.9 s, and an ordinary write starts meanwhile."""
+
+    async def check() -> None:
+        async with _Watched(latency_s=4.9) as watched:
+            watched.broker = _looping(0.1, before=5)
+            await watched.until(wrote)
+            watched.flow.fetched(["reply-1"])
+            watched.alarm.writing()
+            if fails:
+                watched.alarm.failed()
+            assert 30 - 4.9 <= await watched.fired() - 0.1 <= 35 + SLACK_S
+
+    run(check())
+
+
+def _silent(
+    begins: float, ends: float, broker: Callable[[float], OutcomeBacklog]
+) -> Callable[[float], OutcomeBacklog | None]:
+    """``broker``, which does not answer the probes sent from ``begins`` until ``ends``."""
+    return lambda now: None if begins <= now < ends else broker(now)
+
+
+@pytest.mark.parametrize("latency_s", [0.0, 4.0])
+@pytest.mark.parametrize("onset", [4.0, 15.0, 29.9])
+def test_a_rise_found_after_unanswered_probes_counts_from_the_probe_that_found_it(
+    run: Callable[..., None], onset: float, latency_s: float
+) -> None:
+    """Nothing says when in the silence it began, so the alarm may be late by as much as the
+    silence, and is never early by it. The probe sent at 30 is the first one answered again."""
+
+    async def check() -> None:
+        async with _Watched(latency_s=latency_s) as watched:
+            watched.broker = _silent(4, 29, _looping(onset, before=5))
+            assert 60 <= await watched.fired() <= 60 + SLACK_S
+
+    run(check())
+
+
+def test_a_loop_the_first_answer_shows_after_a_silent_start_is_not_reported_early(
+    run: Callable[..., None],
+) -> None:
+    async def check() -> None:
+        async with _Watched() as watched:
+            watched.broker = _silent(0, 24, _looping(24.9, before=5))
+            assert 30 <= await watched.fired() - 24.9 <= 35 + SLACK_S
+
+    run(check())
+
+
+def test_unanswered_probes_do_not_put_off_a_rise_already_seen(run: Callable[..., None]) -> None:
+    async def check() -> None:
+        async with _Watched() as watched:
+            watched.broker = _silent(9, 29, _looping(0.1, before=5))
+            assert 30 <= await watched.fired() - 0.1 <= 35 + SLACK_S
+
+    run(check())
+
+
+def test_a_first_settlement_has_its_limit_whatever_goes_up_or_failed_before(
+    run: Callable[..., None],
+) -> None:
+    async def check() -> None:
+        async with _Watched(latency_s=4.9) as watched:
+            watched.broker = _looping(0.1, before=5)
+            await watched.until(6)
+            watched.flow.fetched(["reply-1", "reply-2"])
+            watched.alarm.writing()
+            watched.alarm.failed()
+            await watched.until(12)
+            watched.alarm.writing(prepared=True)
+            assert 120 <= await watched.fired() - 12 <= 120 + SLACK_S
 
     run(check())
 

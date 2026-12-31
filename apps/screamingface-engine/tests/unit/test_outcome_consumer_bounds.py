@@ -16,7 +16,7 @@ from typing import Any, cast
 
 import pytest
 import pytest_asyncio
-from nats.errors import OutboundBufferLimitError
+from nats.errors import NoServersError, OutboundBufferLimitError
 from nats.errors import TimeoutError as NatsTimeoutError
 from nats.js.api import StreamConfig
 from nats.js.errors import APIError, NotFoundError, ServiceUnavailableError
@@ -29,6 +29,7 @@ from screamingface_engine.adapters.candidate_outcomes_jetstream import (
     JetStreamCandidateOutcomeStream,
 )
 from screamingface_engine.adapters.jetstream import STREAM_NAME_IN_USE_ERR_CODE
+from screamingface_engine.adapters.nats_pub_ack import InboxClient
 from screamingface_engine.adapters.outcome_pull import fetch
 from screamingface_engine.candidate_outcomes import CandidateOutcome, OutcomeNotAccepted
 from screamingface_engine.outcome_flow import OutcomeFlow
@@ -326,6 +327,25 @@ async def test_a_request_ends_at_its_own_timeout_and_leaves_no_reply(
             await client.request("nobody", timeout=0.05)
 
     assert _replies_awaited(stream) == (0, 0)
+
+
+async def test_a_connection_that_is_refused_is_not_accepted_now(
+    stream: JetStreamCandidateOutcomeStream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """INVARIANT: the client the stream makes itself is the one that is refused."""
+    refused: list[str] = []
+
+    async def refuse(client: InboxClient, url: str, **options: Any) -> None:
+        refused.append(url)
+        raise NoServersError
+
+    monkeypatch.setattr(InboxClient, "connect", refuse)
+
+    async with asyncio.timeout(SLACK_S):
+        with pytest.raises(OutcomeNotAccepted):
+            await stream.publish("t", CandidateOutcome("succeeded"))
+
+    assert len(refused) == 1
 
 
 async def test_a_user_that_may_not_pull_is_reported_and_never_asks_in_a_tight_loop(

@@ -422,7 +422,7 @@ async def test_a_database_outage_binds_nothing_again_and_keeps_the_order() -> No
             app.db.down = False
             await app.until(lambda: len(app.db.settled) == 2)
 
-        assert app.db.settled == ["t1", "t2"]
+        assert sorted(app.db.settled) == ["t1", "t2"]
         assert app.flow.rebinds == 0
 
 

@@ -80,24 +80,45 @@ def test_an_outcome_due_again_goes_before_one_that_came_after(
     assert _next(parked) is failed
 
 
-def test_topics_that_fail_apart_are_tried_again_at_one_moment_oldest_first(
-    parked: ParkedOutcomes, clock: _Clock
+@pytest.mark.parametrize("apart_s", [0.0, 1.0, 2.25])
+def test_each_topic_that_failed_waits_its_own_delay_and_the_first_to_fail_goes_first(
+    parked: ParkedOutcomes, clock: _Clock, apart_s: float
 ) -> None:
+    """INVARIANT: no topic is tried again sooner because another one is due."""
+    began = clock.now
     for topic in ("a", "b", "c"):
         parked.add(_delivery(topic))
         parked.failed(_next(parked))
-        clock.now += 1
+        clock.now += apart_s
 
-    assert parked.due_in() == RETRY_S - 3
-    clock.now += RETRY_S - 3
     again = []
-    for _ in range(3):
+    for n in range(3):
+        clock.now = began + n * apart_s + RETRY_S - 0.25
+        assert parked.next() is None
+        clock.now += 0.25
         entry = _next(parked)
         again.append(entry.delivery.topic)
-        parked.failed(entry)
+        parked.remove(entry)
 
     assert again == ["a", "b", "c"]
-    assert parked.due_in() == RETRY_S
+
+
+def test_a_topic_that_fails_just_before_another_is_due_still_waits_its_delay(
+    parked: ParkedOutcomes, clock: _Clock
+) -> None:
+    parked.add(_delivery("a"))
+    parked.failed(_next(parked))
+    clock.now += RETRY_S - 0.125
+    parked.add(_delivery("b"))
+    late = _next(parked)
+    parked.failed(late)
+
+    clock.now += 0.125
+    parked.remove(_next(parked))
+    assert parked.next() is None
+    assert parked.due_in() == RETRY_S - 0.125
+    clock.now += RETRY_S - 0.125
+    assert _next(parked) is late
 
 
 def test_eight_topics_whose_writes_hang_all_get_a_second_try(

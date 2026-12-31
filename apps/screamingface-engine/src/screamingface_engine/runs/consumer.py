@@ -188,14 +188,23 @@ class OutcomeWriter:
 
     async def _extend_held(self, parked: ParkedOutcomes) -> None:
         """Keep the stream from delivering again what is held. WHY here and not in the stream: only
-        the writer knows how long it holds an outcome."""
+        the writer knows how long it holds an outcome.
+
+        WHY all at once: one that fails, or waits out its limit, must not cost the others theirs.
+        """
         while True:
             await asyncio.sleep(max(0.1, self._flow.ack_wait_s / 3.0))
-            try:
-                for delivery in parked.deliveries():
-                    await delivery.extend()
-            except Exception as exc:
-                logger.warning("could not extend the outcomes the writer holds: %r", exc)
+            results = await asyncio.gather(
+                *(delivery.extend() for delivery in parked.deliveries()), return_exceptions=True
+            )
+            failures = [result for result in results if isinstance(result, Exception)]
+            if failures:
+                logger.warning(
+                    "could not extend %d of the %d outcomes the writer holds: %r",
+                    len(failures),
+                    len(results),
+                    failures[0],
+                )
 
 
 async def _end(*tasks: asyncio.Task[Any]) -> None:

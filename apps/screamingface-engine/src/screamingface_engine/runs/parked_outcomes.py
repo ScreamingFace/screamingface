@@ -83,8 +83,8 @@ class ParkedOutcomes:
     def failed(self, entry: Parked) -> bool:
         """The write of ``entry`` failed; whether it is given up, and so no longer held.
 
-        WHY one shared moment: topics that fail together (the database is down) are then tried
-        again together, oldest first, so what was published first is also written first.
+        INVARIANT: it waits all of its own delay, whatever other topics wait for: a database that
+        is down is not asked again at once for a topic that has only just failed.
         """
         now = self._clock()
         entry.tries += 1
@@ -93,8 +93,7 @@ class ParkedOutcomes:
         if entry.tries >= IN_PLACE_TRIES or now - entry.failing_since >= self._max_age_s:
             self.remove(entry)
             return True
-        waiting = [head.due for head in self._heads() if head.tries and head.due > now]
-        entry.due = min([now + self._retry_s, *waiting])
+        entry.due = now + self._retry_s
         return False
 
     def remove(self, entry: Parked) -> None:

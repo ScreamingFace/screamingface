@@ -3,8 +3,8 @@
 FEATURE: first-class Runs, E5 P1 spec R4. A writer that stopped loses nothing at first, since the
 broker keeps what is not acked; past the stream's `max_age` it does. So an operator has to know.
 
-INVARIANT: it fires within `stall_s` plus one tick of a fault that lasts, and it only reports: it
-never binds a pull or cancels a write.
+INVARIANT: it fires within `stall_s` plus one tick of a fault that lasts, while the broker answers
+its probes, and it only reports: it never binds a pull or cancels a write.
 INVARIANT: the first settlement of a prepared root GET's proposal has a limit of its own, which
 comes before the ordinary one and before a writer that is full: it is several transactions and a
 stop, so 40 s of it is work, not a stall.
@@ -16,7 +16,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterator
 
-from screamingface_engine.outcome_flow import OutcomeFlow
+from screamingface_engine.outcome_flow import OutcomeBacklog, OutcomeFlow
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +53,8 @@ class WriterAlarm:
         self._delivered: int | None = None
         # When the last probe answered was sent: what it did not tell yet came after.
         self._seen_at = self._last_commit
+        # Whether a probe failed since the last one answered.
+        self._unanswered = False
 
     @property
     def last_commit_age_s(self) -> float:
@@ -92,27 +94,39 @@ class WriterAlarm:
 
     def probed(self) -> None:
         """Read what the last probe found."""
-        flow, backlog = self.flow, self.flow.backlog
-        if backlog is not None and flow.failing_since is None:
-            if backlog.empty and not self._writing and not flow.held:
-                self._recover()
-            elif self._delivered is not None and backlog.delivered > self._delivered:
-                self._rises()
-            # WHY not when the first answer shows deliveries nobody acked: they may be a part of
-            # what a later one finds going up.
-            if self._delivered is not None or not backlog.ack_pending:
-                self._seen_at = flow.asked_at
-            self._delivered = backlog.delivered
+        if self.flow.failing_since is not None:
+            self._unanswered = True
+        elif self.flow.backlog is not None:
+            self._answered(self.flow.backlog)
         self.check()
+
+    def _answered(self, backlog: OutcomeBacklog) -> None:
+        flow = self.flow
+        if self._unanswered:
+            # WHY: what happened in the silence has no date, so it counts from this probe.
+            self._unanswered = False
+            self._seen_at = flow.asked_at - self._tick_s
+        if backlog.empty and not self._writing and not flow.held:
+            self._recover()
+        elif self._delivered is not None and backlog.delivered > self._delivered:
+            self._rises()
+        # WHY not when the first answer shows deliveries nobody acked: they may be a part of
+        # what a later one finds going up.
+        if self._delivered is not None or not backlog.ack_pending:
+            self._seen_at = flow.asked_at
+        self._delivered = backlog.delivered
 
     def _rises(self) -> None:
         """Deliveries went up since the probe before this one.
 
-        They began after that probe was sent, or after the last commit, and a tick later at most is
-        soon enough for `stall_s` plus one tick. WHY not from now: a slow answer would add its own
-        time to that. WHY not once a write was tried: that one's own start is known.
+        When that began is an estimate: after that probe was sent, or after the last commit, and a
+        tick later at most is soon enough for `stall_s` plus one tick. So the alarm may come before
+        `stall_s`, by the time an answer takes. After probes that were not answered it may come
+        late instead, by as long as they were not.
+        WHY not from now: a slow answer would add its own time to that. WHY also while a write is
+        tried: that one may have started later, and would put the alarm off.
         """
-        if self._rising_since is None and self._unwritten_since is None:
+        if self._rising_since is None:
             self._rising_since = max(self._seen_at, self._last_commit) + self._tick_s
 
     def check(self) -> None:
