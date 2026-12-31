@@ -118,6 +118,7 @@ table .btn { white-space: nowrap; }
   font-family: var(--f-mono);
   font-size: var(--text-sm);
 }
+.tabstrip a, .tabstrip-more-btn { overflow-wrap: anywhere; }
 .tabstrip a {
   display: inline-block;
   padding: var(--space-3) 0;

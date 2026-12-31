@@ -64,6 +64,24 @@ async (page) => {
         if (problems.length) failures.push({ path, width, problems });
       }
     }
+
+    // Featured boards get a link. The active non-featured board names the picker button.
+    const longName = "FrontierScience_OpenMined_Agent_Benchmark_Research";
+    benchmark.display_name = longName;
+    fixtures["/v1/benchmarks"].benchmarks.push({ id: "ifeval", display_name: longName + "_Featured" });
+    await view.setViewportSize({ width: 320, height: 800 });
+    await view.goto(origin + "/benchmark.html?id=demo");
+    const tabs = view.locator(".tabstrip");
+    await tabs.getByRole("link", { name: longName + "_Featured" }).waitFor({ timeout: 3000 });
+    await tabs.getByRole("button", { name: longName }).waitFor({ timeout: 3000 });
+    await view.evaluate(() => document.fonts.ready);
+    const problems = await tabs.evaluate((strip) => {
+      const issues = [];
+      if (strip.scrollWidth > strip.clientWidth) issues.push("long benchmark labels exceed the tab strip");
+      if (document.documentElement.scrollWidth > innerWidth) issues.push("page scrolls sideways");
+      return issues;
+    });
+    if (problems.length) failures.push({ path: "benchmark.html?id=demo", width: 320, problems });
     if (failures.length) throw new Error(JSON.stringify(failures));
   } finally {
     await view.close();

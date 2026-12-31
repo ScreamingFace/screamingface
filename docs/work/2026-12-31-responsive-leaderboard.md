@@ -34,4 +34,5 @@ The theme control overlaps links in the submission history header. Audit the sha
 - **Commits:** fix(scoreboard): keep navigation and scores readable at narrow widths
 - **Gates:** Both repo and scoreboard passed against 176fc5cee. The browser check failed on the original CSS, then passed all 66 template and width combinations on the fix.
 - **Browser verification:** 336 Chromium layouts across eight scenarios, 21 widths from 320 to 1440 pixels and both themes. No header collisions or page overflow. Also checked all 102 catalogue cards at six widths, the benchmark picker, Run, Escape, theme switching and keyboard order.
+- **Long benchmark names:** At 320 pixels, a featured link and the active benchmark picker button each caused horizontal scrolling with unbroken names. Both now wrap. The added Chrome check failed before the fix and when wrapping was disabled on either control separately. All 67 cases passed with the fix.
 - **Deviations:** None. The browser check runs manually.
