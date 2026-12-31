@@ -12,8 +12,8 @@ dependencies = [
     "litellm>=1.55",
     "tortoise-orm[asyncpg]==1.1.8",
     "PyJWT==2.15.0",
-    "bcrypt==5.0.0",
-    "asyncpg==0.31.0",
+    "bcrypt==5.1.0",
+    "asyncpg==0.32.0",
     "aiosqlite==0.22.1",
     "cryptography==50.0.1",
     "python-multipart>=0.0.20",
@@ -68,5 +68,5 @@ dev = [
     "pyright>=1.1.393",
     "ruff>=0.8",
     "httpx>=0.28",
-    "testcontainers[postgres]==4.15.0",
+    "testcontainers[postgres]==4.16.0",
 ]
