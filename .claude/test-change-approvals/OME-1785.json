@@ -1,0 +1,17 @@
+{
+  "issue": "OME-1785",
+  "branch": "fix/outcome-delivery-hardening",
+  "approver": "Dmitry Stebukov",
+  "date": "2026-12-31",
+  "reason": "Approve additive test helper signature extensions in test_run_wiring.py (_CountingStream.ensure_stream accepts update_consumer: bool = True and asserts it) and test_worker_prepared_wiring.py (_composed accepts optional outcomes: SimpleNamespace | None = None for two new worker outcome tests); no prior assertions weakened or removed.",
+  "files": {
+    "apps/screamingface-engine/tests/unit/test_run_wiring.py": {
+      "base_blob": "d0f81c8b2c510154b06e77a186924d0c6b5f49f0",
+      "approved_blob": "4de55ff9c1493f30c8392fea63469596178e02a6"
+    },
+    "apps/screamingface-engine/tests/unit/test_worker_prepared_wiring.py": {
+      "base_blob": "da10602f0b4b25e89b4eabf7cda93aad002198c9",
+      "approved_blob": "ff86bbf438b68a771a981690c50dd6709138dd59"
+    }
+  }
+}
