@@ -14,28 +14,48 @@ LAYERING: a shared leaf, beside `adapters.jetstream`. It never imports the Run r
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, replace
+from functools import partial
 
-import nats
 from nats.aio.client import Client
 from nats.aio.msg import Msg
-from nats.errors import ConnectionClosedError, NoRespondersError, NoServersError
+from nats.errors import (
+    AuthorizationError,
+    ConnectionClosedError,
+    NoRespondersError,
+    NoServersError,
+    OutboundBufferLimitError,
+)
 from nats.errors import TimeoutError as NatsTimeoutError
 from nats.js import JetStreamContext
 from nats.js.api import (
     AckPolicy,
     ConsumerConfig,
+    ConsumerInfo,
     DiscardPolicy,
     RetentionPolicy,
     StorageType,
     StreamConfig,
 )
-from nats.js.errors import APIError, NotFoundError, ServiceUnavailableError
+from nats.js.errors import (
+    APIError,
+    NoStreamResponseError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
 
 from screamingface_engine.adapters.jetstream import STREAM_NAME_IN_USE_ERR_CODE
+from screamingface_engine.adapters.nats_pub_ack import InboxClient, ReplyInbox, within
+from screamingface_engine.adapters.outcome_pull import (
+    CALL_TIMEOUT_S,
+    backlog_of,
+    fetch,
+    fetch_window_s,
+    message_key,
+    unsubscribe,
+)
 from screamingface_engine.candidate_outcomes import (
     DEFAULT_OUTCOMES_MAX_AGE_S,
     MAX_OUTCOME_BYTES,
@@ -45,20 +65,28 @@ from screamingface_engine.candidate_outcomes import (
     decode_outcome,
     encode_outcome,
 )
+from screamingface_engine.outcome_flow import OutcomeFlow
 
 logger = logging.getLogger(__name__)
 
 CANDIDATE_OUTCOMES_STREAM = "url4-candidate-outcomes"
-_FETCH_WINDOW_S = 5.0
-# The broker could not be reached for this publish.
+# How long one publish may take in all: the connect, making a missing stream again, the send and
+# the acknowledgement. WHY under 5 s with a flush: a run's first publish happens before its queue
+# message is acked, so it must end well before that message is delivered again.
+PUBLISH_TIMEOUT_S = 4.5
+FLUSH_TIMEOUT_S = 0.5
+# The broker could not be reached for this publish, or no stream listened.
 _UNREACHABLE = (
     NoServersError,
     ConnectionClosedError,
     NatsTimeoutError,
     NoRespondersError,
+    NoStreamResponseError,
+    OutboundBufferLimitError,
     OSError,
 )
-_FETCH_BATCH = 64
+# How the broker's permission and login refusals read, in lower case.
+_ACL_ERRORS = ("permissions violation", "authorization violation")
 
 
 @dataclass(frozen=True)
@@ -167,94 +195,194 @@ class JetStreamCandidateOutcomeStream:
         self._nc: Client | None = None
         self._js: JetStreamContext | None = None
         self._connect_lock = asyncio.Lock()
+        self._publish_timeout_s = PUBLISH_TIMEOUT_S
+        self._fetch_window_s = fetch_window_s(self.config.ack_wait_s)
+        # What the App's one consumer is doing. A process that only publishes uses its count of
+        # permission errors, and no more.
+        self.flow = OutcomeFlow(ack_wait_s=self.config.ack_wait_s)
+        self._acks = ReplyInbox()
+        # No stream listened to the last publish: the next one makes it again first.
+        self._stream_missing = False
 
-    async def _jetstream(self) -> JetStreamContext:
-        js = self._js
-        if js is not None and self._nc is not None and not self._nc.is_closed:
-            return js
+    @property
+    def acl_errors(self) -> int:
+        """The permission errors the broker reported on this connection."""
+        return self.flow.acl_errors
+
+    async def _open(self) -> tuple[Client, JetStreamContext]:
+        nc, js = self._nc, self._js
+        if js is not None and nc is not None and not nc.is_closed:
+            return nc, js
         # WHY the lock: publishers run concurrently, and two racing connects would leak one.
         async with self._connect_lock:
-            if self._js is None or self._nc is None or self._nc.is_closed:
-                self._nc = await nats.connect(self._url)
-                self._js = self._nc.jetstream()
-            return self._js
+            nc, js = self._nc, self._js
+            if js is None or nc is None or nc.is_closed:
+                nc = InboxClient(self._acks)
+                await nc.connect(self._url, flush_timeout=FLUSH_TIMEOUT_S, error_cb=self._on_error)
+                js = nc.jetstream()
+                self._nc, self._js = nc, js
+            return nc, js
 
-    async def ensure_stream(self, *, update: bool = False) -> None:
+    async def _jetstream(self) -> JetStreamContext:
+        return (await self._open())[1]
+
+    async def _on_error(self, error: Exception) -> None:
+        """nats-py's asynchronous errors. WHY counted, and nothing more: the broker does not say
+        which publish it refused, and an operator can grant the permission while this runs."""
+        if isinstance(error, AuthorizationError) or any(
+            text in str(error).lower() for text in _ACL_ERRORS
+        ):
+            self.flow.acl_errors += 1
+            logger.error(
+                "stream %s: this NATS user is refused by its permissions: %s",
+                self.config.name,
+                error,
+            )
+            return
+        logger.error("stream %s: NATS connection error", self.config.name, exc_info=error)
+
+    def _require_connected_for_management(self) -> None:
+        """Refuse a stream call while the link is down.
+
+        INVARIANT: called before every one of them. Begun then, one would wait in the reconnect
+        buffer, which the publishes need, until its caller gave up on it. The link can still go
+        down right after this check: that costs one failed call, and no reply (`InboxClient`).
+        """
+        if self._nc is not None and not self._nc.is_connected:
+            raise OutcomeNotAccepted(f"{self.config.name}: the broker is not connected")
+
+    async def ensure_stream(self, *, update: bool = False, update_consumer: bool = True) -> None:
         """Create the stream if it is missing (spec R11), and check what an existing one is.
 
         ``update=True`` is for the App and the runner pool at startup: they own the chart's
         `candidateOutcomes.*` values, so a changed limit, and the writer's `ack_wait`, are
         applied. INVARIANT: without it a live stream is never rewritten, so a process built with
-        the defaults cannot shrink a stream an operator widened.
+        the defaults cannot shrink a stream an operator widened. The runner pool passes
+        ``update_consumer=False``: the consumer is the App's, which may run another release.
+
+        Ends in bounded time, so an App that cannot reach its broker fails its startup at once.
         """
-        js = await self._jetstream()
+        js = await within(CALL_TIMEOUT_S, self._jetstream())
+        await within(CALL_TIMEOUT_S, self._declare(js, update, update and update_consumer))
+
+    async def _declare(self, js: JetStreamContext, update: bool, update_consumer: bool) -> None:
         wanted = self.config.stream_config()
+        self._require_connected_for_management()
         try:
             current = (await js.stream_info(self.config.name)).config
         except NotFoundError:
-            try:
-                await js.add_stream(wanted)
-                current = wanted
-            except APIError as exc:
-                # WHY: the App and the runner pool declare it at the same startup; when the other
-                # created it first, reconcile against what it created.
-                if exc.err_code != STREAM_NAME_IN_USE_ERR_CODE:
-                    raise
-                current = (await js.stream_info(self.config.name)).config
+            current = await self._create(js, wanted)
         _check_live_stream(self.config.name, current, wanted, update=update)
-        if not update:
-            return
-        if any(getattr(current, field) != getattr(wanted, field) for field in _MUTABLE_FIELDS):
+        if update and any(
+            getattr(current, field) != getattr(wanted, field) for field in _MUTABLE_FIELDS
+        ):
             # INVARIANT: only the fields startup owns change; everything else on the live stream,
             # an operator's replica count included, is sent back as it is.
             owned = {field: getattr(wanted, field) for field in _MUTABLE_FIELDS}
+            self._require_connected_for_management()
             await js.update_stream(replace(current, **owned))
             logger.info("stream %s: applied changed limits", self.config.name)
-        # WHY here: a durable consumer keeps the config it was created with, so a changed
-        # `ack_wait` reaches it only through this explicit update.
-        await js.add_consumer(self.config.name, self.config.consumer_config())
+        if update_consumer:
+            # WHY here: a durable consumer keeps the config it was created with, so a changed
+            # `ack_wait` reaches it only through this explicit update.
+            self._require_connected_for_management()
+            await js.add_consumer(self.config.name, self.config.consumer_config())
+
+    async def _create(self, js: JetStreamContext, wanted: StreamConfig) -> StreamConfig:
+        """Create the stream; returns the config it now has."""
+        self._require_connected_for_management()
+        try:
+            await js.add_stream(wanted)
+        except APIError as exc:
+            # WHY: the App and the runner pool declare it at the same startup; when the other
+            # created it first, reconcile against what it created.
+            if exc.err_code != STREAM_NAME_IN_USE_ERR_CODE:
+                raise
+            self._require_connected_for_management()
+            return (await js.stream_info(self.config.name)).config
+        return wanted
 
     async def publish(self, topic: str, outcome: CandidateOutcome) -> None:
         payload = encode_outcome(topic, outcome)
         try:
-            js = await self._jetstream()
-            await js.publish(self.config.subject, payload)
+            await within(self._publish_timeout_s, self._send(payload))
         except (ServiceUnavailableError, *_UNREACHABLE) as exc:
+            if isinstance(exc, NoStreamResponseError):
+                self._stream_missing = True
             # E5 P2 spec R6: a full stream answers 503 (code 10077); either way, a later
             # publish may land, so the caller may try again.
             raise OutcomeNotAccepted(
                 f"{self.config.name} did not take an outcome: {exc!r}"
             ) from exc
 
-    async def consume(self) -> AsyncGenerator[OutcomeDelivery, None]:
+    async def _send(self, payload: bytes) -> None:
+        nc, _ = await self._open()
+        if self._stream_missing:
+            await self._make_again()
+        await self._acks.publish(nc, self.config.subject, payload)
+
+    async def _make_again(self) -> None:
+        """The stream was deleted under a live process: declare it as startup does, without
+        changing one another process made first.
+
+        INVARIANT: what startup refuses is refused here too. A stream that would drop outcomes not
+        yet written takes none, and each later publish looks again until an operator corrects it.
+        """
+        await self.ensure_stream()
+        self._stream_missing = False
+
+    async def probe(self) -> None:
+        started = self.flow.clock()
+        try:
+            info = await within(CALL_TIMEOUT_S, self._consumer_info())
+        except Exception as exc:
+            linked = self._nc is not None and self._nc.is_connected
+            missing = isinstance(exc, NotFoundError)
+            self.flow.probe_failed(started, missing=missing, linked=linked)
+            logger.warning("stream %s: could not read its consumer: %r", self.config.name, exc)
+            return
+        self.flow.probed(backlog_of(info), started)
+
+    async def _consumer_info(self) -> ConsumerInfo:
         js = await self._jetstream()
+        self._require_connected_for_management()
+        return await js.consumer_info(self.config.name, self.config.consumer)
+
+    async def consume(self) -> AsyncGenerator[OutcomeDelivery, None]:
+        flow = self.flow
+        flow.binding()
+        try:
+            while True:
+                sub = await self._bind()
+                try:
+                    while not flow.rebind_wanted:
+                        for msg in await fetch(sub, flow, self._fetch_window_s):
+                            delivery = await self._delivery(msg)
+                            if delivery is not None:
+                                yield delivery
+                finally:
+                    # WHY: a new pull follows, here or in the writer; the old subscription goes.
+                    await unsubscribe(sub)
+                flow.rebinds += 1
+                logger.warning("stream %s: the pull went dead; binding again", self.config.name)
+        finally:
+            flow.released()
+
+    async def _bind(self) -> JetStreamContext.PullSubscription:
+        name, wanted = self.config.name, self.config.consumer_config()
+        js = await within(CALL_TIMEOUT_S, self._jetstream())
         # WHY add first: `pull_subscribe` binds an existing durable as it is, so a changed
         # `ack_wait`, or a durable made by hand with a `max_deliver`, would silently stay. The
         # server updates an existing durable's editable fields, and refuses the rest loudly.
-        await js.add_consumer(self.config.name, self.config.consumer_config())
-        sub = await js.pull_subscribe(
-            self.config.subject,
-            durable=self.config.consumer,
-            stream=self.config.name,
-            config=self.config.consumer_config(),
+        self._require_connected_for_management()
+        await within(CALL_TIMEOUT_S, js.add_consumer(name, wanted))
+        self._require_connected_for_management()
+        pull = js.pull_subscribe(
+            self.config.subject, durable=self.config.consumer, stream=name, config=wanted
         )
-        try:
-            while True:
-                try:
-                    msgs = await sub.fetch(_FETCH_BATCH, timeout=_FETCH_WINDOW_S)
-                except TimeoutError:
-                    # An empty stream is a result, not an error: nats-py raises on an empty window.
-                    continue
-                for msg in msgs:
-                    delivery = await self._delivery(msg)
-                    if delivery is not None:
-                        yield delivery
-        finally:
-            # WHY: the writer opens a new consumer after a failure; the old subscription goes.
-            # Suppressed, so a broker already gone never replaces the error or cancel that ended
-            # the consumer.
-            with contextlib.suppress(Exception):
-                await sub.unsubscribe()
+        sub = await within(CALL_TIMEOUT_S, pull)
+        self.flow.bound()
+        return sub
 
     async def _delivery(self, msg: Msg) -> OutcomeDelivery | None:
         try:
@@ -264,8 +392,26 @@ class JetStreamCandidateOutcomeStream:
             # only keep it ahead of real outcomes.
             logger.error("dropping a malformed candidate outcome on %s", self.config.name)
             await msg.term()
+            self.flow.settled(message_key(msg))
             return None
-        return OutcomeDelivery(topic, outcome, msg.ack)
+        key = message_key(msg)
+        return OutcomeDelivery(
+            topic,
+            outcome,
+            partial(self._ack, msg),
+            key=key,
+            _extend=partial(self._extend, msg),
+            _release=partial(self.flow.settled, key),
+        )
+
+    async def _ack(self, msg: Msg) -> None:
+        await msg.ack()
+        self.flow.settled(message_key(msg))
+
+    async def _extend(self, msg: Msg) -> None:
+        # WHY not while the link is down: it would fill the reconnect buffer that publishes need.
+        if self._nc is not None and self._nc.is_connected:
+            await within(CALL_TIMEOUT_S, msg.in_progress())
 
     async def close(self) -> None:
         # WHY close, not drain: nats-py's drain() raises ConnectionReconnectingError while the

@@ -44,6 +44,7 @@ from screamingface_engine.worker.metrics import (
     WorkerMetrics,
     build_worker_metrics,
     register_events_publish_conflicts_metrics,
+    register_outcome_stream_metrics,
 )
 from screamingface_engine.worker.outcome_retry import OutcomeRetries
 from screamingface_engine.worker.prepared_start import BEGIN_BUDGET_S, PreparedBegin, PreparedStarts
@@ -302,7 +303,9 @@ class Worker:
             metrics=self._metrics,
             world_digest=world_digest,
             outcomes=outcomes,
-            outcome_retries=None if outcomes is None else OutcomeRetries(outcomes),
+            outcome_retries=(
+                None if outcomes is None else OutcomeRetries(outcomes, metrics=self._metrics)
+            ),
             claim_gate=(
                 None
                 if claims is None
@@ -870,6 +873,7 @@ def run_worker(settings: Settings | None = None) -> None:
     # The worker's own publish-conflict signal (uniform executor, PRD 01 §4 Observability,
     # I-EV3), labelled "supervisor" — `publisher._writer` (worker_composition sets it so).
     register_events_publish_conflicts_metrics(metrics, publisher)
+    register_outcome_stream_metrics(metrics, outcomes)
     _serve_metrics(settings, metrics)
 
     async def _main() -> None:
@@ -881,7 +885,8 @@ def run_worker(settings: Settings | None = None) -> None:
             # The worker owns the configured limits too; it may start before the App.
             await publisher.declare_events_stream()
             # FEATURE (OME-1785, spec R11): the outcome stream, declared with the chart's limits.
-            await outcomes.ensure_stream(update=True)
+            # The consumer stays as the App made it: a runner of another release must not change it.
+            await outcomes.ensure_stream(update=True, update_consumer=False)
             # FEATURE (OME-1931): built here, inside the running loop - the httpx client belongs
             # to it. `None` when the feature is off or a prerequisite is missing (fail open).
             deletion_cost = build_deletion_cost_publisher(settings, os.environ, metrics)

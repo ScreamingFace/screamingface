@@ -18,6 +18,7 @@ own was sent; it completes the stop only when it names the one granted claim (`P
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from screamingface_engine.candidate_outcomes import CandidateOutcome, EndReport
@@ -27,6 +28,11 @@ from screamingface_engine.runs.prepared_terminal_rows import Committed
 from url4.streaming.protocol import ErrorInfo
 
 _logger = logging.getLogger(__name__)
+
+STOP_CALL_S = 10.0
+"""How long one call to the run's queue may take: the append of a terminal, or a bound stop. The
+decision store bounds each of its own transactions. WHY no bound on the whole proposal: its steps
+may each be slow and still be moving, and one cut after its commit loses its own error text."""
 
 
 class ProposalNotSettled(RuntimeError):
@@ -49,6 +55,7 @@ class PreparedOutcomes:
         Raises:
             ProposalNotSettled: its terminal is not on the stream yet, or its bound stop was not
                 sent.
+            TimeoutError: the append or the bound stop did not end within `STOP_CALL_S`.
             Whatever the decision store raises: nothing was confirmed (an outage, or a commit
                 whose answer was lost and that was not applied).
         """
@@ -65,7 +72,9 @@ class PreparedOutcomes:
             self.unbound_proposals += 1
             _logger.warning("prepared proposal unbound topic=%s", topic)
             return False
-        if not await self._stops.append(topic, *_frame(committed, outcome)):
+        async with asyncio.timeout(STOP_CALL_S):
+            appended = await self._stops.append(topic, *_frame(committed, outcome))
+        if not appended:
             raise ProposalNotSettled(f"the terminal of {topic} is not on its stream yet")
         if outcome.end_report is not None and committed.kind == "stopped":
             await self._apply(topic, committed, outcome.end_report)
@@ -76,7 +85,9 @@ class PreparedOutcomes:
         if not await self._terminals.stop_pending(committed.admission_id):
             return
         # INVARIANT: the bound stop first, so a completion always follows a stop that was made.
-        if not await self._stops.bound_stop(topic):
+        async with asyncio.timeout(STOP_CALL_S):
+            sent = await self._stops.bound_stop(topic)
+        if not sent:
             raise ProposalNotSettled(f"the bound stop of {topic} was not sent")
         await self._terminals.complete_ended(committed.admission_id, report.claim_id, report.epoch)
 

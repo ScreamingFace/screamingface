@@ -100,6 +100,7 @@ from screamingface_engine.runner_demand import DemandSource, RunnerDemandSampler
 from screamingface_engine.runner_slots import SlotReportTable
 from screamingface_engine.runs.prepared_stops import PreparedReapControl, prepared_failure
 from screamingface_engine.runs.wiring import install_runs
+from screamingface_engine.runs.writer_metrics import register_outcome_writer_metrics
 from screamingface_engine.schemas import customize_openapi
 from screamingface_engine.tracing.loader import load_span_sink
 from screamingface_engine.tracing.relay import SpanSink
@@ -356,6 +357,11 @@ def _register_runner_metrics(app: FastAPI) -> None:
         app.state.metrics,
         lambda: getattr(app.state, "prepared_stops", None),
         lambda: getattr(app.state, "prepared_outcomes", None),
+    )
+    register_outcome_writer_metrics(
+        app.state.metrics,
+        lambda: getattr(app.state, "outcome_writer_alarm", None),
+        lambda: getattr(getattr(app.state, "run_drivers", None), "fallbacks", None),
     )
     # WHY the publisher getter reaches through `job_runner.publisher` rather than a field of
     # its own: the queue runner is the one thing on `app.state` that already holds the

@@ -24,24 +24,22 @@ WHY no crash reclaim here: the sweep reclaims a crashed App's reservation at ``s
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Collection
 from datetime import timedelta
-from typing import Concatenate, Final, cast
+from typing import Concatenate, Final
 from uuid import UUID, uuid4
 
 import anyio
-import asyncpg
-from asyncpg.pool import PoolConnectionProxy
 from pydantic import ValidationError
-from tortoise.backends.asyncpg.client import AsyncpgDBClient, TransactionWrapper
+from tortoise.backends.asyncpg.client import AsyncpgDBClient
 from tortoise.backends.base.client import BaseDBAsyncClient
 from tortoise.connection import get_connections
 from tortoise.context import TortoiseContext
 
 from screamingface_engine.router_definition import MAX_DEFINITION_BYTES, Definition
 from screamingface_engine.router_vocabulary import RouterPolicy
+from screamingface_engine.runs.bounded_transaction import CLEANUP_S, bounded_transaction
 from screamingface_engine.runs.db import CONNECTION, UNAVAILABLE_ERRORS, using
 from screamingface_engine.runs.prepared_input_quota import (
     SCHEMA,
@@ -86,9 +84,6 @@ RECLAIM_AFTER: Final = timedelta(seconds=120)
 # answers 503 with Retry-After 5: the transaction rolled back or its commit went unacknowledged,
 # and a retry converges at the identity lookup on one receipt and one charge.
 TRANSACTION_S: Final = 30.0
-# WHY: the bound on giving a store transaction's connection back, its ROLLBACK included. Past it
-# the connection is closed instead, and the server ends the transaction with it.
-CLEANUP_S: Final = 5.0
 KIND_CAPS: Final[dict[InputKind, int]] = {
     "definition": MAX_DEFINITION_BYTES,
     "question": MAX_QUESTION_BYTES,
@@ -220,40 +215,14 @@ class PreparedInputStore:
         *args: P.args,
         **kwargs: P.kwargs,
     ) -> T:
-        """Run ``work`` in one store transaction, within the bounds the module INVARIANT names.
-
-        WHY not Tortoise's `in_transaction`: it checks a connection out, then BEGINs, with no
-        cleanup between the two, so a deadline inside BEGIN keeps that connection out of the
-        pool for good; and its ROLLBACK and its pool release have no bound. This takes the same
-        steps on the same Tortoise transaction wrapper, and gives the connection back itself.
-        WHY no context variable: the wrapper is passed to ``work``, never made the task's current
-        connection, so a later transaction in the same request cannot nest in this one.
-        """
-        deadline = asyncio.get_running_loop().time() + TRANSACTION_S
+        """Run ``work`` in one store transaction, within the bounds the module INVARIANT names."""
         with using(self._context):
-            client = get_connections().get(CONNECTION)
-            # INVARIANT: `prepared_input_store` opens the store on PostgreSQL only.
-            assert isinstance(client, AsyncpgDBClient)
-            async with asyncio.timeout_at(deadline):
-                # Opens the pool on first use, as `in_transaction` does.
-                await client.acquire_connection().ensure_connection()
-                pool = client._pool
-                assert pool is not None
-                connection = await pool.acquire()
-            transaction = TransactionWrapper(client)
-            # WHY a cast: the pool's proxy forwards every connection method, and Tortoise's own
-            # pooled transaction keeps the same proxy here.
-            transaction._connection = cast(asyncpg.Connection, connection)
-            committed = False
-            try:
-                async with asyncio.timeout_at(deadline):
-                    await transaction.begin()
-                    result = await work(transaction, *args, **kwargs)
-                    await transaction.commit()
-                committed = True
-            finally:
-                await _give_back(pool, connection, None if committed else transaction)
-            return result
+            return await bounded_transaction(
+                lambda conn: work(conn, *args, **kwargs),
+                within_s=TRANSACTION_S,
+                cleanup_s=CLEANUP_S,
+                name="prepared input",
+            )
 
     async def _reserve_in(
         self,
@@ -379,34 +348,6 @@ async def _release_in(conn: BaseDBAsyncClient, reservation: Reservation) -> bool
     if await key_row(conn, reservation.logical_key_id) is None:
         return False
     return await release(conn, reservation)
-
-
-async def _give_back(
-    pool: asyncpg.Pool, connection: PoolConnectionProxy, open_transaction: TransactionWrapper | None
-) -> None:
-    """Give ``connection`` back to ``pool`` within `CLEANUP_S`, rolling ``open_transaction`` back.
-
-    INVARIANT: the pool gets its connection back on every path. Past the bound, asyncpg closes
-    the connection instead of waiting, and the server then ends its transaction and its locks.
-    INVARIANT: an unavailable store here never replaces the work's outcome: after a commit the
-    answer is still the commit's. It is logged by its type only.
-    """
-    end_by = asyncio.get_running_loop().time() + CLEANUP_S
-    try:
-        if open_transaction is not None:
-            async with asyncio.timeout_at(end_by):
-                await open_transaction.rollback()
-    except UNAVAILABLE_ERRORS as exc:
-        logger.warning("a prepared input transaction did not roll back (%s)", type(exc).__name__)
-    finally:
-        try:
-            # A budget of zero still returns at once: the connection is closed, not reused.
-            budget = max(end_by - asyncio.get_running_loop().time(), 0.0)
-            await pool.release(connection, timeout=budget)
-        except UNAVAILABLE_ERRORS as exc:
-            logger.warning(
-                "a prepared input connection was closed, not given back (%s)", type(exc).__name__
-            )
 
 
 async def _answered[T](call: Awaitable[T]) -> T:

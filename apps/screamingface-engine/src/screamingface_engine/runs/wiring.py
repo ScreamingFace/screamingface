@@ -28,9 +28,9 @@ from tortoise.connection import get_connection
 from tortoise.migrations.executor import MigrationExecutor
 
 from screamingface_engine.artifacts.run_results import RunResultStore
-from screamingface_engine.candidate_outcomes import CandidateOutcomeStream
 from screamingface_engine.catalog.admission import run_model_admission
 from screamingface_engine.config import Settings
+from screamingface_engine.outcome_flow import ConsumedOutcomes
 from screamingface_engine.ports import IdentityAwareJobRunner
 from screamingface_engine.runs import db
 from screamingface_engine.runs.consumer import DEFAULT_RETRY_S, OutcomeWriter
@@ -48,6 +48,7 @@ from screamingface_engine.runs.prepared_wiring import (
 )
 from screamingface_engine.runs.sealing import EmailSeal, decode_key
 from screamingface_engine.runs.store import TortoiseRunStore
+from screamingface_engine.runs.store_core import MAX_SETTLE_S, settle_bound
 from screamingface_engine.runs.sweeps import RunSweeper
 from url4.streaming.interfaces import EventConsumer, JobRunner
 
@@ -143,6 +144,7 @@ async def open_run_store(
     survives_restart: bool,
     migrate_first: bool,
     clock: Callable[[], datetime] = _utc_now,
+    settle_within_s: float = MAX_SETTLE_S,
 ) -> TortoiseRunStore:
     """Open the registry, after migrating it when ``migrate_first`` (local mode only)."""
     if migrate_first:
@@ -166,6 +168,7 @@ async def open_run_store(
         default_deadline=timedelta(seconds=settings.run_detached_deadline_s),
         seal=email_seal(settings),
         context=context,
+        settle_within_s=settle_within_s,
     )
 
 
@@ -220,7 +223,7 @@ class _RunsLifecycle:
         self,
         app: FastAPI,
         settings: Settings,
-        outcomes: CandidateOutcomeStream,
+        outcomes: ConsumedOutcomes,
         *,
         url: str,
         local: bool,
@@ -266,6 +269,7 @@ class _RunsLifecycle:
             self._settings,
             survives_restart=self._outcomes.survives_restart,
             migrate_first=self._local,
+            settle_within_s=settle_bound(self._outcomes.flow.ack_wait_s),
         )
         self._app.state.run_registry = store
         # WHY two stores: only an advertising node admits; a fleet that may admit settles (C14 G6).
@@ -282,6 +286,7 @@ class _RunsLifecycle:
             self._outcomes, store, retry_s=self._writer_retry_s, prepared=prepared.outcomes
         )
         loop = asyncio.get_running_loop()
+        self._app.state.outcome_writer_alarm = writer.alarm
         self._app.state.outcome_writer_task = loop.create_task(writer.run())
         sweeper = RunSweeper(
             store,
@@ -340,6 +345,7 @@ class _RunsLifecycle:
                 await drivers.aclose()
             await self._cancel_task("outcome_writer_task")
         finally:
+            self._app.state.outcome_writer_alarm = None
             # WHY first: the prepared input store shares the registry's context, closed below.
             clear_prepared(self._app.state)
             store = self._app.state.run_registry
@@ -359,7 +365,7 @@ class _RunsLifecycle:
 def install_runs(
     app: FastAPI,
     settings: Settings,
-    outcomes: CandidateOutcomeStream,
+    outcomes: ConsumedOutcomes,
     *,
     local: bool,
     writer_retry_s: float = DEFAULT_RETRY_S,
@@ -379,6 +385,7 @@ def install_runs(
     """
     app.state.run_registry = None
     app.state.outcome_writer_task = None
+    app.state.outcome_writer_alarm = None
     app.state.run_sweep_task = None
     app.state.run_drivers = None
     app.state.run_driver_task = None

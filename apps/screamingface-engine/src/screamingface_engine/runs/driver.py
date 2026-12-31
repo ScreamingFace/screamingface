@@ -28,22 +28,18 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
-from typing import Protocol, cast
+from typing import Protocol
 from uuid import UUID
 
 from screamingface_engine.artifacts.run_results import result_prefix
 from screamingface_engine.auth.token import new_topic
-from screamingface_engine.candidate_outcomes import (
-    OUTCOME_STATUSES,
-    CandidateOutcome,
-    OutcomeStatus,
-    storable_error_code,
-)
+from screamingface_engine.candidate_outcomes import CandidateOutcome, storable_error_code
 from screamingface_engine.catalog.admission import RunModelAdmission
 from screamingface_engine.config import Settings
 from screamingface_engine.ports import IdentityAwareJobRunner, QueueReadError, StoppedBeforeSchedule
 from screamingface_engine.runner_queue import RunQueueUnavailable
 from screamingface_engine.runs.db import UNAVAILABLE_ERRORS
+from screamingface_engine.runs.frame_fallback import FrameFallbacks, read_frame
 from screamingface_engine.runs.prepared_dispatch import prepared_start, schedule_prepared_candidate
 from screamingface_engine.runs.records import (
     P1_PENDING_GRACE,
@@ -60,7 +56,7 @@ from screamingface_engine.runs.stopping import make_stops
 from screamingface_engine.scheduling import schedule_run
 from screamingface_engine.stopping import stop_topic
 from url4.streaming.interfaces import EventConsumer, JobAlreadyExists, JobRunnerAtCapacity
-from url4.streaming.protocol import CachePolicy, OutboundFrame, TerminatedEvent
+from url4.streaming.protocol import CachePolicy
 from url4.streaming.trace import format_traceparent
 
 logger = logging.getLogger(__name__)
@@ -134,7 +130,7 @@ class DriverRegistry(Protocol):
         self, owner: OwnerKey, run_id: str, candidate: int, topic: str, *, trace_id: str | None
     ) -> Awaitable[None]: ...
     def mark_scheduled(self, topic: str) -> Awaitable[bool]: ...
-    def settle(self, topic: str, outcome: CandidateOutcome) -> Awaitable[None]: ...
+    def settle(self, topic: str, outcome: CandidateOutcome) -> Awaitable[bool]: ...
     def stop_done(self, topic: str) -> Awaitable[None]: ...
     def prepared_slot(self, run_id: str, index: int) -> Awaitable[UUID]: ...
 
@@ -161,6 +157,7 @@ class RunDrivers:
         model_admission: RunModelAdmission | None = None,
     ) -> None:
         self._registry = registry
+        self.fallbacks = FrameFallbacks(registry.settle)
         self._job_runner = job_runner
         self._stream = stream
         self._settings = settings
@@ -511,36 +508,14 @@ class RunDrivers:
                 frame = await self._job_runner.last_frame(topic)
             except QueueReadError:
                 continue
-            ended, later = _read_frame(frame, now, grace)
+            ended, later = read_frame(frame, now, grace)
             if ended is None:
                 next_looks[topic] = later
                 continue
-            error = ended.data.error
-            outcome = CandidateOutcome(
-                cast(OutcomeStatus, ended.data.status),
-                storable_error_code(None if error is None else error.code),
-                finished_at=later,
-            )
-            await self._registry.settle(topic, outcome)
+            await self.fallbacks.settle(topic, ended, later)
             settled += 1
         self._next_looks[run_id] = next_looks
         return settled
-
-
-def _read_frame(
-    frame: OutboundFrame | None, now: datetime, grace: timedelta
-) -> tuple[TerminatedEvent | None, datetime]:
-    """The terminal frame that settles its Candidate now, with its time; else None, with when
-    to read the topic's last frame again. WHY not on every pass (review round 3): a Candidate
-    can run for hours past the grace, and its Run's driver passes every few seconds."""
-    if (
-        isinstance(frame, TerminatedEvent)
-        and frame.time is not None
-        and frame.data.status in OUTCOME_STATUSES
-    ):
-        settles = frame.time + grace <= now
-        return (frame if settles else None), (frame.time if settles else frame.time + grace)
-    return None, now + grace  # still running, or nothing to read: look a grace later
 
 
 __all__ = ["DriverRegistry", "DriverSettings", "RunDrivers"]

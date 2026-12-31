@@ -207,6 +207,45 @@ class CandidateOutcomeStream(Protocol): # JetStream `url4-candidate-outcomes` | 
   `max_age`. The **first terminal outcome wins**, and a terminal Candidate never moves, so
   duplicate claims and redeliveries cannot contradict it. Reconcile (R6) only ever writes `lost`,
   and only once no outcome can still arrive.
+  - **Amendment, 2026-12-31 (`OME-2288`): each attempt has a limit.** The rules above stand.
+    There is no deadline from publish to settle: retries, redeliveries and a prepared settlement
+    may take longer than any limit below. The limits are those of the hosted stream with its
+    default `ack_wait` of 30 s.
+  - **One write at a time, beside a reading pull.** An outcome whose write failed is parked and
+    tried again 5 s later, while other topics go on. After 12 tries, or 60 s after its first
+    failure, it is left unacked and the stream delivers it again. The writer holds at most 128
+    outcomes, then stops pulling; it extends the `ack_wait` of each one it holds, and one slow
+    extension does not hold up the others.
+  - **Order.** The outcomes a writer holds for one topic are written in the order they came. There
+    is no order between topics. This assumes one live App (§8, `replicaCount: 1`): across a
+    restart, or while two processes overlap in a rollout, only the first commit wins. Running
+    more than one App replica is not supported. The chart's schema does not refuse it; that guard
+    is a separate change.
+  - **A write ends.** `settle` takes at most a third of `ack_wait`, never less than 0.5 s nor more
+    than 10 s, its wait for a connection and for the Run's lock included; giving the connection
+    back takes at most 5 s more. A prepared settlement has no limit as a whole, but each of its
+    calls to the run's queue ends within 10 s.
+  - **A pull that has gone dead is bound again.** The writer asks the broker for its consumer's
+    state every 5 s. Once a pull has returned nothing for 15 s, it counts as dead when two answers
+    in a row show outcomes never delivered and no new delivery, or when delivered ones stay
+    unacked for all of `ack_wait` with no new delivery. It is also bound again after two failed
+    probes in a row on a live link, or when its consumer no longer exists. All of this happens
+    only while the writer holds no outcome, so none it holds is handed out twice for that reason.
+  - **A writer that stalls is reported,** as an error in the log and as
+    `screamingface_engine_outcome_writer_stalled`: after 30 s without a committed write while one
+    is tried, without a bound pull, without an answer from the broker, or with the writer full;
+    after 120 s in the first settlement of a prepared root `GET`; and when a pull is found dead
+    by its backlog, after the windows above. Deliveries that go up without a commit are reported
+    within 35 s of their start while the broker answers the probes. The alarm only reports: it
+    never cancels a write or binds a pull.
+    Known limit: the start of a rise in deliveries without a commit is an estimate, so that one
+    alarm may come before its 30 s, by the time a probe's answer takes. After a start during which
+    the broker did not answer, it may come up to 5 s earlier still when the first answer shows
+    outcomes acked out of order, or an old repeat still held.
+  - **One publish has a budget** of 4.5 s, its connect and acknowledgement included. Ending a call
+    that is past it may take a flush of up to 0.5 s more. For a run the Engine's driver started, a
+    worker keeps retrying an outcome the stream could not take, at most 4 at once, until it lands
+    or the worker drains. A refusal that is final is logged and counted as dropped (R3).
 - **The registry stores facts, not the Run's state.** Each Candidate's state, topic, times, cost
   and error code, and the Run's cancel flag, `created_at` and `last_activity_at`, which every
   bind, schedule, settle and cancel moves forward. The Run's state and `finished_at` are derived

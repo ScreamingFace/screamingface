@@ -14,7 +14,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import (
@@ -28,6 +28,8 @@ from decimal import (
 )
 from typing import Any, Literal, Protocol, cast, get_args
 from uuid import UUID
+
+from screamingface_engine.outcome_delivery import OutcomeDelivery
 
 # INVARIANT: exactly the statuses a terminal frame can carry (url4 `TerminatedData.status`).
 # `lost` is not one: only the registry's reconcile writes it, once no outcome can still arrive.
@@ -359,19 +361,6 @@ class OutcomeNotAccepted(RuntimeError):
     """
 
 
-@dataclass(frozen=True, slots=True)
-class OutcomeDelivery:
-    """One outcome handed to the writer. INVARIANT (spec R4): the writer calls `ack` only after
-    its commit; an outcome never acked is delivered again."""
-
-    topic: str
-    outcome: CandidateOutcome
-    _ack: Callable[[], Awaitable[None]] = field(repr=False, compare=False)
-
-    async def ack(self) -> None:
-        await self._ack()
-
-
 class CandidateOutcomeStream(Protocol):
     """Where producers publish outcomes and the App's writer consumes them (spec §4.2).
 
@@ -384,9 +373,9 @@ class CandidateOutcomeStream(Protocol):
         """Whether an unacked outcome outlives this process. Reconcile (spec R6) reads it."""
         ...
 
-    async def ensure_stream(self, *, update: bool = False) -> None:
-        """Create the stream if missing (spec R11). Safe to call from every process, any time.
-        ``update`` also applies changed limits: the App and the runner pool pass it at startup."""
+    async def ensure_stream(self, *, update: bool = False, update_consumer: bool = True) -> None:
+        """Create the stream if missing (spec R11). ``update`` also applies changed limits: the App
+        and the runner pool pass it at startup; only the App sets the writer's consumer."""
         ...
 
     async def publish(self, topic: str, outcome: CandidateOutcome) -> None: ...
