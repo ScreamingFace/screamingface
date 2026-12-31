@@ -640,13 +640,21 @@ def test_candidate_table_uses_the_approved_columns_and_truthful_values() -> None
 
     html = _runtime_fragments_html(progress, "DRACO")
 
-    headers = ["Candidate", "Status", "Cases", "Score", "Cost", "Cache hit"]
+    headers = ["Candidate", "Status", "Cases", "Score", "Cost", "Full cost", "Cache hit"]
     positions = [html.index(f">{header}<") for header in headers]
     assert positions == sorted(positions)
     assert html.count("scope='col'") == len(headers)
     assert "<table" in html
     assert "table-layout:fixed" in html
-    widths = {"candidate": 22, "status": 22, "cases": 10, "score": 17, "cost": 14, "cache": 15}
+    widths = {
+        "candidate": 18,
+        "status": 24,
+        "cases": 9,
+        "score": 13,
+        "cost": 11,
+        "full-cost": 12,
+        "cache": 13,
+    }
     for name, width in widths.items():
         assert f".sf-eval__col--{name}{{width:{width}%}}" in html
     assert "opus" in html
@@ -682,11 +690,11 @@ def test_numeric_candidate_columns_are_right_aligned() -> None:
 
     html = _runtime_fragments_html(progress, "DRACO")
 
-    for header in ("Cases", "Score", "Cost", "Cache hit"):
+    for header in ("Cases", "Score", "Cost", "Full cost", "Cache hit"):
         assert f"<th scope='col' class='sf-eval__num'>{header}</th>" in html
     assert ".sf-eval__num{text-align:right}" in html
     row = html.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
-    assert row.count("sf-eval__num") == 4
+    assert row.count("sf-eval__num") == 5
 
 
 def test_numeric_alignment_rule_beats_the_base_table_cell_rule() -> None:
