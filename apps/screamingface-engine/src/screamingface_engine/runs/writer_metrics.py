@@ -8,18 +8,27 @@ from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 from prometheus_client.metrics_core import Metric
 
 from screamingface_engine.metrics import Metrics
+from screamingface_engine.runs.frame_fallback import FrameFallbacks
 from screamingface_engine.runs.writer_alarm import WriterAlarm
 
 _PREFIX = "screamingface_engine_outcome_writer"
+_FALLBACK = "screamingface_engine_r7_fallback_without_record"
 
 
 class _OutcomeWriterCollector:
     """INVARIANT: no labels: a topic never reaches a metric. No series while Runs are off."""
 
-    def __init__(self, get_alarm: Callable[[], WriterAlarm | None]) -> None:
+    def __init__(
+        self,
+        get_alarm: Callable[[], WriterAlarm | None],
+        get_fallbacks: Callable[[], FrameFallbacks | None],
+    ) -> None:
         self._get_alarm = get_alarm
+        self._get_fallbacks = get_fallbacks
 
     def collect(self) -> Iterable[Metric]:
+        if (fallbacks := self._get_fallbacks()) is not None:
+            yield from _fallback_series(fallbacks)
         alarm = self._get_alarm()
         if alarm is None:
             return
@@ -51,10 +60,25 @@ class _OutcomeWriterCollector:
         )
 
 
+def _fallback_series(fallbacks: FrameFallbacks) -> Iterable[Metric]:
+    yield CounterMetricFamily(
+        f"{_FALLBACK}_attempt_total",
+        "Candidates settled from their terminal frame because no outcome came in time.",
+        value=float(fallbacks.attempts),
+    )
+    yield CounterMetricFamily(
+        f"{_FALLBACK}_won_total",
+        "Of those, the ones that ended their Candidate, with no cost and no record.",
+        value=float(fallbacks.won),
+    )
+
+
 def register_outcome_writer_metrics(
-    metrics: Metrics, get_alarm: Callable[[], WriterAlarm | None]
+    metrics: Metrics,
+    get_alarm: Callable[[], WriterAlarm | None],
+    get_fallbacks: Callable[[], FrameFallbacks | None] = lambda: None,
 ) -> None:
-    metrics.registry.register(_OutcomeWriterCollector(get_alarm))
+    metrics.registry.register(_OutcomeWriterCollector(get_alarm, get_fallbacks))
 
 
 __all__ = ["register_outcome_writer_metrics"]

@@ -56,7 +56,11 @@ class OutcomeFlow:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.clock = clock
-        self._ack_wait_s = ack_wait_s
+        self.ack_wait_s = ack_wait_s
+        self.limit: int | None = None
+        """The most the writer may hold; None for no limit."""
+        self.writing: str | None = None
+        """The outcome whose write is in hand: held until that write ends, whatever else does."""
         self._empty_window_s = empty_window_s
         self.backlog: OutcomeBacklog | None = None
         self.rebinds = 0
@@ -110,22 +114,28 @@ class OutcomeFlow:
         self._quiet_since = self.clock()
         self._start_over()
 
-    def fetched(self, replies: Iterable[str]) -> None:
-        """A fetch ended with the messages of ``replies``, or with none."""
+    def room(self, wanted: int) -> int:
+        """How many of ``wanted`` outcomes the writer may still take."""
+        return wanted if self.limit is None else min(wanted, max(0, self.limit - self.held))
+
+    def fetched(self, keys: Iterable[str]) -> None:
+        """A fetch ended with the outcomes of ``keys``, or with none. An outcome delivered again
+        has the same key, so it counts once."""
         self.unbound_since = None
-        new = set(replies)
+        new = set(keys)
         if new:
             self._held |= new
             self.wedged = self._rebind = False
             self._quiet_since = self.clock()
             self._start_over()
 
-    def settled(self, reply: str) -> None:
-        self._held.discard(reply)
+    def settled(self, key: str) -> None:
+        """An outcome was acked, or given up."""
+        self._held.discard(key)
 
     def released(self) -> None:
-        """The consumer ended: what it held goes back to the broker."""
-        self._held.clear()
+        """The consumer ended: what it held goes back to the broker, but for a write in hand."""
+        self._held &= {self.writing}
         self._bound = self._rebind = False
         self._start_over()
         self.binding()
@@ -169,7 +179,7 @@ class OutcomeFlow:
         orphaned = _since(self._orphans_since, started, present=backlog.ack_pending > 0)
         self._pending_since, self._orphans_since = waited, orphaned
         if (waited is not None and started > waited) or (
-            orphaned is not None and started - orphaned >= self._ack_wait_s * _ON_TIME
+            orphaned is not None and started - orphaned >= self.ack_wait_s * _ON_TIME
         ):
             self._rebind = self.wedged = True
 

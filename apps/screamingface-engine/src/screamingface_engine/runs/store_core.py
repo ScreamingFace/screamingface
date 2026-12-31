@@ -67,6 +67,15 @@ _RUN_COLUMNS = {
 # What `get` adds: the JSON a driver or a reattaching Client needs.
 _FULL_COLUMNS = ("start", "record")
 
+MAX_SETTLE_S = 10.0
+_MIN_SETTLE_S = 0.5
+
+
+def settle_bound(ack_wait_s: float) -> float:
+    """How long one `settle` may take, its wait for a connection and for the Run's lock included.
+    WHY so short: one writer writes every outcome, so a hung write holds back all the others."""
+    return min(MAX_SETTLE_S, max(_MIN_SETTLE_S, ack_wait_s / 3.0))
+
 
 class StoreCore:
     """The settings and context one Run store holds.
@@ -76,6 +85,7 @@ class StoreCore:
     ``orphan_grace`` is how long a follower holds an attached Run (E5 P2 spec R10; zero turns
     the rule off), ``default_deadline`` a detached Run's deadline when it names none (D11), and
     ``seal`` what seals the owner's email (R16; a key per process when none is given).
+    ``settle_within_s`` bounds the transaction of one `settle` (`settle_bound`).
     """
 
     def __init__(
@@ -89,9 +99,11 @@ class StoreCore:
         default_deadline: timedelta,
         seal: EmailSeal | None = None,
         context: TortoiseContext | None = None,
+        settle_within_s: float = MAX_SETTLE_S,
     ) -> None:
         if orphan_grace < timedelta(0) or default_deadline <= timedelta(0):
             raise ValueError("the orphan grace must not be negative, and the deadline positive")
+        self._settle_within_s = settle_within_s
         self._clock = clock
         self._lost_after = lost_after
         self._outcomes_survive_restart = outcomes_survive_restart
@@ -267,11 +279,13 @@ def _candidate_record(row: Mapping[str, Any]) -> CandidateRecord:
 
 __all__ = [
     "LIVE",
+    "MAX_SETTLE_S",
     "forget_ended_credentials",
     "StoreCore",
     "in_context",
     "lock_run",
     "read_runs",
+    "settle_bound",
     "start_from_json",
     "start_to_json",
     "touch",

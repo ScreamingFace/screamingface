@@ -136,9 +136,12 @@ class RunRegistry(Protocol):
         """
         ...
 
-    async def settle(self, topic: str, outcome: CandidateOutcome) -> None:
+    async def settle(self, topic: str, outcome: CandidateOutcome) -> bool:
         """Record the Candidate's outcome. INVARIANT (spec R4): the first terminal outcome wins;
-        a terminal Candidate never moves, and an unbound topic is a no-op."""
+        a terminal Candidate never moves, and an unbound topic is a no-op.
+
+        Returns whether this call ended the Candidate. False still means the outcome was handled:
+        it came second, or its topic is bound to nothing."""
         ...
 
     async def cancel(self, owner: OwnerKey, run_id: str) -> RunRecord | None:

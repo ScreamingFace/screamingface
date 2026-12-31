@@ -19,6 +19,7 @@ from bisect import bisect_left
 from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
+from functools import partial
 
 from screamingface_engine.candidate_outcomes import (
     DEFAULT_OUTCOMES_MAX_AGE_S,
@@ -145,6 +146,8 @@ class _Outcome:
     published_at: float = 0.0
     # While delivered and unacked: the loop time after which it is delivered again.
     redeliver_at: float = 0.0
+    # Its place in the stream, the same in each delivery.
+    key: str = ""
 
 
 class InMemoryCandidateOutcomeStream:
@@ -177,6 +180,7 @@ class InMemoryCandidateOutcomeStream:
         self._unacked: list[_Outcome] = []
         self._changed = asyncio.Condition()
         self._delivered = 0
+        self._published = 0
         self.flow = OutcomeFlow(ack_wait_s=ack_wait_s)
 
     async def ensure_stream(self, *, update: bool = False, update_consumer: bool = True) -> None:
@@ -201,7 +205,8 @@ class InMemoryCandidateOutcomeStream:
             self._drop_expired(now)
             if len(self._ready) + len(self._unacked) >= self._max_outcomes:
                 raise OutcomeStreamFull(f"{self._max_outcomes} outcomes are waiting to be written")
-            self._ready.append(_Outcome(topic, outcome, published_at=now))
+            self._published += 1
+            self._ready.append(_Outcome(topic, outcome, published_at=now, key=str(self._published)))
             self._changed.notify_all()
 
     def _drop_expired(self, now: float) -> None:
@@ -210,9 +215,22 @@ class InMemoryCandidateOutcomeStream:
         self._unacked = [entry for entry in self._unacked if entry.published_at > cutoff]
 
     async def consume(self) -> AsyncGenerator[OutcomeDelivery, None]:
-        while True:
-            entry = await self._next()
-            yield OutcomeDelivery(entry.topic, entry.outcome, lambda entry=entry: self._ack(entry))
+        # WHY at once: there is nothing to bind, so waiting for the first outcome is no fault.
+        self.flow.fetched(())
+        try:
+            while True:
+                entry = await self._next()
+                self.flow.fetched((entry.key,))
+                yield OutcomeDelivery(
+                    entry.topic,
+                    entry.outcome,
+                    partial(self._ack, entry),
+                    key=entry.key,
+                    _extend=partial(self._extend, entry),
+                    _release=partial(self.flow.settled, entry.key),
+                )
+        finally:
+            self.flow.released()
 
     async def _next(self) -> _Outcome:
         loop = asyncio.get_running_loop()
@@ -245,6 +263,11 @@ class InMemoryCandidateOutcomeStream:
         async with self._changed:
             if entry in self._unacked:
                 self._unacked.remove(entry)
+        self.flow.settled(entry.key)
+
+    async def _extend(self, entry: _Outcome) -> None:
+        # WHY no notify: a consumer that wakes at the old time looks again and waits on.
+        entry.redeliver_at = asyncio.get_running_loop().time() + self._ack_wait_s
 
 
 class InMemoryTopicClaims:

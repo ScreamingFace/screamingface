@@ -51,9 +51,10 @@ from screamingface_engine.adapters.jetstream import STREAM_NAME_IN_USE_ERR_CODE
 from screamingface_engine.adapters.nats_pub_ack import PubAckInbox, within
 from screamingface_engine.adapters.outcome_pull import (
     CALL_TIMEOUT_S,
-    FETCH_WINDOW_S,
     backlog_of,
     fetch,
+    fetch_window_s,
+    message_key,
     unsubscribe,
 )
 from screamingface_engine.candidate_outcomes import (
@@ -196,7 +197,7 @@ class JetStreamCandidateOutcomeStream:
         self._js: JetStreamContext | None = None
         self._connect_lock = asyncio.Lock()
         self._publish_timeout_s = PUBLISH_TIMEOUT_S
-        self._fetch_window_s = FETCH_WINDOW_S
+        self._fetch_window_s = fetch_window_s(self.config.ack_wait_s)
         # What the App's one consumer is doing. Unused in a process that only publishes.
         self.flow = OutcomeFlow(ack_wait_s=self.config.ack_wait_s)
         self._acks = PubAckInbox()
@@ -389,13 +390,26 @@ class JetStreamCandidateOutcomeStream:
             # only keep it ahead of real outcomes.
             logger.error("dropping a malformed candidate outcome on %s", self.config.name)
             await msg.term()
-            self.flow.settled(msg.reply)
+            self.flow.settled(message_key(msg))
             return None
-        return OutcomeDelivery(topic, outcome, partial(self._ack, msg))
+        key = message_key(msg)
+        return OutcomeDelivery(
+            topic,
+            outcome,
+            partial(self._ack, msg),
+            key=key,
+            _extend=partial(self._extend, msg),
+            _release=partial(self.flow.settled, key),
+        )
 
     async def _ack(self, msg: Msg) -> None:
         await msg.ack()
-        self.flow.settled(msg.reply)
+        self.flow.settled(message_key(msg))
+
+    async def _extend(self, msg: Msg) -> None:
+        # WHY not while the link is down: it would fill the reconnect buffer that publishes need.
+        if self._nc is not None and self._nc.is_connected:
+            await within(CALL_TIMEOUT_S, msg.in_progress())
 
     async def close(self) -> None:
         # WHY close, not drain: nats-py's drain() raises ConnectionReconnectingError while the

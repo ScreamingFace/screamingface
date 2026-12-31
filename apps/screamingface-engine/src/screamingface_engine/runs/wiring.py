@@ -48,6 +48,7 @@ from screamingface_engine.runs.prepared_wiring import (
 )
 from screamingface_engine.runs.sealing import EmailSeal, decode_key
 from screamingface_engine.runs.store import TortoiseRunStore
+from screamingface_engine.runs.store_core import MAX_SETTLE_S, settle_bound
 from screamingface_engine.runs.sweeps import RunSweeper
 from url4.streaming.interfaces import EventConsumer, JobRunner
 
@@ -143,6 +144,7 @@ async def open_run_store(
     survives_restart: bool,
     migrate_first: bool,
     clock: Callable[[], datetime] = _utc_now,
+    settle_within_s: float = MAX_SETTLE_S,
 ) -> TortoiseRunStore:
     """Open the registry, after migrating it when ``migrate_first`` (local mode only)."""
     if migrate_first:
@@ -166,6 +168,7 @@ async def open_run_store(
         default_deadline=timedelta(seconds=settings.run_detached_deadline_s),
         seal=email_seal(settings),
         context=context,
+        settle_within_s=settle_within_s,
     )
 
 
@@ -266,6 +269,7 @@ class _RunsLifecycle:
             self._settings,
             survives_restart=self._outcomes.survives_restart,
             migrate_first=self._local,
+            settle_within_s=settle_bound(self._outcomes.flow.ack_wait_s),
         )
         self._app.state.run_registry = store
         # WHY two stores: only an advertising node admits; a fleet that may admit settles (C14 G6).

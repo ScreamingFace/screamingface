@@ -359,7 +359,9 @@ def _register_runner_metrics(app: FastAPI) -> None:
         lambda: getattr(app.state, "prepared_outcomes", None),
     )
     register_outcome_writer_metrics(
-        app.state.metrics, lambda: getattr(app.state, "outcome_writer_alarm", None)
+        app.state.metrics,
+        lambda: getattr(app.state, "outcome_writer_alarm", None),
+        lambda: getattr(getattr(app.state, "run_drivers", None), "fallbacks", None),
     )
     # WHY the publisher getter reaches through `job_runner.publisher` rather than a field of
     # its own: the queue runner is the one thing on `app.state` that already holds the

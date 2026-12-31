@@ -14,7 +14,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import (
@@ -28,6 +28,8 @@ from decimal import (
 )
 from typing import Any, Literal, Protocol, cast, get_args
 from uuid import UUID
+
+from screamingface_engine.outcome_delivery import OutcomeDelivery
 
 # INVARIANT: exactly the statuses a terminal frame can carry (url4 `TerminatedData.status`).
 # `lost` is not one: only the registry's reconcile writes it, once no outcome can still arrive.
@@ -357,19 +359,6 @@ class OutcomeNotAccepted(RuntimeError):
     FEATURE: a detached Run (OME-1837), E5 P2 spec R6. The worker publishes a driver-started run's
     outcome again until the stream takes it; any other refusal is final, as before.
     """
-
-
-@dataclass(frozen=True, slots=True)
-class OutcomeDelivery:
-    """One outcome handed to the writer. INVARIANT (spec R4): the writer calls `ack` only after
-    its commit; an outcome never acked is delivered again."""
-
-    topic: str
-    outcome: CandidateOutcome
-    _ack: Callable[[], Awaitable[None]] = field(repr=False, compare=False)
-
-    async def ack(self) -> None:
-        await self._ack()
 
 
 class CandidateOutcomeStream(Protocol):
