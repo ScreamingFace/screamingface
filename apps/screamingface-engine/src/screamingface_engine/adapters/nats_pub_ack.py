@@ -1,12 +1,13 @@
-"""A JetStream publish that ends in bounded time and leaves nothing behind in a shared client.
+"""JetStream publishes and requests that end in bounded time and leave nothing behind in a shared
+client.
 
-FEATURE: a detached Run (OME-1837), E5 P2 spec R6. An outcome is published again until the stream
-takes it, so a broker outage means many publishes that fail, on a connection the process keeps.
+FEATURE: a detached Run (OME-1837), E5 P2 spec R6. An outcome is published again, and its consumer
+bound again, until the broker takes it, so an outage means many calls that fail, on a connection
+the process keeps.
 
-WHY not `JetStreamContext.publish`: it goes through nats-py's `Client.request`, which registers the
-awaited reply before it sends and forgets it only when the wait itself ends. A send refused outright
-(a full reconnect buffer, a payload over the limit) never starts the wait, so each one leaked an
-entry for the client's life.
+WHY not nats-py's own `Client.request`: it registers the awaited reply before it sends and forgets
+it only when the wait itself ends. A send refused outright (a full reconnect buffer, a payload over
+the limit) never starts the wait, so each one leaked an entry for the client's life.
 
 LAYERING: a shared leaf, beside `adapters.jetstream`. It knows NATS, not outcomes.
 """
@@ -21,6 +22,7 @@ from uuid import uuid4
 
 from nats.aio.client import Client
 from nats.aio.msg import Msg
+from nats.errors import NoRespondersError
 from nats.errors import TimeoutError as NatsTimeoutError
 from nats.js.api import Header, PubAck
 from nats.js.errors import APIError, NoStreamResponseError
@@ -68,11 +70,11 @@ async def _end(task: asyncio.Task[Any]) -> None:
         raise cancelled
 
 
-class PubAckInbox:
-    """Publishes to JetStream and awaits each acknowledgement on an inbox of its own."""
+class ReplyInbox:
+    """Sends requests, and publishes to JetStream, awaiting each reply on an inbox of its own."""
 
     def __init__(self) -> None:
-        # The acknowledgements awaited now, by the last token of their reply subject.
+        # The replies awaited now, by the last token of their subject.
         self.pending: dict[str, asyncio.Future[Msg]] = {}
         self._client: Client | None = None
         self._prefix = ""
@@ -83,19 +85,24 @@ class PubAckInbox:
         Raises `NoStreamResponseError` when no stream listens to ``subject``, and the broker's
         `APIError` when the stream refused it. The caller bounds the wait (`within`).
         """
+        _check(await self.request(client, subject, payload))
+
+    async def request(
+        self, client: Client, subject: str, payload: bytes, headers: dict[str, Any] | None = None
+    ) -> Msg:
+        """Send ``payload`` and return its reply, whatever it says. The caller bounds the wait."""
         await self._listen(client)
         token = uuid4().hex
         reply: asyncio.Future[Msg] = asyncio.get_running_loop().create_future()
         self.pending[token] = reply
         try:
-            await client.publish(subject, payload, reply=f"{self._prefix}.{token}")
+            await client.publish(subject, payload, reply=f"{self._prefix}.{token}", headers=headers)
             _raise_if_cancelled()
-            message = await reply
+            return await reply
         finally:
-            # INVARIANT: however the publish ends, its reply is awaited no more.
+            # INVARIANT: however the request ends, its reply is awaited no more.
             del self.pending[token]
             reply.cancel()
-        _check(message)
 
     async def _listen(self, client: Client) -> None:
         if self._client is client:
@@ -113,6 +120,36 @@ class PubAckInbox:
             reply.set_result(message)
 
 
+class InboxClient(Client):
+    """nats-py's client, with every request made over it awaited on ``inbox``.
+
+    WHY here and not a check of the link before each call: nats-py's JetStream calls make requests
+    of their own (`pull_subscribe` makes two), and the link can go down before any of them.
+    """
+
+    def __init__(self, inbox: ReplyInbox) -> None:
+        super().__init__()
+        self._replies = inbox
+
+    async def request(
+        self,
+        subject: str,
+        payload: bytes = b"",
+        timeout: float = 0.5,
+        old_style: bool = False,
+        headers: dict[str, Any] | None = None,
+    ) -> Msg:
+        """As nats-py's. ``old_style`` changes nothing: it only picks how the reply is awaited."""
+        try:
+            async with asyncio.timeout(timeout):
+                message = await self._replies.request(self, subject, payload, headers)
+        except TimeoutError:
+            raise NatsTimeoutError from None
+        if _no_responders(message):
+            raise NoRespondersError
+        return message
+
+
 def _raise_if_cancelled() -> None:
     """Honor a cancel that nats-py swallowed while it forced a flush."""
     task = asyncio.current_task()
@@ -120,8 +157,12 @@ def _raise_if_cancelled() -> None:
         raise asyncio.CancelledError
 
 
+def _no_responders(message: Msg) -> bool:
+    return (message.headers or {}).get(Header.STATUS) == _NO_RESPONDERS
+
+
 def _check(message: Msg) -> None:
-    if (message.headers or {}).get(Header.STATUS) == _NO_RESPONDERS:
+    if _no_responders(message):
         raise NoStreamResponseError
     answer = json.loads(message.data)
     if "error" in answer:
@@ -132,4 +173,4 @@ def _check(message: Msg) -> None:
     PubAck.from_response(answer)
 
 
-__all__ = ["PubAckInbox", "within"]
+__all__ = ["InboxClient", "ReplyInbox", "within"]

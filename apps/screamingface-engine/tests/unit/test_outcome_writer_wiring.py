@@ -13,6 +13,9 @@ import pytest
 from fastapi.testclient import TestClient
 from run_driver_support import DriverRunner
 
+from screamingface_engine.adapters.candidate_outcomes_jetstream import (
+    JetStreamCandidateOutcomeStream,
+)
 from screamingface_engine.adapters.memory import InMemoryCandidateOutcomeStream, InMemoryEventStream
 from screamingface_engine.app import create_app
 from screamingface_engine.candidate_outcomes import CandidateOutcome
@@ -55,6 +58,68 @@ def test_an_app_with_runs_on_reports_its_writer(tmp_path: Path) -> None:
 def test_an_app_with_runs_off_reports_no_writer() -> None:
     with TestClient(create_app()) as client:
         assert _PREFIX not in client.get("/metrics").text
+
+
+def test_an_app_reports_a_pull_its_nats_user_may_not_make(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The broker tells the connection, not the call, and only the App pulls: a probe that may
+    look the consumer up succeeds, so no other series moves until the stall."""
+
+    async def declared(self: JetStreamCandidateOutcomeStream, **kwargs: bool) -> None:
+        return None
+
+    monkeypatch.setattr(JetStreamCandidateOutcomeStream, "ensure_stream", declared)
+    app = create_app()
+    stream = JetStreamCandidateOutcomeStream("nats://127.0.0.1:1")
+    settings = Settings(
+        database_url=f"sqlite://{tmp_path}/engine.sqlite3",
+    )
+    install_runs(app, settings, stream, local=True, writer_retry_s=60)
+
+    with TestClient(app) as client:
+        assert f"{_PREFIX}_nats_acl_errors_total 0.0" in client.get("/metrics").text
+        assert client.portal is not None
+        denied = Exception('nats: permissions violation for publish to "$js.api.consumer.msg.next"')
+        client.portal.call(stream._on_error, denied)
+        body = client.get("/metrics").text
+
+    assert f"{_PREFIX}_nats_acl_errors_total 1.0" in body
+
+
+def test_an_app_that_stopped_has_no_writer_to_report(tmp_path: Path) -> None:
+    app = create_app()
+    settings = Settings(database_url=f"sqlite://{tmp_path}/engine.sqlite3")
+    install_runs(app, settings, InMemoryCandidateOutcomeStream(), local=True)
+    assert app.state.outcome_writer_alarm is None
+
+    with TestClient(app):
+        assert app.state.outcome_writer_alarm is not None
+
+    assert app.state.outcome_writer_alarm is None
+
+
+@pytest.mark.asyncio
+async def test_the_local_stream_counts_what_its_consumer_holds() -> None:
+    """INVARIANT: as on the broker: held from the delivery to its ack, and nothing once the consumer
+    has ended."""
+    stream = InMemoryCandidateOutcomeStream()
+    for topic in ("a", "b"):
+        await stream.publish(topic, CandidateOutcome("succeeded"))
+    deliveries = stream.consume()
+
+    first = await anext(deliveries)
+    await stream.probe()
+    assert stream.flow.backlog is not None
+    assert (stream.flow.held, stream.flow.backlog.ack_pending) == (1, 1)
+
+    await first.ack()
+    assert stream.flow.held == 0
+    await anext(deliveries)
+    assert stream.flow.held == 1
+
+    await deliveries.aclose()
+    assert stream.flow.held == 0
 
 
 def test_an_app_with_runs_on_reports_the_fallbacks_of_its_drivers(tmp_path: Path) -> None:

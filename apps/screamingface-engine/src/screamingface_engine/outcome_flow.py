@@ -23,8 +23,6 @@ DEFAULT_EMPTY_WINDOW_S = 15.0
 """How long a pull must have returned nothing before a probe can count against it."""
 _FAILED_PROBES = 2
 """How many probes in a row may time out on a live link before the pull is bound again."""
-_ON_TIME = 0.98
-"""The part of a limit a probe may come early by: probes start on ticks, a little apart."""
 
 
 @dataclass(frozen=True)
@@ -48,6 +46,13 @@ class OutcomeBacklog:
 class OutcomeFlow:
     """The state of one consumer, across the pulls it binds. Times are ``clock`` seconds."""
 
+    rebinds: int = 0
+    probe_errors: int = 0
+    acl_errors: int = 0
+    """The permission errors the broker reported. It tells the connection, not the call."""
+    wedged: bool = False
+    """A pull was found dead and nothing was delivered since."""
+
     def __init__(
         self,
         *,
@@ -63,10 +68,8 @@ class OutcomeFlow:
         """The outcome whose write is in hand: held until that write ends, whatever else does."""
         self._empty_window_s = empty_window_s
         self.backlog: OutcomeBacklog | None = None
-        self.rebinds = 0
-        self.probe_errors = 0
-        self.wedged = False
-        """A pull was found dead and nothing was delivered since."""
+        self.asked_at = clock()
+        """When the probe that `backlog` answers began."""
         self.failing_since: float | None = None
         """When the first probe of the current run of failed ones started."""
         self.unbound_since: float | None = None
@@ -153,9 +156,10 @@ class OutcomeFlow:
         if self._idle and (missing or self._failures >= _FAILED_PROBES):
             self._rebind = True
 
-    def counted(self, backlog: OutcomeBacklog) -> None:
-        """The broker answered a probe."""
+    def counted(self, backlog: OutcomeBacklog, started: float | None = None) -> None:
+        """The probe begun at ``started``, or just now, was answered."""
         self.backlog = backlog
+        self.asked_at = self.clock() if started is None else started
         self.failing_since = None
         self._failures = 0
         if backlog.empty:
@@ -167,19 +171,19 @@ class OutcomeFlow:
         The pull is dead when outcomes waited for it across two probes and none was delivered, or
         when unacked ones were not delivered again within the broker's own `ack_wait`.
         """
-        self.counted(backlog)
+        self.counted(backlog, started)
         mark = (backlog.delivered, backlog.ack_floor)
         if mark != self._mark:
             self._start_over()
         self._mark = mark
-        if not self._idle or started - self._quiet_since < self._empty_window_s * _ON_TIME:
+        if not self._idle or started - self._quiet_since < self._empty_window_s:
             self._pending_since = self._orphans_since = None
             return
         waited = _since(self._pending_since, started, present=backlog.pending > 0)
         orphaned = _since(self._orphans_since, started, present=backlog.ack_pending > 0)
         self._pending_since, self._orphans_since = waited, orphaned
         if (waited is not None and started > waited) or (
-            orphaned is not None and started - orphaned >= self.ack_wait_s * _ON_TIME
+            orphaned is not None and started - orphaned >= self.ack_wait_s
         ):
             self._rebind = self.wedged = True
 

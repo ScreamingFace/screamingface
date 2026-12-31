@@ -122,6 +122,37 @@ def test_unacked_outcomes_get_the_brokers_own_redelivery_time_first(
     assert clock.now - started >= ACK_WAIT_S
 
 
+def test_the_brokers_redelivery_time_is_never_cut_short(clock: _Clock) -> None:
+    """INVARIANT: no new pull before a whole `ack_wait`, though probes come a little apart."""
+    flow = OutcomeFlow(ack_wait_s=ACK_WAIT_S, clock=clock)
+    flow.binding()
+    flow.bound()
+    flow.fetched([])
+    clock.now += 15.25
+    _probe(flow, clock, ORPHANED, after=4.75)
+    for _ in range(5):
+        _probe(flow, clock, ORPHANED)
+    _probe(flow, clock, ORPHANED)  # 29.75 s after the first
+    assert not flow.rebind_wanted
+
+    _probe(flow, clock, ORPHANED)
+    assert flow.rebind_wanted
+
+
+def test_a_pull_is_given_its_whole_empty_window(clock: _Clock) -> None:
+    flow = OutcomeFlow(ack_wait_s=ACK_WAIT_S, clock=clock)
+    flow.binding()
+    flow.bound()
+    flow.fetched([])
+    clock.now += 14.9
+    _probe(flow, clock, PENDING, after=5)
+    _probe(flow, clock, PENDING)
+    assert not flow.rebind_wanted
+
+    _probe(flow, clock, PENDING)
+    assert flow.rebind_wanted
+
+
 def test_a_message_that_arrives_late_starts_its_own_clock(flow: OutcomeFlow, clock: _Clock) -> None:
     """Two probes that saw an unacked outcome say nothing about one published after them."""
     _probe(flow, clock, ORPHANED)

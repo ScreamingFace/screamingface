@@ -19,7 +19,6 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass, replace
 from functools import partial
 
-import nats
 from nats.aio.client import Client
 from nats.aio.msg import Msg
 from nats.errors import (
@@ -48,7 +47,7 @@ from nats.js.errors import (
 )
 
 from screamingface_engine.adapters.jetstream import STREAM_NAME_IN_USE_ERR_CODE
-from screamingface_engine.adapters.nats_pub_ack import PubAckInbox, within
+from screamingface_engine.adapters.nats_pub_ack import InboxClient, ReplyInbox, within
 from screamingface_engine.adapters.outcome_pull import (
     CALL_TIMEOUT_S,
     backlog_of,
@@ -198,13 +197,17 @@ class JetStreamCandidateOutcomeStream:
         self._connect_lock = asyncio.Lock()
         self._publish_timeout_s = PUBLISH_TIMEOUT_S
         self._fetch_window_s = fetch_window_s(self.config.ack_wait_s)
-        # What the App's one consumer is doing. Unused in a process that only publishes.
+        # What the App's one consumer is doing. A process that only publishes uses its count of
+        # permission errors, and no more.
         self.flow = OutcomeFlow(ack_wait_s=self.config.ack_wait_s)
-        self._acks = PubAckInbox()
+        self._acks = ReplyInbox()
         # No stream listened to the last publish: the next one makes it again first.
         self._stream_missing = False
-        # The permission errors the broker reported on this connection.
-        self.acl_errors = 0
+
+    @property
+    def acl_errors(self) -> int:
+        """The permission errors the broker reported on this connection."""
+        return self.flow.acl_errors
 
     async def _open(self) -> tuple[Client, JetStreamContext]:
         nc, js = self._nc, self._js
@@ -214,9 +217,8 @@ class JetStreamCandidateOutcomeStream:
         async with self._connect_lock:
             nc, js = self._nc, self._js
             if js is None or nc is None or nc.is_closed:
-                nc = await nats.connect(
-                    self._url, flush_timeout=FLUSH_TIMEOUT_S, error_cb=self._on_error
-                )
+                nc = InboxClient(self._acks)
+                await nc.connect(self._url, flush_timeout=FLUSH_TIMEOUT_S, error_cb=self._on_error)
                 js = nc.jetstream()
                 self._nc, self._js = nc, js
             return nc, js
@@ -230,7 +232,7 @@ class JetStreamCandidateOutcomeStream:
         if isinstance(error, AuthorizationError) or any(
             text in str(error).lower() for text in _ACL_ERRORS
         ):
-            self.acl_errors += 1
+            self.flow.acl_errors += 1
             logger.error(
                 "stream %s: this NATS user is refused by its permissions: %s",
                 self.config.name,
@@ -242,9 +244,9 @@ class JetStreamCandidateOutcomeStream:
     def _require_connected_for_management(self) -> None:
         """Refuse a stream call while the link is down.
 
-        INVARIANT: called before every one of them. They go through nats-py's `request`, which
-        leaks its awaited reply when a full reconnect buffer refuses the send. A publish does not
-        need this: it awaits its own replies (`PubAckInbox`), and keeps the reconnect buffer.
+        INVARIANT: called before every one of them. Begun then, one would wait in the reconnect
+        buffer, which the publishes need, until its caller gave up on it. The link can still go
+        down right after this check: that costs one failed call, and no reply (`InboxClient`).
         """
         if self._nc is not None and not self._nc.is_connected:
             raise OutcomeNotAccepted(f"{self.config.name}: the broker is not connected")

@@ -16,9 +16,12 @@ from typing import Any, cast
 
 import pytest
 import pytest_asyncio
+from nats.errors import OutboundBufferLimitError
+from nats.errors import TimeoutError as NatsTimeoutError
 from nats.js.api import StreamConfig
-from nats.js.errors import APIError, NotFoundError
-from stub_nats import Reply, StubNats, stub_nats
+from nats.js.errors import APIError, NotFoundError, ServiceUnavailableError
+from stub_nats import NO_RESPONDERS, Reply, StubNats, stub_nats
+from test_outcome_publish_ack import NOT_FOUND, _lose_link, _replies_awaited, _restore_link
 
 from screamingface_engine.adapters import candidate_outcomes_jetstream as adapter
 from screamingface_engine.adapters.candidate_outcomes_jetstream import (
@@ -238,6 +241,91 @@ async def test_probes_that_never_get_an_answer_fail_in_time_and_leave_no_reply(
     assert stream.flow.probe_errors == 2
     assert stream._nc is not None
     assert not stream._nc._resp_map
+
+
+async def test_a_link_lost_between_the_check_and_the_send_leaves_no_reply(
+    stub: StubNats, stream: JetStreamCandidateOutcomeStream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check and the call run in two tasks, so the link can go down between them."""
+    await _linked(stub, stream)
+    client = stream._nc
+    assert client is not None
+    # nats-py's own replies are in use too, as after any earlier request.
+    await client.request("warm", b"", timeout=1)
+    check = stream._require_connected_for_management
+
+    def pass_then_lose_the_link() -> None:
+        check()
+        asyncio.get_running_loop().call_soon(_lose_link, client)
+
+    monkeypatch.setattr(stream, "_require_connected_for_management", pass_then_lose_the_link)
+    for _ in range(3):
+        with pytest.raises((OutboundBufferLimitError, OutcomeNotAccepted)):
+            await _consume(stream)
+        _restore_link(client)
+
+    assert _replies_awaited(stream) == (0, 0)
+    assert stream._nc is client  # the shared connection was never replaced
+
+
+async def test_a_link_lost_inside_the_subscribe_leaves_no_reply(
+    stub: StubNats, stream: JetStreamCandidateOutcomeStream
+) -> None:
+    """nats-py's `pull_subscribe` looks the consumer up and, when it is gone, creates it: two calls
+    of its own that no check of ours comes between."""
+    await _linked(stub, stream)
+    client = stream._nc
+    assert client is not None
+    info = {
+        "stream_name": stream.config.name,
+        "name": stream.config.consumer,
+        "created": "2026-11-05T10:00:00Z",
+        "config": {"durable_name": stream.config.consumer, "ack_policy": "explicit"},
+    }
+
+    def gone_and_then_no_link(subject: str, payload: bytes) -> Reply:
+        if ".CONSUMER.INFO." not in subject:
+            return json.dumps(info).encode()
+        _lose_link(client)
+        return NOT_FOUND
+
+    stub.handler = gone_and_then_no_link
+    # WHY once: nats-py stops reading a link it takes for lost, so a second bind would only time
+    # out.
+    with pytest.raises(OutboundBufferLimitError):
+        await _consume(stream)
+    _restore_link(client)
+
+    assert _replies_awaited(stream) == (0, 0)
+    assert stream._nc is client
+
+
+async def test_a_stream_call_nobody_answers_for_is_a_service_that_is_unavailable(
+    stub: StubNats, stream: JetStreamCandidateOutcomeStream
+) -> None:
+    """As nats-py's own `request` tells it: a broker without JetStream."""
+    await _linked(stub, stream)
+    stub.handler = lambda subject, payload: NO_RESPONDERS
+
+    with pytest.raises(ServiceUnavailableError):
+        await stream.ensure_stream()
+
+    assert _replies_awaited(stream) == (0, 0)
+
+
+async def test_a_request_ends_at_its_own_timeout_and_leaves_no_reply(
+    stub: StubNats, stream: JetStreamCandidateOutcomeStream
+) -> None:
+    await _linked(stub, stream)
+    client = stream._nc
+    assert client is not None
+    stub.handler = lambda subject, payload: None
+
+    async with asyncio.timeout(SLACK_S):
+        with pytest.raises(NatsTimeoutError):
+            await client.request("nobody", timeout=0.05)
+
+    assert _replies_awaited(stream) == (0, 0)
 
 
 async def test_a_user_that_may_not_pull_is_reported_and_never_asks_in_a_tight_loop(

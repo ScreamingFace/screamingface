@@ -58,6 +58,12 @@ class _OutcomeWriterCollector:
             "Probes of the writer's consumer that failed.",
             value=float(flow.probe_errors),
         )
+        yield CounterMetricFamily(
+            f"{_PREFIX}_nats_acl_errors_total",
+            "Permission errors the broker reported on the App's outcome connection. A rising count "
+            "means the App's NATS user may not pull outcomes, or publish them.",
+            value=float(flow.acl_errors),
+        )
 
 
 def _fallback_series(fallbacks: FrameFallbacks) -> Iterable[Metric]:

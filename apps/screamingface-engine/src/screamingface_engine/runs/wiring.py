@@ -345,6 +345,7 @@ class _RunsLifecycle:
                 await drivers.aclose()
             await self._cancel_task("outcome_writer_task")
         finally:
+            self._app.state.outcome_writer_alarm = None
             # WHY first: the prepared input store shares the registry's context, closed below.
             clear_prepared(self._app.state)
             store = self._app.state.run_registry
@@ -384,6 +385,7 @@ def install_runs(
     """
     app.state.run_registry = None
     app.state.outcome_writer_task = None
+    app.state.outcome_writer_alarm = None
     app.state.run_sweep_task = None
     app.state.run_drivers = None
     app.state.run_driver_task = None

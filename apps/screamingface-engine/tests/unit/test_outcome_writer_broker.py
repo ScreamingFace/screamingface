@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 import socket
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
@@ -21,6 +23,7 @@ from uuid import uuid4
 import nats
 import pytest
 import pytest_asyncio
+from nats.js.api import ReplayPolicy
 
 from screamingface_engine.adapters.candidate_outcomes_jetstream import (
     CandidateOutcomesStreamConfig,
@@ -28,6 +31,7 @@ from screamingface_engine.adapters.candidate_outcomes_jetstream import (
 )
 from screamingface_engine.candidate_outcomes import CandidateOutcome
 from screamingface_engine.runs.consumer import MAX_PARKED, OutcomeWriter
+from screamingface_engine.runs.writer_alarm import WriterAlarm
 
 NATS_URL = os.environ.get("URL4_CLOUD_TEST_NATS_URL", "nats://localhost:4222")
 ACK_WAIT_S = 1.0
@@ -295,6 +299,39 @@ async def test_an_outcome_of_a_stream_made_again_is_not_taken_for_an_old_one(
     app.db.down = False
     await _until(lambda: len(app.db.wins) == 2)
     assert world.rows.won["t"].error_code == "first"
+
+
+@needs_broker
+@pytest.mark.asyncio
+async def test_a_consumer_that_cannot_be_bound_is_reported_once(
+    world: _World, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A durable made by hand with a policy the broker never changes: every look-up says it is there
+    and empty, and every bind is refused."""
+    app = world.app()
+    await app.stream.ensure_stream()
+    js = await app.stream._jetstream()
+    by_hand = replace(world.config.consumer_config(), replay_policy=ReplayPolicy.ORIGINAL)
+    await js.add_consumer(world.config.name, by_hand)
+    app.writer = OutcomeWriter(app.stream, app.db, retry_s=0.15)
+    app.writer.alarm = alarm = WriterAlarm(
+        app.stream.flow, probe=app.stream.probe, tick_s=0.1, stall_s=0.3
+    )
+
+    with caplog.at_level(logging.INFO, logger="screamingface_engine.runs.writer_alarm"):
+        app.start()
+        await _until(lambda: alarm.stalled)
+        await asyncio.sleep(1.5)
+        told = [r.levelname for r in caplog.records if r.name.endswith("writer_alarm")]
+        assert told == ["ERROR"]
+        assert app.stream.flow.backlog is not None
+        assert app.stream.flow.backlog.empty
+
+        await js.delete_consumer(world.config.name, world.config.consumer)
+        await _until(lambda: not alarm.stalled)
+        await asyncio.sleep(0.5)
+    told = [r.levelname for r in caplog.records if r.name.endswith("writer_alarm")]
+    assert told == ["ERROR", "INFO"]
 
 
 @pytest.mark.parametrize(
