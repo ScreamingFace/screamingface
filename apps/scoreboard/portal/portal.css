@@ -213,6 +213,7 @@ table .btn { white-space: nowrap; }
 .card {
   display: flex;
   flex-direction: column;
+  overflow-wrap: anywhere;
   gap: var(--space-3);
   padding: var(--space-6);
   background: var(--bg);

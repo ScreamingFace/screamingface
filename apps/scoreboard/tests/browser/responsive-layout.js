@@ -5,6 +5,7 @@ async (page) => {
   const view = await page.context().newPage();
   const origin = new URL(page.url()).origin;
   const benchmark = { id: "demo", display_name: "FrontierScience (demo)" };
+  const longName = "FrontierScience_OpenMined_Agent_Benchmark_Research";
   const entry = {
     spec_id: "example", score: 0.912345, rank: 1, submitted_at: "2026-12-01T10:00:00Z",
     authors: ["Example"], ran_with_providers: ["demo"], on_pareto_frontier: true,
@@ -14,7 +15,13 @@ async (page) => {
     "/v1/leaderboard/demo": { benchmark, entries: [entry] },
     "/v1/leaderboard/demo/revisions": { revisions: [] },
     "/v1/leaderboard/demo/history": { submissions: [] },
-    "/v1/homepage": { benchmarks: [] },
+    "/v1/homepage": {
+      totals: { benchmarks_with_scores: 1, submissions: 1, authors: 1, latest_result: entry.submitted_at },
+      latest_submissions: [],
+      benchmarks: [
+        { id: "demo", display_name: longName, focus: longName, description: longName, best_score: entry.score },
+      ],
+    },
   };
   try {
     await view.route("**/*", (route) => {
@@ -31,6 +38,7 @@ async (page) => {
       await view.goto(origin + "/" + path);
       if (path.startsWith("spec.html")) await view.getByRole("link", { name: benchmark.display_name, exact: true }).waitFor({ timeout: 3000 });
       if (path.startsWith("benchmark.html")) await view.locator(".climb .val").waitFor({ timeout: 3000 });
+      if (path === "index.html") await view.locator(".card-title", { hasText: longName }).waitFor({ timeout: 3000 });
       await view.evaluate(() => document.fonts.ready);
       for (const width of [320, 390, 460, 461, 480, 620, 621, 680, 760, 761, 1280]) {
         await view.setViewportSize({ width, height: 800 });
@@ -56,6 +64,9 @@ async (page) => {
             }
           }
           if (document.documentElement.scrollWidth > innerWidth) issues.push("page scrolls sideways");
+          for (const card of document.querySelectorAll(".card")) {
+            if (card.scrollWidth > card.clientWidth) issues.push("benchmark text exceeds its card");
+          }
           for (const value of document.querySelectorAll(".climb .val")) {
             if (value.scrollWidth > value.clientWidth) issues.push("score exceeds its column");
           }
@@ -66,7 +77,6 @@ async (page) => {
     }
 
     // Featured boards get a link. The active non-featured board names the picker button.
-    const longName = "FrontierScience_OpenMined_Agent_Benchmark_Research";
     benchmark.display_name = longName;
     fixtures["/v1/benchmarks"].benchmarks.push({ id: "ifeval", display_name: longName + "_Featured" });
     await view.setViewportSize({ width: 320, height: 800 });
