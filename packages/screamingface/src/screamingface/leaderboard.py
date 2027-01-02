@@ -7,12 +7,13 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from screamingface._immutable_json import freeze_mapping
-from screamingface._report_primitives import capture_status_value
+from screamingface._report_primitives import _cost, capture_status_value
 from screamingface.discovery import BenchmarkProvenance
 from screamingface.url4 import Url4
 
@@ -67,8 +68,12 @@ class LeaderboardEntry:
     url4: Url4
     # Public Scoreboard JSON strips domains; these are immutable display identifiers.
     authors: tuple[str, ...] | None = None
+    run_cost_usd: Decimal | None = None
 
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "run_cost_usd", _cost(self.run_cost_usd, "Leaderboard run_cost_usd")
+        )
         _positive_int(self.rank, "Leaderboard rank")
         object.__setattr__(self, "spec_id", _text(self.spec_id, "Leaderboard spec_id"))
         _score(self.score, "Leaderboard score")

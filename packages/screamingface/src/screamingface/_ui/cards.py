@@ -394,18 +394,17 @@ def provenance_items(
 
 
 # The order a reader meets the block in: who wrote it, where to read it, how it scored, then
-# the cautions and the notebook that runs it.
+# the cautions.
 _PROVENANCE_ORDER: tuple[str, ...] = (
     "authors",
     "paper",
     "harness",
     "website",
-    "licence",
+    "license",
     "humans",
     "frontier",
     "saturation",
     "warning",
-    "notebook",
 )
 
 
@@ -420,11 +419,10 @@ def _declared_html(block: BenchmarkProvenance) -> dict[str, str]:
         "paper": _link(block.paper_url, block.paper_url),
         "harness": _link(block.harness_url, block.harness_url),
         "website": _link(block.homepage_url, block.homepage_url),
-        "licence": escape(licence or ""),
+        "license": escape(licence or ""),
         "humans": _published_score_html(block.human_baseline),
         "frontier": _published_score_html(block.frontier_score),
         "warning": escape(block.content_warning or ""),
-        "notebook": _mono(block.notebook) if block.notebook else "",
     }
 
 
