@@ -378,9 +378,7 @@ def saturation_chip_html(benchmark: Benchmark) -> str:
 
 
 def provenance_items(
-    provenance: BenchmarkProvenance | None,
-    saturation: str | None,
-    order: tuple[str, ...],
+    provenance: BenchmarkProvenance | None, saturation: str | None
 ) -> tuple[tuple[str, str], ...]:
     """(label, escaped HTML) pairs for the block a Benchmark declared; absent facts are omitted.
 
@@ -392,25 +390,12 @@ def provenance_items(
     declared = _declared_html(provenance) if provenance is not None else {}
     verdict = saturation if saturation and saturation != "unknown" else ""
     values = {**declared, "saturation": escape(verdict)}
-    return tuple((label, values[label]) for label in order if values.get(label, ""))
+    return tuple((label, values[label]) for label in _PROVENANCE_ORDER if values.get(label, ""))
 
 
 # The order a reader meets the block in: who wrote it, where to read it, how it scored, then
-# the cautions and the notebook that runs it.
+# the cautions.
 _PROVENANCE_ORDER: tuple[str, ...] = (
-    "authors",
-    "paper",
-    "harness",
-    "website",
-    "license",
-    "humans",
-    "frontier",
-    "saturation",
-    "warning",
-    "notebook",
-)
-
-LEADERBOARD_PROVENANCE_ORDER: tuple[str, ...] = (
     "authors",
     "paper",
     "harness",
@@ -438,7 +423,6 @@ def _declared_html(block: BenchmarkProvenance) -> dict[str, str]:
         "humans": _published_score_html(block.human_baseline),
         "frontier": _published_score_html(block.frontier_score),
         "warning": escape(block.content_warning or ""),
-        "notebook": _mono(block.notebook) if block.notebook else "",
     }
 
 
@@ -503,9 +487,7 @@ def benchmark_card_html(benchmark: Benchmark) -> str:
         + _field("description", escape(benchmark.description), wide=True)
         + "".join(
             _field(label, value, wide=True)
-            for label, value in provenance_items(
-                benchmark.provenance, benchmark.saturation, _PROVENANCE_ORDER
-            )
+            for label, value in provenance_items(benchmark.provenance, benchmark.saturation)
         )
     )
     return (

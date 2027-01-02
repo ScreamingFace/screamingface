@@ -103,7 +103,6 @@ def test_the_card_shows_the_block() -> None:
     assert "90.0%" in card
     assert "96.8%" in card and "Llama 3.1 405B" in card and "2024-07" in card
     assert "Contains arithmetic." in card
-    assert "12_inspect_evals_benchmarks" in card
     assert "saturated" in card
 
 
@@ -179,14 +178,13 @@ def test_a_leaderboard_without_the_block_renders_as_today() -> None:
     assert "sf-lb__strip" not in html
 
 
-def test_the_leaderboard_strip_leaves_out_the_notebook() -> None:
-    # FEATURE: OME-2171 — the leaderboard header drops the notebook; the Benchmark card keeps it
-    # (test_the_card_shows_the_block).
-    html = _body(leaderboard_html(_board(_info(provenance=_FULL))))
+def test_the_strip_and_the_card_leave_out_the_notebook() -> None:
+    strip = _body(leaderboard_html(_board(_info(provenance=_FULL))))
+    card = _body(benchmark_card_html(_full()))
 
-    assert "Cobbe et al., 2021" in html
-    assert "notebook:" not in html
-    assert "12_inspect_evals_benchmarks" not in html
+    assert "Cobbe et al., 2021" in strip and "Cobbe et al., 2021" in card
+    assert "notebook:" not in strip and ">notebook<" not in card
+    assert "12_inspect_evals_benchmarks" not in strip + card
 
 
 def test_the_dataset_license_label_reads_license() -> None:

@@ -7,8 +7,8 @@
 * The leaderboard view of `sf.leaderboards.get(...)` shows a `cost` column: what reproducing each
   entry costs, as the Scoreboard serves it, with `—` for a baseline or an entry with no cost. The
   `kind` column is gone, the `action` header reads `Run` (the `fork` button still copies editable
-  Python), and the header strip no longer shows the `notebook` field. The provenance label
-  `licence` reads `license` on the leaderboard and on the Benchmark card. New members:
+  Python). The leaderboard header strip and the Benchmark card no longer show the `notebook`
+  field, and the provenance label `licence` reads `license` on both. New members:
   `run_cost_usd` on `LeaderboardEntry` (`Decimal | None`, `None` from a Scoreboard that does not
   serve it).
 

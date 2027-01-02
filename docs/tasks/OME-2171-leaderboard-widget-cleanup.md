@@ -15,7 +15,7 @@ closed: 2026-12-23
 The leaderboard widget of `sf.leaderboards.get(...)` drops the `kind` column, renames the
 `action` header to `Run` and shows a `cost` column: the Scoreboard's served `run_cost_usd`, now
 `LeaderboardEntry.run_cost_usd`, with `—` for a baseline or an entry with no cost. The header
-strip leaves out the `notebook` field; the Benchmark card keeps it. The provenance label `licence`
+strip and the Benchmark card leave out the `notebook` field, and the provenance label `licence`
 reads `license` on both.
 
 Ledger: `docs/work/2026-12-23-leaderboard-widget-cleanup.md`.

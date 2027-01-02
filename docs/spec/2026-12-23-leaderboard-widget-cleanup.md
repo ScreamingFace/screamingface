@@ -26,8 +26,7 @@ there is no cost. The Scoreboard already serves `run_cost_usd` on each entry of
    - A negative, non-finite, non-numeric or non-string value is refused as an invalid
      Scoreboard response, like the other entry fields.
 3. The figure is the Scoreboard's served cost: the reproduction cost under OME-1382 (spend plus
-   cache savings for a `complete` run, otherwise the stored spend). The SDK does not recompute
-   it.
+   cache savings for a `complete` run, otherwise the stored spend).
 
 ### Table
 
@@ -35,7 +34,7 @@ there is no cost. The Scoreboard already serves `run_cost_usd` on each entry of
    - `kind` is removed from the header, the rows and the grid. The internal `kind` value stays:
      `_row_chip` reads it for the `baseline` chip.
    - The `action` header reads `Run`. The cell is unchanged: `fork` copies editable Python,
-     `source` links a baseline, `—` otherwise. The footer is unchanged.
+     `source` links a baseline, `—` otherwise.
 5. The cost cell uses `_money` from `report_view.py` (`$0.42`; four decimals for a non-zero
    value under $0.01). A candidate with no cost and every baseline row show `—`. It is
    monospace and muted, like `questions`.
@@ -45,8 +44,9 @@ there is no cost. The Scoreboard already serves `run_cost_usd` on each entry of
 
 ### Header strip
 
-7. `_provenance_strip` skips the `notebook` item. The Benchmark card (`benchmark_card_html`)
-   still shows it.
+7. `notebook` is removed from `_PROVENANCE_ORDER` and `_declared_html` (`_ui/cards.py`), so
+   neither the leaderboard strip nor the Benchmark card (`benchmark_card_html`) shows it.
+   `BenchmarkProvenance.notebook` and its decoding stay.
 8. The provenance label `licence` becomes `license` in `_PROVENANCE_ORDER` and
    `_declared_html` (`_ui/cards.py`). This applies to both the leaderboard strip and the
    Benchmark card.
@@ -65,10 +65,6 @@ there is no cost. The Scoreboard already serves `run_cost_usd` on each entry of
   written when entries had no cost field (`f757921c7`).
 - `test_benchmark_views_provenance.py:117`, `test_an_absent_field_leaves_no_placeholder`: the
   label `licence` becomes `license`.
+- `test_benchmark_views_provenance.py:106`, `test_the_card_shows_the_block`: the notebook
+  assertion is removed.
 - The exact blobs are recorded in `.claude/test-change-approvals/OME-2171.json`.
-
-## Out of scope
-
-- The fork behaviour and the footer.
-- The Benchmark card's `notebook` row.
-- The Scoreboard and the portal.

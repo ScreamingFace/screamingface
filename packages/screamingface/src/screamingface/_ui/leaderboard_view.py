@@ -8,7 +8,7 @@ from decimal import Decimal
 from html import escape
 from typing import overload
 
-from screamingface._ui.cards import LEADERBOARD_PROVENANCE_ORDER, provenance_items
+from screamingface._ui.cards import provenance_items
 from screamingface._ui.leaderboard_style import LEADERBOARD_STYLE
 from screamingface._ui.report_view import _money, _score_text
 from screamingface._ui.style import NO_MATH
@@ -152,7 +152,7 @@ def leaderboard_html(board: Leaderboard) -> str:
 def _provenance_strip(info: LeaderboardInfo) -> str:
     """The provenance strip above the rows; empty when the Benchmark declared nothing (OME-1494)."""
 
-    items = provenance_items(info.provenance, info.saturation, LEADERBOARD_PROVENANCE_ORDER)
+    items = provenance_items(info.provenance, info.saturation)
     if not items:
         return ""
     fields = "".join(
